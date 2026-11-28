@@ -23,13 +23,13 @@ export default function Paywall({ s }) {
         <p className="text-xs text-slate-400 mt-2">الباقة الحالية: {PLANS[s.plan].name}</p>
       </div>
       {['pro', 'business'].map(k => (
-        <button key={k} onClick={() => setPick({ ...pick, plan: k })} className={`card p-4 text-right border-2 ${pick.plan === k ? 'border-pos' : 'border-transparent'}`}>
+        <button key={k} onClick={() => setPick({ ...pick, plan: k })} className={`card p-4 text-right border-2 ${pick.plan === k ? 'border-posb' : 'border-transparent'}`}>
           <div className="flex justify-between"><b className="text-xl">{PLANS[k].name}</b>
-            <span className="font-bold"><span className="num">${k === 'pro' ? '5' : '12'}</span> / شهر{k === 'pro' && <span className="text-xs text-pos mr-2">أو <span className="num">$45</span> / سنة (وفّر 25%)</span>}</span></div>
-          <ul className="mt-2 text-sm text-slate-600">{PLANS[k].features.map(f => <li key={f} className="flex gap-1"><Check size={16} className="text-pos" />{f}</li>)}</ul>
+            <span className="font-bold"><span className="num">${k === 'pro' ? '5' : '12'}</span> / شهر{k === 'pro' && <span className="text-xs text-posd mr-2">أو <span className="num">$45</span> / سنة (وفّر 25%)</span>}</span></div>
+          <ul className="mt-2 text-sm text-slate-600">{PLANS[k].features.map(f => <li key={f} className="flex gap-1"><Check size={16} className="text-posd" />{f}</li>)}</ul>
         </button>))}
       {pick.plan === 'pro' && <div className="flex gap-2">{[['monthly', 'شهري'], ['yearly', 'سنوي']].map(([k, l]) => <button key={k} onClick={() => setPick({ ...pick, period: k })} className={`flex-1 btn text-base py-2 ${pick.period === k ? 'bg-navy text-white' : 'bg-slate-100'}`}>{l}</button>)}</div>}
-      <button className="btn bg-pos text-white" onClick={() => setPay(true)}>اشترك الآن · <span className="num">${price}</span></button>
+      <button className="btn bg-posb text-white" onClick={() => setPay(true)}>اشترك الآن · <span className="num">${price}</span></button>
       {pay && <div className="card p-4 flex flex-col gap-3">
         <h2 className="font-bold">طريقة الدفع</h2>
         <button className="btn bg-slate-100 text-base py-3" onClick={() => alert('الدفع بالبطاقة عبر Stripe / Paymob / Moyasar يتطلب تفعيل مفاتيح المزود في الخادم (غير مفعّل في النسخة التجريبية).')}>بطاقة (Stripe / Paymob / Moyasar)</button>
@@ -47,7 +47,7 @@ function Receipt({ wallets, amount, pick }) {
   const [img, setImg] = useState('')
   const [done, setDone] = useState(false)
   const read = (f) => { if (!f) return; const r = new FileReader(); r.onload = () => setImg(r.result); r.readAsDataURL(f) }
-  if (done) return <p className="text-pos font-bold text-center">تم إرسال الإيصال. سيتم تفعيل اشتراكك بعد المراجعة.</p>
+  if (done) return <p className="text-posd font-bold text-center">تم إرسال الإيصال. سيتم تفعيل اشتراكك بعد المراجعة.</p>
   return <>
     <select className="input" value={m} onChange={e => setM(e.target.value)}>{wallets.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
     <label className="btn bg-slate-100 text-base py-3 cursor-pointer"><Upload size={20} />{img ? 'تم اختيار الإيصال' : 'رفع صورة التحويل'}<input hidden type="file" accept="image/*" onChange={e => read(e.target.files[0])} /></label>

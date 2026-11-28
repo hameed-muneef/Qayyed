@@ -8,3 +8,10 @@ html, body { background: #F8FAFC; font-family: 'Cairo', system-ui, sans-serif; c
 .card { @apply bg-white rounded-2xl shadow-sm border border-slate-100; }
 .input { @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base outline-none focus:border-navy-600; }
 @media print { .no-print { display: none !important; } body { background: #fff; } }
+@keyframes slideUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(.9); opacity: 0 } 100% { transform: none; opacity: 1 } }
+.sheet { animation: slideUp .22s ease-out; } .page { animation: fadeIn .18s ease-out; } .toast { animation: pop .18s ease-out; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #1E3A8A; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .sheet, .page, .toast { animation: none; } }

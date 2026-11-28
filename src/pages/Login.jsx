@@ -28,7 +28,7 @@ export default function Login() {
       {step === 1 && <>
         <label className="font-semibold">أدخل رمز التحقق (تجريبي: 123456)</label>
         <input className="input text-center text-2xl tracking-widest num" dir="ltr" inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value)} />
-        {err && <p className="text-neg">{err}</p>}
+        {err && <p className="text-negd">{err}</p>}
         <button className="btn bg-navy text-white" onClick={() => code === '123456' ? setStep(2) : setErr('الرمز غير صحيح')}>تأكيد</button>
       </>}
       {step === 2 && <>
@@ -39,7 +39,7 @@ export default function Login() {
           <option value="YE">اليمن</option><option value="EG">مصر</option><option value="SA">السعودية</option><option value="AE">الإمارات</option></select>
         <select className="input" value={shop.baseCurrency} onChange={e => setShop({ ...shop, baseCurrency: e.target.value })}>
           {Object.entries(CURRENCIES).map(([k, v]) => <option key={k} value={k}>{v.label} ({k})</option>)}</select>
-        <button className="btn bg-pos text-white" onClick={finish}>ابدأ</button>
+        <button className="btn bg-posb text-white" onClick={finish}>ابدأ</button>
       </>}
     </div>
   )

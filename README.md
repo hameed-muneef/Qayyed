@@ -18,6 +18,13 @@ Super Admin panel: `/admin`.
 - `src/lib/balance.js`: balances, running balance, summary, overdue. `whatsapp.js`: reminder text and wa.me link. `statement.js`: printable RTL statement (A4 or 80mm thermal) via the print dialog, save as PDF. `plans.js`: limits, features, wallets.
 - Pages: Login (phone + OTP + shop profile), PIN lock, Dashboard, Ledger, Paywall (plans, manual wallet transfer + receipt upload), Settings (staff, PIN, sync), Admin.
 
+## Daily-use features
+- "اليوم" card: today's totals and who is due or overdue with one-tap WhatsApp reminder.
+- Fast entry: amount first, currency chips, "سداد كامل الرصيد", quick description chips, Enter to save, toast with undo.
+- Real PDF statement (html2canvas + jsPDF, Arabic shaped by the browser): shares via the system share sheet on phones (WhatsApp) or downloads.
+- Your data is always yours: JSON backup, CSV export and restore in Settings. Install banner (Android prompt, iOS hint). Works offline after first load (service worker, production build).
+- Free plan keeps manual WhatsApp reminders and export. Pro adds PDF, multi-currency, scheduled reminders.
+
 ## Not done / mocked
 - OTP is a demo code. Real auth, Stripe/Paymob/Moyasar checkout, push notifications and biometrics (WebAuthn) are not wired.
 - Receipts and invoice photos are stored locally as data URLs; upload to Supabase Storage is not wired.

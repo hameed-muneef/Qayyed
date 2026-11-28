@@ -1,10 +1,11 @@
 import { useState, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Plus, Search, ArrowDownLeft, ArrowUpRight, UserPlus, Contact, X } from 'lucide-react'
-import { db, addParty } from '../db'
+import { Plus, Search, ArrowDownLeft, ArrowUpRight, UserPlus, Contact, X, MessageCircle, CalendarClock, Sparkles, Users } from 'lucide-react'
+import { db, addParty, setSetting } from '../db'
+import { reminderText, waLink } from '../lib/whatsapp'
 import { summarize, isOverdue } from '../lib/balance'
-import { fmt, fmtDate, CURRENCIES } from '../lib/format'
+import { fmt, fmtDate, CURRENCIES, today } from '../lib/format'
 import { canAddCustomer, FREE_LIMIT } from '../lib/plans'
 
 const FILTERS = [['all', 'الكل'], ['customer', 'العملاء'], ['supplier', 'الموردون'], ['overdue', 'متأخر'], ['settled', 'مسدد']]
@@ -20,6 +21,19 @@ export default function Dashboard({ s }) {
   const sum = useMemo(() => summarize(parties, txs, currency), [parties, txs, currency])
   const usedCurrencies = useMemo(() => [...new Set([s.baseCurrency, ...txs.map(t => t.currency)])], [txs, s.baseCurrency])
   const canSeeTotals = s.role === 'owner'
+  const todayStr = today()
+  const day = useMemo(() => {
+    const mine = txs.filter(t => !t.deletedAt && t.txDate === todayStr && t.currency === currency)
+    const gave = mine.filter(t => t.direction === 'gave').reduce((a, t) => a + t.amount, 0)
+    const took = mine.filter(t => t.direction === 'took').reduce((a, t) => a + t.amount, 0)
+    const due = parties.map(p => {
+      const bal = txs.filter(t => t.partyId === p.id && !t.deletedAt && t.currency === currency).reduce((a, t) => a + (t.direction === 'gave' ? t.amount : -t.amount), 0)
+      const dues = txs.filter(t => t.partyId === p.id && !t.deletedAt && t.direction === 'gave' && t.dueDate && t.dueDate <= todayStr).map(t => t.dueDate).sort()
+      return { p, bal, first: dues[0] }
+    }).filter(r => r.bal > 0 && r.first).sort((a, b) => a.first.localeCompare(b.first))
+    return { count: mine.length, gave, took, due }
+  }, [txs, parties, currency, todayStr])
+  const remind = (r) => window.open(waLink(r.p.phone, reminderText({ name: r.p.name, shop: s.shopName, amount: r.bal, currency }), s.country === 'EG' ? '20' : s.country === 'YE' ? '967' : ''), '_blank')
 
   const rows = useMemo(() => parties.map(p => {
     const mine = txs.filter(t => t.partyId === p.id && !t.deletedAt).sort((a, b) => b.txDate.localeCompare(a.txDate) || b.createdAt - a.createdAt)
@@ -38,50 +52,79 @@ export default function Dashboard({ s }) {
   const onPlus = () => canAddCustomer(s.plan, parties.length) ? setSheet(true) : nav('/paywall?reason=limit')
 
   return (
-    <div className="p-4 flex flex-col gap-4">
+    <div className="page p-4 flex flex-col gap-4">
       {canSeeTotals ? (
         <div className="card p-4">
           <div className="flex gap-1 mb-3 overflow-x-auto">
             {usedCurrencies.map(c => <button key={c} onClick={() => setCurrency(c)}
-              className={`px-3 py-1 rounded-full text-sm font-semibold ${c === currency ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}`}>{c}</button>)}
+              className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-semibold ${c === currency ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}`}>{c}</button>)}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-emerald-50 p-3"><div className="text-sm text-emerald-800 flex items-center gap-1"><ArrowDownLeft size={16} />لك عند العملاء</div>
-              <div className="text-2xl font-bold text-pos"><span className="num">{fmt(sum.owedToMe)}</span></div></div>
+              <div className="text-2xl font-bold text-posd"><span className="num">{fmt(sum.owedToMe)}</span></div></div>
             <div className="rounded-xl bg-red-50 p-3"><div className="text-sm text-red-800 flex items-center gap-1"><ArrowUpRight size={16} />عليك للموردين</div>
-              <div className="text-2xl font-bold text-neg"><span className="num">{fmt(sum.iOwe)}</span></div></div>
+              <div className="text-2xl font-bold text-negd"><span className="num">{fmt(sum.iOwe)}</span></div></div>
           </div>
           <div className="mt-3 flex justify-between items-center border-t pt-3">
             <span className="font-semibold">صافي المركز ({CURRENCIES[currency]?.label})</span>
-            <span className={`text-xl font-bold ${sum.net >= 0 ? 'text-pos' : 'text-neg'}`}><span className="num">{sum.net < 0 ? '-' : ''}{fmt(sum.net)}</span></span>
+            <span className={`text-xl font-bold ${sum.net >= 0 ? 'text-posd' : 'text-negd'}`}><span className="num">{sum.net < 0 ? '-' : ''}{fmt(sum.net)}</span></span>
           </div>
         </div>
       ) : <div className="card p-4 text-slate-500 text-center">حساب كاشير: الإجماليات مخفية. يمكنك إضافة العمليات فقط.</div>}
 
+      {canSeeTotals && (
+        <div className="card p-4">
+          <div className="flex items-center gap-2 font-bold mb-2"><CalendarClock size={20} className="text-navy-600" />اليوم</div>
+          {day.count === 0 ? <p className="text-slate-500 text-sm">لا عمليات اليوم بعد. سجّل أول عملية وسيظهر ملخص يومك هنا.</p> :
+            <p className="text-sm text-slate-600">سجّلت <b className="num">{day.count}</b> عملية: أعطيت <b className="text-negd num">{fmt(day.gave)}</b> وأخذت <b className="text-posd num">{fmt(day.took)}</b> ({currency})</p>}
+          {day.due.length > 0 && <div className="mt-3 border-t pt-3"><div className="text-sm font-semibold mb-1">حان موعد تحصيلهم</div>
+            {day.due.slice(0, 3).map(r => (
+              <div key={r.p.id} className="flex items-center gap-2 py-1">
+                <Link to={`/party/${r.p.id}`} className="flex-1 min-w-0"><div className="font-bold truncate">{r.p.name}</div>
+                  <div className="text-xs text-slate-500">{r.first < todayStr ? 'متأخر منذ ' : 'يستحق '}{fmtDate(r.first)}</div></Link>
+                <span className="font-bold text-posd"><span className="num">{fmt(r.bal)}</span></span>
+                {r.p.phone && <button onClick={() => remind(r)} aria-label={`تذكير ${r.p.name} على واتساب`} className="w-12 h-12 rounded-full bg-posb text-white flex items-center justify-center"><MessageCircle size={22} /></button>}
+              </div>))}</div>}
+        </div>)}
+      {!s.coachDismissed && (
+        <div className="rounded-2xl bg-navy-600 text-white p-4 relative">
+          <button className="absolute top-2 left-2 w-10 h-10 flex items-center justify-center text-white/70" aria-label="إغلاق" onClick={() => setSetting('coachDismissed', true)}><X size={18} /></button>
+          <div className="font-bold flex items-center gap-2 mb-2"><Sparkles size={18} className="text-amber-300" />ابدأ في 3 خطوات</div>
+          <ol className="text-sm space-y-1 text-white/90 list-decimal pr-5">
+            <li>اضغط الزر الأخضر <b>+</b> وأضف عميلًا</li>
+            <li>افتح العميل واضغط <b>أعطيت</b> (دين عليه) أو <b>أخذت</b> (دفعة)</li>
+            <li>اضغط <b>تذكير واتساب</b> ليصلك حقك</li>
+          </ol>
+          <div className="text-xs mt-2 text-white/70">اللون الأخضر = لك. الأحمر = عليك.</div>
+        </div>)}
       <div className="relative"><Search className="absolute start-3 top-3.5 text-slate-400" size={20} />
         <input className="input" style={{ paddingInlineStart: "2.75rem" }} placeholder="ابحث بالاسم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} /></div>
       <div className="flex gap-2 overflow-x-auto pb-1">
         {FILTERS.map(([k, l]) => <button key={k} onClick={() => setF(k)}
-          className={`px-4 py-2 rounded-full whitespace-nowrap font-semibold ${f === k ? 'bg-navy text-white' : 'bg-white border border-slate-200'}`}>{l}</button>)}
+          className={`px-4 py-3 rounded-full whitespace-nowrap font-semibold ${f === k ? 'bg-navy text-white' : 'bg-white border border-slate-200'}`}>{l}</button>)}
       </div>
       {s.plan === 'free' && <div className="text-xs text-slate-500">الباقة المجانية: <span className="num">{parties.length}/{FREE_LIMIT}</span> عميل</div>}
 
       <div className="flex flex-col gap-2">
         {rows.map(({ p, last, bal, overdue }) => (
-          <Link key={p.id} to={`/party/${p.id}`} className="card p-3 flex items-center gap-3">
+          <Link key={p.id} to={`/party/${p.id}`} className="card p-3 flex items-center gap-3 min-h-[68px] active:bg-slate-50 transition">
             <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg ${p.kind === 'supplier' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-navy-600'}`}>{p.name[0]}</div>
             <div className="flex-1 min-w-0">
-              <div className="font-bold truncate">{p.name} {overdue && <span className="text-xs bg-red-100 text-neg rounded px-1.5 mr-1">متأخر</span>}</div>
+              <div className="font-bold truncate">{p.name} {overdue && <span className="text-xs bg-red-100 text-negd rounded px-1.5 mr-1">متأخر</span>}</div>
               <div className="text-sm text-slate-500 truncate">{last ? `${last.description || (last.direction === 'gave' ? 'عليه' : 'له')} · ${fmtDate(last.txDate)}` : 'لا توجد عمليات'}</div>
             </div>
             <div className="text-left">{Object.entries(bal).filter(([, v]) => v !== 0).map(([c, v]) => (
-              <div key={c} className={`font-bold ${v > 0 ? 'text-pos' : 'text-neg'}`}><span className="num">{fmt(v)}</span> <span className="text-xs">{c}</span></div>))}
+              <div key={c} className={`font-bold ${v > 0 ? 'text-posd' : 'text-negd'}`}><span className="num">{fmt(v)}</span> <span className="text-xs">{c}</span></div>))}
               {Object.values(bal).every(v => v === 0) && <span className="text-slate-400 text-sm">مسدد</span>}</div>
           </Link>))}
-        {rows.length === 0 && <p className="text-center text-slate-400 py-8">لا توجد نتائج</p>}
+        {rows.length === 0 && (parties.length === 0 ?
+          <div className="text-center py-10"><Users className="mx-auto text-slate-300" size={56} /><p className="font-bold mt-2">لا يوجد عملاء بعد</p>
+            <p className="text-slate-500 text-sm mb-4">أضف أول عميل وسجّل ديونه. كل شيء يُحفظ على جهازك حتى بدون إنترنت.</p>
+            <button className="btn bg-posb text-white mx-auto" onClick={onPlus}><Plus />أضف أول عميل</button></div> :
+          <p className="text-center text-slate-400 py-8">لا توجد نتائج</p>)}
       </div>
 
-      <button onClick={onPlus} aria-label="إضافة" className="no-print fixed bottom-20 left-4 w-16 h-16 rounded-full bg-pos text-white shadow-lg flex items-center justify-center"><Plus size={34} /></button>
+      <button onClick={onPlus} aria-label="إضافة" className="no-print fixed bottom-24 left-4 w-16 h-16 rounded-full bg-posb text-white shadow-lg flex items-center justify-center"><Plus size={34} /></button>
       {sheet && <AddSheet onClose={() => setSheet(false)} onDone={(p) => { setSheet(false); nav(`/party/${p.id}`) }} />}
     </div>
   )
@@ -95,7 +138,7 @@ function AddSheet({ onClose, onDone }) {
   }
   return (
     <div className="fixed inset-0 bg-black/40 z-30 flex items-end" onClick={onClose}>
-      <div className="bg-white w-full max-w-xl mx-auto rounded-t-3xl p-5 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
+      <div className="sheet bg-white w-full max-w-xl mx-auto rounded-t-3xl p-5 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-center"><h2 className="text-xl font-bold flex items-center gap-2"><UserPlus />إضافة حساب</h2><button onClick={onClose}><X /></button></div>
         <div className="grid grid-cols-2 gap-2">
           {[['customer', 'عميل'], ['supplier', 'مورد']].map(([k, l]) => <button key={k} onClick={() => setV({ ...v, kind: k })}

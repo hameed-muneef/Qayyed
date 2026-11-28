@@ -6,6 +6,8 @@ import { syncNow } from '../sync'
 import { hasFeature } from '../lib/plans'
 import { CURRENCIES, uid } from '../lib/format'
 import { useNavigate } from 'react-router-dom'
+import { downloadJson, downloadCsv } from '../lib/backup'
+import { importAll } from '../db'
 export const sha = async (t) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('qayyed:' + t)))].map(b => b.toString(16).padStart(2, '0')).join('')
 export default function SettingsPage({ s }) {
   const staff = useLiveQuery(() => db.staff.toArray(), [], [])
@@ -39,6 +41,14 @@ export default function SettingsPage({ s }) {
           <div className="flex gap-1">{[['owner', 'المالك'], ['cashier', 'كاشير']].map(([k, l]) => <button key={k} onClick={() => setSetting('role', k)} className={`px-3 py-1 rounded-full text-sm ${s.role === k ? 'bg-navy text-white' : 'bg-slate-100'}`}>{l}</button>)}</div></div>
       </div>
       <div className="card p-4 flex flex-col gap-2">
+        <b>بياناتك ملكك: نسخة احتياطية وتصدير</b>
+        <p className="text-sm text-slate-500">كل بياناتك محفوظة على جهازك أولًا. {s.lastBackup ? <>آخر نسخة احتياطية: <span className="num">{new Date(s.lastBackup).toLocaleDateString('en-GB')}</span></> : 'لم تنزّل نسخة احتياطية بعد.'}</p>
+        <button className="btn bg-slate-100 text-base py-3" onClick={downloadJson}>تنزيل نسخة احتياطية (JSON)</button>
+        <button className="btn bg-slate-100 text-base py-3" onClick={downloadCsv}>تصدير العمليات (CSV / Excel)</button>
+        <label className="btn bg-slate-100 text-base py-3 cursor-pointer">استعادة من نسخة احتياطية
+          <input type="file" accept="application/json" hidden onChange={async e => { try { await importAll(JSON.parse(await e.target.files[0].text())); setMsg('تمت الاستعادة') } catch (er) { setMsg('ملف غير صالح') } }} /></label>
+      </div>
+      <div className="card p-4 flex flex-col gap-2">
         <b>المزامنة</b>
         <div className="text-sm text-slate-500">عمليات بانتظار الرفع: <span className="num">{outbox}</span>{s.lastSync && ` · آخر مزامنة ${new Date(s.lastSync).toLocaleTimeString('en-GB')}`}</div>
         <button className="btn bg-slate-100 text-base py-3" onClick={async () => { const r = await syncNow(); setMsg(r.ok ? (r.demo ? 'وضع تجريبي: لم يتم ضبط Supabase' : 'تمت المزامنة') : 'تعذرت المزامنة: ' + r.reason) }}>مزامنة الآن</button>
@@ -48,7 +58,7 @@ export default function SettingsPage({ s }) {
         <b>أدوات تجريبية</b>
         <div className="flex gap-2 flex-wrap">{['free', 'pro', 'business'].map(p => <button key={p} onClick={() => setSetting('plan', p)} className={`px-3 py-1 rounded-full text-sm ${s.plan === p ? 'bg-navy text-white' : 'bg-slate-100'}`}>باقة {p}</button>)}</div>
         <button className="btn bg-slate-100 text-base py-3" onClick={async () => { if (confirm('مسح كل البيانات وإعادة البيانات التجريبية؟')) { await resetDemo(); location.href = '/' } }}>إعادة البيانات التجريبية</button>
-        <button className="btn bg-red-50 text-neg text-base py-3" onClick={() => setSetting('loggedIn', false)}>تسجيل الخروج</button>
+        <button className="btn bg-red-50 text-negd text-base py-3" onClick={() => setSetting('loggedIn', false)}>تسجيل الخروج</button>
       </div>
     </div>
   )

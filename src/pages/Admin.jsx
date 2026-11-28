@@ -22,7 +22,7 @@ export default function Admin() {
         <K i={<Users size={16} />} l="التجار المسجلون" v={fmt(DEMO.merchants)} />
         <K i={<Activity size={16} />} l="نشطون يوميًا (DAU)" v={fmt(DEMO.dau)} />
         <K i={<Activity size={16} />} l="نشطون شهريًا (MAU)" v={fmt(DEMO.mau)} />
-        <K i={<TrendingUp size={16} />} l="الإيراد الشهري MRR" v={'$' + fmt(DEMO.mrr)} c="text-pos" />
+        <K i={<TrendingUp size={16} />} l="الإيراد الشهري MRR" v={'$' + fmt(DEMO.mrr)} c="text-posd" />
         <K i={<Wallet size={16} />} l="حجم المعاملات GMV" v={fmt(gmv)} />
         <K i={<Wallet size={16} />} l="إيصالات معلقة" v={receipts.filter(r => r.status === 'pending').length} c="text-amber-600" />
       </div>
@@ -31,8 +31,8 @@ export default function Admin() {
         {receipts.map(r => <div key={r.id} className="flex items-center gap-3 border-b py-2">
           <img src={r.img} className="h-14 w-14 object-cover rounded" alt="" />
           <div className="flex-1 text-sm"><b>{r.method}</b> · {r.plan} · <span className="num">${r.amount}</span><div className="text-slate-500">{{ pending: 'قيد المراجعة', approved: 'مفعّل', rejected: 'مرفوض' }[r.status]}</div></div>
-          {r.status === 'pending' && <><button className="btn bg-pos text-white py-2 px-3 text-sm" onClick={() => approve(r, true)}><Check size={16} />تفعيل</button>
-            <button className="btn bg-red-50 text-neg py-2 px-3 text-sm" onClick={() => approve(r, false)}><X size={16} /></button></>}
+          {r.status === 'pending' && <><button className="btn bg-posb text-white py-2 px-3 text-sm" onClick={() => approve(r, true)}><Check size={16} />تفعيل</button>
+            <button className="btn bg-red-50 text-negd py-2 px-3 text-sm" onClick={() => approve(r, false)}><X size={16} /></button></>}
         </div>)}</div>
       <div className="card p-4 flex flex-col gap-2"><b>إشعار جماعي للتجار</b>
         <textarea className="input" rows={3} placeholder="نص الإشعار" value={text} onChange={e => setText(e.target.value)} />
