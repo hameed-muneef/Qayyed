@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { Avatar, AnimatedNumber, EmptyIllustration } from '../components'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Plus, Search, ArrowDownLeft, ArrowUpRight, UserPlus, Contact, X, MessageCircle, CalendarClock, Sparkles, Users } from 'lucide-react'
@@ -52,22 +53,20 @@ export default function Dashboard({ s }) {
   const onPlus = () => canAddCustomer(s.plan, parties.length) ? setSheet(true) : nav('/paywall?reason=limit')
 
   return (
-    <div className="page p-4 flex flex-col gap-4">
+    <div className="page px-4 pb-4 flex flex-col gap-4 -mt-14 relative z-10">
       {canSeeTotals ? (
-        <div className="card p-4">
-          <div className="flex gap-1 mb-3 overflow-x-auto">
+        <div className="card p-4 shadow-lg">
+          <div className="flex gap-2 mb-4 overflow-x-auto">
             {usedCurrencies.map(c => <button key={c} onClick={() => setCurrency(c)}
-              className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-semibold ${c === currency ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}`}>{c}</button>)}
+              className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-bold transition ${c === currency ? 'bg-navy text-white shadow' : 'bg-slate-100 text-slate-600'}`}>{c}</button>)}
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-emerald-50 p-3"><div className="text-sm text-emerald-800 flex items-center gap-1"><ArrowDownLeft size={16} />تقبض من العملاء</div>
-              <div className="text-2xl font-bold text-posd"><span className="num">{fmt(sum.owedToMe)}</span></div></div>
-            <div className="rounded-xl bg-red-50 p-3"><div className="text-sm text-red-800 flex items-center gap-1"><ArrowUpRight size={16} />تدفع للموردين</div>
-              <div className="text-2xl font-bold text-negd"><span className="num">{fmt(sum.iOwe)}</span></div></div>
-          </div>
-          <div className="mt-3 flex justify-between items-center border-t pt-3">
-            <span className="font-semibold">الصافي ({CURRENCIES[currency]?.label})</span>
-            <span className={`text-xl font-bold ${sum.net >= 0 ? 'text-posd' : 'text-negd'}`}><span className="num">{sum.net < 0 ? '-' : ''}{fmt(sum.net)}</span></span>
+          <div className="text-sm text-slate-500">الصافي ({CURRENCIES[currency]?.label})</div>
+          <div className={`num-xl ${sum.net >= 0 ? 'text-posd' : 'text-negd'}`}>{sum.net < 0 && <span className="num">-</span>}<AnimatedNumber value={Math.abs(sum.net)} /></div>
+          <div className="grid grid-cols-2 gap-3 mt-4">
+            <div className="rounded-2xl bg-emerald-50 p-3 border border-emerald-100"><div className="text-sm text-emerald-900 flex items-center gap-1.5"><span className="w-6 h-6 rounded-full bg-pos/20 flex items-center justify-center"><ArrowDownLeft size={14} className="text-posd" /></span>تقبض من العملاء</div>
+              <div className="text-2xl font-bold text-posd mt-1"><AnimatedNumber value={sum.owedToMe} /></div></div>
+            <div className="rounded-2xl bg-red-50 p-3 border border-red-100"><div className="text-sm text-red-900 flex items-center gap-1.5"><span className="w-6 h-6 rounded-full bg-neg/20 flex items-center justify-center"><ArrowUpRight size={14} className="text-negd" /></span>تدفع للموردين</div>
+              <div className="text-2xl font-bold text-negd mt-1"><AnimatedNumber value={sum.iOwe} /></div></div>
           </div>
         </div>
       ) : <div className="card p-4 text-slate-500 text-center">أنت داخل بحساب كاشير: تقدر تسجّل عمليات فقط.</div>}
@@ -90,7 +89,7 @@ export default function Dashboard({ s }) {
               </div>))}</div>}
         </div>)}
       {!s.coachDismissed && (
-        <div className="rounded-2xl bg-navy-600 text-white p-4 relative">
+        <div className="rounded-2xl hero text-white p-4 relative shadow-lg">
           <button className="absolute top-2 left-2 w-10 h-10 flex items-center justify-center text-white/70" aria-label="إغلاق" onClick={() => setSetting('coachDismissed', true)}><X size={18} /></button>
           <div className="font-bold flex items-center gap-2 mb-2"><Sparkles size={18} className="text-amber-300" />ابدأ في 3 خطوات</div>
           <ol className="text-sm space-y-1 text-white/90 list-decimal pr-5">
@@ -110,8 +109,8 @@ export default function Dashboard({ s }) {
 
       <div className="flex flex-col gap-2">
         {rows.map(({ p, last, bal, overdue }) => (
-          <Link key={p.id} to={`/party/${p.id}`} className="card p-3 flex items-center gap-3 min-h-[68px] active:bg-slate-50 transition">
-            <div className={`w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg ${p.kind === 'supplier' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-navy-600'}`}>{p.name[0]}</div>
+          <Link key={p.id} to={`/party/${p.id}`} className="card p-3 flex items-center gap-3 min-h-[72px] pressable">
+            <Avatar name={p.name} supplier={p.kind === 'supplier'} />
             <div className="flex-1 min-w-0">
               <div className="font-bold truncate">{p.name} {overdue && <span className="text-xs bg-red-100 text-negd rounded px-1.5 mr-1">متأخر</span>}</div>
               <div className="text-sm text-slate-500 truncate">{last ? `${last.description || (last.direction === 'gave' ? 'عليه' : 'له')} · ${fmtDate(last.txDate)}` : 'لا توجد عمليات'}</div>
@@ -121,13 +120,13 @@ export default function Dashboard({ s }) {
               {Object.values(bal).every(v => v === 0) && <span className="text-slate-600 text-sm">مسدد</span>}</div>
           </Link>))}
         {rows.length === 0 && (parties.length === 0 ?
-          <div className="text-center py-10"><Users className="mx-auto text-slate-300" size={56} /><p className="font-bold mt-2">لا يوجد عملاء بعد</p>
+          <div className="text-center py-10"><EmptyIllustration /><p className="font-bold text-lg mt-2">لا يوجد عملاء بعد</p>
             <p className="text-slate-500 text-sm mb-4">اكتب اسم أول عميل وسجّل دينه. كل شيء يُحفظ في جوالك حتى بدون إنترنت.</p>
             <button className="btn bg-posb text-white mx-auto" onClick={onPlus}><Plus />أضف أول عميل</button></div> :
           <p className="text-center text-slate-600 py-8">لا توجد نتائج</p>)}
       </div>
 
-      <button onClick={onPlus} aria-label="إضافة" className="no-print fixed bottom-24 left-4 w-16 h-16 rounded-full bg-posb text-white shadow-lg flex items-center justify-center"><Plus size={34} /></button>
+      <button onClick={onPlus} aria-label="إضافة" className="no-print fixed bottom-24 left-4 w-16 h-16 rounded-full bg-posb text-white shadow-[0_12px_24px_-6px_rgba(5,150,105,.6)] flex items-center justify-center pressable"><Plus size={34} /></button>
       {sheet && <AddSheet onClose={() => setSheet(false)} onDone={(p) => { setSheet(false); nav(`/party/${p.id}`) }} />}
     </div>
   )

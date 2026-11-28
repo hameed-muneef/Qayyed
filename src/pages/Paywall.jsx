@@ -16,14 +16,15 @@ export default function Paywall({ s }) {
   const wallets = WALLETS[s.country === 'EG' ? 'EG' : 'YE']
   return (
     <div className="p-4 flex flex-col gap-4">
-      <div className="rounded-2xl bg-navy text-white p-5 text-center">
+      <div className="rounded-3xl hero text-white p-6 text-center shadow-lg">
         <Crown className="mx-auto text-amber-300" size={40} />
         <h1 className="text-2xl font-bold mt-2">{reason === 'limit' ? `وصلت إلى ${FREE_LIMIT} عميل` : 'فعّل الاشتراك'}</h1>
         <p className="text-slate-300 mt-1">{reason === 'limit' ? 'محلك كبر! اشترك في برو لتضيف أي عدد من العملاء ولا يضيع عليك دين.' : 'كشف حساب PDF وأكثر من عملة وتذكير تلقائي. كل ما يحفظ حقك.'}</p>
         <p className="text-xs text-slate-300 mt-2">اشتراكك الآن: {PLANS[s.plan].name}</p>
       </div>
       {['pro', 'business'].map(k => (
-        <button key={k} onClick={() => setPick({ ...pick, plan: k })} className={`card p-4 text-right border-2 ${pick.plan === k ? 'border-posb' : 'border-transparent'}`}>
+        <button key={k} onClick={() => setPick({ ...pick, plan: k })} className={`card pressable p-4 text-right border-2 relative ${pick.plan === k ? 'border-posb bg-emerald-50/40' : 'border-transparent'}`}>
+          {k === 'pro' && <span className="absolute -top-3 right-4 bg-posb text-white text-xs font-bold rounded-full px-3 py-1">الأكثر اختيارًا</span>}
           <div className="flex justify-between"><b className="text-xl">{PLANS[k].name}</b>
             <span className="font-bold"><span className="num">${k === 'pro' ? '5' : '12'}</span> / شهر{k === 'pro' && <span className="text-xs text-posd mr-2">أو <span className="num">$45</span> / سنة (وفّر 25%)</span>}</span></div>
           <ul className="mt-2 text-sm text-slate-600">{PLANS[k].features.map(f => <li key={f} className="flex gap-1"><Check size={16} className="text-posd" />{f}</li>)}</ul>

@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom'
 import { useState } from 'react'
 import { Home, Settings as Cog, Crown, ShieldCheck, WifiOff, Cloud } from 'lucide-react'
+import { LogoMark } from './components'
 import { useSettings } from './useSession'
 import Login from './pages/Login'
 import Lock from './pages/Lock'
@@ -23,13 +24,16 @@ export default function App() {
   if (loc.pathname.startsWith('/admin')) return <Admin />
   if (!s.loggedIn) return <Login />
   if (s.pinHash && !unlocked) return <Lock hash={s.pinHash} onOk={() => setUnlocked(true)} />
-  const tab = ({ isActive }) => `flex flex-col items-center text-xs font-semibold flex-1 min-h-[56px] justify-center py-3 ${isActive ? 'text-navy-600' : 'text-slate-600'}`
+  const tab = ({ isActive }) => `flex flex-col items-center gap-0.5 text-xs font-semibold flex-1 min-h-[60px] justify-center py-2 transition ${isActive ? 'text-navy-600' : 'text-slate-600'}`
   return (
     <div className="max-w-xl mx-auto min-h-screen pb-20 relative">
-      <div className="no-print bg-navy text-white px-4 py-2 flex justify-between items-center text-sm">
-        <span className="font-bold">قَيِّد <span className="font-normal text-slate-300 mr-2 hidden min-[420px]:inline">حسابك محفوظ، وحقك مضمون</span></span>
-        <span className="flex items-center gap-1 text-xs">{online ? <><Cloud size={16} className="text-pos" />متصل</> : <><WifiOff size={16} className="text-amber-300" />بدون إنترنت، بياناتك محفوظة</>}</span>
-      </div>
+      <header className={`no-print hero text-white px-4 pt-3 ${loc.pathname === '/' ? 'pb-16' : 'pb-3'}`}>
+        <div className="flex justify-between items-center">
+          <span className="flex items-center gap-2"><LogoMark size={32} radius={0.3} /><span className="font-bold text-lg">قَيِّد</span></span>
+          <span className="glass rounded-full px-3 py-1.5 flex items-center gap-1.5 text-xs font-semibold">{online ? <><Cloud size={15} className="text-pos" />متصل</> : <><WifiOff size={15} className="text-amber-300" />بدون إنترنت، بياناتك محفوظة</>}</span>
+        </div>
+        {loc.pathname === '/' && <div className="mt-3"><div className="text-slate-300 text-sm">أهلًا بك</div><div className="text-2xl font-bold leading-tight">{s.shopName}</div></div>}
+      </header>
       <Routes>
         <Route path="/" element={<Dashboard s={s} />} />
         <Route path="/party/:id" element={<Ledger s={s} />} />
@@ -42,11 +46,11 @@ export default function App() {
         <span className="font-semibold">{toast.text}</span>
         {toast.actionLabel && <button className="px-4 py-2 rounded-xl bg-white/15 font-bold min-h-[44px]" onClick={() => { toast.onAction?.(); hideToast() }}>{toast.actionLabel}</button>}
       </div>}
-      <nav className="no-print fixed bottom-0 inset-x-0 bg-white border-t z-20 border-slate-200 flex max-w-xl mx-auto">
-        <NavLink to="/" end className={tab}><Home size={22} />الرئيسية</NavLink>
-        <NavLink to="/paywall" className={tab}><Crown size={22} />الاشتراك</NavLink>
-        <NavLink to="/settings" className={tab}><Cog size={22} />الإعدادات</NavLink>
-        <NavLink to="/admin" className={tab}><ShieldCheck size={22} />لوحة المدير</NavLink>
+      <nav className="no-print fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t z-20 border-slate-200 flex max-w-xl mx-auto shadow-[0_-8px_24px_-16px_rgba(15,23,42,.25)]">
+        <NavLink to="/" end className={tab}><span className="flex items-center justify-center w-14 h-8 rounded-full transition [.active_&]:bg-blue-100"><Home size={22} /></span>الرئيسية</NavLink>
+        <NavLink to="/paywall" className={tab}><span className="flex items-center justify-center w-14 h-8 rounded-full transition [.active_&]:bg-blue-100"><Crown size={22} /></span>الاشتراك</NavLink>
+        <NavLink to="/settings" className={tab}><span className="flex items-center justify-center w-14 h-8 rounded-full transition [.active_&]:bg-blue-100"><Cog size={22} /></span>الإعدادات</NavLink>
+        <NavLink to="/admin" className={tab}><span className="flex items-center justify-center w-14 h-8 rounded-full transition [.active_&]:bg-blue-100"><ShieldCheck size={22} /></span>لوحة المدير</NavLink>
       </nav>
     </div>
   )

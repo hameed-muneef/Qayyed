@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Phone, Store } from 'lucide-react'
+import { Phone, Store, ShieldCheck, WifiOff, MessageCircle } from 'lucide-react'
+import { LogoMark } from '../components'
 import { setSetting } from '../db'
 import { CURRENCIES } from '../lib/format'
 import { configured, sendOtp, verifyOtp, ensureMerchant } from '../lib/supabase'
@@ -32,12 +33,18 @@ export default function Login() {
     try { setUser(await verifyOtp(phone, code)); setStep(2) } catch (e) { setErr('الرمز خطأ أو انتهت مدته، جرّب مرة أخرى') } finally { setBusy(false) }
   }
   return (
-    <div className="max-w-md mx-auto min-h-screen p-6 flex flex-col justify-center gap-5">
-      <div className="text-center">
-        <div className="w-20 h-20 mx-auto rounded-3xl bg-navy flex items-center justify-center text-pos text-4xl font-bold">ق</div>
-        <h1 className="text-3xl font-bold mt-3">قَيِّد</h1>
-        <p className="text-slate-500">حسابك محفوظ، وحقك مضمون</p>
+    <div className="max-w-md mx-auto min-h-screen flex flex-col bg-white shadow-xl">
+      <div className="hero text-white px-6 pt-14 pb-20 text-center relative overflow-hidden">
+        <div className="absolute -top-10 -left-10 w-40 h-40 rounded-full bg-pos/20 blur-2xl" /><div className="absolute -bottom-10 -right-10 w-44 h-44 rounded-full bg-blue-400/20 blur-2xl" />
+        <div className="relative"><div className="inline-block drop-shadow-xl"><LogoMark size={84} radius={0.3} /></div>
+          <h1 className="text-4xl font-bold mt-4">قَيِّد</h1>
+          <p className="text-slate-200 mt-1">حسابك محفوظ، وحقك مضمون</p>
+          <div className="flex justify-center gap-2 mt-5 text-xs flex-wrap">
+            <span className="glass rounded-full px-3 py-1.5 flex items-center gap-1"><WifiOff size={13} />يعمل بدون إنترنت</span>
+            <span className="glass rounded-full px-3 py-1.5 flex items-center gap-1"><MessageCircle size={13} />تذكير واتساب</span>
+            <span className="glass rounded-full px-3 py-1.5 flex items-center gap-1"><ShieldCheck size={13} />بياناتك لك</span></div></div>
       </div>
+      <div className="flex-1 -mt-8 bg-white rounded-t-[2rem] px-6 pt-7 pb-8 flex flex-col gap-4 relative">
       {step === 0 && <>
         <label className="font-semibold">رقم الهاتف</label>
         <div className="relative"><Phone className="absolute start-3 top-3.5 text-slate-600" size={20} />
@@ -62,6 +69,7 @@ export default function Login() {
         {err && <p className="text-negd">{err}</p>}
         <button className="btn bg-posb text-white" disabled={busy} onClick={finish}>ابدأ</button>
       </>}
+      </div>
     </div>
   )
 }

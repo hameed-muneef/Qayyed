@@ -2,14 +2,14 @@ import { fmt, fmtDate, cur } from './format'
 import { withRunning, balancesByCurrency } from './balance'
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const css = (thermal) => `.st{font-family:Cairo,Tahoma,sans-serif;color:#0F172A;font-size:${thermal ? 11 : 13}px;direction:rtl;background:#fff}
-.st .h{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #0F172A;padding-bottom:10px;margin-bottom:12px}
+.st .h{display:flex;justify-content:space-between;align-items:center;background:linear-gradient(135deg,#0F172A,#1E3A8A);color:#fff;border-bottom:4px solid #10B981;padding:14px 16px;margin:-4px -4px 14px;border-radius:12px}
 .st table{width:100%;border-collapse:collapse}.st th{background:#0F172A;color:#fff;padding:6px;text-align:right}
-.st td{padding:6px;border-bottom:1px solid #e2e8f0}.st .n{direction:ltr;unicode-bidi:isolate;display:inline-block}
+.st td{padding:7px 6px;border-bottom:1px solid #e2e8f0}.st tbody tr:nth-child(even) td{background:#F8FAFC}.st .bx{margin-top:14px;padding:12px 16px;border-radius:12px;background:#F1F5F9;border-right:5px solid #10B981}.st h3{margin:16px 0 6px;font-size:14px;color:#1E3A8A}.st .n{direction:ltr;unicode-bidi:isolate;display:inline-block}
 .st .g{color:#047857}.st .r{color:#B91C1C}.st .f{margin-top:14px;text-align:center;color:#64748b;font-size:11px}`
 export function statementBody({ shop, party, txs, thermal = false }) {
   const rows = withRunning(txs), bal = balancesByCurrency(txs)
   const logo = shop.logo ? `<img src="${shop.logo}" style="height:56px;border-radius:8px"/>` :
-    `<div style="width:56px;height:56px;border-radius:12px;background:#0F172A;color:#10B981;font-size:30px;font-weight:700;display:flex;align-items:center;justify-content:center">${esc(shop.name?.[0] || 'ق')}</div>`
+    `<div style="width:56px;height:56px;border-radius:12px;background:#10B981;color:#0F172A;font-size:30px;font-weight:700;display:flex;align-items:center;justify-content:center">${esc(shop.name?.[0] || 'ق')}</div>`
   return `<style>${css(thermal)}</style><div class="st">
 <div class="h"><div style="display:flex;gap:10px;align-items:center">${logo}<div><b style="font-size:18px">${esc(shop.name)}</b><br>كشف حساب عبر تطبيق قَيِّد</div></div>
 <div>التاريخ: <span class="n">${fmtDate(new Date())}</span></div></div>
@@ -20,7 +20,7 @@ ${rows.map(t => `<tr><td><span class="n">${fmtDate(t.txDate)}</span></td><td>${e
 <td class="g">${t.direction === 'took' ? `<span class="n">${fmt(t.amount)}</span> ${esc(t.currency)}` : ''}</td>
 <td><span class="n">${fmt(t.running)}</span> ${esc(t.currency)} ${t.running > 0 ? '(عليه)' : t.running < 0 ? '(له)' : ''}</td></tr>`).join('')}
 </tbody></table>
-<h3>المتبقي الآن</h3>${Object.entries(bal).map(([c, v]) => `<div class="${v > 0 ? 'r' : 'g'}"><b class="n">${fmt(v)}</b> ${cur(c)} ${v > 0 ? 'عليه للمحل' : v < 0 ? 'له عند المحل' : 'تم السداد'}</div>`).join('')}
+<h3>المتبقي الآن</h3><div class="bx">${Object.entries(bal).map(([c, v]) => `<div class="${v > 0 ? 'r' : 'g'}"><b class="n">${fmt(v)}</b> ${cur(c)} ${v > 0 ? 'عليه للمحل' : v < 0 ? 'له عند المحل' : 'تم السداد'}</div>`).join('')}</div>
 <div class="f">حسابك محفوظ، وحقك مضمون: قَيِّد</div></div>`
 }
 // Thermal / print path: opens a print window (80mm). 

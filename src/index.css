@@ -15,3 +15,10 @@ html, body { background: #F8FAFC; font-family: 'Cairo', system-ui, sans-serif; c
 button, a { -webkit-tap-highlight-color: transparent; }
 button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #1E3A8A; outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .sheet, .page, .toast { animation: none; } }
+.card { box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 24px -14px rgba(15,23,42,.18); border-color: rgba(226,232,240,.8); }
+.hero { background: radial-gradient(120% 140% at 100% 0%, #1E3A8A 0%, #0F172A 62%); }
+.glass { background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(6px); }
+@keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,.55) } 100% { box-shadow: 0 0 0 16px rgba(16,185,129,0) } }
+.flash { animation: flash .7s ease-out; }
+.pressable { transition: transform .12s ease, box-shadow .12s ease; } .pressable:active { transform: scale(.97); }
+.num-xl { font-size: 2rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.01em; }
