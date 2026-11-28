@@ -23,7 +23,7 @@ export default function App() {
   if (loc.pathname.startsWith('/admin')) return <Admin />
   if (!s.loggedIn) return <Login />
   if (s.pinHash && !unlocked) return <Lock hash={s.pinHash} onOk={() => setUnlocked(true)} />
-  const tab = ({ isActive }) => `flex flex-col items-center text-xs font-semibold flex-1 min-h-[56px] justify-center py-3 ${isActive ? 'text-navy-600' : 'text-slate-400'}`
+  const tab = ({ isActive }) => `flex flex-col items-center text-xs font-semibold flex-1 min-h-[56px] justify-center py-3 ${isActive ? 'text-navy-600' : 'text-slate-600'}`
   return (
     <div className="max-w-xl mx-auto min-h-screen pb-20 relative">
       <div className="no-print bg-navy text-white px-4 py-2 flex justify-between items-center text-sm">

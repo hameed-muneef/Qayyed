@@ -72,6 +72,9 @@ export default function Dashboard({ s }) {
         </div>
       ) : <div className="card p-4 text-slate-500 text-center">أنت داخل بحساب كاشير: تقدر تسجّل عمليات فقط.</div>}
 
+      {canSeeTotals && txs.length > 0 && (!s.lastBackup || Date.now() - s.lastBackup > 7 * 86400000) && (
+        <Link to="/settings" className="rounded-2xl bg-amber-50 border border-amber-200 p-3 text-sm flex items-center gap-2 min-h-[48px]">
+          <span className="text-amber-700 font-bold">احفظ نسخة من بياناتك</span><span className="text-slate-600">{s.lastBackup ? 'مرّ أكثر من أسبوع على آخر نسخة.' : 'لم تحفظ نسخة بعد.'}</span></Link>)}
       {canSeeTotals && (
         <div className="card p-4">
           <div className="flex items-center gap-2 font-bold mb-2"><CalendarClock size={20} className="text-navy-600" />اليوم</div>
@@ -97,7 +100,7 @@ export default function Dashboard({ s }) {
           </ol>
           <div className="text-xs mt-2 text-white/70">له = أخضر (دفعة وصلتك). عليه = أحمر (دين جديد).</div>
         </div>)}
-      <div className="relative"><Search className="absolute start-3 top-3.5 text-slate-400" size={20} />
+      <div className="relative"><Search className="absolute start-3 top-3.5 text-slate-600" size={20} />
         <input className="input" style={{ paddingInlineStart: "2.75rem" }} placeholder="ابحث بالاسم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} /></div>
       <div className="flex gap-2 overflow-x-auto pb-1">
         {FILTERS.map(([k, l]) => <button key={k} onClick={() => setF(k)}
@@ -115,13 +118,13 @@ export default function Dashboard({ s }) {
             </div>
             <div className="text-left">{Object.entries(bal).filter(([, v]) => v !== 0).map(([c, v]) => (
               <div key={c} className={`font-bold ${v > 0 ? 'text-posd' : 'text-negd'}`}><span className="num">{fmt(v)}</span> <span className="text-xs">{c}</span></div>))}
-              {Object.values(bal).every(v => v === 0) && <span className="text-slate-400 text-sm">مسدد</span>}</div>
+              {Object.values(bal).every(v => v === 0) && <span className="text-slate-600 text-sm">مسدد</span>}</div>
           </Link>))}
         {rows.length === 0 && (parties.length === 0 ?
           <div className="text-center py-10"><Users className="mx-auto text-slate-300" size={56} /><p className="font-bold mt-2">لا يوجد عملاء بعد</p>
             <p className="text-slate-500 text-sm mb-4">اكتب اسم أول عميل وسجّل دينه. كل شيء يُحفظ في جوالك حتى بدون إنترنت.</p>
             <button className="btn bg-posb text-white mx-auto" onClick={onPlus}><Plus />أضف أول عميل</button></div> :
-          <p className="text-center text-slate-400 py-8">لا توجد نتائج</p>)}
+          <p className="text-center text-slate-600 py-8">لا توجد نتائج</p>)}
       </div>
 
       <button onClick={onPlus} aria-label="إضافة" className="no-print fixed bottom-24 left-4 w-16 h-16 rounded-full bg-posb text-white shadow-lg flex items-center justify-center"><Plus size={34} /></button>

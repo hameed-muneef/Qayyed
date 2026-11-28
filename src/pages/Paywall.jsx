@@ -20,7 +20,7 @@ export default function Paywall({ s }) {
         <Crown className="mx-auto text-amber-300" size={40} />
         <h1 className="text-2xl font-bold mt-2">{reason === 'limit' ? `وصلت إلى ${FREE_LIMIT} عميل` : 'فعّل الاشتراك'}</h1>
         <p className="text-slate-300 mt-1">{reason === 'limit' ? 'محلك كبر! اشترك في برو لتضيف أي عدد من العملاء ولا يضيع عليك دين.' : 'كشف حساب PDF وأكثر من عملة وتذكير تلقائي. كل ما يحفظ حقك.'}</p>
-        <p className="text-xs text-slate-400 mt-2">اشتراكك الآن: {PLANS[s.plan].name}</p>
+        <p className="text-xs text-slate-300 mt-2">اشتراكك الآن: {PLANS[s.plan].name}</p>
       </div>
       {['pro', 'business'].map(k => (
         <button key={k} onClick={() => setPick({ ...pick, plan: k })} className={`card p-4 text-right border-2 ${pick.plan === k ? 'border-posb' : 'border-transparent'}`}>
@@ -38,7 +38,7 @@ export default function Paywall({ s }) {
         <Receipt wallets={wallets} amount={price} pick={pick} />
       </div>}
       {receipts.length > 0 && <div className="card p-4"><b>طلباتك للاشتراك</b>{receipts.map(r => <div key={r.id} className="text-sm flex justify-between mt-1"><span>{r.plan} · <span className="num">${r.amount}</span></span><span>{{ pending: 'تنتظر المراجعة', approved: 'تم التفعيل', rejected: 'مرفوض' }[r.status]}</span></div>)}</div>}
-      <button className="text-xs text-slate-400" onClick={() => setSetting('plan', 'free')}>(تجريبي) العودة إلى المجاني</button>
+      <button className="text-xs text-slate-600 min-h-[44px]" onClick={() => setSetting('plan', 'free')}>(تجريبي) العودة إلى المجاني</button>
     </div>
   )
 }

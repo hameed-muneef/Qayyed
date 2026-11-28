@@ -172,3 +172,14 @@ create or replace function admin_kpis() returns json language sql stable securit
 $$;
 
 -- Storage buckets (create in dashboard): 'invoices', 'receipts' with RLS by merchant folder.
+
+-- In-app feedback from merchants
+create table feedback (
+  id uuid primary key default gen_random_uuid(),
+  merchant_id uuid not null references merchants(id) on delete cascade,
+  message text not null check (length(message) between 3 and 2000),
+  created_at timestamptz not null default now()
+);
+alter table feedback enable row level security;
+create policy fb_ins on feedback for insert with check (merchant_id in (select id from merchants where owner_user_id = auth.uid()));
+create policy fb_admin on feedback for select using (is_admin());

@@ -10,6 +10,7 @@ db.version(1).stores({
   receipts: 'id, status',
   outbox: '++seq, table, rowId',
 })
+db.version(2).stores({ feedback: 'id, createdAt' })
 export const getSetting = async (k, d = null) => (await db.settings.get(k))?.value ?? d
 export const setSetting = (k, value) => db.settings.put({ key: k, value })
 const stamp = (o) => ({ ...o, updatedAt: Date.now(), synced: 0 })

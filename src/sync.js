@@ -1,7 +1,8 @@
 import { db, getSetting, setSetting } from './db'
 // Background sync: pushes the local outbox to Supabase (PostgREST upsert) when online.
-// Configure VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY and a signed-in access token in settings 'accessToken'.
+// Configure VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY; the token comes from the Supabase Auth session (see docs/SUPABASE_SETUP.md).
 // Without config it runs in demo mode: outbox is marked as synced locally so the UI shows the flow.
+import { configured, getAccessToken } from './lib/supabase'
 const URL_ = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
 const toRow = (table, r, merchantId) => table === 'customers'
@@ -16,8 +17,7 @@ export async function syncNow() {
   try {
     const items = await db.outbox.orderBy('seq').toArray()
     if (!items.length) return { ok: true, pushed: 0 }
-    const configured = URL_ && KEY
-    const token = await getSetting('accessToken'), merchantId = await getSetting('merchantId')
+    const token = await getAccessToken(), merchantId = await getSetting('merchantId')
     for (const it of items) {
       const tableLocal = it.table === 'customers' ? db.parties : db.transactions
       const row = await tableLocal.get(it.rowId)
@@ -33,7 +33,7 @@ export async function syncNow() {
       await db.outbox.delete(it.seq)
     }
     await setSetting('lastSync', Date.now())
-    return { ok: true, pushed: items.length, demo: !configured }
+    return { ok: true, pushed: items.length, demo: !(configured && token) }
   } catch (e) { return { ok: false, reason: String(e) } } finally { running = false }
 }
 export function startSync() {

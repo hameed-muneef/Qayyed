@@ -4,7 +4,7 @@
 @tailwind base; @tailwind components; @tailwind utilities;
 html, body { background: #F8FAFC; font-family: 'Cairo', system-ui, sans-serif; color: #0F172A; }
 .num { direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; display: inline-block; }
-.btn { @apply rounded-2xl px-5 py-4 text-lg font-bold flex items-center justify-center gap-2 active:scale-95 transition; }
+.btn { @apply rounded-2xl px-5 py-4 text-xl font-bold flex items-center justify-center gap-2 active:scale-95 transition; }
 .card { @apply bg-white rounded-2xl shadow-sm border border-slate-100; }
 .input { @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base outline-none focus:border-navy-600; }
 @media print { .no-print { display: none !important; } body { background: #fff; } }
