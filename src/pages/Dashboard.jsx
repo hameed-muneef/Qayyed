@@ -53,7 +53,7 @@ export default function Dashboard({ s }) {
   const onPlus = () => canAddCustomer(s.plan, parties.length) ? setSheet(true) : nav('/paywall?reason=limit')
 
   return (
-    <div className="page px-4 pb-4 flex flex-col gap-4 -mt-14 relative z-10">
+    <div className="page px-4 pb-40 flex flex-col gap-4 -mt-14 relative z-10">
       {canSeeTotals ? (
         <div className="card p-4 shadow-lg">
           <div className="flex gap-2 mb-4 overflow-x-auto">
