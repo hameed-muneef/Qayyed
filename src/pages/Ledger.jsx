@@ -44,15 +44,15 @@ export default function Ledger({ s }) {
         <div className="mt-4">{Object.keys(bal).length === 0 && <div className="text-slate-300">لا توجد عمليات</div>}
           {Object.entries(bal).map(([c, v]) => (
             <div key={c} className="flex items-baseline gap-2"><span className={`text-3xl font-bold ${v > 0 ? 'text-emerald-300' : v < 0 ? 'text-red-300' : 'text-slate-300'}`}><span className="num">{fmt(v)}</span></span>
-              <span>{cur(c)}</span><span className="text-sm text-slate-300">{v > 0 ? 'مستحق لك' : v < 0 ? 'مستحق عليك' : 'مسدد'}</span></div>))}</div>
+              <span>{cur(c)}</span><span className="text-sm text-slate-300">{v > 0 ? 'يجب أن يدفع لك' : v < 0 ? 'يجب أن تدفع له' : 'لا يوجد دين'}</span></div>))}</div>
       </div>
 
       <div className="p-4 flex gap-2 flex-wrap no-print">
         {owed.map(([c, v]) => <button key={c} className="btn bg-emerald-50 text-emerald-800 text-base py-3" onClick={() => remind(c, v)}><MessageCircle size={20} />إرسال تذكير واتساب ({c})</button>)}
         <button className="btn bg-slate-100 text-base py-3" disabled={pdfBusy} onClick={async () => {
           if (!hasFeature(s.plan, 'pdf')) return goPaywall()
-          setPdfBusy(true); try { const r = await shareOrDownloadPdf({ shop: { name: s.shopName, logo: s.logo }, party, txs }); if (r === 'downloaded') showToast({ text: 'تم تنزيل كشف الحساب PDF' }) } catch { showToast({ text: 'تعذر إنشاء الملف، حاول مرة أخرى' }) } finally { setPdfBusy(false) } }}><FileText size={20} />{pdfBusy ? 'جارٍ التجهيز...' : 'كشف حساب PDF (مشاركة)'}</button>
-        {hasFeature(s.plan, 'pdf') && <button className="btn bg-slate-100 text-base py-3" onClick={() => openStatement({ shop: { name: s.shopName, logo: s.logo }, party, txs, thermal: true })}>طباعة حرارية</button>}
+          setPdfBusy(true); try { const r = await shareOrDownloadPdf({ shop: { name: s.shopName, logo: s.logo }, party, txs }); if (r === 'downloaded') showToast({ text: 'تم حفظ كشف الحساب في جوالك' }) } catch { showToast({ text: 'لم نتمكن من تجهيز الملف. حاول مرة أخرى' }) } finally { setPdfBusy(false) } }}><FileText size={20} />{pdfBusy ? 'لحظة...' : 'إرسال كشف الحساب PDF'}</button>
+        {hasFeature(s.plan, 'pdf') && <button className="btn bg-slate-100 text-base py-3" onClick={() => openStatement({ shop: { name: s.shopName, logo: s.logo }, party, txs, thermal: true })}>طباعة على طابعة الإيصالات</button>}
       </div>
 
       <div className="px-4 flex flex-col gap-2">
@@ -60,17 +60,17 @@ export default function Ledger({ s }) {
           <div key={t.id} className="card p-3">
             <div className="flex justify-between items-start gap-2">
               <div className="flex-1"><div className="font-semibold">{t.description || (t.direction === 'gave' ? 'عليه' : 'له')}</div>
-                <div className="text-xs text-slate-500">{fmtDate(t.txDate)}{t.dueDate && ` · استحقاق ${fmtDate(t.dueDate)}`}</div>
+                <div className="text-xs text-slate-500">{fmtDate(t.txDate)}{t.dueDate && ` · موعد الدفع ${fmtDate(t.dueDate)}`}</div>
                 {t.photo && <img src={t.photo} alt="فاتورة" className="h-16 mt-2 rounded-lg" />}</div>
               <div className="text-left"><div className={`font-bold ${t.direction === 'gave' ? 'text-negd' : 'text-posd'}`}><span className="num">{fmt(t.amount)}</span> {t.currency}</div>
-                <div className="text-xs text-slate-500">الرصيد <span className="num">{fmt(t.running)}</span></div></div>
+                <div className="text-xs text-slate-500">المتبقي <span className="num">{fmt(t.running)}</span></div></div>
             </div>
             <div className="flex gap-1 mt-1 text-slate-500 no-print">
               {owner && <button aria-label="تعديل" className="w-11 h-11 flex items-center justify-center" onClick={() => setForm({ direction: t.direction, edit: t })}><Pencil size={18} /></button>}
-              {owner && <button aria-label="حذف" className="w-11 h-11 flex items-center justify-center" onClick={async () => { await deleteTx(t.id); showToast({ text: 'تم حذف العملية (مسجّلة في سجل التدقيق)', actionLabel: 'تراجع', onAction: () => db.transactions.update(t.id, { deletedAt: null, synced: 0 }) }) }}><Trash2 size={18} /></button>}
+              {owner && <button aria-label="حذف" className="w-11 h-11 flex items-center justify-center" onClick={async () => { await deleteTx(t.id); showToast({ text: 'تم حذف العملية', actionLabel: 'تراجع', onAction: () => db.transactions.update(t.id, { deletedAt: null, synced: 0 }) }) }}><Trash2 size={18} /></button>}
             </div>
           </div>))}
-        {owner && <button className="text-sm text-slate-500 flex items-center gap-1 mt-2" onClick={() => setShowAudit(!showAudit)}><History size={16} />سجل التدقيق</button>}
+        {owner && <button className="text-sm text-slate-500 flex items-center gap-1 mt-2" onClick={() => setShowAudit(!showAudit)}><History size={16} />سجل التعديلات</button>}
         {showAudit && audit.filter(a => rows.some(r => r.id === a.txId) || a.before?.partyId === id).sort((a, b) => b.at - a.at).map(a => (
           <div key={a.id} className="text-xs text-slate-500 border-b py-1">{new Date(a.at).toLocaleString('en-GB')} · {{ create: 'إضافة', update: 'تعديل', delete: 'حذف' }[a.action]} · {a.actor}</div>))}
       </div>
@@ -113,16 +113,16 @@ function TxForm({ s, party, init, balance, onClose, onGoPay }) {
         <div className="flex gap-2 overflow-x-auto" role="group" aria-label="العملة">
           {Object.keys(CURRENCIES).map(c => <button type="button" key={c} onClick={() => changeCur(c)} className={`px-4 py-3 rounded-full font-semibold whitespace-nowrap ${v.currency === c ? 'bg-navy text-white' : 'bg-slate-100'}`}>{c}{c !== s.baseCurrency && !hasFeature(s.plan, 'multicurrency') ? ' 🔒' : ''}</button>)}
         </div>
-        {!gave && owedNow > 0 && <button type="button" className="btn bg-emerald-50 text-posd text-base py-3" onClick={() => setV({ ...v, amount: String(owedNow) })}>سداد كامل الرصيد: <span className="num">{fmt(owedNow)}</span></button>}
-        <input className="input" placeholder="البيان (اختياري)" aria-label="البيان" value={v.description} onChange={ev => setV({ ...v, description: ev.target.value })} />
+        {!gave && owedNow > 0 && <button type="button" className="btn bg-emerald-50 text-posd text-base py-3" onClick={() => setV({ ...v, amount: String(owedNow) })}>سداد كل المتبقي: <span className="num">{fmt(owedNow)}</span></button>}
+        <input className="input" placeholder="ملاحظة (اختياري)" aria-label="ملاحظة" value={v.description} onChange={ev => setV({ ...v, description: ev.target.value })} />
         <div className="flex gap-2 flex-wrap">{CHIPS.map(c => <button type="button" key={c} onClick={() => setV({ ...v, description: c })} className="px-3 py-2 rounded-full bg-slate-100 text-sm">{c}</button>)}</div>
-        <button type="button" className="text-sm text-navy-600 font-semibold text-right py-2" onClick={() => setMore(!more)}>{more ? 'إخفاء الخيارات' : 'المزيد: تاريخ، استحقاق، صورة فاتورة'}</button>
+        <button type="button" className="text-sm text-navy-600 font-semibold text-right py-2" onClick={() => setMore(!more)}>{more ? 'إخفاء' : 'خيارات أكثر: التاريخ، موعد الدفع، صورة الفاتورة'}</button>
         {more && <>
           <div className="grid grid-cols-2 gap-2">
             <label className="text-sm">التاريخ<input type="date" className="input num" value={v.txDate} onChange={ev => setV({ ...v, txDate: ev.target.value })} /></label>
-            {gave && <label className="text-sm">تاريخ الاستحقاق<input type="date" className="input num" value={v.dueDate} onChange={ev => setV({ ...v, dueDate: ev.target.value })} /></label>}
+            {gave && <label className="text-sm">موعد الدفع<input type="date" className="input num" value={v.dueDate} onChange={ev => setV({ ...v, dueDate: ev.target.value })} /></label>}
           </div>
-          <label className="btn bg-slate-100 text-base py-3 cursor-pointer"><Camera size={20} />{v.photo ? 'تغيير صورة الفاتورة' : 'تصوير الفاتورة'}
+          <label className="btn bg-slate-100 text-base py-3 cursor-pointer"><Camera size={20} />{v.photo ? 'غيّر صورة الفاتورة' : 'صوّر الفاتورة'}
             <input type="file" accept="image/*" capture="environment" hidden onChange={ev => photo(ev.target.files[0])} /></label>
           {v.photo && <img src={v.photo} className="h-24 rounded-lg object-cover" alt="" />}</>}
         <button type="submit" className={`btn text-white min-h-[60px] ${gave ? 'bg-negb' : 'bg-posb'}`} disabled={!(Number(v.amount) > 0)}>حفظ</button>

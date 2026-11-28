@@ -60,28 +60,28 @@ export default function Dashboard({ s }) {
               className={`px-4 py-2 min-h-[44px] rounded-full text-sm font-semibold ${c === currency ? 'bg-navy text-white' : 'bg-slate-100 text-slate-600'}`}>{c}</button>)}
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl bg-emerald-50 p-3"><div className="text-sm text-emerald-800 flex items-center gap-1"><ArrowDownLeft size={16} />لك عند العملاء</div>
+            <div className="rounded-xl bg-emerald-50 p-3"><div className="text-sm text-emerald-800 flex items-center gap-1"><ArrowDownLeft size={16} />تقبض من العملاء</div>
               <div className="text-2xl font-bold text-posd"><span className="num">{fmt(sum.owedToMe)}</span></div></div>
-            <div className="rounded-xl bg-red-50 p-3"><div className="text-sm text-red-800 flex items-center gap-1"><ArrowUpRight size={16} />عليك للموردين</div>
+            <div className="rounded-xl bg-red-50 p-3"><div className="text-sm text-red-800 flex items-center gap-1"><ArrowUpRight size={16} />تدفع للموردين</div>
               <div className="text-2xl font-bold text-negd"><span className="num">{fmt(sum.iOwe)}</span></div></div>
           </div>
           <div className="mt-3 flex justify-between items-center border-t pt-3">
-            <span className="font-semibold">صافي المركز ({CURRENCIES[currency]?.label})</span>
+            <span className="font-semibold">الصافي ({CURRENCIES[currency]?.label})</span>
             <span className={`text-xl font-bold ${sum.net >= 0 ? 'text-posd' : 'text-negd'}`}><span className="num">{sum.net < 0 ? '-' : ''}{fmt(sum.net)}</span></span>
           </div>
         </div>
-      ) : <div className="card p-4 text-slate-500 text-center">حساب كاشير: الإجماليات مخفية. يمكنك إضافة العمليات فقط.</div>}
+      ) : <div className="card p-4 text-slate-500 text-center">أنت داخل بحساب كاشير: تقدر تسجّل عمليات فقط.</div>}
 
       {canSeeTotals && (
         <div className="card p-4">
           <div className="flex items-center gap-2 font-bold mb-2"><CalendarClock size={20} className="text-navy-600" />اليوم</div>
-          {day.count === 0 ? <p className="text-slate-500 text-sm">لا عمليات اليوم بعد. سجّل أول عملية وسيظهر ملخص يومك هنا.</p> :
+          {day.count === 0 ? <p className="text-slate-500 text-sm">لم تسجّل شيئًا اليوم بعد. بعد أول عملية يظهر ملخص يومك هنا.</p> :
             <p className="text-sm text-slate-600">سجّلت <b className="num">{day.count}</b> عملية: أعطيت <b className="text-negd num">{fmt(day.gave)}</b> وأخذت <b className="text-posd num">{fmt(day.took)}</b> ({currency})</p>}
-          {day.due.length > 0 && <div className="mt-3 border-t pt-3"><div className="text-sm font-semibold mb-1">حان موعد تحصيلهم</div>
+          {day.due.length > 0 && <div className="mt-3 border-t pt-3"><div className="text-sm font-semibold mb-1">وقت تحصيل ديونهم</div>
             {day.due.slice(0, 3).map(r => (
               <div key={r.p.id} className="flex items-center gap-2 py-1">
                 <Link to={`/party/${r.p.id}`} className="flex-1 min-w-0"><div className="font-bold truncate">{r.p.name}</div>
-                  <div className="text-xs text-slate-500">{r.first < todayStr ? 'متأخر منذ ' : 'يستحق '}{fmtDate(r.first)}</div></Link>
+                  <div className="text-xs text-slate-500">{r.first < todayStr ? 'تأخر منذ ' : 'موعده '}{fmtDate(r.first)}</div></Link>
                 <span className="font-bold text-posd"><span className="num">{fmt(r.bal)}</span></span>
                 {r.p.phone && <button onClick={() => remind(r)} aria-label={`تذكير ${r.p.name} على واتساب`} className="w-12 h-12 rounded-full bg-posb text-white flex items-center justify-center"><MessageCircle size={22} /></button>}
               </div>))}</div>}
@@ -92,10 +92,10 @@ export default function Dashboard({ s }) {
           <div className="font-bold flex items-center gap-2 mb-2"><Sparkles size={18} className="text-amber-300" />ابدأ في 3 خطوات</div>
           <ol className="text-sm space-y-1 text-white/90 list-decimal pr-5">
             <li>اضغط الزر الأخضر <b>+</b> وأضف عميلًا</li>
-            <li>افتح العميل واضغط <b>أعطيت</b> (دين عليه) أو <b>أخذت</b> (دفعة)</li>
-            <li>اضغط <b>تذكير واتساب</b> ليصلك حقك</li>
+            <li>افتح العميل واضغط <b>أعطيت</b> إذا أخذ بضاعة بدين، أو <b>أخذت</b> إذا دفع لك</li>
+            <li>اضغط <b>تذكير واتساب</b> ليدفع لك</li>
           </ol>
-          <div className="text-xs mt-2 text-white/70">اللون الأخضر = لك. الأحمر = عليك.</div>
+          <div className="text-xs mt-2 text-white/70">له = أخضر (دفعة وصلتك). عليه = أحمر (دين جديد).</div>
         </div>)}
       <div className="relative"><Search className="absolute start-3 top-3.5 text-slate-400" size={20} />
         <input className="input" style={{ paddingInlineStart: "2.75rem" }} placeholder="ابحث بالاسم أو الهاتف" value={q} onChange={e => setQ(e.target.value)} /></div>
@@ -103,7 +103,7 @@ export default function Dashboard({ s }) {
         {FILTERS.map(([k, l]) => <button key={k} onClick={() => setF(k)}
           className={`px-4 py-3 rounded-full whitespace-nowrap font-semibold ${f === k ? 'bg-navy text-white' : 'bg-white border border-slate-200'}`}>{l}</button>)}
       </div>
-      {s.plan === 'free' && <div className="text-xs text-slate-500">الباقة المجانية: <span className="num">{parties.length}/{FREE_LIMIT}</span> عميل</div>}
+      {s.plan === 'free' && <div className="text-xs text-slate-500">المجاني: <span className="num">{parties.length}/{FREE_LIMIT}</span> عميل</div>}
 
       <div className="flex flex-col gap-2">
         {rows.map(({ p, last, bal, overdue }) => (
@@ -119,7 +119,7 @@ export default function Dashboard({ s }) {
           </Link>))}
         {rows.length === 0 && (parties.length === 0 ?
           <div className="text-center py-10"><Users className="mx-auto text-slate-300" size={56} /><p className="font-bold mt-2">لا يوجد عملاء بعد</p>
-            <p className="text-slate-500 text-sm mb-4">أضف أول عميل وسجّل ديونه. كل شيء يُحفظ على جهازك حتى بدون إنترنت.</p>
+            <p className="text-slate-500 text-sm mb-4">اكتب اسم أول عميل وسجّل دينه. كل شيء يُحفظ في جوالك حتى بدون إنترنت.</p>
             <button className="btn bg-posb text-white mx-auto" onClick={onPlus}><Plus />أضف أول عميل</button></div> :
           <p className="text-center text-slate-400 py-8">لا توجد نتائج</p>)}
       </div>
@@ -139,13 +139,13 @@ function AddSheet({ onClose, onDone }) {
   return (
     <div className="fixed inset-0 bg-black/40 z-30 flex items-end" onClick={onClose}>
       <div className="sheet bg-white w-full max-w-xl mx-auto rounded-t-3xl p-5 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
-        <div className="flex justify-between items-center"><h2 className="text-xl font-bold flex items-center gap-2"><UserPlus />إضافة حساب</h2><button onClick={onClose}><X /></button></div>
+        <div className="flex justify-between items-center"><h2 className="text-xl font-bold flex items-center gap-2"><UserPlus />إضافة عميل أو مورد</h2><button onClick={onClose}><X /></button></div>
         <div className="grid grid-cols-2 gap-2">
           {[['customer', 'عميل'], ['supplier', 'مورد']].map(([k, l]) => <button key={k} onClick={() => setV({ ...v, kind: k })}
             className={`btn ${v.kind === k ? 'bg-navy text-white' : 'bg-slate-100'}`}>{l}</button>)}</div>
         <input className="input" placeholder="الاسم" value={v.name} onChange={e => setV({ ...v, name: e.target.value })} />
         <input className="input num text-left" dir="ltr" inputMode="tel" placeholder="رقم الهاتف" value={v.phone} onChange={e => setV({ ...v, phone: e.target.value })} />
-        {canPick && <button className="btn bg-slate-100" onClick={pick}><Contact />استيراد من جهات الاتصال</button>}
+        {canPick && <button className="btn bg-slate-100" onClick={pick}><Contact />اختر من جهات الاتصال</button>}
         <button className="btn bg-navy text-white" disabled={!v.name.trim()} onClick={async () => onDone(await addParty({ ...v, name: v.name.trim() }))}>حفظ</button>
       </div>
     </div>

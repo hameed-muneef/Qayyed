@@ -68,7 +68,7 @@ export async function exportAll() {
   return { app: 'qayyed', version: 1, exportedAt: new Date().toISOString(), ...data }
 }
 export async function importAll(json) {
-  if (json?.app !== 'qayyed') throw new Error('ملف غير صالح')
+  if (json?.app !== 'qayyed') throw new Error('هذا الملف ليس نسخة من قَيِّد')
   await db.transaction('rw', db.parties, db.transactions, db.audit, async () => {
     await db.parties.bulkPut(json.parties || []); await db.transactions.bulkPut(json.transactions || []); await db.audit.bulkPut(json.audit || [])
   })

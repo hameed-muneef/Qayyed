@@ -14,19 +14,19 @@ export function statementBody({ shop, party, txs, thermal = false }) {
 <div class="h"><div style="display:flex;gap:10px;align-items:center">${logo}<div><b style="font-size:18px">${esc(shop.name)}</b><br>كشف حساب عبر تطبيق قَيِّد</div></div>
 <div>التاريخ: <span class="n">${fmtDate(new Date())}</span></div></div>
 <p style="display:flex;gap:14px;align-items:center;margin:0 0 10px"><b>العميل:</b><span>${esc(party.name)}</span>${party.phone ? `<span class="n">${esc(party.phone)}</span>` : ''}</p>
-<table><thead><tr><th>التاريخ</th><th>البيان</th><th>عليه</th><th>له</th><th>الرصيد</th></tr></thead><tbody>
+<table><thead><tr><th>التاريخ</th><th>التفاصيل</th><th>عليه</th><th>له</th><th>المتبقي</th></tr></thead><tbody>
 ${rows.map(t => `<tr><td><span class="n">${fmtDate(t.txDate)}</span></td><td>${esc(t.description)}</td>
 <td class="r">${t.direction === 'gave' ? `<span class="n">${fmt(t.amount)}</span> ${esc(t.currency)}` : ''}</td>
 <td class="g">${t.direction === 'took' ? `<span class="n">${fmt(t.amount)}</span> ${esc(t.currency)}` : ''}</td>
 <td><span class="n">${fmt(t.running)}</span> ${esc(t.currency)} ${t.running > 0 ? '(عليه)' : t.running < 0 ? '(له)' : ''}</td></tr>`).join('')}
 </tbody></table>
-<h3>الرصيد الحالي</h3>${Object.entries(bal).map(([c, v]) => `<div class="${v > 0 ? 'r' : 'g'}"><b class="n">${fmt(v)}</b> ${cur(c)} ${v > 0 ? 'مستحق للمحل' : v < 0 ? 'مستحق للعميل' : 'مسدد'}</div>`).join('')}
+<h3>المتبقي الآن</h3>${Object.entries(bal).map(([c, v]) => `<div class="${v > 0 ? 'r' : 'g'}"><b class="n">${fmt(v)}</b> ${cur(c)} ${v > 0 ? 'عليه للمحل' : v < 0 ? 'له عند المحل' : 'تم السداد'}</div>`).join('')}
 <div class="f">حسابك محفوظ، وحقك مضمون: قَيِّد</div></div>`
 }
 // Thermal / print path: opens a print window (80mm). 
 export function openStatement(args) {
   const w = window.open('', '_blank')
-  if (!w) return alert('اسمح بالنوافذ المنبثقة للطباعة')
+  if (!w) return alert('اسمح بفتح نافذة جديدة لتتم الطباعة')
   w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف حساب</title><style>@page{size:${args.thermal ? '80mm auto' : 'A4'};margin:${args.thermal ? '4mm' : '14mm'}}</style></head><body>${statementBody(args)}<script>window.onload=()=>setTimeout(()=>window.print(),300)</script></body></html>`)
   w.document.close()
 }

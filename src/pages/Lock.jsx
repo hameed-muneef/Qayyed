@@ -9,7 +9,7 @@ export default function Lock({ hash, onOk }) {
   }
   return (
     <div className="min-h-screen bg-navy text-white flex flex-col items-center justify-center gap-6 p-6">
-      <h1 className="text-2xl font-bold">أدخل رمز القفل</h1>
+      <h1 className="text-2xl font-bold">اكتب الرمز السري</h1>
       <div className="flex gap-3">{[0, 1, 2, 3].map(i => <span key={i} className={`w-4 h-4 rounded-full ${i < pin.length ? (bad ? 'bg-neg' : 'bg-pos') : 'bg-white/30'}`} />)}</div>
       <div className="grid grid-cols-3 gap-4" dir="ltr">
         {[1, 2, 3, 4, 5, 6, 7, 8, 9, '', 0, '⌫'].map((d, i) => d === '' ? <span key={i} /> :

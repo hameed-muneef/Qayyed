@@ -1,8 +1,8 @@
 export const FREE_LIMIT = 30
 export const PLANS = {
-  free: { name: 'مجاني', price: '0', features: ['حتى 30 عميل', 'تصفح الحسابات', 'تذكير واتساب يدوي', 'تصدير بياناتك دائمًا'] },
-  pro: { name: 'برو', monthly: 5, yearly: 45, features: ['عملاء بلا حدود', 'كشوف حساب PDF', 'تعدد العملات', 'تذكيرات دفع مجدولة تلقائيًا'] },
-  business: { name: 'بيزنس', monthly: 12, features: ['كل مميزات برو', 'عدة فروع', 'موظفون وصلاحيات رقابة'] },
+  free: { name: 'مجاني', price: '0', features: ['حتى 30 عميل', 'عرض الحسابات', 'تذكير واتساب بضغطة', 'تحميل بياناتك في أي وقت'] },
+  pro: { name: 'برو', monthly: 5, yearly: 45, features: ['عدد عملاء مفتوح', 'كشف حساب PDF للعميل', 'أكثر من عملة', 'تذكير تلقائي بموعد الدفع'] },
+  business: { name: 'بيزنس', monthly: 12, features: ['كل ما في برو', 'أكثر من فرع', 'موظفون بصلاحيات تحدّدها'] },
 }
 export const PAID_FEATURES = { pdf: 'pro', multicurrency: 'pro', reminders: 'pro', staff: 'business' }
 const rank = { free: 0, pro: 1, business: 2 }

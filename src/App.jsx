@@ -28,7 +28,7 @@ export default function App() {
     <div className="max-w-xl mx-auto min-h-screen pb-20 relative">
       <div className="no-print bg-navy text-white px-4 py-2 flex justify-between items-center text-sm">
         <span className="font-bold">قَيِّد <span className="font-normal text-slate-300 mr-2 hidden min-[420px]:inline">حسابك محفوظ، وحقك مضمون</span></span>
-        <span className="flex items-center gap-1 text-xs">{online ? <><Cloud size={16} className="text-pos" />متصل</> : <><WifiOff size={16} className="text-amber-300" />أوفلاين، بياناتك محفوظة</>}</span>
+        <span className="flex items-center gap-1 text-xs">{online ? <><Cloud size={16} className="text-pos" />متصل</> : <><WifiOff size={16} className="text-amber-300" />بدون إنترنت، بياناتك محفوظة</>}</span>
       </div>
       <Routes>
         <Route path="/" element={<Dashboard s={s} />} />
@@ -44,9 +44,9 @@ export default function App() {
       </div>}
       <nav className="no-print fixed bottom-0 inset-x-0 bg-white border-t z-20 border-slate-200 flex max-w-xl mx-auto">
         <NavLink to="/" end className={tab}><Home size={22} />الرئيسية</NavLink>
-        <NavLink to="/paywall" className={tab}><Crown size={22} />الباقات</NavLink>
+        <NavLink to="/paywall" className={tab}><Crown size={22} />الاشتراك</NavLink>
         <NavLink to="/settings" className={tab}><Cog size={22} />الإعدادات</NavLink>
-        <NavLink to="/admin" className={tab}><ShieldCheck size={22} />الإدارة</NavLink>
+        <NavLink to="/admin" className={tab}><ShieldCheck size={22} />لوحة المدير</NavLink>
       </nav>
     </div>
   )

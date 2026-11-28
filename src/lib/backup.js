@@ -10,7 +10,7 @@ export async function downloadCsv() {
   const d = await exportAll()
   const name = Object.fromEntries(d.parties.map(p => [p.id, p.name]))
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const rows = [['التاريخ', 'الاسم', 'النوع', 'المبلغ', 'العملة', 'البيان', 'الاستحقاق']].concat(
+  const rows = [['التاريخ', 'الاسم', 'النوع', 'المبلغ', 'العملة', 'التفاصيل', 'موعد الدفع']].concat(
     d.transactions.filter(t => !t.deletedAt).map(t => [t.txDate, name[t.partyId], t.direction === 'gave' ? 'عليه' : 'له', t.amount, t.currency, t.description, t.dueDate || '']))
   save(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' }), 'qayyed-transactions.csv')
   await setSetting('lastBackup', Date.now())

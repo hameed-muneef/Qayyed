@@ -23,18 +23,18 @@ export default function Login() {
         <label className="font-semibold">رقم الهاتف</label>
         <div className="relative"><Phone className="absolute start-3 top-3.5 text-slate-400" size={20} />
           <input className="input num text-left" style={{ paddingInlineStart: "2.75rem" }} dir="ltr" inputMode="tel" placeholder="+967 7XX XXX XXX" value={phone} onChange={e => setPhone(e.target.value)} /></div>
-        <button className="btn bg-navy text-white" disabled={phone.length < 8} onClick={() => setStep(1)}>إرسال رمز التحقق</button>
+        <button className="btn bg-navy text-white" disabled={phone.length < 8} onClick={() => setStep(1)}>أرسل لي الرمز</button>
       </>}
       {step === 1 && <>
-        <label className="font-semibold">أدخل رمز التحقق (تجريبي: 123456)</label>
+        <label className="font-semibold">اكتب الرمز الذي وصلك (للتجربة: 123456)</label>
         <input className="input text-center text-2xl tracking-widest num" dir="ltr" inputMode="numeric" maxLength={6} value={code} onChange={e => setCode(e.target.value)} />
         {err && <p className="text-negd">{err}</p>}
-        <button className="btn bg-navy text-white" onClick={() => code === '123456' ? setStep(2) : setErr('الرمز غير صحيح')}>تأكيد</button>
+        <button className="btn bg-navy text-white" onClick={() => code === '123456' ? setStep(2) : setErr('الرمز خطأ، جرّب مرة أخرى')}>تأكيد</button>
       </>}
       {step === 2 && <>
-        <div className="flex items-center gap-2 font-bold text-lg"><Store />بيانات المحل</div>
+        <div className="flex items-center gap-2 font-bold text-lg"><Store />معلومات محلك</div>
         <input className="input" placeholder="اسم المحل" value={shop.shopName} onChange={e => setShop({ ...shop, shopName: e.target.value })} />
-        <input className="input" placeholder="نوع النشاط" value={shop.businessType} onChange={e => setShop({ ...shop, businessType: e.target.value })} />
+        <input className="input" placeholder="ماذا تبيع؟" value={shop.businessType} onChange={e => setShop({ ...shop, businessType: e.target.value })} />
         <select className="input" value={shop.country} onChange={e => setShop({ ...shop, country: e.target.value })}>
           <option value="YE">اليمن</option><option value="EG">مصر</option><option value="SA">السعودية</option><option value="AE">الإمارات</option></select>
         <select className="input" value={shop.baseCurrency} onChange={e => setShop({ ...shop, baseCurrency: e.target.value })}>
