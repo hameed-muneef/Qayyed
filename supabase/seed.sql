@@ -1,0 +1,5 @@
+-- Optional mock data for a Supabase project. Replace the user id with a real auth.users id first.
+-- insert into merchants (id, owner_user_id, phone, shop_name, business_type, country, base_currency)
+-- values ('00000000-0000-0000-0000-0000000000a1', '<AUTH_USER_UUID>', '+967771234567', 'محل البركة', 'بقالة', 'YE', 'YER');
+-- Then add customers and transactions matching src/seed.js (5 parties, 12 transactions, YER/USD/EGP/SAR).
+-- The app itself seeds the same data locally in IndexedDB on first run, so no backend is needed to preview.
