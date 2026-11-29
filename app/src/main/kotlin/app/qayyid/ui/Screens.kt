@@ -607,9 +607,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 msg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).testTag("profile_msg")) }
             }
             item { Text(S.log, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
-            item {
-                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    snap.entriesOf(p.id, side).forEach { e -> EntryRow(snap, e, showParty = false) { onEntry(e.id) } }
+            // One lazy item per entry (keyed), so a customer with thousands of entries composes only the visible rows.
+            val log = snap.entriesOf(p.id, side)
+            items(log, key = { it.id }) { e ->
+                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp)) {
+                    EntryRow(snap, e, showParty = false) { onEntry(e.id) }
                 }
             }
         }
