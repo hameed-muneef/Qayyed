@@ -3,3 +3,8 @@ node_modules
 ledger.json
 .env
 qayyid-data
+*.pem
+ledger.json
+qayyid-data*
+*.tgz
+docker-compose.yml

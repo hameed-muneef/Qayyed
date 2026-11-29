@@ -8,3 +8,11 @@ local.properties
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+
+# Licence issuer tool: never commit its private key, ledger, volume backups or your copy of the compose file
+*.pem
+tools/issuer/docker-compose.yml
+tools/issuer/ledger.json
+qayyid-data*
+qayyid-ledger-*.json
+*.tgz

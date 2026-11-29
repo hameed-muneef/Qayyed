@@ -57,8 +57,41 @@ function normDevice(c) {
   if (!/^[0-9a-f]{20}$/.test(d)) die('كود الهاتف لازم يكون 20 حرف وأرقام (0-9 و a-f) زي ما هو ظاهر في شاشة الاشتراك.');
   return d;
 }
+
+// Private key file formats. v2 (new): JSON envelope, scrypt (N=2^17, r=8, p=1) + AES-256-GCM, params stored in the file so they can be raised later.
+// v1 (old): OpenSSL PKCS8 PEM with Node's default PBKDF2 (only 2048 rounds, too weak against offline guessing). v1 is still read, and rewritten as v2 on the next successful unlock.
+const SCRYPT = { N: 1 << 17, r: 8, p: 1 };
+function scryptKey(pw, salt, P) { return crypto.scryptSync(String(pw), salt, 32, { N: P.N, r: P.r, p: P.p, maxmem: 512 * 1024 * 1024 }); }
+function sealKey(privateKey, pw) {
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+  const head = { v: 2, kdf: 'scrypt', N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, salt: salt.toString('base64'), iv: iv.toString('base64'), kid: KID };
+  const c = crypto.createCipheriv('aes-256-gcm', scryptKey(pw, salt, SCRYPT), iv); c.setAAD(Buffer.from(JSON.stringify(head)));
+  const ct = Buffer.concat([c.update(privateKey.export({ type: 'pkcs8', format: 'der' })), c.final()]);
+  return JSON.stringify({ ...head, tag: c.getAuthTag().toString('base64'), ct: ct.toString('base64') }) + '\n';
+}
+function writeKeyFile(text) { const tmp = KEY + '.tmp'; fs.writeFileSync(tmp, text, { mode: 0o600 }); fs.renameSync(tmp, KEY); }
+// Returns the private KeyObject, or throws on a wrong passphrase / damaged file. Upgrades a v1 file to v2 after a good unlock.
+function loadKey(pw, upgrade = false) {
+  const text = fs.readFileSync(KEY, 'utf8');
+  if (text.trimStart().startsWith('{')) {
+    const f = JSON.parse(text);
+    if (f.v !== 2 || f.kdf !== 'scrypt' || !(f.N >= 1 << 14 && f.N <= 1 << 20) || !(f.r >= 1 && f.r <= 32) || !(f.p >= 1 && f.p <= 16)) throw new Error('unsupported key file');
+    const head = { v: f.v, kdf: f.kdf, N: f.N, r: f.r, p: f.p, salt: f.salt, iv: f.iv, kid: f.kid };
+    const d = crypto.createDecipheriv('aes-256-gcm', scryptKey(pw, Buffer.from(f.salt, 'base64'), f), Buffer.from(f.iv, 'base64'));
+    d.setAAD(Buffer.from(JSON.stringify(head))); d.setAuthTag(Buffer.from(f.tag, 'base64'));
+    const der = Buffer.concat([d.update(Buffer.from(f.ct, 'base64')), d.final()]);
+    return crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+  }
+  const key = crypto.createPrivateKey({ key: text, passphrase: pw });
+  if (upgrade) {
+    const sealed = sealKey(key, pw);
+    const back = fs.readFileSync(KEY, 'utf8'); // re-read: only replace if the file is still the one we unlocked
+    if (back === text) { writeKeyFile(sealed); loadKey(pw); }
+  }
+  return key;
+}
 function sign(privPem, passphrase, payload) {
-  const key = crypto.createPrivateKey({ key: privPem, passphrase });
+  const key = loadKey(passphrase);
   const h = b64u(JSON.stringify({ alg: 'ES256', typ: 'QLIC', kid: KID }));
   const p = b64u(JSON.stringify(payload));
   const sig = crypto.sign('sha256', Buffer.from(h + '.' + p), { key, dsaEncoding: 'ieee-p1363' });
@@ -98,7 +131,7 @@ function mint(d, planName, ledger, passphrase, forced) {
   if (plan.trial && rec.exp > t) die('الهاتف عنده اشتراك شغال. التجربة للهواتف الجديدة بس.');
   const exp = plan.lifetime ? t + LIFE_DAYS * DAY : Math.max(rec.exp, t) + plan.days * DAY;
   const pl = { v: 1, lid: rec.lid, did: d, plan: 'PRO', iat: t, nbf: t - DAY, exp, grace_s: cfg.grace_days * DAY, seq: rec.seq + 1 };
-  const token = sign(fs.readFileSync(KEY, 'utf8'), passphrase, pl);
+  const token = sign(null, passphrase, pl);
   rec.seq = pl.seq; rec.exp = exp; if (plan.trial) rec.trialUsed = true;
   rec.history.push({ at: date(t), plan: planName, label: plan.label, days: plan.days, price: plan.price, currency: cfg.currency, exp: date(exp), lifetime: !!plan.lifetime, seq: pl.seq, note: opt('note', '') });
   ledger.devices[d] = rec; saveLedger(ledger);
@@ -153,7 +186,7 @@ async function menu() {
   console.log('\n=== قيّد: إصدار التراخيص (على جهازك فقط) ===');
   if (!fs.existsSync(KEY)) { console.log('مفيش مفتاح خاص لسه. شغل الأول: node qayyid-issuer.mjs keygen'); return; }
   const pw = await pass(false);
-  try { crypto.createPrivateKey({ key: fs.readFileSync(KEY, 'utf8'), passphrase: pw }); } catch { die('كلمة السر غلط'); }
+  try { loadKey(pw, true); } catch { die('كلمة السر غلط'); }
   process.env.QAYYID_PASSPHRASE = pw;
   for (;;) {
     console.log('\n1) ترخيص جديد   2) تجديد   3) نقل لهاتف جديد   4) تقارير   5) تفاصيل هاتف   6) المفتاح العام   0) خروج');
@@ -194,7 +227,7 @@ async function runMove(from, to, pw) {
   const nr = led.devices[to] || { device: to, lid: old.lid, trialUsed: old.trialUsed, seq: 0, exp: 0, history: [] };
   nr.exp = old.exp; nr.trialUsed = nr.trialUsed || old.trialUsed; nr.seq += 1; nr.lid = old.lid;
   const pl = { v: 1, lid: nr.lid, did: to, plan: 'PRO', iat: t, nbf: t - DAY, exp: nr.exp, grace_s: plans().grace_days * DAY, seq: nr.seq };
-  const token = sign(fs.readFileSync(KEY, 'utf8'), pw, pl);
+  const token = sign(null, pw, pl);
   nr.history.push({ at: date(t), plan: 'move', label: 'نقل', from, exp: date(nr.exp), seq: nr.seq, note: opt('note', '') }); old.moved = to;
   led.devices[to] = nr; saveLedger(led);
   show({ token, exp: nr.exp, plan: { label: 'نقل الباقي لهاتف جديد', price: 0 }, life: isLife(nr, t) });
@@ -207,7 +240,7 @@ async function main() {
     fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
     const pw = await pass(true);
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    fs.writeFileSync(KEY, privateKey.export({ type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: pw }), { mode: 0o600 });
+    writeKeyFile(sealKey(privateKey, pw));
     const spki = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
     fs.writeFileSync(PUB, spki + '\n');
     console.log('تم. المفتاح الخاص (مشفر): ' + KEY + '\nخد نسختين احتياطي منه على فلاشتين، وماتبعتوش لحد.\n\nالمفتاح العام (ده الوحيد اللي يتبعت):\nkid=' + KID + '\n' + spki);
@@ -229,7 +262,7 @@ async function main() {
   } else if (cmd === 'plans') {
     const c = plans(); console.log(JSON.stringify({ currency: c.currency, currencyLabel: cur(c.currency), grace_days: c.grace_days, plans: c.plans }));
   } else if (cmd === 'check') {
-    try { crypto.createPrivateKey({ key: fs.readFileSync(KEY, 'utf8'), passphrase: await pass(false) }); console.log('ok'); } catch { die('كلمة السر غلط'); }
+    try { loadKey(await pass(false), true); console.log('ok'); } catch { die('كلمة السر غلط'); }
   } else if (cmd === 'verify') {
     const spki = fs.readFileSync(PUB, 'utf8').trim(); const tok = opt('token'); if (!tok) die('--token مطلوب');
     const r = verifyToken(tok, spki, args.includes('--device') ? normDevice(opt('device')) : null, now());

@@ -121,6 +121,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Issuer key file tests (scrypt envelope, old file upgrade, wrong password, tampering)
+        run: bash tools/issuer/test-keyfile.sh
       - name: Build issuer image
         run: docker build -t qayyid-issuer tools/issuer
       - name: Refuses to start exposed without a login

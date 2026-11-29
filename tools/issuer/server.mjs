@@ -25,6 +25,11 @@ const allowedHosts = (process.env.QAYYID_ALLOWED_HOSTS || 'localhost,127.0.0.1,[
 const hostOk = (h) => { const n = String(h || '').toLowerCase().replace(/:\d+$/, ''); return allowedHosts.includes(n); };
 
 let passphrase = null; // in memory only
+// Idle auto-lock: the passphrase is forgotten after 15 minutes without a request from the owner (they just unlock again).
+const IDLE_MS = 15 * 60 * 1000; let lastUse = Date.now();
+setInterval(() => { if (passphrase !== null && Date.now() - lastUse > IDLE_MS) passphrase = null; }, 30000).unref();
+// Wrong-passphrase limit: 5 wrong tries pause unlocking for a while (1, 2, 4 ... up to 15 minutes). Never permanent: the owner can always try again after the pause.
+let unlockFails = 0, unlockStrikes = 0, unlockPausedUntil = 0;
 const sessions = new Map(); // token -> expiry
 let fails = 0; let lockUntil = 0;
 
@@ -87,14 +92,20 @@ const server = http.createServer(async (rq, rs) => {
       return send(rs, 401, { error: 'كلمة الدخول غلط' });
     }
     if (!authed(rq)) return send(rs, 401, { error: 'login' });
+    lastUse = Date.now();
     if (p === '/api/setup' && rq.method === 'POST') { // create key pair (first run) or unlock
       const b = await body(rq); const pw = String(b.passphrase || '');
       if (pw.length < 8) return send(rs, 400, { error: 'كلمة السر قصيرة (8 أحرف على الأقل)' });
       if (!hasKey()) {
         if (pw !== String(b.confirm || '')) return send(rs, 400, { error: 'كلمتا السر مختلفتان' });
         const r = await cli(['keygen'], { pass: pw }); if (!r.ok) return send(rs, 500, { error: r.err || 'فشل إنشاء المفتاح' });
-      } else { const r = await cli(['check'], { pass: pw }); if (!r.ok) return send(rs, 401, { error: 'كلمة السر غلط' }); }
-      passphrase = pw; return send(rs, 200, { ok: true });
+      } else {
+        if (Date.now() < unlockPausedUntil) return send(rs, 429, { error: 'محاولات كتير غلط. استنى ' + Math.ceil((unlockPausedUntil - Date.now()) / 60000) + ' دقيقة وحاول تاني.' });
+        const r = await cli(['check'], { pass: pw });
+        if (!r.ok) { if (++unlockFails >= 5) { unlockFails = 0; unlockPausedUntil = Date.now() + Math.min(15, 2 ** unlockStrikes++) * 60000; } return send(rs, 401, { error: 'كلمة السر غلط' }); }
+        unlockFails = 0; unlockStrikes = 0;
+      }
+      passphrase = pw; lastUse = Date.now(); return send(rs, 200, { ok: true });
     }
     if (p === '/api/lock' && rq.method === 'POST') { passphrase = null; return send(rs, 200, { ok: true }); }
     if (p === '/api/public' && rq.method === 'GET') { const r = await cli(['public']); return send(rs, r.ok ? 200 : 500, { text: r.out, error: r.err }); }
