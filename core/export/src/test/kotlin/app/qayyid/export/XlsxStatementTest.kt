@@ -74,7 +74,7 @@ class XlsxStatementTest {
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("من 2026-02-01 إلى 2026-02-28"))
         assertTrue(sheet.contains("<v>50.00</v>"), "opening balance is a number cell")
-        assertTrue(sheet.contains("ySplit=\"8\""), "the extra period row moves the frozen header down by one")
+        assertTrue(sheet.contains("ySplit=\"9\""), "the period and opening rows move the frozen header down by two")
     }
 
     @Test fun totalRowHasRealFormulasAndTheSheetHasFilterPictureAndNumberFormat() {
@@ -85,14 +85,25 @@ class XlsxStatementTest {
         val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
         val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "الدين باقي عنده", rows, 7_500, partyPhone = "771234567", debtLabel = "دين عنده", paymentLabel = "دفع لي", logoPng = png))
         val sheet = parts.getValue("xl/worksheets/sheet1.xml")
-        // header row 7, opening row 8, data 9-10, total row 11
-        assertTrue(sheet.contains("<f>SUM(D8:D10)</f>") && sheet.contains("<f>SUM(E8:E10)</f>"), "payments and debts are SUM formulas")
-        assertTrue(sheet.contains("<f>F8+E11-D11</f>"), "net is a formula")
-        assertTrue(sheet.contains("<autoFilter ref=\"A7:F10\"/>"))
+        // header row 7, data 8-9, debts total row 10, payments total row 11, net row 12 (no period: no opening row)
+        assertTrue(sheet.contains("<f>SUM(D8:D9)</f>") && sheet.contains("<f>SUM(E8:E9)</f>"), "payments and debts are SUM formulas")
+        assertTrue(sheet.contains("<f>0+E10-D11</f>"), "net is a formula")
+        assertTrue(sheet.contains("<autoFilter ref=\"A7:F9\"/>"))
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
         assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.00"))
         assertTrue(sheet.contains("771234567"))
+        assertTrue(sheet.contains("إجمالي دين عنده") && sheet.contains("إجمالي دفع لي") && sheet.contains("الدين باقي عنده") && !sheet.contains("|"), "each total has its own label")
+        assertTrue(sheet.contains("descr=") || parts.getValue("xl/drawings/drawing1.xml").contains("descr="), "logo has alt text")
         assertTrue(sheet.contains("<v>100.00</v>") && sheet.contains("<v>25.00</v>") && sheet.contains("<v>75.00</v>"))
+    }
+
+    @Test fun periodOpeningBalanceSitsAboveTheHeaderOutsideTheFilter() {
+        val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
+        val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
+        // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
+        assertTrue(sheet.contains("<c r=\"F7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
+        assertTrue(sheet.contains("<f>F7+E11-D12</f>"))
+        assertTrue(sheet.contains("\u20662026-11-29\u2069"))
     }
 }

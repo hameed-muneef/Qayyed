@@ -39,10 +39,14 @@ object XlsxStatement {
         logoPng: ByteArray? = null,
     ): ByteArray {
         val sheet = StringBuilder()
-        val headerRow = 7 + (if (periodLine == null) 0 else 1)
-        val firstData = headerRow + 1 // the opening-balance line
-        val lastData = firstData + rows.size
-        val totalRow = lastData + 1
+        // Period statements carry the balance before the period in the top block (above the header, outside the filter,
+        // so sorting the table can never move it); full-history statements have none.
+        val hasOpening = periodLine != null
+        val openingRow = if (hasOpening) 7 else 0 // top block: title, shop, date, party, currency, [period], [opening]
+        val headerRow = 7 + (if (periodLine == null) 0 else 1) + (if (hasOpening) 1 else 0)
+        val firstData = headerRow + 1
+        val lastData = headerRow + rows.size // an empty statement gets an empty range
+        val totalRow = lastData + 1 // total of debts; payments one row below; net below that
         var wide = 17
         for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
         wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
@@ -62,16 +66,15 @@ object XlsxStatement {
         fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
         // Top block: the picture sits in column A over rows 1-3; title, shop and date are bold beside it.
         row(26) { str("B", "كشف حساب", 1) }
-        row(22) { if (!shopName.isNullOrBlank()) str("B", shopName, 5) else "" }
-        row(22) { str("B", "تاريخ الإنشاء: $createdDate", 5) }
-        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("C", partyPhone, 0) else "") }
+        row(22) { str("B", shopName ?: "", 5) }
+        row(22) { str("B", "تاريخ الإنشاء: \u2066$createdDate\u2069", 5) }
+        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", "\u2066$partyPhone\u2069", 5) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
+        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("F", openingMinor, 3) }
         r++ // blank line
         row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
-        // Opening line: the balance before the first entry of this statement (0 for a full history).
-        row { str("A", "", 6) + str("B", StatementCsv.OPENING_LABEL, 6) + str("C", currencyName, 6) + str("D", "", 6) + str("E", "", 6) + num("F", openingMinor, 7) }
         rows.forEachIndexed { i, x ->
             val z = i % 2 == 1 // zebra
             val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
@@ -83,14 +86,10 @@ object XlsxStatement {
         }
         val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
         // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
-        row(24) {
-            str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel | إجمالي $debtLabel", 9) +
-                formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) + str("F", "", 9)
-        }
-        row(24) {
-            str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) +
-                formula("F", "F$firstData+E$totalRow-D$totalRow", openingMinor + debts - pays, 4)
-        }
+        val openRef = if (hasOpening) "F$openingRow" else "0"
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$totalRow-D${totalRow + 1}", openingMinor + debts - pays, 4) }
         sheet.append("</sheetData>")
         sheet.append("""<autoFilter ref="A$headerRow:F$lastData"/>""")
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
@@ -113,7 +112,7 @@ object XlsxStatement {
                 put("xl/worksheets/_rels/sheet1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>""")
                 put("xl/drawings/_rels/drawing1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>""")
                 // 64 x 64 px picture (609600 EMU) anchored on A1 (the right-most cell of the RTL sheet), moves with cells.
-                put("xl/drawings/drawing1.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>76200</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from><xdr:ext cx="609600" cy="609600"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Qayyid"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="609600" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>""")
+                put("xl/drawings/drawing1.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>76200</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from><xdr:ext cx="609600" cy="609600"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Qayyid" descr="Qayyid logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="609600" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>""")
                 z.putNextEntry(ZipEntry("xl/media/image1.png")); z.write(logoPng); z.closeEntry()
             }
         }

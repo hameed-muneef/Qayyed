@@ -32,6 +32,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -542,6 +545,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
                     }
                 }
+                val stmtScope = androidx.compose.runtime.rememberCoroutineScope() // the files are built off the main thread
                 val pdfSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri: android.net.Uri? ->
                     val f = pending; pending = null
                     if (uri != null && f != null) {
@@ -590,21 +594,21 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementCsvWord, "profile_statement_" + cur, Modifier.weight(1f)) {
                             val (okP, per) = periodFor(cur)
-                            val f = if (okP) app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per) else null
-                            if (f != null) { pending = f; saver.launch(f.fileName) }
+                            stmtScope.launch { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per) } else null
+                                if (f != null) { pending = f; saver.launch(f.fileName) } }
                         }
                         SoftButton(S.statementPdfWord, "profile_pdf_" + cur, Modifier.weight(1f)) {
                             val (okP, per) = periodFor(cur)
-                            val f = if (okP) app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) else null
-                            if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
+                            stmtScope.launch { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) } else null
+                                if (f != null) { pending = f; pdfSaver.launch(f.fileName) } }
                         }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementXlsxWord, "profile_xlsx_" + cur, Modifier.weight(1f)) {
                             if (!app.qayyid.data.Entitlement.pro) msg = S.excelNeedsPro else {
                                 val (okP, per) = periodFor(cur)
-                                val f = if (okP) app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per) else null
-                                if (f != null) { pending = f; xlsxSaver.launch(f.fileName) }
+                                stmtScope.launch { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per) } else null
+                                    if (f != null) { pending = f; xlsxSaver.launch(f.fileName) } }
                             }
                         }
                         Spacer(Modifier.weight(1f))

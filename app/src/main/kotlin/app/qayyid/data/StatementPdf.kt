@@ -28,7 +28,7 @@ object StatementPdf {
     private const val W = 595; private const val H = 842; private const val M = 36
     private const val CW = W - 2 * M
     /** date, number, description, payment, debt, running balance (right to left). */
-    private val colW = intArrayOf(72, 74, 135, 80, 80, 74)
+    private val colW = intArrayOf(62, 62, 111, 84, 84, 112)
     private const val FOOTER = "تم إنشاء هذا الكشف آلياً بواسطة تطبيق قيّد (Qayyid) لإدارة الحسابات والديون"
 
     /** 1234567 minor -> "12,345.67": thousands separators, two decimals, Western digits. */
@@ -73,9 +73,12 @@ object StatementPdf {
         var c: Canvas? = null
         var y = 0f
         val bottom = H - M - 34f
-        fun tp(size: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = size; this.color = color
-            typeface = if (bold) (StatementBranding.bold ?: Typeface.DEFAULT_BOLD) else (StatementBranding.regular ?: Typeface.DEFAULT)
+        val paints = HashMap<Triple<Float, Int, Boolean>, TextPaint>() // one paint per look, not one per cell
+        fun tp(size: Float, color: Int, bold: Boolean = false) = paints.getOrPut(Triple(size, color, bold)) {
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = size; this.color = color
+                typeface = if (bold) (StatementBranding.bold ?: Typeface.DEFAULT_BOLD) else (StatementBranding.regular ?: Typeface.DEFAULT)
+            }
         }
         fun layoutOf(s: String, width: Int, p: TextPaint, ltr: Boolean, right: Boolean = true): StaticLayout {
             val al = if (right == ltr) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
@@ -134,15 +137,19 @@ object StatementPdf {
         val reversed = reversedIds ?: rows.mapNotNull { it.reversesEntryId }.toSet()
         val closing = openingMinor + rows.sumOf { it.effectMinor }
         fun summary() {
-            val h = if (period != null) 88f else 72f
+            val rx = W - M - 14f - 270
+            // Right side lines are measured first so a long name wraps and the box grows to fit.
+            val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
+            lines += Triple(partyName, tp(15f, ink, true), false)
+            if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
+            lines += Triple((if (cust) "عميل" else "مورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", tp(10f, grey), false)
+            val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
+            val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
-            val rx = W - M - 14f - 270
             var ry = y + 10
-            ry += block(partyName, rx, 270, tp(15f, ink, true), atY = ry) + 2
-            if (!partyPhone.isNullOrBlank()) ry += block(partyPhone, rx, 270, tp(10.5f, grey), ltr = true, atY = ry) + 1
-            ry += block((if (cust) "عميل" else "مورد") + " · العملة: " + S.currencyName(currency), rx, 270, tp(10.5f, grey), atY = ry) + 1
-            if (period != null) block(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", rx, 270, tp(10f, grey), atY = ry)
+            for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
             block(remW, bx, 200, tp(10f, grey), right = false, atY = y + 12)
             val amtH = block(money(closing), bx, 200, tp(22f, tone, true), ltr = true, right = false, atY = y + 27)
@@ -160,15 +167,12 @@ object StatementPdf {
         newPage()
         var zebra = 0
         /** One table row; a new page starts when the measured row would pass the bottom margin (a row taller than a page is drawn anyway). */
-        fun tableRow(cells: Array<String>, amountCol: Int) {
-            val h = cellsHeight(cells, false, 10f)
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
+            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) } // measured once, drawn from the same layouts
+            val h = lays.maxOf { it.height }.toFloat() + 12f
             if (y + h > bottom && y > M + 40f) newPage()
-            rect(M.toFloat(), y, CW.toFloat(), h, if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
-            for (i in cells.indices) {
-                if (cells[i].isEmpty()) continue
-                val col = if (i == 5) tone else ink
-                block(cells[i], colX(i) + 6, colW[i] - 12, tp(10f, col, i == 5 || i == amountCol), ltr = i != 2, atY = y + 6)
-            }
+            rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
+            for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
         }
@@ -182,6 +186,11 @@ object StatementPdf {
             val debt = if (e.effectMinor >= 0) money(e.effectMinor) else ""
             tableRow(arrayOf(e.entryDate, e.reference, label, pay, debt, money(running)), if (e.effectMinor < 0) 3 else 4)
         }
+        // Totals, same labels as the Excel file: total debts, total payments, then the balance.
+        val debts = rows.sumOf { maxOf(it.effectMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.effectMinor, 0L) }
+        tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
+        tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
+        tableRow(arrayOf("", "", remW, "", "", money(closing)), -1, true)
         page?.let { footer(); doc.finishPage(it) }
         doc.writeTo(out)
         doc.close()
