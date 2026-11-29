@@ -520,18 +520,23 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         if (p == null) return@Column
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(if (customers) t.tealTint else t.rustTint, t.surface)), RoundedCornerShape(24.dp)).padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    IconBadge(p.name.take(1), t.surface, if (customers) t.teal else t.rust, 46)
-                    p.phone?.let { ph -> Spacer(Modifier.height(4.dp)); Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp) }
-                    Spacer(Modifier.height(8.dp))
-                    Text(S.remainingWord(customers), color = t.textSecondary, fontSize = 11.sp)
-                    Column(Modifier.testTag("profile_balance").semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                val accent = if (customers) t.teal else t.rust
+                val heroShape = RoundedCornerShape(24.dp)
+                Column(Modifier.fillMaxWidth()
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, heroShape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(if (customers) t.tealTint else t.rustTint, t.surface)), heroShape)
+                    .border(1.dp, t.border, heroShape).padding(20.dp),
+                    horizontalAlignment = Alignment.Start) {
+                    p.phone?.let { ph -> Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp); Spacer(Modifier.height(8.dp)) }
+                    Text(S.remainingWord(customers), color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.testTag("profile_balance").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val bal = snap.balances(p.id, side)
-                        if (bal.isEmpty()) Text(formatMinor(0), color = if (customers) t.teal else t.rust, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            Text(formatMinor(v), color = if (customers) t.teal else t.rust, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 10.sp)
+                            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(formatMinor(v), color = accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(S.currencyName(c), color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+                            }
                         }
                     }
                 }
@@ -636,15 +641,47 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 }
                 msg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).testTag("profile_msg")) }
             }
-            item { Text(S.log, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            item { Text(S.log, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             // One lazy item per entry (keyed), so a customer with thousands of entries composes only the visible rows.
+            // Entries come newest first; a small month heading (yyyy-MM, Western digits) opens each month.
             val log = snap.entriesOf(p.id, side)
-            items(log, key = { it.id }) { e ->
-                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).padding(horizontal = 12.dp)) {
-                    EntryRow(snap, e, showParty = false) { onEntry(e.id) }
+            var lastMonth = ""
+            log.forEach { e ->
+                val month = e.entryDate.take(7)
+                if (month != lastMonth) {
+                    lastMonth = month
+                    item(key = "month_$month") { Text(isolate(month), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, start = 4.dp)) }
                 }
+                item(key = e.id) { TimelineRow(snap, e) { onEntry(e.id) } }
             }
         }
+    }
+}
+
+/** One entry on a profile: wording, date, an outlined tag for a cancelled entry, signed amount (struck through when cancelled). The row keeps the entry_<reference> tag. */
+@Composable
+private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    val cancelled = e.id in snap.reversedIds
+    val customer = e.side == "RECEIVABLE"
+    val word = when (e.type) { "DEBT" -> S.debtWord(customer); "PAYMENT" -> S.paymentWord(customer); else -> S.reversal }
+    val color = when { cancelled -> t.textSecondary; e.type == "REVERSAL" -> t.amber; else -> if (customer) t.teal else t.rust }
+    Row(
+        Modifier.fillMaxWidth().softCard(t, 16).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag("entry_${e.reference}"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(word, color = if (cancelled) t.textSecondary else t.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                if (cancelled) Pill(S.cancelled, t.textSecondary, Color.Transparent, outlined = true)
+            }
+            Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
+        }
+        Text(
+            formatMoney(e.effectMinor, e.currency, signed = true),
+            color = color, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+            textDecoration = if (cancelled) TextDecoration.LineThrough else null,
+        )
     }
 }
 
