@@ -14,7 +14,7 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [x] 30-customer free cap and Pro gating. CI-verified: 31st customer refused, suppliers and existing customers not limited, Pro lifts it. Partly: no way to buy or get Pro yet.
 - [~] License verifier and activation. Verifier (ES256, device id, grace, clock rollback) is unit-tested and the licence screen rejects a junk token on the emulator. Not done: the owner public key is missing (OD-13), so no real token can activate Pro; no key-redeem server; ANDROID_ID across reinstall not verified.
 - [~] Reports and PDF statement. Statement PDF (Android PdfDocument, Arabic RTL, repeating header, Western digits) is built and rendered back on the emulator. Not done: period picker, reports screen, Arabic-Indic digit option (owner question open).
-- [ ] Formatted Excel export (Pro). Not built. Reference xlsx and OOXML writer from Fateh exist outside the repo.
+- [~] Formatted Excel export (Pro). Built: hand-written OOXML writer (no library), RTL sheet, real numeric amount cells, frozen header, fit-to-page, opening line, Pro-gated button. Unit-tested (zip + XML parse). Not verified: opened in real Excel or Sheets; file save through the system picker. Not built: period filter.
 - [x] CSV export: one file per currency, UTF-8 BOM, Arabic currency names, plain 2-decimal amounts, formula guard, file name pattern. Unit-tested in CI; profile buttons built. Not done: the actual file picker save was not driven in a test; period filter.
 - [~] 10-second undo countdown: built ("تراجع (n)"). The screenshot of the countdown was not reviewed.
 - [~] Call and WhatsApp buttons on the profile: built and visible on the emulator. Not verified on a real device.
