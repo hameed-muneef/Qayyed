@@ -13,6 +13,18 @@ import java.util.zip.ZipOutputStream
 object XlsxStatement {
     class Row(val date: String, val reference: String, val label: String, val amountMinor: Long, val balanceMinor: Long)
 
+    /** "#,##0.00" text of a minor-unit amount, to size the columns so nothing shows as ###. */
+    private fun shown(minor: Long): String {
+        val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
+        val whole = t.substring(0, dot).reversed().chunked(3).joinToString(",").reversed()
+        return (if (minor < 0) "-" else "") + whole + t.substring(dot)
+    }
+
+    /**
+     * Columns, right to left on the RTL sheet: date | voucher | description | payment | debt | running balance.
+     * A row whose effect is negative (a payment or a cancelled debt) goes in the payment column as a positive number.
+     * The last row has real formulas: SUM of each amount column and the net (opening + debts - payments).
+     */
     fun build(
         shopName: String?, partyName: String, partyRole: String, currencyName: String, createdDate: String,
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
@@ -20,46 +32,87 @@ object XlsxStatement {
         openingMinor: Long = 0L,
         /** Optional line naming the period (the caller supplies the approved words). Adds one row under the header block. */
         periodLine: String? = null,
+        partyPhone: String? = null,
+        debtLabel: String = "دين",
+        paymentLabel: String = "دفع",
+        /** Small PNG shown top right, beside the title. Null: no picture. */
+        logoPng: ByteArray? = null,
     ): ByteArray {
         val sheet = StringBuilder()
-        val headerRow = 6 + (if (shopName.isNullOrBlank()) 0 else 1) + (if (periodLine == null) 0 else 1)
+        val headerRow = 7 + (if (periodLine == null) 0 else 1)
+        val firstData = headerRow + 1 // the opening-balance line
+        val lastData = firstData + rows.size
+        val totalRow = lastData + 1
+        var wide = 17
+        for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
+        wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
+        val sumW = maxOf(wide, shown(rows.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-        sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+        sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
-        // The header row stays visible while scrolling (frozen pane under the header).
-        sheet.append("""<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="5" width="18" customWidth="1"/></cols>""")
+        // Right-to-left sheet; the header row stays visible while scrolling (frozen pane under the header).
+        sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
+        sheet.append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
-        /** The cells are built AFTER the row number moves, so every cell ref matches its row (they were one row behind, "A0" first). */
-        fun row(cells: () -> String) { r++; sheet.append("""<row r="$r">""").append(cells()).append("</row>") }
+        /** The cells are built AFTER the row number moves, so every cell ref matches its row. */
+        fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
         fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
-        row { str("A", "كشف حساب", 1) }
-        if (!shopName.isNullOrBlank()) row { str("A", "التاجر") + str("B", shopName) }
-        row { str("A", partyRole) + str("B", partyName) }
-        row { str("A", "العملة") + str("B", currencyName) }
-        row { str("A", "تاريخ الإنشاء") + str("B", createdDate) }
+        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
+        // Top block: the picture sits in column A over rows 1-3; title, shop and date are bold beside it.
+        row(26) { str("B", "كشف حساب", 1) }
+        row(22) { if (!shopName.isNullOrBlank()) str("B", shopName, 5) else "" }
+        row(22) { str("B", "تاريخ الإنشاء: $createdDate", 5) }
+        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("C", partyPhone, 0) else "") }
+        row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
         r++ // blank line
-        row { str("A", "التاريخ", 2) + str("B", "المرجع", 2) + str("C", "البيان", 2) + str("D", "المبلغ", 2) + str("E", remainingLabel, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
+        check(r == headerRow) { "header row $r, expected $headerRow" }
         // Opening line: the balance before the first entry of this statement (0 for a full history).
-        row { str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", openingMinor) }
-        for (x in rows) row { str("A", x.date) + str("B", x.reference) + str("C", x.label) + num("D", x.amountMinor) + num("E", x.balanceMinor) }
-        row { str("A", remainingLabel, 1) + num("E", closingMinor, 4) }
+        row { str("A", "", 6) + str("B", StatementCsv.OPENING_LABEL, 6) + str("C", currencyName, 6) + str("D", "", 6) + str("E", "", 6) + num("F", openingMinor, 7) }
+        rows.forEachIndexed { i, x ->
+            val z = i % 2 == 1 // zebra
+            val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
+            row {
+                str("A", x.date, tx) + str("B", x.reference, tx) + str("C", x.label, tx) +
+                    (if (x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
+                    (if (x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", x.balanceMinor, nm)
+            }
+        }
+        val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
+        // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
+        row(24) {
+            str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) +
+                formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) +
+                formula("F", "F$firstData+E$totalRow-D$totalRow", openingMinor + debts - pays, 4)
+        }
         sheet.append("</sheetData>")
+        sheet.append("""<autoFilter ref="A$headerRow:F$lastData"/>""")
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
+        if (logoPng != null) sheet.append("""<drawing r:id="rId1"/>""")
         sheet.append("</worksheet>")
 
+        val sheetName = "كشف حساب"
         val out = ByteArrayOutputStream()
         ZipOutputStream(out).use { z ->
             fun put(name: String, text: String) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray(Charsets.UTF_8)); z.closeEntry() }
-            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""")
+            val png = if (logoPng != null) """<Default Extension="png" ContentType="image/png"/>""" else ""
+            val drawingType = if (logoPng != null) """<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""" else ""
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>$png<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>$drawingType</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
-            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc("كشف حساب")}" sheetId="1" r:id="rId1"/></sheets></workbook>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${esc(sheetName)}'!${'$'}A${'$'}$headerRow:${'$'}F${'$'}$lastData</definedName></definedNames></workbook>""")
             put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
             put("xl/styles.xml", STYLES)
             put("xl/worksheets/sheet1.xml", sheet.toString())
+            if (logoPng != null) {
+                put("xl/worksheets/_rels/sheet1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>""")
+                put("xl/drawings/_rels/drawing1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>""")
+                // 64 x 64 px picture (609600 EMU) anchored on A1 (the right-most cell of the RTL sheet), moves with cells.
+                put("xl/drawings/drawing1.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>76200</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from><xdr:ext cx="609600" cy="609600"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Qayyid"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="609600" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>""")
+                z.putNextEntry(ZipEntry("xl/media/image1.png")); z.write(logoPng); z.closeEntry()
+            }
         }
         return out.toByteArray()
     }
@@ -85,5 +138,6 @@ object XlsxStatement {
         }
     }
 
-    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEE8FB"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FF6B17CD"/></left><right style="thin"><color rgb="FF6B17CD"/></right><top style="thin"><color rgb="FF6B17CD"/></top><bottom style="thin"><color rgb="FF6B17CD"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
+    /** 0 plain, 1 title, 2 header (white on #1E1B4B), 3 number, 4 total number, 5 bold text, 6/7 zebra text/number, 8 text with hairline, 9 total text. Numbers use #,##0.00 (numFmt 164). */
+    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF1E1B4B"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E1B4B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="10"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1"/><xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 }

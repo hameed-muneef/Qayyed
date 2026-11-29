@@ -12,6 +12,8 @@ class QayyidApp : Application() {
     @Volatile private var db: QayyidDatabase? = null
     private var recovered = false
 
+    override fun onCreate() { super.onCreate(); app.qayyid.data.StatementBranding.init(this) }
+
     @Synchronized fun store(): Store {
         store?.let { return it }
         // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6).

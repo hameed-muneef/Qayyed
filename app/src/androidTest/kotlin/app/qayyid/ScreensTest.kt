@@ -91,6 +91,15 @@ class ScreensTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
     }
 
+    /** Hands a generated file (PDF, xlsx) to the shell-owned folder CI pulls from, so it can be validated outside the emulator. */
+    private fun saveFile(name: String, bytes: ByteArray) {
+        sh("mkdir -p /data/local/tmp/qscreens")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+    }
+
     private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
         android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
@@ -294,6 +303,7 @@ class ScreensTest {
         val cur = snap.balances(cust.id, Side.RECEIVABLE).first().first
         val pdf = app.qayyid.data.StatementPdf.file(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(pdf != null && pdf.bytes.size > 1000 && pdf.fileName.endsWith(".pdf")) { "no pdf" }
+        saveFile("statement_short.pdf", pdf.bytes)
         val f = File(ctx.cacheDir, "stmt.pdf").also { it.writeBytes(pdf.bytes) }
         android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
             for (i in 0 until minOf(r.pageCount, 2)) r.openPage(i).use { pg ->
@@ -306,6 +316,7 @@ class ScreensTest {
         for (i in 1..45) { st.addDebt(big, Side.RECEIVABLE, cur, 100L * i, null, "2026-0${1 + i % 9}-1${i % 9}"); if (i % 7 == 0) st.addPayment(big, Side.RECEIVABLE, cur, 50L, null, "2026-0${1 + i % 9}-2${i % 9}") }
         val snap2 = st.snapshot()
         val long = app.qayyid.data.StatementPdf.file(snap2, big, Side.RECEIVABLE, cur, today)!!
+        saveFile("statement_long.pdf", long.bytes)
         val lf = File(ctx.cacheDir, "long.pdf").also { it.writeBytes(long.bytes) }
         android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(lf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
             check(r.pageCount >= 2) { "45+ rows must need 2 pages, got ${r.pageCount}" }
@@ -329,6 +340,8 @@ class ScreensTest {
         check(String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: cancelled debt not marked" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
+        saveFile("statement_long.xlsx", xl.bytes)
+        saveFile("statement_period.xlsx", xp.bytes)
         check(xl.bytes[0] == 'P'.code.toByte() && xl.bytes[1] == 'K'.code.toByte() && xl.fileName.endsWith(".xlsx")) { "xlsx not a zip" }
         val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(csv != null && csv.fileName.startsWith("كشف-") && csv.fileName.endsWith(".csv")) { "no csv" }

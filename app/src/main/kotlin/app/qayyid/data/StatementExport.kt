@@ -67,6 +67,7 @@ object StatementExport {
         val bytes = app.qayyid.export.XlsxStatement.build(
             snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, w.remaining, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
+            partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
         )
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
     }

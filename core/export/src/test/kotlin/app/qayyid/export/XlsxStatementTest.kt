@@ -22,17 +22,17 @@ class XlsxStatementTest {
         val bytes = XlsxStatement.build("بقالة <الأمل> & \"شركاه\"", "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, 123_454_289)
         assertEquals('P', bytes[0].toInt().toChar()); assertEquals('K', bytes[1].toInt().toChar())
         val parts = unzip(bytes)
-        assertEquals(setOf("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet1.xml"), parts.keys)
+        assertEquals(setOf("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/worksheets/sheet1.xml"), parts.keys) // no picture given: no drawing parts
         val db = DocumentBuilderFactory.newInstance().newDocumentBuilder()
-        for ((n, x) in parts) db.parse(ByteArrayInputStream(x.toByteArray(Charsets.UTF_8))) // throws if not well formed
+        for ((_, x) in parts) db.parse(ByteArrayInputStream(x.toByteArray(Charsets.UTF_8))) // throws if not well formed
         val sheet = parts.getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("rightToLeft=\"1\""))
         assertTrue(sheet.contains("<v>1234567.89</v>"), "amount must be a plain number cell")
-        assertTrue(sheet.contains("<v>-25.00</v>"))
+        assertTrue(sheet.contains("<v>25.00</v>"), "a payment sits in the payment column as a positive number")
         assertTrue(sheet.contains("بقالة &lt;الأمل&gt; &amp; &quot;شركاه&quot;"))
         assertTrue(sheet.contains("state=\"frozen\"") && sheet.contains("ySplit=\"7\""), "header row must be frozen")
         assertTrue(sheet.contains("fitToPage") && sheet.contains("الرصيد السابق"))
-        assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("المرجع"))
+        assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("الرقم"))
     }
 
     /** Every cell ref must name the row it sits in (it used to be one row behind, starting at A0). */
@@ -40,7 +40,7 @@ class XlsxStatementTest {
         for (shop in listOf<String?>("محل", null)) for (period in listOf<String?>("من 2026-01-01 إلى 2026-02-01", null)) {
             val rows = listOf(XlsxStatement.Row("2026-01-02", "D-000001", "دين عنده", 1000, 1000))
             val sheet = unzip(XlsxStatement.build(shop, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 1000, openingMinor = 0, periodLine = period)).getValue("xl/worksheets/sheet1.xml")
-            val rowRe = Regex("""<row r="(\d+)">(.*?)</row>""")
+            val rowRe = Regex("""<row r="(\d+)"[^>]*>(.*?)</row>""")
             var last = 0
             for (m in rowRe.findAll(sheet)) {
                 val n = m.groupValues[1].toInt()
@@ -51,13 +51,15 @@ class XlsxStatementTest {
             }
             assertTrue(!sheet.contains("r=\"A0\""))
             val pane = Regex("""ySplit="(\d+)"""").find(sheet)!!.groupValues[1].toInt()
-            assertTrue(sheet.contains("<row r=\"$pane\"><c r=\"A$pane\" s=\"2\"")) // the frozen row is the column-title row
+            assertTrue(Regex("""<row r="$pane"[^>]*><c r="A$pane" s="2"""").containsMatchIn(sheet)) // the frozen row is the column-title row
         }
     }
     @Test fun textIsNeverAFormula() {
         val bytes = XlsxStatement.build(null, "=HYPERLINK(\"x\")", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", emptyList(), 0)
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
-        assertTrue(!sheet.contains("<f>"))
+        // the only formulas are the three in the total row; the hostile text is an inline string
+        assertEquals(3, Regex("<f>").findAll(sheet).count())
+        assertTrue(!sheet.contains("<f>=HYPERLINK") && !sheet.contains("<f>HYPERLINK"))
         assertTrue(sheet.contains("t=\"inlineStr\""))
     }
 
@@ -72,6 +74,25 @@ class XlsxStatementTest {
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("من 2026-02-01 إلى 2026-02-28"))
         assertTrue(sheet.contains("<v>50.00</v>"), "opening balance is a number cell")
-        assertTrue(sheet.contains("ySplit=\"7\""), "the extra period row moves the frozen header down by one (no shop row here)")
+        assertTrue(sheet.contains("ySplit=\"8\""), "the extra period row moves the frozen header down by one")
+    }
+
+    @Test fun totalRowHasRealFormulasAndTheSheetHasFilterPictureAndNumberFormat() {
+        val rows = listOf(
+            XlsxStatement.Row("2026-01-01", "D-000001", "دين عنده", 10_000, 10_000),
+            XlsxStatement.Row("2026-01-02", "P-000002", "دفع لي", -2_500, 7_500),
+        )
+        val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3)
+        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "الدين باقي عنده", rows, 7_500, partyPhone = "771234567", debtLabel = "دين عنده", paymentLabel = "دفع لي", logoPng = png))
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        // header row 7, opening row 8, data 9-10, total row 11
+        assertTrue(sheet.contains("<f>SUM(D8:D10)</f>") && sheet.contains("<f>SUM(E8:E10)</f>"), "payments and debts are SUM formulas")
+        assertTrue(sheet.contains("<f>F8+E11-D11</f>"), "net is a formula")
+        assertTrue(sheet.contains("<autoFilter ref=\"A7:F10\"/>"))
+        assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
+        assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
+        assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.00"))
+        assertTrue(sheet.contains("771234567"))
+        assertTrue(sheet.contains("<v>100.00</v>") && sheet.contains("<v>25.00</v>") && sheet.contains("<v>75.00</v>"))
     }
 }
