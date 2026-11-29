@@ -1,6 +1,6 @@
 # QAYYID (قَيِّد) - Documentation index
 
-Status: **Phase 0 to 3 design documents, awaiting review. No application code exists yet.**
+Status: the app, the issuer tool and CI exist on this branch. Design documents below describe the intent; where one disagrees with the code, the code ships. Developer overview: [architecture/OVERVIEW.md](architecture/OVERVIEW.md).
 Branch: `feature/qayyid-v1` (created from `main`; `main` is untouched).
 
 | Area | Document |
