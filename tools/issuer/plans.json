@@ -1,0 +1,10 @@
+{
+  "_note": "قيم مؤقتة (placeholders). غيّرها هنا بس. الأسعار للتسجيل في السجل فقط، التطبيق مش بيقرأها. لم تُعتمد من المالك (OD-9).",
+  "grace_days": 7,
+  "currency": "EGP",
+  "plans": {
+    "trial":   { "days": 14,  "price": 0,    "label": "تجربة" },
+    "monthly": { "days": 30,  "price": 100,  "label": "شهري" },
+    "yearly":  { "days": 365, "price": 1000, "label": "سنوي" }
+  }
+}

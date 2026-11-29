@@ -12,7 +12,12 @@ import java.security.MessageDigest
  * Public keys the app trusts for licence tokens (kid to X.509 P-256 key). EMPTY in this build: the owner has not given a public key
  * (OD-13), and the private key must never be in this repository. With no key every token is rejected, so nobody gets Pro by accident.
  */
-object LicenseKeys { val PUBLIC_KEYS: Map<String, ByteArray> = emptyMap() }
+object LicenseKeys {
+    /** Paste the owner's PUBLIC key here (base64, the line printed by `qayyid-issuer public`). Never a private key. Empty = no licence works. */
+    private const val K1_PUBLIC_SPKI_B64 = ""
+    val PUBLIC_KEYS: Map<String, ByteArray> =
+        if (K1_PUBLIC_SPKI_B64.isBlank()) emptyMap() else mapOf("k1" to java.util.Base64.getDecoder().decode(K1_PUBLIC_SPKI_B64))
+}
 
 /** Stores the licence token and keeps [Entitlement] up to date. Offline only: no network, nothing leaves the phone. */
 class LicenseManager(private val app: QayyidApp, private val keys: () -> Map<String, ByteArray> = { LicenseKeys.PUBLIC_KEYS }, private val now: () -> Long = { System.currentTimeMillis() / 1000 }) {
