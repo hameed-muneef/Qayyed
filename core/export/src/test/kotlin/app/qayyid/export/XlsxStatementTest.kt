@@ -104,7 +104,7 @@ class XlsxStatementTest {
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
         assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
         assertTrue(sheet.contains("<f>B7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
-        assertTrue(sheet.contains("تاريخ الإنشاء: 2026-11-29"))
+        assertTrue(sheet.contains(">تاريخ الإنشاء<") && sheet.contains(">2026-11-29<"))
         assertTrue(sheet.none { it in '\u2066'..'\u2069' || it in '\u202A'..'\u202E' || it == '\u200E' || it == '\u200F' }, "Excel shows bidi controls as boxes")
     }
 

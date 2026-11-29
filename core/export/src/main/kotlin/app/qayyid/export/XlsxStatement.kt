@@ -56,7 +56,7 @@ object XlsxStatement {
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         // Right-to-left sheet; the header row stays visible while scrolling (frozen pane under the header).
         sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/></cols>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
         /** The cells are built AFTER the row number moves, so every cell ref matches its row. */
@@ -67,7 +67,7 @@ object XlsxStatement {
         // Top block: the picture sits in column A over rows 1-3; title, shop and date are bold beside it.
         row(26) { str("B", "كشف حساب", 1) }
         row(22) { str("B", shopName ?: "", 5) }
-        row(22) { str("B", "تاريخ الإنشاء: $createdDate", 5) }
+        row(22) { str("A", "تاريخ الإنشاء", 5) + str("B", createdDate, 5) } // label and date in separate cells: a lone date reads left-to-right without any bidi control characters
         row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 5) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
