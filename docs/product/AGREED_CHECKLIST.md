@@ -24,3 +24,19 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [ ] Debt age on the Collection tab and reminders based on age (D-27); optional per-customer reminder interval.
 
 - [~] Light calm palette and compact type on Home, lists, profile, new-transaction (mock-e3, mock-f3; approval relayed by the parent as 33136471). Built, see CI screenshots.
+
+## Update 2026-11-29 (state on feature/qayyid-v1, CI-proven only where stated)
+
+- [x] Android 16 target: compileSdk/targetSdk 36 (AGP 8.10.1, Gradle 8.11.1), minSdk 26. CI emulators API 30 and 36 green on 979f8cf; 16 KB page-size zipalign check passes. Not tested: real Android 16 device, large-screen behaviour beyond one emulator size.
+- [x] Database key recovery (ADR-005): recovery path if the key is lost, unit and emulator tests green. Not tested: real key loss on a device.
+- [x] Issuer tool hardening: scrypt + AES-GCM key file, v1 upgrade, wrong-try pause, idle auto-lock; checked in the issuer-docker CI job. Not done: base image digest pin.
+- [x] Neutral licence wording and free-only first release (no price or tier text, no developer line in About).
+- [x] Reversal word "إلغاء قيد" in the statement CSV/xlsx/PDF. Docs USER_JOURNEYS, SCREEN_SPECS, DESIGN_SYSTEM still say "تصحيح" (to update).
+- [~] WhatsApp: share statement file (explicit tap, one-time warning, no INTERNET) and customer reminder button. CI covers the share intent, URI bytes, cache-only exposure and the no-WhatsApp failure. NOT tested: real WhatsApp, Arabic rendering inside WhatsApp, the dialog on a device.
+- [~] Statement PDF render check (API 36): Arabic shaping, RTL, page numbers viewed on pages 1 and 3 of the long file; no boxes seen.
+- [~] Font 2.0 dark and largest amount 99,999,999,999.99: test added, screenshots to be reviewed from CI.
+- [ ] Reminder section on the Collection screen (threshold 30 days approved by the owner, changeable in app). Not started.
+- [ ] Repayment badge (after the reminder section). Not started.
+- [ ] Reports page hidden in release 1. Credit limit (needs Room v2 and a migration) not started; risk assessment owed.
+- Release 2 only: backup to Drive or any destination (paid), restore stays free. Nothing of it is in release 1.
+- Unverified: AA contrast, real Excel, fingerprint prompt on an emulator, reboot on a device, release signing, applicationId app.qayyid placeholder.
