@@ -85,6 +85,18 @@ class Snapshot(
         return CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
     }
 
+    /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
+    class Repayment(val habit: app.qayyid.domain.RepaymentBadge.Habit, val state: app.qayyid.domain.RepaymentBadge.State?, val oldestOpenDays: Long?)
+
+    fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
+        val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
+        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(safeDate(e.entryDate), e.amountMinor)
+        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), es.filter { it.type == "PAYMENT" }.map(::toEntry), today)
+        val open = openDebts(partyId, Side.RECEIVABLE, currency)
+        val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
+        return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
+    }
+
     /** One customer's open debt in one currency, with the age in days of the oldest unpaid debt. */
     class CollectionItem(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
 

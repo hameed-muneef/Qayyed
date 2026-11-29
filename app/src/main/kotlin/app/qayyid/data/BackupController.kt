@@ -31,7 +31,7 @@ class BackupController(private val app: QayyidApp) {
         val buf = java.io.ByteArrayOutputStream()
         val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations)
         val built = buf.toByteArray()
-        if (!checkContent(built, password, recoveryKey, summary)) return summary to false
+        if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         open().use { it.write(built) }
         val back = readBack()
         val verified = back != null && back.contentEquals(built)

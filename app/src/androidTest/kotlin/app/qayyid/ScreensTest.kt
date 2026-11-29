@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.StatementExport
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import android.content.Context
@@ -311,6 +312,30 @@ class ScreensTest {
         Thread.sleep(2100)
         click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no")
         click("tab_0")
+        // Repayment badge: three debts each paid 5 days later (usual time 7 days, the floor), then one open debt.
+        fun history(name: String, openDays: Long): String {
+            val pid = id(st.addParty(name, "7712000" + (10 + name.length), true, false))
+            for (n in longArrayOf(100, 80, 60)) {
+                check(st.addDebt(pid, Side.RECEIVABLE, "YER", 100_000L, null, day(n)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                check(st.addPayment(pid, Side.RECEIVABLE, "YER", 100_000L, null, day(n - 5)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+            }
+            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 300_000L, null, day(openDays)) is app.qayyid.domain.Result.Ok) { "seed open debt refused" }
+            return pid
+        }
+        history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
+        sc.close(); ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+        click("tab_3"); waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true)
+        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_collection")
+        
+        click("collect_عميل متابعة"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
+        waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
+        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok")
+        // the badge words never reach a statement file
+        val snapB = st.snapshot()
+        val csvB = String(StatementExport.csv(snapB, lateId, Side.RECEIVABLE, "YER", java.time.LocalDate.now().toString())!!.bytes, Charsets.UTF_8)
+        check(listOf("ملتزم", "متأخر قليلًا", "يحتاج متابعة", "عادة السداد").none { csvB.contains(it) }) { "badge wording leaked into a statement" }
+        click("back"); click("tab_0")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")
@@ -400,7 +425,7 @@ class ScreensTest {
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
         check(sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must show as cancelled" }
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
-        val cp = app.qayyid.data.StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
+        val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         check(String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: cancelled debt not marked" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
@@ -414,7 +439,7 @@ class ScreensTest {
         val sp = app.qayyid.data.StatementPdf.file(snapS, sup, Side.PAYABLE, cur, today)!!
         saveFile("statement_supplier.pdf", sp.bytes)
         saveFile("statement_supplier.xlsx", app.qayyid.data.StatementExport.xlsx(snapS, sup, Side.PAYABLE, cur, today)!!.bytes)
-        val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
+        val csv = StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(csv != null && csv.fileName.startsWith("كشف-") && csv.fileName.endsWith(".csv")) { "no csv" }
         val text = String(csv.bytes, Charsets.UTF_8)
         check(text.startsWith("\uFEFF") && text.contains("دين عنده") && !text.contains(cur + ",")) { "csv wording or currency name wrong: " + text.take(200) }

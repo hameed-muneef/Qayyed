@@ -66,7 +66,7 @@ sealed interface Route {
     data object Settings : Route
     data object NewTx : Route
     data object Rates : Route
-    data class AddParty(val side: Side) : Route
+    data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
     data class Details(val entryId: String) : Route
@@ -118,6 +118,7 @@ class MainActivity : FragmentActivity() {
         val app = application as QayyidApp
         if (BiometricUnlock.active) return
         if (stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L) lockRequested.value = true
+        stoppedAt = 0L
     }
 }
 
@@ -181,8 +182,8 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     when (val r = stack.last()) {
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
-            onDone = { name, country, cur ->
-                io({ s.setup(name, country, listOf(cur)) }) { _, _ -> stack.clear(); stack.add(Route.Main) }
+            onDone = { name, country, cur, onFail ->
+                io({ s.setup(name, country, listOf(cur)) }, onFail) { _, _ -> stack.clear(); stack.add(Route.Main) }
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
@@ -197,20 +198,27 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         )
         Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
-            onAddNamed = { name, side, debt ->
-                io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }) { res, _ ->
+            onAddNamed = { name, side, debt, onFail ->
+                io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
                     else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
+                    else { onFail(); android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
-            onAddByPhone = { side -> pop(); push(Route.AddParty(side)) },
+            onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
             onBack = { pop() })
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) {
             scope.launch {
-                val ns = withContext(Dispatchers.IO) { app.store() }
-                val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
-                store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                try {
+                    val ns = withContext(Dispatchers.IO) { app.store() }
+                    val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
+                    store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    keyProblem = DbKeyProblem.classify(e); failed = true
+                }
             }
         }
         Route.Rates -> RatesScreen(app, sn) { pop() }
@@ -218,11 +226,11 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
-        is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->
-            io({ s.addParty(name, phone, c, sp) }) { res, _ ->
-                pop()
-                if (res is Result.Ok) push(Route.Party(res.value, r.side))
-                else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) push(Route.License(S.errLimit))
+        is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
+            io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
+                if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
+                else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
+                else { onFail(); android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,

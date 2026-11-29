@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,17 +48,25 @@ fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: C
 }
 
 @Composable
-fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val t = LocalTokens.current
     OutlinedButton(
-        onClick = onClick, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, LocalTokens.current.border),
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, t.border),
         modifier = modifier.heightIn(min = 48.dp).testTag(tag), // grows with a large font instead of clipping
-    ) { Text(text, fontSize = 14.sp, color = LocalTokens.current.text, fontWeight = FontWeight.SemiBold) }
+    ) { Text(text, fontSize = 14.sp, color = if (enabled) t.text else t.textSecondary, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().background(t.bar).padding(horizontal = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().background(t.bar)
+            .drawBehind {
+                drawLine(t.border, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
+            }
+            .padding(horizontal = 8.dp).heightIn(min = 54.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (onBack != null) {
             // In RTL the back arrow points right (towards the start).
             Box(Modifier.width(48.dp).height(48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
@@ -69,23 +78,27 @@ fun TopBar(title: String, onBack: (() -> Unit)?) {
     }
 }
 
-/** Calm card surface: 16dp corners, a hairline border, and in light mode a very soft violet shadow (dark mode: a lighter "glass" surface with a thin border). */
-fun Modifier.softCard(t: Tokens, radius: Int = 16): Modifier {
+/** Calm card surface: rounded corners, a hairline border, and in light mode a soft violet shadow (dark mode: a lighter "glass" surface with a thin border). */
+fun Modifier.softCard(t: Tokens, radius: Int = 20): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    val shadowed = if (t.isDark) this else this.shadow(3.dp, shape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD))
+    val shadowed = if (t.isDark) this else this.shadow(4.dp, shape, ambientColor = Color(0x186B17CD), spotColor = Color(0x226B17CD))
     return shadowed.background(t.surface, shape).border(1.dp, t.border, shape)
 }
 
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val t = LocalTokens.current
-    Box(modifier.fillMaxWidth().softCard(t).padding(14.dp)) { content() }
+    Box(modifier.fillMaxWidth().softCard(t).padding(16.dp)) { content() }
 }
 
-/** Round badge with a glyph. */
+/** Round badge with a glyph and subtle tonal ring. */
 @Composable
 fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 30, modifier: Modifier = Modifier) {
-    Box(modifier.size(size.dp).clearAndSetSemantics {}.background(tint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+    val shape = androidx.compose.foundation.shape.CircleShape
+    Box(
+        modifier.size(size.dp).clearAndSetSemantics {}.background(tint, shape).border(1.dp, fg.copy(alpha = 0.14f), shape),
+        contentAlignment = Alignment.Center,
+    ) {
         Text(glyph, color = fg, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -107,7 +120,9 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
             // Shrinks until the amount fits its card, whatever the screen or font size (fixes clipped amounts).
             var sz by androidx.compose.runtime.remember(txt, base) { androidx.compose.runtime.mutableStateOf(base) }
             Row(Modifier.fillMaxWidth().let { m -> if (lineTag != null) m.testTag(lineTag(cur)) else m }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(txt, color = accent, fontSize = sz.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false),
+                Text(txt, color = accent, fontSize = sz.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false,
+                    style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier.weight(1f, fill = false),
                     onTextLayout = { r -> if (r.hasVisualOverflow && sz > 8f) sz -= 1f })
                 Spacer(Modifier.width(6.dp))
                 Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
@@ -164,6 +179,14 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
         "users" -> listOf("M2.5 20 C2.5 16.4 5.4 14 9 14 C12.6 14 15.5 16.4 15.5 20", "M16 5 A3.3 3.3 0 0 1 16 11.2", "M18 14.5 C20 15.2 21.5 17 21.5 20")
         "truck" -> listOf("M2 6 H14 V16 H2 Z", "M14 9 H18 L21 12 V16 H14")
         "bell" -> listOf("M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z", "M10 21 H14")
+        "calendar" -> listOf("M4 6 H20 V20 H4 Z", "M4 10 H20", "M8 3 V7", "M16 3 V7", "M8 14 H10", "M14 14 H16")
+        "search" -> listOf("M15.5 15.5 L20 20")
+        "backup" -> listOf("M7 18 H17 A4 4 0 0 0 17.5 10 A5.5 5.5 0 0 0 6.8 9.2 A4 4 0 0 0 7 18 Z", "M12 11 V16", "M9.5 13.5 L12 11 L14.5 13.5")
+        "rates" -> listOf("M4 9 H18", "M14.5 5.5 L18 9 L14.5 12.5", "M20 15 H6", "M9.5 11.5 L6 15 L9.5 18.5")
+        "license" -> listOf("M12 3 L14.7 8.5 L20.8 9.4 L16.4 13.6 L17.4 19.6 L12 16.8 L6.6 19.6 L7.6 13.6 L3.2 9.4 L9.3 8.5 Z")
+        "security" -> listOf("M12 3 L19 6 V11 C19 15.8 16 19.3 12 21 C8 19.3 5 15.8 5 11 V6 Z", "M9.5 12 L11.2 13.8 L14.8 10")
+        "settings" -> listOf("M4 7 H13", "M17 7 H20", "M4 12 H7", "M11 12 H20", "M4 17 H14", "M18 17 H20")
+        "about" -> listOf("M12 11 V16")
         else -> emptyList()
     }
     androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
@@ -181,14 +204,31 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
             "users" -> circle(9f, 8f, 3.5f)
             "truck" -> { circle(6.5f, 17.5f, 1.8f); circle(17f, 17.5f, 1.8f) }
             "more" -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
+            "search" -> circle(10.5f, 10.5f, 6f)
+            "settings" -> { circle(15f, 7f, 2f); circle(9f, 12f, 2f); circle(16f, 17f, 2f) }
+            "about" -> { circle(12f, 12f, 9f); circle(12f, 8f, 1f, true) }
         }
     }
+}
+
+@Composable
+fun CalendarGlyph(color: Color) {
+    NavGlyph("calendar", color, false)
+}
+
+@Composable
+fun SearchGlyph(color: Color) {
+    NavGlyph("search", color, false)
 }
 
 /** An amount that shrinks until it fits its line (never clipped), whatever the phone font size. Same idea as the summary cards. */
 @Composable
 fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight, modifier: Modifier = Modifier, minSp: Float = 9f) {
     var sz by androidx.compose.runtime.remember(txt, startSp) { androidx.compose.runtime.mutableStateOf(startSp) }
-    Text(txt, color = color, fontSize = sz.sp, fontWeight = weight, maxLines = 1, softWrap = false, modifier = modifier,
-        onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f })
+    Text(
+        txt, color = color, fontSize = sz.sp, fontWeight = weight, maxLines = 1, softWrap = false,
+        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+        modifier = modifier,
+        onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f },
+    )
 }

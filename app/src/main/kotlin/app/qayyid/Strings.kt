@@ -36,6 +36,32 @@ object S {
     const val remindAgainTitle = "تذكير آخر؟"
     fun remindAgainText(daysAgoText: String) = "آخر تذكير: $daysAgoText. هل تريد فتح واتساب مرة أخرى؟"
     const val remindAgainYes = "فتح واتساب"
+    // Repayment badge. Wording approved by Hameed as proposed (relayed by Main, 36621451).
+    const val badgeCommitted = "ملتزم"
+    const val badgeSlight = "متأخر قليلًا"
+    const val badgeFollowUp = "يحتاج متابعة"
+    const val badgeTitle = "عادة السداد"
+    fun badgeDays(n: Long) = if (n <= 0L) "في اليوم نفسه" else if (n == 1L) "يوم واحد" else if (n == 2L) "يومان" else if (n <= 10L) "$n أيام" else "$n يومًا"
+    fun badgeAvgLine(n: Long) = "متوسط السداد: " + badgeDays(n)
+    fun badgeOldestLine(n: Long) = "أقدم دين: " + badgeDays(n)
+    fun badgeUsual(n: Long) = "يسدّد عادةً خلال " + badgeDays(n)
+    const val badgeNoHistory = "لا توجد بيانات كافية للتقدير"
+    const val badgeInfoLink = "كيف يُحسب هذا؟"
+    val badgeInfoLines = listOf(
+        "يقارن قيّد المدة التي يستغرقها هذا العميل عادةً في السداد بعمر أقدم دين لم يُسدَّد بعد. الحساب يتم على هاتفك فقط ولا يُرسل إلى أحد.",
+        "ملتزم: أقدم دين ضمن مدته المعتادة.",
+        "متأخر قليلًا: تجاوز مدته المعتادة، لكن ليس كثيرًا.",
+        "يحتاج متابعة: تجاوز مدته المعتادة بوضوح.",
+        "تُخصم الدفعات من أقدم دين، والحساب لكل عملة على حدة.",
+        "لا تظهر إشارة قبل أن يسدّد العميل 3 ديون على الأقل.",
+        "هذه إشارة تقديرية تساعدك على التذكير، وليست حكمًا على العميل.",
+    )
+    fun badgeWord(st: app.qayyid.domain.RepaymentBadge.State) = when (st) {
+        app.qayyid.domain.RepaymentBadge.State.COMMITTED -> badgeCommitted
+        app.qayyid.domain.RepaymentBadge.State.SLIGHT -> badgeSlight
+        app.qayyid.domain.RepaymentBadge.State.FOLLOW_UP -> badgeFollowUp
+        app.qayyid.domain.RepaymentBadge.State.NO_HISTORY -> badgeNoHistory
+    }
     const val collectionNote = "الأقدم أولًا. العمر تقدير: الدفعات تُخصم من أقدم دين."
     fun daysAgo(n: Long) = if (n <= 0L) "اليوم" else if (n == 1L) "منذ يوم" else if (n == 2L) "منذ يومين" else if (n <= 10L) "منذ $n أيام" else "منذ $n يومًا"
     const val hello = "مرحبًا"
@@ -59,9 +85,9 @@ object S {
     const val recent = "آخر الحركات"
     const val totalCustomerDebt = "إجمالي الدين عند العملاء"
     const val totalSupplierDebt = "إجمالي الدين للموردين"
-    const val netLabel = "الصافي (لك ناقص عليك)"
+    const val netLabel = "الصافي"
     const val thisMonth = "هذا الشهر"
-    const val collectedMonth = "دفع لي هذا الشهر"
+    const val collectedMonth = "دُفِعَ لي هذا الشهر"
     const val purchasesMonth = "مشتريات من الموردين"
     const val customersWithDebt = "عملاء عليهم دين"
     const val suppliersWithDebt = "موردون لهم دين"
@@ -163,6 +189,11 @@ object S {
     const val dateReversed = "تاريخ البداية بعد تاريخ النهاية"
     const val periodFrom = "من"
     const val periodTo = "إلى"
+    const val periodFromLabel = "من تاريخ"
+    const val periodToLabel = "إلى تاريخ"
+    const val chooseDate = "اختر التاريخ"
+    const val clearDate = "مسح"
+    const val statementPeriodHint = "فترة كشف الحساب (اختياري — اتركه فارغًا لكامل السجل)"
     const val statementPdfWord = "كشف (PDF)"
     const val noWhatsapp = "لا يوجد تطبيق واتساب على هذا الهاتف"
     const val noPhone = "لا يوجد رقم هاتف لهذا الشخص"

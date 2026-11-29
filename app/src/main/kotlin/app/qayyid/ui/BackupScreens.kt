@@ -97,8 +97,16 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
         }
     }
 
+    fun backFromBackup() {
+        when (step) {
+            Step.HOME, Step.DONE, Step.FAILED -> { key = null; pw = ""; pw2 = ""; onBack() }
+            Step.WORKING -> {}
+            else -> { err = null; step = Step.HOME }
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = step != Step.HOME) { backFromBackup() }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.backupTitle) { if (step == Step.HOME || step == Step.DONE || step == Step.FAILED) onBack() else step = Step.HOME }
+        TopBar(S.backupTitle, if (step == Step.WORKING) null else ::backFromBackup)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 Step.HOME -> {
@@ -110,7 +118,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     }
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
                     BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
-                    SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onRestore)
+                    SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onClick = onRestore)
                 }
                 Step.PASSWORD -> {
                     OutlinedTextField(pw, { pw = it; err = null }, label = { Text(S.password) }, singleLine = true,
@@ -149,7 +157,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 }
                 Step.FAILED -> {
                     Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
-                    BigButton(S.back, "bk_back") { step = Step.HOME }
+                    BigButton(S.back, "bk_back") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 }
             }
         }
@@ -201,8 +209,19 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         }
     }
 
+    fun backFromRestore() {
+        when (step) {
+            RStep.DONE -> onRestored()
+            RStep.WORKING -> {}
+            else -> {
+                scope.launch { withContext(Dispatchers.IO) { ctl.discardStaged() } }
+                onBack()
+            }
+        }
+    }
+    androidx.activity.compose.BackHandler { backFromRestore() }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.restoreTitle) { scope.launch { withContext(Dispatchers.IO) { ctl.discardStaged() } }; onBack() }
+        TopBar(S.restoreTitle, if (step == RStep.WORKING) null else ::backFromRestore)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 RStep.PICK -> {

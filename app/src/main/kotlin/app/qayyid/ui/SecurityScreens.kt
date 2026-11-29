@@ -7,12 +7,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -107,22 +109,25 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         }
     }
     LaunchedEffect(offerBio) { if (offerBio) askBio() } // once when the lock screen appears
-    // The lock screen cannot scroll and the number pad must stay fully visible, so its text stops growing at 1.3x (like the bottom bar).
     val dd = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.3f))) {
-    Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(1f))
-        Text("🔒", fontSize = 40.sp)
-        PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L) { pin ->
-            when (val r = pm.verify(pin)) {
-                PinResult.Ok -> onUnlocked()
-                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+    BoxWithConstraints(Modifier.fillMaxSize().background(t.bg)) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("🔒", fontSize = 40.sp)
+            PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L) { pin ->
+                when (val r = pm.verify(pin)) {
+                    PinResult.Ok -> onUnlocked()
+                    is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                    is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                }
             }
+            if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
+            bioMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("bio_msg")) }
         }
-        if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
-        bioMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("bio_msg")) }
-        Spacer(Modifier.weight(1f))
     }
     }
 }
@@ -147,6 +152,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
     var bioOn by remember { mutableStateOf(prefs.biometricOn) }
     var bioMsg by remember { mutableStateOf<String?>(null) }
 
+    androidx.activity.compose.BackHandler(enabled = mode != SMode.MENU) { mode = SMode.MENU; msg = null }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.security) { if (mode == SMode.MENU) onBack() else { mode = SMode.MENU; msg = null } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

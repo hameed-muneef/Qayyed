@@ -1,0 +1,2713 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Qayyed — قيّد</title>
+    <meta name="description" content="قيّد — دفتر ديونك، في جيبك" />
+    <meta property="og:title" content="Qayyed — قيّد" />
+    <meta property="og:description" content="قيّد لإدارة الحسابات والديون" />
+    <style>
+      @font-face {
+        font-family: "Tajawal";
+        src: url("/fonts/tajawal_regular.ttf") format("truetype");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Tajawal";
+        src: url("/fonts/tajawal_medium.ttf") format("truetype");
+        font-weight: 500 600;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Tajawal";
+        src: url("/fonts/tajawal_bold.ttf") format("truetype");
+        font-weight: 700;
+        font-style: normal;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Tajawal";
+        src: url("/fonts/tajawal_extrabold.ttf") format("truetype");
+        font-weight: 800;
+        font-style: normal;
+        font-display: swap;
+      }
+
+      :root {
+        --navy: #6b17cd;
+        --on-navy: #ffffff;
+        --teal: #1f6e52;
+        --teal-tint: #e3f4ea;
+        --on-teal: #ffffff;
+        --rust: #9e4a33;
+        --rust-tint: #fcebe4;
+        --on-rust: #ffffff;
+        --amber: #7a5812;
+        --amber-tint: #fff4d6;
+        --blue: #294af1;
+        --blue-tint: #e6ecfe;
+        --lav: #5b3fb5;
+        --lav-tint: #eee8fb;
+        --bg: #faf9fd;
+        --surface: #ffffff;
+        --border: #e9e6f3;
+        --text: #14193a;
+        --text-secondary: #575e80;
+        --bar: #faf9fd;
+        --on-bar: #14193a;
+        --hero-grad: linear-gradient(135deg, #ebe3fc 0%, #dde8fe 100%);
+        --hero-pos-grad: linear-gradient(135deg, #e3f4ea 0%, #ddeff6 100%);
+        --hero-border: #e2daf6;
+        --hero-muted: #575e80;
+        --hero-teal: #1f6e52;
+        --card-shadow: 0 3px 10px rgba(107, 23, 205, 0.08);
+        --fab-grad: linear-gradient(90deg, #7a2be0 0%, #4f25cf 100%);
+        --split-track: #f0b3a2;
+        --split-fill: #8fcfb4;
+        --nav-bg: rgba(255, 255, 255, 0.94);
+      }
+
+      html.dark {
+        --navy: #b692ff;
+        --on-navy: #1a0b3a;
+        --teal: #4fd1bf;
+        --teal-tint: #0f3a37;
+        --on-teal: #06231f;
+        --rust: #f4a28c;
+        --rust-tint: #3a1d14;
+        --on-rust: #2a0e06;
+        --amber: #f2c66d;
+        --amber-tint: #3a2c0b;
+        --blue: #8fb0ff;
+        --blue-tint: #14285a;
+        --lav: #c3a8ff;
+        --lav-tint: #22174d;
+        --bg: #031231;
+        --surface: #0f2250;
+        --border: #2b4086;
+        --text: #eaf0ff;
+        --text-secondary: #a9b6da;
+        --bar: #031231;
+        --on-bar: #eaf0ff;
+        --hero-grad: linear-gradient(135deg, #0c2b66 0%, #0e5a66 100%);
+        --hero-pos-grad: linear-gradient(135deg, #0e3b47 0%, #0f5a52 100%);
+        --hero-border: rgba(45, 212, 191, 0.22);
+        --hero-muted: #c9d6f2;
+        --hero-teal: #8de8da;
+        --card-shadow: none;
+        --fab-grad: linear-gradient(90deg, #c3a8ff 0%, #9db6ff 100%);
+        --split-track: #f4a28c;
+        --split-fill: #4fd1bf;
+        --nav-bg: rgba(15, 34, 80, 0.94);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Tajawal", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button,
+      input {
+        font-family: inherit;
+      }
+
+      button:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--navy);
+        outline-offset: 2px;
+      }
+
+      .ltr {
+        direction: ltr;
+        unicode-bidi: isolate;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .app-shell {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+      }
+
+      @media (min-width: 960px) {
+        .app-shell.with-rail {
+          display: grid;
+          grid-template-columns: 248px minmax(0, 1fr);
+        }
+      }
+
+      .desktop-rail {
+        display: none;
+      }
+
+      @media (min-width: 960px) {
+        .app-shell.with-rail .desktop-rail {
+          display: flex;
+          flex-direction: column;
+          padding: 20px 16px;
+          border-left: 1px solid var(--border);
+          background: var(--surface);
+          position: sticky;
+          top: 0;
+          height: 100vh;
+          gap: 10px;
+        }
+      }
+
+      .rail-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 8px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .rail-brand img {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+      }
+
+      .rail-nav-btn {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 44px;
+        padding: 10px 14px;
+        border-radius: 14px;
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: right;
+        transition: background 0.15s ease, color 0.15s ease;
+      }
+
+      .rail-nav-btn:hover {
+        background: var(--lav-tint);
+        color: var(--text);
+      }
+
+      .rail-nav-btn.active {
+        background: var(--lav-tint);
+        color: var(--navy);
+        font-weight: 700;
+      }
+
+      .main-column {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+        min-width: 0;
+        width: 100%;
+        max-width: 820px;
+        margin: 0 auto;
+        position: relative;
+      }
+
+      .ltr {
+        font-variant-numeric: tabular-nums;
+      }
+
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: var(--nav-bg);
+        backdrop-filter: blur(12px);
+        color: var(--on-bar);
+        min-height: 54px;
+        padding: 6px 12px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .topbar-start {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .back-btn {
+        width: 44px;
+        height: 44px;
+        border-radius: 12px;
+        border: none;
+        background: transparent;
+        color: var(--on-bar);
+        font-size: 22px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+
+      .back-btn:hover {
+        background: var(--lav-tint);
+      }
+
+      .topbar-title {
+        font-size: 18px;
+        font-weight: 700;
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .theme-toggle-btn {
+        min-height: 36px;
+        padding: 6px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .page-scroll {
+        flex: 1;
+        padding: 14px 16px 110px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      @media (min-width: 960px) {
+        .app-shell.with-rail .page-scroll {
+          padding-bottom: 40px;
+        }
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 15px 16px;
+        box-shadow: var(--card-shadow);
+      }
+
+      .hero-card {
+        position: relative;
+        overflow: hidden;
+        background: var(--hero-grad);
+        border: 1px solid var(--hero-border);
+        border-radius: 24px;
+        padding: 20px 22px;
+        box-shadow: var(--card-shadow);
+      }
+
+      .hero-card::after {
+        content: "";
+        position: absolute;
+        inset-inline-start: -40px;
+        top: -40px;
+        width: 150px;
+        height: 150px;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, transparent 70%);
+        pointer-events: none;
+      }
+
+      .hero-card.positive {
+        background: var(--hero-pos-grad);
+      }
+
+      .home-header {
+        padding: 16px 18px 6px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .shop-avatar {
+        width: 40px;
+        height: 40px;
+        border-radius: 999px;
+        background: var(--blue-tint);
+        border: 1px solid rgba(41, 74, 241, 0.16);
+        color: var(--blue);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 17px;
+        flex-shrink: 0;
+      }
+
+      .pair-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      @media (max-width: 340px) {
+        .pair-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      .stat-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 14px 15px;
+        box-shadow: var(--card-shadow);
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .icon-badge {
+        width: 32px;
+        height: 32px;
+        border-radius: 999px;
+        border: 1px solid rgba(107, 23, 205, 0.1);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 800;
+        margin-bottom: 4px;
+        flex-shrink: 0;
+      }
+
+      .amount-line {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .amount-big {
+        font-size: 32px;
+        font-weight: 800;
+        line-height: 1.15;
+      }
+
+      .amount-mid {
+        font-size: 18px;
+        font-weight: 800;
+        line-height: 1.25;
+      }
+
+      .split-bar {
+        height: 7px;
+        border-radius: 99px;
+        background: var(--split-track);
+        overflow: hidden;
+        display: flex;
+        margin-top: 14px;
+      }
+
+      .split-bar-fill {
+        height: 100%;
+        background: var(--split-fill);
+        border-radius: 99px;
+        transition: width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .age-bar {
+        height: 9px;
+        border-radius: 99px;
+        overflow: hidden;
+        display: flex;
+        gap: 2px;
+        background: var(--border);
+        margin: 10px 0;
+      }
+
+      .age-bar > div {
+        border-radius: 99px;
+      }
+
+      .age-cols {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 6px;
+      }
+
+      .age-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 999px;
+        display: inline-block;
+        flex-shrink: 0;
+      }
+
+      .week-bars {
+        height: 74px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 4px;
+        margin-top: 8px;
+      }
+
+      .week-day {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        height: 100%;
+        justify-content: flex-end;
+        flex: 1;
+      }
+
+      .week-pair {
+        display: flex;
+        align-items: flex-end;
+        gap: 3px;
+        height: 54px;
+        width: 100%;
+        justify-content: center;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 2px;
+      }
+
+      .week-bar {
+        width: 8px;
+        border-radius: 4px 4px 0 0;
+        min-height: 3px;
+        transition: height 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .btn-big {
+        width: 100%;
+        min-height: 48px;
+        border-radius: 24px;
+        border: none;
+        background: var(--navy);
+        color: var(--on-navy);
+        font-size: 16px;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 10px 18px;
+        transition: opacity 0.15s ease, transform 0.1s ease;
+      }
+
+      .btn-big:active {
+        transform: scale(0.99);
+      }
+
+      .btn-big:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+
+      .btn-soft {
+        min-height: 46px;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 8px 14px;
+        transition: border-color 0.15s ease, transform 0.12s cubic-bezier(0.16, 1, 0.3, 1), background 0.15s ease;
+      }
+
+      .btn-soft:hover {
+        border-color: var(--navy);
+      }
+
+      .btn-soft:active {
+        transform: scale(0.985);
+      }
+
+      .btn-soft:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .field {
+        width: 100%;
+        min-height: 46px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        padding: 10px 14px;
+        font-size: 15px;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+
+      .field:focus {
+        outline: none;
+        border-color: var(--navy);
+        box-shadow: 0 0 0 3px var(--lav-tint);
+      }
+
+      .search-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+
+      .search-wrap .search-ico {
+        position: absolute;
+        inset-inline-start: 14px;
+        color: var(--text-secondary);
+        pointer-events: none;
+        display: flex;
+      }
+
+      .search-wrap .field {
+        padding-inline-start: 42px;
+      }
+
+      .field.error {
+        border-color: var(--rust);
+      }
+
+      .chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .chip {
+        min-height: 36px;
+        padding: 6px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--text-secondary);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease;
+      }
+
+      .chip.selected {
+        background: var(--lav-tint);
+        border-color: var(--navy);
+        color: var(--navy);
+      }
+
+      .fab-wrap {
+        position: fixed;
+        bottom: 80px;
+        left: 16px;
+        z-index: 30;
+      }
+
+      @media (min-width: 760px) {
+        .fab-wrap {
+          left: max(16px, calc(50% - 394px));
+        }
+      }
+
+      @media (min-width: 960px) {
+        .app-shell.with-rail .fab-wrap {
+          bottom: 24px;
+          left: 24px;
+        }
+      }
+
+      .fab-btn {
+        height: 46px;
+        padding: 0 22px;
+        border-radius: 24px;
+        border: none;
+        background: var(--fab-grad);
+        color: var(--on-navy);
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+        box-shadow: 0 10px 24px rgba(107, 23, 205, 0.34);
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease;
+      }
+
+      .fab-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 12px 28px rgba(107, 23, 205, 0.42);
+      }
+
+      .fab-btn:active {
+        transform: scale(0.98);
+      }
+
+      .bottom-nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 68px;
+        background: var(--nav-bg);
+        backdrop-filter: blur(12px);
+        border-top: 1px solid var(--border);
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        z-index: 25;
+      }
+
+      @media (min-width: 960px) {
+        .app-shell.with-rail .bottom-nav {
+          display: none;
+        }
+      }
+
+      .bottom-tab {
+        border: none;
+        background: transparent;
+        color: var(--text-secondary);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        cursor: pointer;
+        padding: 4px 2px;
+      }
+
+      .bottom-tab.active {
+        color: var(--navy);
+        font-weight: 700;
+      }
+
+      .bottom-pill {
+        padding: 3px 14px;
+        border-radius: 99px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s ease;
+      }
+
+      .bottom-tab.active .bottom-pill {
+        background: var(--lav-tint);
+      }
+
+      .party-row {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 14px 16px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        cursor: pointer;
+        box-shadow: var(--card-shadow);
+        width: 100%;
+        text-align: right;
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.15s ease;
+      }
+
+      .party-row:hover {
+        border-color: rgba(107, 23, 205, 0.32);
+        transform: translateY(-1px);
+      }
+
+      .party-row:active {
+        transform: scale(0.99);
+      }
+
+      .menu-row {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 14px 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        cursor: pointer;
+        box-shadow: var(--card-shadow);
+        width: 100%;
+        color: var(--text);
+        font-size: 16px;
+        font-weight: 700;
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.15s ease;
+      }
+
+      .menu-row:hover {
+        border-color: rgba(107, 23, 205, 0.32);
+        transform: translateY(-1px);
+      }
+
+      .choice-tile {
+        width: 100%;
+        height: 142px;
+        border-radius: 26px;
+        border: 1px solid rgba(107, 23, 205, 0.14);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        cursor: pointer;
+        font-size: 18px;
+        font-weight: 700;
+        color: var(--text);
+        transition: transform 0.15s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.15s ease;
+      }
+
+      .choice-tile:hover {
+        transform: translateY(-1px);
+        box-shadow: var(--card-shadow);
+      }
+
+      .choice-tile:active {
+        transform: scale(0.985);
+      }
+
+      .numpad {
+        direction: ltr;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+
+      .numkey {
+        min-height: 50px;
+        border-radius: 16px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 22px;
+        font-weight: 600;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+        transition: background 0.1s ease, transform 0.1s ease;
+      }
+
+      .numkey:hover {
+        background: var(--lav-tint);
+      }
+
+      .numkey:active {
+        transform: scale(0.96);
+      }
+
+      .badge-chip {
+        display: inline-block;
+        border-radius: 99px;
+        padding: 2px 9px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(3, 18, 49, 0.52);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        z-index: 60;
+      }
+
+      .modal-card {
+        width: 100%;
+        max-width: 420px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.25);
+      }
+
+      .date-pick-btn {
+        width: 100%;
+        min-height: 46px;
+        padding: 8px 10px;
+        border-radius: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        cursor: pointer;
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .date-pick-btn:hover {
+        border-color: var(--navy);
+      }
+
+      .cal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .cal-nav-btn {
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 18px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .cal-grid {
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 4px;
+        text-align: center;
+      }
+
+      .cal-dow {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        padding: 4px 0;
+      }
+
+      .cal-day {
+        height: 36px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--text);
+        font-family: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .cal-day:hover {
+        background: var(--blue-tint);
+        color: var(--blue);
+      }
+
+      .cal-day.today {
+        border-color: var(--navy);
+      }
+
+      .cal-day.selected {
+        background: var(--navy);
+        color: var(--on-navy);
+        font-weight: 800;
+      }
+
+      .muted {
+        color: var(--text-secondary);
+      }
+
+      .switch-btn {
+        width: 48px;
+        height: 28px;
+        border-radius: 99px;
+        border: 1px solid var(--border);
+        background: var(--border);
+        position: relative;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 0.15s ease;
+      }
+
+      .switch-btn.on {
+        background: var(--teal);
+        border-color: var(--teal);
+      }
+
+      .switch-thumb {
+        width: 22px;
+        height: 22px;
+        border-radius: 999px;
+        background: #ffffff;
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        transition: transform 0.15s ease;
+      }
+
+      .switch-btn.on .switch-thumb {
+        transform: translateX(-20px);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script>
+      (() => {
+        const CURRENCIES = {
+          YER: { name: "ريال يمني", short: "ر.ي" },
+          EGP: { name: "جنيه مصري", short: "ج.م" },
+          SAR: { name: "ريال سعودي", short: "ر.س" },
+          AED: { name: "درهم إماراتي", short: "د.إ" },
+          USD: { name: "دولار أمريكي", short: "دولار" },
+          EUR: { name: "يورو", short: "يورو" },
+        };
+
+        const COUNTRIES = [
+          { code: "YE", label: "اليمن", cur: "YER" },
+          { code: "EG", label: "مصر", cur: "EGP" },
+          { code: "SA", label: "السعودية", cur: "SAR" },
+          { code: "AE", label: "الإمارات", cur: "AED" },
+        ];
+
+        function isoDaysAgo(days) {
+          const d = new Date();
+          d.setDate(d.getDate() - days);
+          const y = d.getFullYear();
+          const m = String(d.getMonth() + 1).padStart(2, "0");
+          const day = String(d.getDate()).padStart(2, "0");
+          return `${y}-${m}-${day}`;
+        }
+
+        const TODAY = isoDaysAgo(0);
+
+        function seedState() {
+          return {
+            theme: "light",
+            started: true,
+            business: { name: "بقالة الأمل", country: "YE" },
+            chosenBase: null,
+            fxRates: { SAR: 140_000_000 }, // 1 SAR = 140 YER
+            fxDates: { SAR: TODAY },
+            remindAfterDays: 30,
+            remindersOn: true,
+            pinEnabled: false,
+            pinLength: 6,
+            secureScreen: true,
+            lastBackupAt: isoDaysAgo(2),
+            waReminders: {},
+            parties: [
+              { id: "p1", name: "علي محمد", phone: "771234567", isCustomer: true, isSupplier: false },
+              { id: "p2", name: "سالم أحمد", phone: "770000111", isCustomer: true, isSupplier: false },
+              { id: "p3", name: "مريم علي", phone: null, isCustomer: true, isSupplier: false },
+              { id: "p4", name: "مورد الجملة", phone: "771111222", isCustomer: false, isSupplier: true },
+            ],
+            entries: [
+              { id: "e1", ref: "D-000001", partyId: "p1", side: "RECEIVABLE", type: "DEBT", cur: "YER", amount: 125_000, date: isoDaysAgo(10), note: "مواد غذائية" },
+              { id: "e2", ref: "P-000001", partyId: "p1", side: "RECEIVABLE", type: "PAYMENT", cur: "YER", amount: 50_000, date: isoDaysAgo(4), note: "دفعة نقدية" },
+              { id: "e3", ref: "D-000002", partyId: "p2", side: "RECEIVABLE", type: "DEBT", cur: "YER", amount: 800_000, date: isoDaysAgo(6), note: null },
+              { id: "e4", ref: "D-000003", partyId: "p2", side: "RECEIVABLE", type: "DEBT", cur: "YER", amount: 90_000, date: isoDaysAgo(120), note: "رصيد سابق" },
+              { id: "e5", ref: "P-000002", partyId: "p2", side: "RECEIVABLE", type: "PAYMENT", cur: "YER", amount: 200_000, date: isoDaysAgo(3), note: null },
+              { id: "e6", ref: "D-000004", partyId: "p2", side: "RECEIVABLE", type: "DEBT", cur: "SAR", amount: 45_000, date: isoDaysAgo(2), note: null },
+              { id: "e7", ref: "P-000003", partyId: "p2", side: "RECEIVABLE", type: "PAYMENT", cur: "SAR", amount: 10_000, date: isoDaysAgo(0), note: null },
+              { id: "e8", ref: "D-000005", partyId: "p3", side: "RECEIVABLE", type: "DEBT", cur: "YER", amount: 250_000, date: isoDaysAgo(75), note: null },
+              { id: "e9", ref: "P-000004", partyId: "p3", side: "RECEIVABLE", type: "PAYMENT", cur: "YER", amount: 150_000, date: isoDaysAgo(1), note: null },
+              { id: "e10", ref: "D-000006", partyId: "p4", side: "PAYABLE", type: "DEBT", cur: "YER", amount: 1_200_000, date: isoDaysAgo(4), note: "توريد أسبوعي" },
+              { id: "e11", ref: "P-000005", partyId: "p4", side: "PAYABLE", type: "PAYMENT", cur: "YER", amount: 400_000, date: isoDaysAgo(0), note: null },
+            ],
+          };
+        }
+
+        const STORAGE_KEY = "qayyid_preview_v1";
+        let state = (() => {
+          try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (raw) return JSON.parse(raw);
+          } catch (_) {}
+          return seedState();
+        })();
+
+        function saveState() {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          } catch (_) {}
+        }
+
+        // UI navigation state
+        let tab = 0; // 0 Home, 1 Customers, 2 Suppliers, 3 Collection, 4 More
+        let stack = [{ name: state.started ? "main" : "welcome" }];
+        let searchQuery = "";
+        let newTx = { side: null, debt: null, query: "" };
+        let addPartyForm = { side: "RECEIVABLE", name: "", phone: "", both: false, err: false };
+        let addEntryForm = { debt: true, partyId: null, side: "RECEIVABLE", cur: "", text: "", note: "", error: null, savedId: null, undoLeft: 0 };
+        let profilePeriod = { from: "", to: "", msg: null };
+        let datePicker = null; // { which: "from"|"to", year: number, month: number }
+        let modal = null;
+        let undoTimer = null;
+
+        function push(route) {
+          stack.push(route);
+          render();
+        }
+        function pop() {
+          if (stack.length > 1) stack.pop();
+          render();
+        }
+        function topRoute() {
+          return stack[stack.length - 1];
+        }
+
+        function countryCurrency() {
+          return (COUNTRIES.find((c) => c.code === state.business?.country) || COUNTRIES[0]).cur;
+        }
+        function activeCurrencies() {
+          const used = [];
+          for (const e of state.entries) {
+            if (!used.includes(e.cur)) used.push(e.cur);
+          }
+          const ctry = countryCurrency();
+          if (!used.includes(ctry)) used.unshift(ctry);
+          return used;
+        }
+        function baseCurrency() {
+          const ctry = countryCurrency();
+          const act = activeCurrencies();
+          if (state.chosenBase && (act.includes(state.chosenBase) || state.chosenBase === ctry)) return state.chosenBase;
+          return ctry;
+        }
+        function orderedCurrencies() {
+          const raw = activeCurrencies();
+          const base = baseCurrency();
+          return raw.includes(base) ? [base, ...raw.filter((c) => c !== base)] : raw;
+        }
+
+        function reversedSet() {
+          return new Set(state.entries.filter((e) => e.reversesId).map((e) => e.reversesId));
+        }
+
+        function entryEffect(e) {
+          if (e.type === "DEBT") return e.amount;
+          if (e.type === "PAYMENT") return -e.amount;
+          const orig = state.entries.find((x) => x.id === e.reversesId);
+          return orig ? -entryEffect(orig) : 0;
+        }
+
+        function balance(partyId, side, cur) {
+          let sum = 0;
+          for (const e of state.entries) {
+            if (e.partyId === partyId && e.side === side && e.cur === cur) sum += entryEffect(e);
+          }
+          return sum;
+        }
+
+        function balances(partyId, side) {
+          const curs = orderedCurrencies();
+          return curs
+            .filter((c) => state.entries.some((e) => e.partyId === partyId && e.side === side && e.cur === c))
+            .map((c) => [c, balance(partyId, side, c)]);
+        }
+
+        function totals(side) {
+          return orderedCurrencies()
+            .map((c) => {
+              const has = state.entries.some((e) => e.side === side && e.cur === c);
+              if (!has) return null;
+              const sum = state.entries.filter((e) => e.side === side && e.cur === c).reduce((a, e) => a + entryEffect(e), 0);
+              return [c, sum];
+            })
+            .filter(Boolean);
+        }
+
+        function daysBetween(isoA, isoB) {
+          const a = new Date(isoA + "T00:00:00");
+          const b = new Date(isoB + "T00:00:00");
+          return Math.floor((b - a) / 86400000);
+        }
+
+        function openDebtsFifo(partyId, side, cur) {
+          const rev = reversedSet();
+          const live = state.entries.filter((e) => e.partyId === partyId && e.side === side && e.cur === cur && e.type !== "REVERSAL" && !rev.has(e.id));
+          const debts = live.filter((e) => e.type === "DEBT").sort((a, b) => a.date.localeCompare(b.date));
+          let payLeft = live.filter((e) => e.type === "PAYMENT").reduce((s, e) => s + e.amount, 0);
+          const open = [];
+          for (const d of debts) {
+            const take = Math.min(d.amount, payLeft);
+            payLeft -= take;
+            const rem = d.amount - take;
+            if (rem > 0) open.push({ date: d.date, amount: rem });
+          }
+          return open;
+        }
+
+        function collectionItems() {
+          const out = [];
+          for (const p of state.parties.filter((x) => x.isCustomer)) {
+            for (const c of orderedCurrencies()) {
+              const open = openDebtsFifo(p.id, "RECEIVABLE", c);
+              if (!open.length) continue;
+              const oldestDays = Math.max(0, daysBetween(open[0].date, TODAY));
+              const openMinor = open.reduce((s, x) => s + x.amount, 0);
+              out.push({ partyId: p.id, name: p.name, phone: p.phone, cur: c, openMinor, oldestDays });
+            }
+          }
+          return out.sort((a, b) => b.oldestDays - a.oldestDays);
+        }
+
+        function agingBuckets(cur) {
+          const b = [0, 0, 0, 0];
+          for (const p of state.parties.filter((x) => x.isCustomer)) {
+            for (const od of openDebtsFifo(p.id, "RECEIVABLE", cur)) {
+              const days = Math.max(0, daysBetween(od.date, TODAY));
+              const idx = days <= 30 ? 0 : days <= 60 ? 1 : days <= 90 ? 2 : 3;
+              b[idx] += od.amount;
+            }
+          }
+          return b;
+        }
+
+        function flow(type, side, cur, from, to) {
+          const rev = reversedSet();
+          return state.entries
+            .filter((e) => e.type === type && e.side === side && e.cur === cur && !rev.has(e.id) && e.date >= from && e.date <= to)
+            .reduce((s, e) => s + e.amount, 0);
+        }
+
+        function formatMinor(minor) {
+          const neg = minor < 0;
+          const a = Math.abs(minor);
+          const whole = Math.floor(a / 100)
+            .toString()
+            .replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+          const frac = String(a % 100).padStart(2, "0");
+          return `${neg ? "-" : ""}${whole}.${frac}`;
+        }
+
+        function formatMoney(minor, cur, signed = false) {
+          const abs = formatMinor(Math.abs(minor));
+          const sign = !signed ? (minor < 0 ? "-" : "") : minor < 0 ? "-" : "+";
+          const short = CURRENCIES[cur]?.short || cur;
+          return `${sign}${abs} ${short}`;
+        }
+
+        function daysAgoText(n) {
+          if (n <= 0) return "اليوم";
+          if (n === 1) return "منذ يوم";
+          if (n === 2) return "منذ يومين";
+          if (n <= 10) return `منذ ${n} أيام`;
+          return `منذ ${n} يومًا`;
+        }
+
+        function debtWord(cust) {
+          return cust ? "دين عنده" : "دين له عندي";
+        }
+        function paymentWord(cust) {
+          return cust ? "دفع لي" : "ما دفعته له";
+        }
+        function remainingWord(cust) {
+          return cust ? "الدين باقي عنده" : "الدين باقي له عندي";
+        }
+
+        function curName(c) {
+          return CURRENCIES[c]?.name || c;
+        }
+
+        function esc(str) {
+          return String(str ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        function navSvg(kind, active) {
+          const color = active ? "var(--navy)" : "var(--text-secondary)";
+          const w = active ? "2.1" : "1.7";
+          if (kind === "home") {
+            return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11L12 3l9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>`;
+          }
+          if (kind === "users") {
+            return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 5a3.3 3.3 0 0 1 0 6.2"/><path d="M18 14.5c2 .7 3.5 2.5 3.5 5.5"/></svg>`;
+          }
+          if (kind === "truck") {
+            return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h12v10H2z"/><path d="M14 9h4l3 3v4h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>`;
+          }
+          if (kind === "bell") {
+            return `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2H4.5z"/><path d="M10 21h4"/></svg>`;
+          }
+          return `<svg width="22" height="22" viewBox="0 0 24 24" fill="${color}"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>`;
+        }
+
+        function uiSvg(kind, size = 18) {
+          const base = `width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`;
+          if (kind === "search") return `<svg ${base}><circle cx="10.5" cy="10.5" r="6"/><path d="M15.5 15.5L20 20"/></svg>`;
+          if (kind === "down") return `<svg ${base}><path d="M12 5v14M6 13l6 6 6-6"/></svg>`;
+          if (kind === "up") return `<svg ${base}><path d="M12 19V5M6 11l6-6 6 6"/></svg>`;
+          if (kind === "check") return `<svg ${base}><path d="M5 13l4 4L19 7"/></svg>`;
+          if (kind === "box") return `<svg ${base}><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16"/></svg>`;
+          if (kind === "plus") return `<svg ${base}><path d="M12 5v14M5 12h14"/></svg>`;
+          if (kind === "reversal") return `<svg ${base}><path d="M4 11a8 8 0 1 1 2.3 5.7"/><path d="M4 6v5h5"/></svg>`;
+          if (kind === "backup") return `<svg ${base}><path d="M7 18h10a4 4 0 0 0 .5-8 5.5 5.5 0 0 0-10.7-.8A4 4 0 0 0 7 18z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/></svg>`;
+          if (kind === "rates") return `<svg ${base}><path d="M4 9h14M14.5 5.5L18 9l-3.5 3.5M20 15H6M9.5 11.5L6 15l3.5 3.5"/></svg>`;
+          if (kind === "license") return `<svg ${base}><path d="M12 3l2.7 5.5 6.1.9-4.4 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.4-4.2 6.1-.9z"/></svg>`;
+          if (kind === "security") return `<svg ${base}><path d="M12 3l7 3v5c0 4.8-3 8.3-7 10-4-1.7-7-5.2-7-10V6z"/><path d="M9.5 12l1.7 1.8 3.6-3.8"/></svg>`;
+          if (kind === "settings") return `<svg ${base}><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h10M18 17h2"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>`;
+          if (kind === "about") return `<svg ${base}><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".8" fill="currentColor"/></svg>`;
+          if (kind === "customer") return `<svg ${base}><circle cx="12" cy="8" r="3.8"/><path d="M5 20c0-3.8 3.1-6.5 7-6.5s7 2.7 7 6.5"/></svg>`;
+          if (kind === "supplier") return `<svg ${base}><path d="M2 6h12v10H2z"/><path d="M14 9h4l3 3v4h-7"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>`;
+          return "";
+        }
+
+        function renderTopBar(title, hasBack) {
+          return `
+            <header class="topbar">
+              <div class="topbar-start">
+                ${hasBack ? `<button class="back-btn" data-action="back" aria-label="رجوع">→</button>` : ""}
+                <h1 class="topbar-title">${esc(title)}</h1>
+              </div>
+              <button class="theme-toggle-btn" data-action="toggle-theme">${state.theme === "dark" ? "فاتح ☀" : "داكن ☾"}</button>
+            </header>`;
+        }
+
+        function renderHome() {
+          const curs = orderedCurrencies();
+          const rec = totals("RECEIVABLE");
+          const pay = totals("PAYABLE");
+          const c0 = curs[0];
+          const r0 = Math.max(0, rec.find((x) => x[0] === c0)?.[1] || 0);
+          const p0 = Math.max(0, pay.find((x) => x[0] === c0)?.[1] || 0);
+          const share = r0 + p0 > 0 ? Math.min(0.98, Math.max(0.02, r0 / (r0 + p0))) : 0.5;
+          const pctMe = Math.round(share * 100);
+          const monthStart = TODAY.slice(0, 8) + "01";
+          const coll = curs.map((c) => [c, flow("PAYMENT", "RECEIVABLE", c, monthStart, TODAY)]);
+          const buy = curs.map((c) => [c, flow("DEBT", "PAYABLE", c, monthStart, TODAY)]);
+
+          // Estimate card
+          let estHtml = "";
+          if (curs.length >= 2) {
+            const base = baseCurrency();
+            let recEst = 0;
+            let payEst = 0;
+            const missing = [];
+            for (const [c, v] of rec) {
+              if (c === base) recEst += v;
+              else if (state.fxRates[c]) recEst += Math.round((v * state.fxRates[c]) / 1_000_000);
+              else missing.push(c);
+            }
+            for (const [c, v] of pay) {
+              if (c === base) payEst += v;
+              else if (state.fxRates[c]) payEst += Math.round((v * state.fxRates[c]) / 1_000_000);
+              else if (!missing.includes(c)) missing.push(c);
+            }
+            for (const c of curs) {
+              if (c !== base && !state.fxRates[c] && !missing.includes(c)) missing.push(c);
+            }
+            estHtml = `
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <strong style="font-size:13px;">الإجمالي التقديري</strong>
+                  <span class="muted" style="font-size:11px;">${esc(curName(base))}</span>
+                </div>
+                <div class="muted" style="font-size:10px;margin-top:2px;">تقدير بسعر الصرف الذي أدخلته، لا يغيّر حساباتك</div>
+                <div style="margin-top:8px;display:flex;flex-direction:column;gap:4px;">
+                  <div class="amount-line"><span class="muted" style="font-size:12px;">إجمالي الدين عند العملاء</span><strong class="ltr" style="color:var(--teal);font-size:14px;">${formatMinor(recEst)}</strong></div>
+                  <div class="amount-line"><span class="muted" style="font-size:12px;">إجمالي الدين للموردين</span><strong class="ltr" style="color:var(--rust);font-size:14px;">${formatMinor(payEst)}</strong></div>
+                  <div class="amount-line"><span class="muted" style="font-size:12px;">الصافي</span><strong class="ltr" style="font-size:14px;">${formatMinor(recEst - payEst)}</strong></div>
+                </div>
+                ${missing.length ? `<div style="margin-top:6px;font-size:11px;color:var(--amber);">غير محسوب (بدون سعر): ${missing.map(curName).join("، ")} · <button data-action="open-rates" style="background:none;border:none;color:var(--navy);font-weight:700;cursor:pointer;padding:0;">حدّد سعر الصرف</button></div>` : ""}
+              </div>`;
+          }
+
+          // Aging cards
+          const ageLabels = ["حتى 30 يومًا", "31 إلى 60", "61 إلى 90", "أكثر من 90"];
+          const ageColors = ["#F3D98A", "#EBBF64", "#E0A04A", "#C9783E"];
+          const agingHtml = curs
+            .map((cur) => {
+              const b = agingBuckets(cur);
+              const total = b.reduce((a, x) => a + x, 0);
+              return `
+                <div class="card">
+                  <div class="muted" style="font-size:11px;font-weight:600;">عمر الديون عند العملاء${curs.length > 1 ? " · " + curName(cur) : ""}</div>
+                  ${
+                    total === 0
+                      ? `<div class="muted" style="font-size:12px;margin-top:6px;">لا ديون مفتوحة</div>`
+                      : `
+                    <div class="age-bar">
+                      ${b.map((v, i) => (v > 0 ? `<div style="width:${(v / total) * 100}%;background:${ageColors[i]};"></div>` : "")).join("")}
+                    </div>
+                    <div class="age-cols">
+                      ${b
+                        .map(
+                          (v, i) => `
+                        <div>
+                          <div style="display:flex;align-items:center;gap:4px;">
+                            <span class="age-dot" style="background:${ageColors[i]};"></span>
+                            <span class="muted" style="font-size:10px;">${ageLabels[i]}</span>
+                          </div>
+                          <div class="ltr" style="font-size:11px;font-weight:700;color:${i === 3 && v > 0 ? "var(--rust)" : "var(--text)"};margin-top:2px;">${formatMinor(v)}</div>
+                        </div>`,
+                        )
+                        .join("")}
+                    </div>`
+                  }
+                </div>`;
+            })
+            .join("");
+
+          // 7-day chart
+          const dayLetters = "نثرخجسح";
+          const days = [6, 5, 4, 3, 2, 1, 0].map((d) => {
+            const iso = isoDaysAgo(d);
+            const dt = new Date(iso + "T00:00:00");
+            const wd = (dt.getDay() + 6) % 7; // Mon=0..Sun=6
+            return {
+              iso,
+              letter: dayLetters[wd],
+              got: flow("PAYMENT", "RECEIVABLE", c0, iso, iso),
+              gave: flow("DEBT", "RECEIVABLE", c0, iso, iso),
+            };
+          });
+          const maxWeek = Math.max(1, ...days.flatMap((d) => [d.got, d.gave]));
+          const hasWeek = days.some((d) => d.got > 0 || d.gave > 0);
+
+          const custDebtCount = state.parties.filter((p) => p.isCustomer && curs.some((c) => balance(p.id, "RECEIVABLE", c) > 0)).length;
+          const supDebtCount = state.parties.filter((p) => p.isSupplier && curs.some((c) => balance(p.id, "PAYABLE", c) > 0)).length;
+
+          return `
+            <div class="home-header">
+              <div>
+                <div class="muted" style="font-size:12px;">مرحبًا</div>
+                <div style="font-size:22px;font-weight:800;">${esc(state.business.name)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button class="theme-toggle-btn" data-action="toggle-theme">${state.theme === "dark" ? "فاتح ☀" : "داكن ☾"}</button>
+                <div class="shop-avatar">${esc(state.business.name.slice(0, 1))}</div>
+              </div>
+            </div>
+            <div class="page-scroll">
+              <div class="hero-card">
+                <div style="color:var(--hero-muted);font-size:13px;font-weight:600;">الصافي</div>
+                ${curs
+                  .map((c, i) => {
+                    const v = (rec.find((x) => x[0] === c)?.[1] || 0) - (pay.find((x) => x[0] === c)?.[1] || 0);
+                    return `
+                      <div class="amount-line" style="margin-top:4px;">
+                        <span class="ltr ${i === 0 ? "amount-big" : ""}" style="color:${v < 0 ? "var(--rust)" : "var(--teal)"};font-weight:800;font-size:${i === 0 ? "32px" : "15px"};">${formatMinor(v)}</span>
+                        <span style="color:var(--hero-muted);font-size:11px;white-space:nowrap;">${esc(curName(c))}</span>
+                      </div>`;
+                  })
+                  .join("")}
+                ${
+                  r0 + p0 > 0
+                    ? `
+                  <div class="split-bar"><div class="split-bar-fill" style="width:${pctMe}%;"></div></div>
+                  <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:var(--hero-muted);">
+                    <span>لك <span class="ltr">${pctMe}%</span></span>
+                    <span>عليك <span class="ltr">${100 - pctMe}%</span></span>
+                  </div>`
+                    : ""
+                }
+              </div>
+
+              <div class="pair-grid">
+                <div class="stat-card">
+                  <span class="icon-badge" style="background:var(--teal-tint);color:var(--teal);">${uiSvg("down", 16)}</span>
+                  <div class="muted" style="font-size:12px;">إجمالي الدين عند العملاء</div>
+                  ${(rec.length ? rec : [[c0, 0]])
+                    .map(
+                      ([c, v]) => `
+                    <div class="amount-line">
+                      <span class="ltr amount-mid" style="color:var(--teal);">${formatMinor(v)}</span>
+                      <span class="muted" style="font-size:10px;">${esc(CURRENCIES[c]?.short || c)}</span>
+                    </div>`,
+                    )
+                    .join("")}
+                </div>
+                <div class="stat-card">
+                  <span class="icon-badge" style="background:var(--rust-tint);color:var(--rust);">${uiSvg("up", 16)}</span>
+                  <div class="muted" style="font-size:12px;">إجمالي الدين للموردين</div>
+                  ${(pay.length ? pay : [[c0, 0]])
+                    .map(
+                      ([c, v]) => `
+                    <div class="amount-line">
+                      <span class="ltr amount-mid" style="color:var(--rust);">${formatMinor(v)}</span>
+                      <span class="muted" style="font-size:10px;">${esc(CURRENCIES[c]?.short || c)}</span>
+                    </div>`,
+                    )
+                    .join("")}
+                </div>
+              </div>
+
+              <div class="pair-grid">
+                <div class="stat-card">
+                  <span class="icon-badge" style="background:var(--blue-tint);color:var(--blue);">${uiSvg("check", 16)}</span>
+                  <div class="muted" style="font-size:12px;">دُفِعَ لي هذا الشهر</div>
+                  ${coll
+                    .map(
+                      ([c, v]) => `
+                    <div class="amount-line">
+                      <span class="ltr" style="font-size:16px;font-weight:800;color:var(--blue);">${formatMinor(v)}</span>
+                      <span class="muted" style="font-size:10px;">${esc(CURRENCIES[c]?.short || c)}</span>
+                    </div>`,
+                    )
+                    .join("")}
+                </div>
+                <div class="stat-card">
+                  <span class="icon-badge" style="background:var(--lav-tint);color:var(--lav);">${uiSvg("box", 16)}</span>
+                  <div class="muted" style="font-size:12px;">مشتريات من الموردين</div>
+                  ${buy
+                    .map(
+                      ([c, v]) => `
+                    <div class="amount-line">
+                      <span class="ltr" style="font-size:16px;font-weight:800;color:var(--lav);">${formatMinor(v)}</span>
+                      <span class="muted" style="font-size:10px;">${esc(CURRENCIES[c]?.short || c)}</span>
+                    </div>`,
+                    )
+                    .join("")}
+                </div>
+              </div>
+
+              ${estHtml}
+              ${agingHtml}
+
+              <div style="display:grid;grid-template-columns:0.85fr 1.15fr;gap:12px;">
+                <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:4px;">
+                  <div class="muted" style="font-size:11px;">عملاء عليهم دين</div>
+                  <div class="ltr" style="font-size:20px;font-weight:800;">${custDebtCount}</div>
+                  <div class="muted" style="font-size:11px;margin-top:6px;">موردون لهم دين</div>
+                  <div class="ltr" style="font-size:20px;font-weight:800;">${supDebtCount}</div>
+                </div>
+                <div class="card">
+                  <div class="muted" style="font-size:11px;font-weight:600;">آخر 7 أيام${curs.length > 1 ? " · " + curName(c0) : ""}</div>
+                  <div style="display:flex;gap:10px;font-size:10px;margin-top:4px;">
+                    <span style="display:flex;align-items:center;gap:4px;"><span style="width:9px;height:9px;border-radius:3px;background:var(--teal);display:inline-block;"></span>دفع لي</span>
+                    <span style="display:flex;align-items:center;gap:4px;"><span style="width:9px;height:9px;border-radius:3px;background:var(--blue);display:inline-block;"></span>دين جديد</span>
+                  </div>
+                  ${
+                    !hasWeek
+                      ? `<div class="muted" style="font-size:12px;margin-top:10px;">لا حركات في آخر 7 أيام</div>`
+                      : `
+                    <div class="week-bars">
+                      ${days
+                        .map(
+                          (d) => `
+                        <div class="week-day" title="${esc(d.iso)}">
+                          <div class="week-pair">
+                            <div class="week-bar" style="height:${d.got ? Math.max(5, (d.got / maxWeek) * 50) : 3}px;background:var(--teal);"></div>
+                            <div class="week-bar" style="height:${d.gave ? Math.max(5, (d.gave / maxWeek) * 50) : 3}px;background:var(--blue);"></div>
+                          </div>
+                          <span class="muted" style="font-size:9px;">${d.letter}</span>
+                        </div>`,
+                        )
+                        .join("")}
+                    </div>`
+                  }
+                </div>
+              </div>
+
+              <button class="card" data-action="open-backup" style="display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:right;cursor:pointer;border:1px solid ${state.lastBackupAt ? "var(--border)" : "var(--amber)"};background:${state.lastBackupAt ? "var(--surface)" : "var(--amber-tint)"};">
+                <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+                  <span style="width:34px;height:34px;border-radius:999px;background:${state.lastBackupAt ? "var(--lav-tint)" : "var(--surface)"};color:${state.lastBackupAt ? "var(--navy)" : "var(--amber)"};display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${uiSvg("backup", 18)}</span>
+                  <span style="font-size:13px;font-weight:600;color:${state.lastBackupAt ? "var(--text)" : "var(--amber)"};">
+                    ${state.lastBackupAt ? `آخر نسخة احتياطية: <span class="ltr">${esc(state.lastBackupAt)}</span>` : "لم تحفظ نسخة احتياطية بعد"}
+                  </span>
+                </span>
+                <span style="color:var(--navy);font-weight:700;font-size:13px;white-space:nowrap;">احفظ نسخة ‹</span>
+              </button>
+            </div>`;
+        }
+
+        function renderPartyList(side) {
+          const customers = side === "RECEIVABLE";
+          const all = state.parties.filter((p) => (customers ? p.isCustomer : p.isSupplier));
+          const q = searchQuery.trim().toLowerCase();
+          const shown = q ? all.filter((p) => p.name.toLowerCase().includes(q) || (p.phone || "").includes(q)) : all;
+          const accent = customers ? "var(--teal)" : "var(--rust)";
+          const tint = customers ? "var(--teal-tint)" : "var(--lav-tint)";
+          const fg = customers ? "var(--teal)" : "var(--lav)";
+
+          return `
+            ${renderTopBar(customers ? "العملاء" : "الموردون", false)}
+            <div class="page-scroll">
+              <div class="search-wrap">
+                <span class="search-ico">${uiSvg("search", 18)}</span>
+                <input class="field" id="party-search-input" type="search" placeholder="بحث بالاسم أو الرقم" value="${esc(searchQuery)}" />
+              </div>
+              ${
+                shown.length === 0
+                  ? `<div class="card muted" style="text-align:center;padding:28px;">${customers ? "لا يوجد عملاء بعد" : "لا يوجد موردون بعد"}</div>`
+                  : shown
+                      .map((p) => {
+                        const bal = balances(p.id, side).filter((x) => x[1] !== 0);
+                        return `
+                          <button class="party-row" data-open-party="${p.id}" data-side="${side}">
+                            <div style="width:44px;height:44px;border-radius:999px;background:${tint};border:1px solid rgba(107,23,205,0.1);color:${fg};display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;flex-shrink:0;">
+                              ${esc(p.name.slice(0, 1))}
+                            </div>
+                            <div style="flex:1;min-width:0;">
+                              <div style="font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name)}</div>
+                              ${p.phone ? `<div class="muted ltr" style="font-size:12px;text-align:right;">${esc(p.phone)}</div>` : ""}
+                            </div>
+                            <div style="text-align:left;flex-shrink:0;">
+                              ${
+                                bal.length === 0
+                                  ? `<span class="muted" style="font-size:13px;">لا يوجد دين</span>`
+                                  : bal.map(([c, v]) => `<div class="ltr" style="color:${accent};font-size:16px;font-weight:800;">${formatMoney(v, c)}</div>`).join("")
+                              }
+                            </div>
+                            <span class="muted" style="font-size:18px;font-weight:700;flex-shrink:0;">‹</span>
+                          </button>`;
+                      })
+                      .join("")
+              }
+              <button class="btn-big" data-action="open-add-party" data-side="${side}" style="margin-top:6px;">
+                ${customers ? "+ عميل جديد" : "+ مورد جديد"}
+              </button>
+            </div>`;
+        }
+
+        function renderCollection() {
+          const items = collectionItems();
+          const remindList = items.filter((i) => i.oldestDays >= state.remindAfterDays);
+
+          return `
+            ${renderTopBar("التحصيل", false)}
+            <div class="page-scroll">
+              <div style="font-size:16px;font-weight:700;">من أذكّره اليوم</div>
+              ${
+                remindList.length === 0
+                  ? `<div class="muted" style="font-size:13px;">لا أحد يحتاج تذكيرًا اليوم (الحد الحالي: <span class="ltr">${state.remindAfterDays}</span> يومًا)</div>`
+                  : `
+                <div class="muted" style="font-size:11px;">الأقدم دينًا أولًا. اضغط الزر لفتح واتساب، ولا يُرسل شيء حتى تضغط إرسال.</div>
+                ${remindList
+                  .map((r) => {
+                    const key = `${r.partyId}|${r.cur}`;
+                    const last = state.waReminders[key];
+                    return `
+                      <div class="card" style="${last ? "opacity:0.7;" : ""}">
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;" data-open-party="${r.partyId}" data-side="RECEIVABLE">
+                          <div>
+                            <div style="font-weight:700;font-size:15px;">${esc(r.name)}</div>
+                            <div class="muted" style="font-size:11px;">${daysAgoText(r.oldestDays)}</div>
+                          </div>
+                          <div style="text-align:left;">
+                            <div class="ltr" style="color:var(--teal);font-weight:800;font-size:15px;">${formatMinor(r.openMinor)}</div>
+                            <div class="muted" style="font-size:10px;">${esc(curName(r.cur))}</div>
+                          </div>
+                        </div>
+                        ${last ? `<div class="muted" style="font-size:11px;margin-top:4px;">تم فتح واتساب - آخر تذكير: ${daysAgoText(Math.max(0, daysBetween(last, TODAY)))}</div>` : ""}
+                        ${
+                          !r.phone
+                            ? `<div style="color:var(--rust);font-size:12px;font-weight:600;margin-top:6px;">أضف رقم الهاتف لتذكيره</div>`
+                            : `<button class="btn-soft" data-wa-remind="${key}" style="width:100%;margin-top:8px;">تذكير عبر واتساب</button>`
+                        }
+                      </div>`;
+                  })
+                  .join("")}`
+              }
+
+              ${
+                items.length === 0
+                  ? `<div class="muted" style="font-size:13px;margin-top:8px;">لا يوجد عميل عليه دين الآن</div>`
+                  : `
+                <div class="muted" style="font-size:11px;margin-top:8px;">الأقدم أولًا. العمر تقدير: الدفعات تُخصم من أقدم دين.</div>
+                ${items
+                  .map((it) => {
+                    const bucket = it.oldestDays <= 30 ? 0 : it.oldestDays <= 60 ? 1 : it.oldestDays <= 90 ? 2 : 3;
+                    const bg = ["var(--amber-tint)", "var(--amber-tint)", "var(--rust-tint)", "var(--rust-tint)"][bucket];
+                    const fg = ["var(--amber)", "var(--amber)", "var(--rust)", "var(--rust)"][bucket];
+                    return `
+                      <button class="party-row" data-open-party="${it.partyId}" data-side="RECEIVABLE">
+                        <div style="width:36px;height:36px;border-radius:999px;background:var(--teal-tint);color:var(--teal);display:flex;align-items:center;justify-content:center;font-weight:800;flex-shrink:0;">
+                          ${esc(it.name.slice(0, 1))}
+                        </div>
+                        <div style="flex:1;min-width:0;">
+                          <div style="font-size:14px;font-weight:700;">${esc(it.name)}</div>
+                          <span class="badge-chip" style="background:${bg};color:${fg};margin-top:3px;">${daysAgoText(it.oldestDays)}</span>
+                        </div>
+                        <div style="text-align:left;flex-shrink:0;">
+                          <div class="ltr" style="color:var(--teal);font-weight:800;font-size:14px;">${formatMinor(it.openMinor)}</div>
+                          <div class="muted" style="font-size:10px;">${esc(curName(it.cur))}</div>
+                        </div>
+                      </button>`;
+                  })
+                  .join("")}`
+              }
+            </div>`;
+        }
+
+        function renderMore() {
+          const items = [
+            ["backup", "النسخ الاحتياطي"],
+            ["rates", "أسعار الصرف"],
+            ["license", "حالة النسخة"],
+            ["security", "الأمان"],
+            ["settings", "الإعدادات"],
+            ["about", "حول التطبيق"],
+          ];
+          return `
+            ${renderTopBar("المزيد", false)}
+            <div class="page-scroll">
+              ${items
+                .map(
+                  ([id, label]) => `
+                <button class="menu-row" data-open-more="${id}">
+                  <span style="display:flex;align-items:center;gap:12px;">
+                    <span style="width:38px;height:38px;border-radius:999px;background:var(--lav-tint);border:1px solid rgba(107,23,205,0.12);color:var(--navy);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${uiSvg(id, 18)}</span>
+                    <span>${label}</span>
+                  </span>
+                  <span class="muted" style="font-size:20px;font-weight:700;">‹</span>
+                </button>`,
+                )
+                .join("")}
+            </div>`;
+        }
+
+        function renderPartyProfile(route) {
+          const p = state.parties.find((x) => x.id === route.id);
+          if (!p) return renderHome();
+          const side = route.side;
+          const customers = side === "RECEIVABLE";
+          const accent = customers ? "var(--teal)" : "var(--rust)";
+          const bal = balances(p.id, side);
+          const rev = reversedSet();
+          const log = state.entries
+            .filter((e) => e.partyId === p.id && e.side === side)
+            .slice()
+            .sort((a, b) => b.date.localeCompare(a.date));
+
+          let lastMonth = "";
+          const timelineHtml = log
+            .map((e) => {
+              const month = e.date.slice(0, 7);
+              const heading = month !== lastMonth ? ((lastMonth = month), `<div class="muted ltr" style="font-size:12px;font-weight:700;text-align:right;margin-top:6px;">${esc(month)}</div>`) : "";
+              const cancelled = rev.has(e.id);
+              const word = e.type === "DEBT" ? debtWord(customers) : e.type === "PAYMENT" ? paymentWord(customers) : "إلغاء قيد";
+              const eff = entryEffect(e);
+              const color = cancelled ? "var(--text-secondary)" : e.type === "REVERSAL" ? "var(--amber)" : accent;
+              const ico = e.type === "REVERSAL" ? "reversal" : e.type === "PAYMENT" ? (customers ? "down" : "up") : "plus";
+              const icoBg = e.type === "REVERSAL" ? "var(--amber-tint)" : customers ? "var(--teal-tint)" : "var(--rust-tint)";
+              return `
+                ${heading}
+                <button class="party-row" data-open-entry="${e.id}">
+                  <span style="width:32px;height:32px;border-radius:999px;background:${icoBg};color:${color};display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">${uiSvg(ico, 16)}</span>
+                  <div style="flex:1;min-width:0;">
+                    <div style="font-size:15px;font-weight:700;color:${cancelled ? "var(--text-secondary)" : "var(--text)"};">
+                      ${word} ${cancelled ? `<span class="muted" style="font-size:11px;border:1px solid var(--text-secondary);border-radius:99px;padding:0 7px;">ملغى</span>` : ""}
+                    </div>
+                    <div class="muted ltr" style="font-size:12px;text-align:right;">${esc(e.date)}</div>
+                  </div>
+                  <div class="ltr" style="font-size:15px;font-weight:800;color:${color};${cancelled ? "text-decoration:line-through;" : ""}">${formatMoney(eff, e.cur, true)}</div>
+                </button>`;
+            })
+            .join("");
+
+          return `
+            ${renderTopBar(p.name, true)}
+            <div class="page-scroll">
+              <div class="hero-card" style="background:linear-gradient(135deg, ${customers ? "var(--teal-tint)" : "var(--rust-tint)"}, var(--surface));">
+                ${p.phone ? `<div class="muted ltr" style="font-size:12px;text-align:right;margin-bottom:6px;">${esc(p.phone)}</div>` : ""}
+                <div class="muted" style="font-size:13px;font-weight:700;">${remainingWord(customers)}</div>
+                ${
+                  bal.length === 0
+                    ? `<div class="ltr amount-big" style="color:${accent};margin-top:4px;">0.00</div>`
+                    : bal
+                        .map(
+                          ([c, v]) => `
+                      <div class="amount-line" style="margin-top:4px;">
+                        <span class="ltr amount-big" style="color:${accent};">${formatMinor(v)}</span>
+                        <span style="color:${accent};font-size:14px;font-weight:700;white-space:nowrap;">${esc(curName(c))}</span>
+                      </div>`,
+                        )
+                        .join("")
+                }
+              </div>
+
+              ${
+                customers && bal.length
+                  ? `
+                <div class="card">
+                  <div class="muted" style="font-size:12px;font-weight:700;">عادة السداد</div>
+                  <div style="font-size:13px;margin-top:4px;">يسدّد عادةً خلال 7 أيام · <button data-action="badge-info" style="background:none;border:none;color:var(--navy);font-weight:700;cursor:pointer;padding:0;">كيف يُحسب هذا؟</button></div>
+                </div>`
+                  : ""
+              }
+
+              <div class="pair-grid">
+                <button class="btn-big" data-profile-tx="debt" data-id="${p.id}" data-side="${side}" style="background:${customers ? "var(--navy)" : "var(--rust)"};color:#fff;">${debtWord(customers)}</button>
+                <button class="btn-big" data-profile-tx="pay" data-id="${p.id}" data-side="${side}" style="background:var(--blue-tint);color:var(--blue);">${paymentWord(customers)}</button>
+              </div>
+
+              ${
+                bal.length
+                  ? `<div class="card" style="display:flex;flex-direction:column;gap:10px;">
+                      <div>
+                        <div style="font-size:14px;font-weight:700;">كشف الحساب</div>
+                        <div class="muted" style="font-size:12px;margin-top:2px;">فترة كشف الحساب (اختياري — اتركه فارغًا لكامل السجل)</div>
+                      </div>
+                      <div class="pair-grid">
+                        <div style="display:flex;flex-direction:column;gap:4px;">
+                          <span class="muted" style="font-size:12px;font-weight:700;">من تاريخ</span>
+                          <div class="date-pick-btn" data-open-cal="from" role="button" tabindex="0">
+                            <span class="${profilePeriod.from ? "ltr" : "muted"}">${profilePeriod.from ? esc(profilePeriod.from) : "اختر التاريخ"}</span>
+                            ${
+                              profilePeriod.from
+                                ? `<span data-clear-cal="from" style="padding:2px 6px;color:var(--text-secondary);font-weight:800;">✕</span>`
+                                : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary);flex-shrink:0;"><rect x="4" y="6" width="16" height="14" rx="1"></rect><path d="M4 10H20M8 3V7M16 3V7M8 14H10M14 14H16"></path></svg>`
+                            }
+                          </div>
+                        </div>
+                        <div style="display:flex;flex-direction:column;gap:4px;">
+                          <span class="muted" style="font-size:12px;font-weight:700;">إلى تاريخ</span>
+                          <div class="date-pick-btn" data-open-cal="to" role="button" tabindex="0">
+                            <span class="${profilePeriod.to ? "ltr" : "muted"}">${profilePeriod.to ? esc(profilePeriod.to) : "اختر التاريخ"}</span>
+                            ${
+                              profilePeriod.to
+                                ? `<span data-clear-cal="to" style="padding:2px 6px;color:var(--text-secondary);font-weight:800;">✕</span>`
+                                : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary);flex-shrink:0;"><rect x="4" y="6" width="16" height="14" rx="1"></rect><path d="M4 10H20M8 3V7M16 3V7M8 14H10M14 14H16"></path></svg>`
+                            }
+                          </div>
+                        </div>
+                      </div>
+                      <div class="pair-grid">
+                        <button class="btn-soft" data-export-csv="${p.id}" data-side="${side}" data-cur="${bal[0][0]}">كشف (جدول CSV)</button>
+                        <button class="btn-soft" data-wa-profile="${p.id}" data-cur="${bal[0][0]}" data-bal="${bal[0][1]}">إرسال تذكير عبر واتساب</button>
+                      </div>
+                      ${profilePeriod.msg ? `<div style="font-size:12px;color:${profilePeriod.msg.ok ? "var(--teal)" : "var(--rust)"};">${esc(profilePeriod.msg.text)}</div>` : ""}
+                    </div>`
+                  : ""
+              }
+
+              <div style="font-size:14px;font-weight:700;margin-top:4px;">السجل</div>
+              ${timelineHtml || `<div class="muted" style="font-size:13px;">لا توجد حركات مسجلة</div>`}
+            </div>`;
+        }
+
+        function renderEntryDetails(route) {
+          const e = state.entries.find((x) => x.id === route.id);
+          if (!e) return renderHome();
+          const p = state.parties.find((x) => x.id === e.partyId);
+          const rev = reversedSet();
+          const cancelled = rev.has(e.id);
+          const cust = e.side === "RECEIVABLE";
+          const word = e.type === "DEBT" ? debtWord(cust) : e.type === "PAYMENT" ? paymentWord(cust) : "إلغاء قيد";
+          return `
+            ${renderTopBar("تفاصيل الحركة", true)}
+            <div class="page-scroll">
+              <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+                <div style="font-size:20px;font-weight:700;">${word}${cancelled ? " (ملغى)" : ""}</div>
+                <div class="muted" style="font-size:16px;">${esc(p?.name || "")}</div>
+                <div class="ltr" style="font-size:28px;font-weight:800;text-align:right;${cancelled ? "text-decoration:line-through;" : ""}">${formatMoney(e.amount, e.cur)}</div>
+                <div class="muted">الرقم: <span class="ltr">${esc(e.ref)}</span></div>
+                <div class="muted">التاريخ: <span class="ltr">${esc(e.date)}</span></div>
+                ${e.note ? `<div>${esc(e.note)}</div>` : ""}
+              </div>
+              ${
+                e.type !== "REVERSAL" && !cancelled
+                  ? `
+                <div class="muted" style="font-size:14px;">لا يُحذف القيد. يُسجَّل قيد إلغاء، ويبقى القيد القديم ظاهرًا في السجل.</div>
+                <button class="btn-big" data-cancel-entry="${e.id}" style="background:var(--rust);color:var(--on-rust);">إلغاء القيد</button>`
+                  : ""
+              }
+            </div>`;
+        }
+
+        function renderNewTx() {
+          const sd = newTx.side;
+          const d = newTx.debt;
+          if (!sd) {
+            return `
+              ${renderTopBar("عملية جديدة", true)}
+              <div class="page-scroll">
+                <button class="choice-tile" data-newtx-side="RECEIVABLE" style="background:var(--teal-tint);border-color:rgba(31,110,82,0.18);">
+                  <span style="width:54px;height:54px;border-radius:999px;background:var(--surface);border:1px solid rgba(31,110,82,0.16);color:var(--teal);display:flex;align-items:center;justify-content:center;">${uiSvg("customer", 24)}</span>
+                  <span>عميل</span>
+                </button>
+                <button class="choice-tile" data-newtx-side="PAYABLE" style="background:var(--lav-tint);border-color:rgba(91,63,181,0.18);">
+                  <span style="width:54px;height:54px;border-radius:999px;background:var(--surface);border:1px solid rgba(91,63,181,0.16);color:var(--lav);display:flex;align-items:center;justify-content:center;">${uiSvg("supplier", 24)}</span>
+                  <span>مورد</span>
+                </button>
+              </div>`;
+          }
+          const cust = sd === "RECEIVABLE";
+          if (d === null) {
+            return `
+              ${renderTopBar("عملية جديدة", true)}
+              <div class="page-scroll">
+                <button class="choice-tile" data-newtx-debt="1" style="background:${cust ? "var(--teal-tint)" : "var(--rust-tint)"};border-color:${cust ? "rgba(31,110,82,0.18)" : "rgba(158,74,51,0.18)"};">
+                  <span style="width:54px;height:54px;border-radius:999px;background:var(--surface);color:${cust ? "var(--teal)" : "var(--rust)"};display:flex;align-items:center;justify-content:center;">${uiSvg("plus", 24)}</span>
+                  <span>${debtWord(cust)}</span>
+                </button>
+                <button class="choice-tile" data-newtx-debt="0" style="background:var(--blue-tint);border-color:rgba(41,74,241,0.18);">
+                  <span style="width:54px;height:54px;border-radius:999px;background:var(--surface);color:var(--blue);display:flex;align-items:center;justify-content:center;">${uiSvg("down", 24)}</span>
+                  <span>${paymentWord(cust)}</span>
+                </button>
+              </div>`;
+          }
+
+          const all = state.parties.filter((p) => (cust ? p.isCustomer : p.isSupplier));
+          const q = newTx.query.trim();
+          const shown = all.filter((p) => !q || p.name.includes(q) || (p.phone || "").includes(q)).slice(0, 6);
+          const digits = q.replace(/\D/g, "");
+          const numeric = digits.length > 0 && digits.length === q.replace(/[\s+\-]/g, "").length;
+          const pillFg = !d ? "var(--blue)" : cust ? "var(--teal)" : "var(--rust)";
+          const pillBg = !d ? "var(--blue-tint)" : cust ? "var(--teal-tint)" : "var(--rust-tint)";
+
+          return `
+            ${renderTopBar("عملية جديدة", true)}
+            <div class="page-scroll">
+              <div>
+                <span class="badge-chip" style="background:${pillBg};color:${pillFg};font-size:13px;padding:4px 12px;">
+                  ${cust ? "عميل" : "مورد"} · ${d ? debtWord(cust) : paymentWord(cust)}
+                </span>
+              </div>
+              <div class="search-wrap">
+                <span class="search-ico">${uiSvg("search", 18)}</span>
+                <input class="field" id="newtx-search-input" placeholder="اكتب الاسم أو جزءًا من الرقم" value="${esc(newTx.query)}" />
+              </div>
+              ${shown.length ? `<div class="muted" style="font-size:13px;">اقتراحات</div>` : ""}
+              ${shown
+                .map((p) => {
+                  const bal = balances(p.id, sd).find((x) => x[1] !== 0);
+                  return `
+                    <button class="party-row" data-newtx-pick="${p.id}">
+                      <div style="flex:1;">
+                        <div style="font-size:17px;font-weight:700;">${esc(p.name)}</div>
+                        ${p.phone ? `<div class="muted ltr" style="font-size:13px;text-align:right;">${esc(p.phone)}</div>` : ""}
+                      </div>
+                      ${bal ? `<div class="ltr" style="color:${cust ? "var(--teal)" : "var(--rust)"};font-weight:800;font-size:15px;">${formatMoney(bal[1], bal[0])}</div>` : ""}
+                    </button>`;
+                })
+                .join("")}
+              ${
+                q && all.every((p) => p.name.trim() !== q)
+                  ? `
+                <button class="card" data-newtx-inline="${numeric ? "phone" : "name"}" style="border:2px solid var(--navy);color:var(--navy);font-size:16px;font-weight:700;text-align:right;cursor:pointer;">
+                  ${numeric ? `إضافة بهذا الرقم <span class="ltr">${esc(q)}</span>` : `${cust ? "إضافة عميل جديد باسم" : "إضافة مورد جديد باسم"} "${esc(q)}"`}
+                </button>`
+                  : ""
+              }
+            </div>`;
+        }
+
+        function renderAddParty() {
+          const cust = addPartyForm.side === "RECEIVABLE";
+          return `
+            ${renderTopBar(cust ? "عميل جديد" : "مورد جديد", true)}
+            <div class="page-scroll">
+              <input class="field ${addPartyForm.err ? "error" : ""}" id="ap-name" placeholder="الاسم" value="${esc(addPartyForm.name)}" />
+              ${addPartyForm.err ? `<div style="color:var(--rust);font-size:12px;">هذا الحقل مطلوب</div>` : ""}
+              <input class="field ltr" id="ap-phone" placeholder="رقم الهاتف (اختياري)" value="${esc(addPartyForm.phone)}" />
+              <div class="card" style="display:flex;align-items:center;justify-content:space-between;">
+                <span>${cust ? "هو مورد أيضًا" : "هو عميل أيضًا"}</span>
+                <button class="switch-btn ${addPartyForm.both ? "on" : ""}" data-action="ap-toggle-both" aria-label="تبديل"><span class="switch-thumb"></span></button>
+              </div>
+              <button class="btn-big" data-action="ap-save" style="margin-top:8px;">حفظ</button>
+            </div>`;
+        }
+
+        function renderAddEntry() {
+          if (addEntryForm.savedId) {
+            const e = state.entries.find((x) => x.id === addEntryForm.savedId);
+            if (!e) {
+              addEntryForm.savedId = null;
+              return renderHome();
+            }
+            const bal = balance(e.partyId, e.side, e.cur);
+            const cust = e.side === "RECEIVABLE";
+            return `
+              <div class="page-scroll" style="justify-content:center;align-items:center;text-align:center;min-height:100vh;">
+                <div style="font-size:64px;color:var(--teal);font-weight:800;">✓</div>
+                <div style="font-size:24px;font-weight:800;">تم الحفظ</div>
+                <div style="font-size:17px;">${e.type === "DEBT" ? debtWord(cust) : paymentWord(cust)}: <span class="ltr">${formatMoney(e.amount, e.cur)}</span></div>
+                <div class="muted" style="font-size:17px;">الرصيد الآن: <span class="ltr">${formatMoney(bal, e.cur)}</span></div>
+                <div class="pair-grid" style="width:100%;margin-top:24px;">
+                  ${addEntryForm.undoLeft > 0 ? `<button class="btn-soft" data-action="ae-undo">تراجع (${addEntryForm.undoLeft})</button>` : `<div></div>`}
+                  <button class="btn-big" data-action="ae-done">تم</button>
+                </div>
+              </div>`;
+          }
+
+          const cust = addEntryForm.side === "RECEIVABLE";
+          const accent = !addEntryForm.debt ? "var(--blue)" : cust ? "var(--teal)" : "var(--rust)";
+          const p = state.parties.find((x) => x.id === addEntryForm.partyId);
+          const curs = Array.from(new Set([...COUNTRIES.map((c) => c.cur), ...activeCurrencies(), "USD"]));
+          const cur = addEntryForm.cur || countryCurrency();
+          const due = !addEntryForm.debt && p ? balance(p.id, addEntryForm.side, cur) : 0;
+          const whole = (addEntryForm.text || "0").split(".")[0] || "0";
+          const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + (addEntryForm.text.includes(".") ? "." + addEntryForm.text.split(".")[1] : "");
+
+          return `
+            ${renderTopBar(addEntryForm.debt ? debtWord(cust) : paymentWord(cust), true)}
+            <div class="page-scroll">
+              <div style="font-size:20px;font-weight:800;">${esc(p?.name || "")}</div>
+              <div class="chip-row">
+                ${curs.map((c) => `<button class="chip ${cur === c ? "selected" : ""}" data-ae-cur="${c}">${esc(curName(c))}</button>`).join("")}
+              </div>
+              <div class="card">
+                <div class="muted" style="font-size:13px;">المبلغ</div>
+                <div class="amount-line" style="margin-top:4px;">
+                  <span class="ltr amount-big" style="color:${addEntryForm.text ? accent : "var(--text-secondary)"};">${esc(grouped)}</span>
+                  <span class="muted" style="font-size:14px;white-space:nowrap;">${esc(curName(cur))}</span>
+                </div>
+              </div>
+              ${!addEntryForm.debt && due > 0 ? `<button class="btn-soft" data-ae-full="${due}">كامل المبلغ <span class="ltr">${formatMinor(due)}</span></button>` : ""}
+              <input class="field" id="ae-note" placeholder="ملاحظة (اختياري)" value="${esc(addEntryForm.note)}" />
+              ${addEntryForm.error ? `<div style="color:var(--rust);font-size:14px;">${esc(addEntryForm.error)}</div>` : ""}
+              <div class="numpad">
+                ${["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫"].map((k) => `<button class="numkey" data-numkey="${k}">${k}</button>`).join("")}
+              </div>
+              <button class="btn-big" data-action="ae-save" style="background:${accent};color:#fff;">حفظ: ${addEntryForm.debt ? debtWord(cust) : paymentWord(cust)}</button>
+            </div>`;
+        }
+
+        function renderRates() {
+          const base = baseCurrency();
+          const others = orderedCurrencies().filter((c) => c !== base);
+          return `
+            ${renderTopBar("أسعار الصرف", true)}
+            <div class="page-scroll">
+              <div class="hero-card"><div style="color:var(--hero-muted);font-size:13px;">السعر يُستخدم للتقدير فقط. لا يغيّر أي رصيد ولا أي عملية.</div></div>
+              ${
+                others.length === 0
+                  ? `<div class="card" style="font-size:14px;">تظهر الأسعار عندما تستخدم أكثر من عملة</div>`
+                  : others
+                      .map((c) => {
+                        const val = state.fxRates[c] ? String(state.fxRates[c] / 1_000_000) : "";
+                        const dt = state.fxDates[c];
+                        return `
+                          <div class="card" style="display:flex;flex-direction:column;gap:8px;">
+                            <div style="font-size:15px;font-weight:700;">1 ${esc(curName(c))} = ___ ${esc(curName(base))}</div>
+                            <input class="field ltr" id="rate-in-${c}" value="${esc(val)}" placeholder="مثال: 140" />
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                              <span class="muted" style="font-size:12px;">تاريخ السعر: ${dt ? `<span class="ltr">${esc(dt)}</span>` : "لم يُحدد بعد"}</span>
+                              <button class="btn-soft" data-save-rate="${c}">حفظ السعر</button>
+                            </div>
+                          </div>`;
+                      })
+                      .join("")
+              }
+            </div>`;
+        }
+
+        function renderSettings() {
+          const country = COUNTRIES.find((c) => c.code === state.business.country) || COUNTRIES[0];
+          const base = baseCurrency();
+          const cands = Array.from(new Set([...orderedCurrencies(), country.cur]));
+          return `
+            ${renderTopBar("الإعدادات", true)}
+            <div class="page-scroll">
+              <div class="hero-card">
+                <div style="color:var(--hero-muted);font-size:13px;">المحل</div>
+                <div style="font-size:24px;font-weight:800;margin-top:4px;">${esc(state.business.name)}</div>
+                <div style="color:var(--hero-muted);font-size:14px;margin-top:4px;">${esc(country.label)} · ${esc(curName(country.cur))}</div>
+              </div>
+              <div class="card">
+                <div style="font-weight:700;margin-bottom:8px;">تغيير الدولة</div>
+                <div class="chip-row">
+                  ${COUNTRIES.map((c) => `<button class="chip ${c.code === state.business.country ? "selected" : ""}" data-set-country="${c.code}">${esc(c.label)}</button>`).join("")}
+                </div>
+              </div>
+              ${
+                cands.length >= 2
+                  ? `<div class="card">
+                      <div style="font-weight:700;">العملة الأساسية</div>
+                      <div class="muted" style="font-size:12px;margin-bottom:8px;">تُحسب بها الأرقام التقديرية في الرئيسية</div>
+                      <div class="chip-row">
+                        ${cands.map((c) => `<button class="chip ${c === base ? "selected" : ""}" data-set-base="${c}">${esc(curName(c))}</button>`).join("")}
+                      </div>
+                    </div>`
+                  : ""
+              }
+              <div class="card">
+                <div style="font-weight:700;margin-bottom:8px;">المظهر</div>
+                <div class="chip-row">
+                  <button class="chip ${state.theme === "light" ? "selected" : ""}" data-set-theme="light">فاتح</button>
+                  <button class="chip ${state.theme === "dark" ? "selected" : ""}" data-set-theme="dark">داكن</button>
+                </div>
+              </div>
+              <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div>
+                  <div style="font-weight:700;">مدة التذكير (بالأيام)</div>
+                  <div class="muted" style="font-size:12px;">العملاء المتأخرون عن هذا الحد يظهرون في التحصيل</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <button class="btn-soft" data-days-delta="5">+</button>
+                  <strong class="ltr">${state.remindAfterDays}</strong>
+                  <button class="btn-soft" data-days-delta="-5">-</button>
+                </div>
+              </div>
+              <div class="card">
+                <div style="font-weight:700;margin-bottom:4px;">الخصوصية</div>
+                <div class="muted" style="font-size:13px;">بياناتك على هذا الهاتف فقط ومشفرة. حاليًا لا يغادر الهاتف أي شيء. النسخ الاحتياطي ملف تحفظه أنت.</div>
+              </div>
+              <button class="btn-soft" data-action="reset-demo">إعادة ضبط بيانات المعاينة</button>
+            </div>`;
+        }
+
+        function renderBackup() {
+          return `
+            ${renderTopBar("النسخ الاحتياطي", true)}
+            <div class="page-scroll">
+              <div class="hero-card positive">
+                <div style="color:var(--hero-muted);font-size:13px;">آخر نسخة</div>
+                <div class="ltr" style="font-size:22px;font-weight:800;margin-top:6px;text-align:right;">${esc(state.lastBackupAt || "لم تحفظ أي نسخة بعد")}</div>
+              </div>
+              <div class="muted" style="font-size:14px;">النسخة ملف مشفر تحفظه أنت في المكان الذي تريد. بياناتك لا تُرسل لأي جهة.</div>
+              <button class="btn-big" data-action="do-backup">احفظ نسخة الآن</button>
+            </div>`;
+        }
+
+        function renderSecurity() {
+          return `
+            ${renderTopBar("الأمان", true)}
+            <div class="page-scroll">
+              <div class="hero-card ${state.pinEnabled ? "positive" : ""}">
+                <div style="font-size:20px;font-weight:800;color:${state.pinEnabled ? "var(--hero-teal)" : "var(--amber)"};">
+                  ${state.pinEnabled ? "🔒 قفل التطبيق مفعّل" : "قفل التطبيق غير مفعّل"}
+                </div>
+                <div style="color:var(--hero-muted);font-size:13px;margin-top:6px;">الرمز يمنع من يمسك هاتفك وهو مفتوح من رؤية دفترك. 6 أرقام أكثر أمانًا من 4.</div>
+              </div>
+              <button class="btn-big" data-action="toggle-pin">${state.pinEnabled ? "إيقاف الرمز" : "تفعيل الرمز"}</button>
+              <div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <span>إخفاء التطبيق من لقطات الشاشة والتطبيقات الأخيرة</span>
+                <button class="switch-btn ${state.secureScreen ? "on" : ""}" data-action="toggle-secure"><span class="switch-thumb"></span></button>
+              </div>
+            </div>`;
+        }
+
+        function renderLicense() {
+          return `
+            ${renderTopBar("حالة النسخة", true)}
+            <div class="page-scroll">
+              <div style="background:#fff;border:1px solid var(--border);border-radius:20px;padding:12px;display:flex;justify-content:center;">
+                <img src="/assets/logo_wordmark.png" alt="قيّد" style="height:82px;object-fit:contain;" />
+              </div>
+              <div class="hero-card">
+                <div style="font-size:20px;font-weight:800;">النسخة المجانية</div>
+                <div style="color:var(--hero-muted);font-size:13px;margin-top:6px;">في هذه النسخة: حتى 30 عميلًا وعملة بلدك. بياناتك لا تُحذف أبدًا.</div>
+              </div>
+            </div>`;
+        }
+
+        function renderAbout() {
+          return `
+            ${renderTopBar("حول التطبيق", true)}
+            <div class="page-scroll">
+              <div class="hero-card" style="text-align:center;">
+                <img src="/assets/logo_icon.png" alt="قيّد" style="width:84px;height:84px;border-radius:20px;" />
+                <div style="font-size:28px;font-weight:800;margin-top:8px;">قيّد</div>
+                <div style="color:var(--hero-muted);font-size:15px;">قيّد لإدارة الحسابات والديون</div>
+              </div>
+              <div class="card" style="display:flex;justify-content:space-between;">
+                <span style="font-weight:700;">الإصدار</span>
+                <span class="muted ltr">1.0</span>
+              </div>
+              <div class="card" style="font-size:14px;">
+                للدعم والخصوصية: واتساب <span class="ltr">+201150635538</span> أو <span class="ltr">+967770428433</span>، البريد <span class="ltr">cairoyemen@gmail.com</span>
+              </div>
+            </div>`;
+        }
+
+        function renderWelcome() {
+          return `
+            <div class="page-scroll" style="justify-content:center;align-items:center;text-align:center;min-height:100vh;">
+              <img src="/assets/logo_icon.png" alt="قيّد" style="width:112px;height:112px;border-radius:26px;" />
+              <div style="font-size:40px;font-weight:800;">قيّد</div>
+              <div class="muted" style="font-size:16px;margin-bottom:18px;">دفتر ديونك، في جيبك</div>
+              <div style="display:flex;flex-direction:column;gap:8px;font-size:17px;margin-bottom:24px;">
+                <div>✓ بياناتك على هذا الهاتف فقط</div>
+                <div>✓ يعمل بدون إنترنت</div>
+                <div>✓ نسخة احتياطية مشفرة بيدك أنت</div>
+              </div>
+              <button class="btn-big" data-action="start-app">ابدأ</button>
+            </div>`;
+        }
+
+        function render() {
+          document.documentElement.classList.toggle("dark", state.theme === "dark");
+          const route = topRoute();
+          const showRail = route.name === "main";
+
+          let content = "";
+          if (route.name === "welcome") content = renderWelcome();
+          else if (route.name === "main") {
+            if (tab === 0) content = renderHome();
+            else if (tab === 1) content = renderPartyList("RECEIVABLE");
+            else if (tab === 2) content = renderPartyList("PAYABLE");
+            else if (tab === 3) content = renderCollection();
+            else content = renderMore();
+          } else if (route.name === "party") content = renderPartyProfile(route);
+          else if (route.name === "entry") content = renderEntryDetails(route);
+          else if (route.name === "newtx") content = renderNewTx();
+          else if (route.name === "addparty") content = renderAddParty();
+          else if (route.name === "addentry") content = renderAddEntry();
+          else if (route.name === "rates") content = renderRates();
+          else if (route.name === "settings") content = renderSettings();
+          else if (route.name === "backup") content = renderBackup();
+          else if (route.name === "security") content = renderSecurity();
+          else if (route.name === "license") content = renderLicense();
+          else if (route.name === "about") content = renderAbout();
+
+          const tabs = [
+            ["الرئيسية", "home"],
+            ["العملاء", "users"],
+            ["الموردون", "truck"],
+            ["التحصيل", "bell"],
+            ["المزيد", "more"],
+          ];
+
+          const railHtml = showRail
+            ? `
+            <aside class="desktop-rail">
+              <div class="rail-brand">
+                <img src="/assets/logo_icon.png" alt="قيّد" />
+                <div>
+                  <div style="font-weight:800;font-size:18px;">قيّد</div>
+                  <div class="muted" style="font-size:12px;">${esc(state.business.name)}</div>
+                </div>
+              </div>
+              ${tabs
+                .map(
+                  ([label, kind], i) => `
+                <button class="rail-nav-btn ${tab === i ? "active" : ""}" data-tab="${i}">
+                  ${navSvg(kind, tab === i)}
+                  <span>${label}</span>
+                </button>`,
+                )
+                .join("")}
+              <div style="margin-top:auto;">
+                <button class="btn-big" data-action="open-newtx">+ عملية جديدة</button>
+              </div>
+            </aside>`
+            : "";
+
+          const fabHtml = showRail && tab <= 2 ? `<div class="fab-wrap"><button class="fab-btn" data-action="open-newtx">+ عملية جديدة</button></div>` : "";
+          const navHtml = showRail
+            ? `
+            <nav class="bottom-nav" aria-label="التنقل الرئيسي">
+              ${tabs
+                .map(
+                  ([label, kind], i) => `
+                <button class="bottom-tab ${tab === i ? "active" : ""}" data-tab="${i}">
+                  <span class="bottom-pill">${navSvg(kind, tab === i)}</span>
+                  <span style="font-size:11px;">${label}</span>
+                </button>`,
+                )
+                .join("")}
+            </nav>`
+            : "";
+
+          const calMonths = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+          const calDows = ["أحد", "إثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
+          let calModalHtml = "";
+          if (datePicker) {
+            const { which, year, month } = datePicker;
+            const selectedVal = which === "from" ? profilePeriod.from : profilePeriod.to;
+            const firstDow = new Date(Date.UTC(year, month, 1)).getUTCDay();
+            const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+            const pad2 = (n) => String(n).padStart(2, "0");
+            const cells = [];
+            for (let i = 0; i < firstDow; i++) cells.push(`<div></div>`);
+            for (let d = 1; d <= daysInMonth; d++) {
+              const iso = `${year}-${pad2(month + 1)}-${pad2(d)}`;
+              const cls = ["cal-day", iso === TODAY ? "today" : "", iso === selectedVal ? "selected" : ""].filter(Boolean).join(" ");
+              cells.push(`<button class="${cls}" data-pick-date="${iso}">${d}</button>`);
+            }
+            calModalHtml = `
+              <div class="modal-backdrop" data-action="close-cal">
+                <div class="modal-card" data-modal-card="1">
+                  <div style="font-size:16px;font-weight:800;">${which === "from" ? "اختر تاريخ البداية (من)" : "اختر تاريخ النهاية (إلى)"}</div>
+                  <div class="cal-header">
+                    <button class="cal-nav-btn" data-cal-nav="-1" aria-label="الشهر السابق">›</button>
+                    <div style="font-size:15px;font-weight:800;">${calMonths[month]} <span class="ltr">${year}</span></div>
+                    <button class="cal-nav-btn" data-cal-nav="1" aria-label="الشهر التالي">‹</button>
+                  </div>
+                  <div class="cal-grid">
+                    ${calDows.map((d) => `<div class="cal-dow">${d}</div>`).join("")}
+                    ${cells.join("")}
+                  </div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+                    <button class="btn-soft" data-pick-date="${TODAY}" style="color:var(--navy);">اليوم</button>
+                    <div style="display:flex;gap:8px;">
+                      ${selectedVal ? `<button class="btn-soft" data-clear-cal="${which}" style="color:var(--rust);">مسح</button>` : ""}
+                      <button class="btn-soft" data-action="close-cal">إلغاء</button>
+                    </div>
+                  </div>
+                </div>
+              </div>`;
+          }
+
+          const modalHtml = modal
+            ? `
+            <div class="modal-backdrop" data-action="close-modal">
+              <div class="modal-card" data-modal-card="1">
+                <div style="font-size:18px;font-weight:800;">${esc(modal.title)}</div>
+                <div style="font-size:14px;line-height:1.6;">${modal.body}</div>
+                <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+                  ${modal.confirmLabel ? `<button class="btn-soft" data-action="modal-confirm" style="color:var(--navy);">${esc(modal.confirmLabel)}</button>` : ""}
+                  <button class="btn-soft" data-action="close-modal">${modal.confirmLabel ? "رجوع" : "حسنًا"}</button>
+                </div>
+              </div>
+            </div>`
+            : "";
+
+          document.getElementById("root").innerHTML = `
+            <div class="app-shell ${showRail ? "with-rail" : ""}">
+              ${railHtml}
+              <main class="main-column">
+                ${content}
+                ${fabHtml}
+                ${navHtml}
+              </main>
+            </div>
+            ${calModalHtml}
+            ${modalHtml}`;
+
+          bindInputs();
+        }
+
+        function bindInputs() {
+          const ps = document.getElementById("party-search-input");
+          if (ps) {
+            ps.addEventListener("input", (e) => {
+              const pos = e.target.selectionStart;
+              searchQuery = e.target.value;
+              render();
+              const next = document.getElementById("party-search-input");
+              if (next) {
+                next.focus();
+                next.setSelectionRange(pos, pos);
+              }
+            });
+          }
+          const nts = document.getElementById("newtx-search-input");
+          if (nts) {
+            nts.addEventListener("input", (e) => {
+              const pos = e.target.selectionStart;
+              newTx.query = e.target.value;
+              render();
+              const next = document.getElementById("newtx-search-input");
+              if (next) {
+                next.focus();
+                next.setSelectionRange(pos, pos);
+              }
+            });
+          }
+          const apName = document.getElementById("ap-name");
+          if (apName) apName.addEventListener("input", (e) => { addPartyForm.name = e.target.value; addPartyForm.err = false; });
+          const apPhone = document.getElementById("ap-phone");
+          if (apPhone) apPhone.addEventListener("input", (e) => { addPartyForm.phone = e.target.value; });
+          const aeNote = document.getElementById("ae-note");
+          if (aeNote) aeNote.addEventListener("input", (e) => { addEntryForm.note = e.target.value; });
+        }
+
+        function startUndoTimer() {
+          clearInterval(undoTimer);
+          undoTimer = setInterval(() => {
+            if (addEntryForm.undoLeft > 0) {
+              addEntryForm.undoLeft--;
+              if (topRoute().name === "addentry") render();
+            } else {
+              clearInterval(undoTimer);
+            }
+          }, 1000);
+        }
+
+        document.addEventListener("click", (ev) => {
+          const el = ev.target.closest("[data-action],[data-tab],[data-open-party],[data-open-more],[data-open-entry],[data-newtx-side],[data-newtx-debt],[data-newtx-pick],[data-newtx-inline],[data-numkey],[data-ae-cur],[data-ae-full],[data-profile-tx],[data-cancel-entry],[data-save-rate],[data-set-country],[data-set-base],[data-set-theme],[data-days-delta],[data-wa-remind],[data-export-csv],[data-wa-profile],[data-clear-cal],[data-open-cal],[data-cal-nav],[data-pick-date],[data-modal-card]");
+          if (!el || el.dataset.modalCard) return;
+
+          if (el.dataset.tab !== undefined) {
+            tab = Number(el.dataset.tab);
+            searchQuery = "";
+            render();
+            return;
+          }
+          if (el.dataset.openParty) {
+            profilePeriod = { from: "", to: "", msg: null };
+            push({ name: "party", id: el.dataset.openParty, side: el.dataset.side });
+            return;
+          }
+          if (el.dataset.openMore) {
+            push({ name: el.dataset.openMore });
+            return;
+          }
+          if (el.dataset.openEntry) {
+            push({ name: "entry", id: el.dataset.openEntry });
+            return;
+          }
+          if (el.dataset.newtxSide) {
+            newTx.side = el.dataset.newtxSide;
+            render();
+            return;
+          }
+          if (el.dataset.newtxDebt !== undefined) {
+            newTx.debt = el.dataset.newtxDebt === "1";
+            render();
+            return;
+          }
+          if (el.dataset.newtxPick) {
+            const side = newTx.side;
+            const debt = newTx.debt;
+            stack.pop();
+            addEntryForm = { debt, partyId: el.dataset.newtxPick, side, cur: countryCurrency(), text: "", note: "", error: null, savedId: null, undoLeft: 0 };
+            push({ name: "addentry" });
+            return;
+          }
+          if (el.dataset.newtxInline) {
+            const q = newTx.query.trim();
+            const side = newTx.side;
+            const debt = newTx.debt;
+            if (el.dataset.newtxInline === "phone") {
+              stack.pop();
+              addPartyForm = { side, name: "", phone: q, both: false, err: false };
+              push({ name: "addparty" });
+            } else {
+              const id = "p_" + Date.now();
+              state.parties.push({ id, name: q, phone: null, isCustomer: side === "RECEIVABLE", isSupplier: side === "PAYABLE" });
+              saveState();
+              stack.pop();
+              addEntryForm = { debt, partyId: id, side, cur: countryCurrency(), text: "", note: "", error: null, savedId: null, undoLeft: 0 };
+              push({ name: "addentry" });
+            }
+            return;
+          }
+          if (el.dataset.profileTx) {
+            addEntryForm = { debt: el.dataset.profileTx === "debt", partyId: el.dataset.id, side: el.dataset.side, cur: countryCurrency(), text: "", note: "", error: null, savedId: null, undoLeft: 0 };
+            push({ name: "addentry" });
+            return;
+          }
+          if (el.dataset.numkey) {
+            const k = el.dataset.numkey;
+            let t = addEntryForm.text;
+            addEntryForm.error = null;
+            if (k === "⌫") t = t.slice(0, -1);
+            else if (k === ".") {
+              if (!t.includes(".")) t = t ? t + "." : "0.";
+            } else if (t.includes(".") && t.split(".")[1].length >= 2) {
+              // max 2 decimals
+            } else if (t === "0") t = k;
+            else if (!t.includes(".") && t.length >= 11) {
+              // max 11 integer digits
+            } else t += k;
+            addEntryForm.text = t;
+            render();
+            return;
+          }
+          if (el.dataset.aeCur) {
+            addEntryForm.cur = el.dataset.aeCur;
+            render();
+            return;
+          }
+          if (el.dataset.aeFull) {
+            const due = Number(el.dataset.aeFull);
+            addEntryForm.text = (due / 100).toFixed(2);
+            render();
+            return;
+          }
+          if (el.dataset.cancelEntry) {
+            const id = el.dataset.cancelEntry;
+            modal = {
+              title: "إلغاء القيد",
+              body: "لا يُحذف القيد. يُسجَّل قيد إلغاء، ويبقى القيد القديم ظاهرًا في السجل.",
+              confirmLabel: "إلغاء القيد",
+              onConfirm: () => {
+                const orig = state.entries.find((x) => x.id === id);
+                if (orig) {
+                  state.entries.push({
+                    id: "rev_" + Date.now(),
+                    ref: "R-" + String(state.entries.length + 1).padStart(6, "0"),
+                    partyId: orig.partyId,
+                    side: orig.side,
+                    type: "REVERSAL",
+                    cur: orig.cur,
+                    amount: orig.amount,
+                    date: TODAY,
+                    reversesId: orig.id,
+                    note: null,
+                  });
+                  saveState();
+                }
+                modal = null;
+                render();
+              },
+            };
+            render();
+            return;
+          }
+          if (el.dataset.saveRate) {
+            const c = el.dataset.saveRate;
+            const inp = document.getElementById("rate-in-" + c);
+            const v = Number((inp?.value || "").replace(",", "."));
+            if (!isFinite(v) || v <= 0) return;
+            state.fxRates[c] = Math.round(v * 1_000_000);
+            state.fxDates[c] = TODAY;
+            saveState();
+            render();
+            return;
+          }
+          if (el.dataset.setCountry) {
+            state.business.country = el.dataset.setCountry;
+            saveState();
+            render();
+            return;
+          }
+          if (el.dataset.setBase) {
+            state.chosenBase = el.dataset.setBase;
+            saveState();
+            render();
+            return;
+          }
+          if (el.dataset.setTheme) {
+            state.theme = el.dataset.setTheme;
+            saveState();
+            render();
+            return;
+          }
+          if (el.dataset.daysDelta) {
+            state.remindAfterDays = Math.min(365, Math.max(5, state.remindAfterDays + Number(el.dataset.daysDelta)));
+            saveState();
+            render();
+            return;
+          }
+          if (el.dataset.waRemind) {
+            const key = el.dataset.waRemind;
+            if (state.waReminders[key]) {
+              modal = {
+                title: "تذكير آخر؟",
+                body: `آخر تذكير: ${daysAgoText(Math.max(0, daysBetween(state.waReminders[key], TODAY)))}. هل تريد تسجيل التذكير مرة أخرى؟`,
+                confirmLabel: "تأكيد",
+                onConfirm: () => {
+                  state.waReminders[key] = TODAY;
+                  saveState();
+                  modal = null;
+                  render();
+                },
+              };
+            } else {
+              state.waReminders[key] = TODAY;
+              saveState();
+            }
+            render();
+            return;
+          }
+          if (el.dataset.exportCsv) {
+            const pid = el.dataset.exportCsv;
+            const side = el.dataset.side;
+            const cur = el.dataset.cur;
+            if ((profilePeriod.from && !/^\d{4}-\d{2}-\d{2}$/.test(profilePeriod.from)) || (profilePeriod.to && !/^\d{4}-\d{2}-\d{2}$/.test(profilePeriod.to))) {
+              profilePeriod.msg = { ok: false, text: "تاريخ غير صحيح، اكتبه هكذا 2026-01-31" };
+              render();
+              return;
+            }
+            if (profilePeriod.from && profilePeriod.to && profilePeriod.from > profilePeriod.to) {
+              profilePeriod.msg = { ok: false, text: "تاريخ البداية بعد تاريخ النهاية" };
+              render();
+              return;
+            }
+            const rows = state.entries.filter((e) => e.partyId === pid && e.side === side && e.cur === cur && (!profilePeriod.from || e.date >= profilePeriod.from) && (!profilePeriod.to || e.date <= profilePeriod.to));
+            const csv = "\uFEFFالتاريخ,النوع,المبلغ,العملة\n" + rows.map((r) => `${r.date},${r.type},${formatMinor(entryEffect(r))},${r.cur}`).join("\n");
+            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `statement-${cur}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            profilePeriod.msg = { ok: true, text: "تم حفظ كشف الحساب" };
+            render();
+            return;
+          }
+          if (el.dataset.waProfile) {
+            const pid = el.dataset.waProfile;
+            const cur = el.dataset.cur;
+            state.waReminders[`${pid}|${cur}`] = TODAY;
+            saveState();
+            profilePeriod.msg = { ok: true, text: "تم تسجيل التذكير" };
+            render();
+            return;
+          }
+          if (el.dataset.clearCal) {
+            const w = el.dataset.clearCal;
+            if (w === "from") profilePeriod.from = ""; else profilePeriod.to = "";
+            profilePeriod.msg = null;
+            datePicker = null;
+            render();
+            return;
+          }
+          if (el.dataset.openCal) {
+            const which = el.dataset.openCal;
+            const curIso = (which === "from" ? profilePeriod.from : profilePeriod.to) || TODAY;
+            const parts = curIso.split("-").map(Number);
+            datePicker = { which, year: parts[0], month: parts[1] - 1 };
+            render();
+            return;
+          }
+          if (el.dataset.calNav && datePicker) {
+            const delta = Number(el.dataset.calNav);
+            let m = datePicker.month + delta;
+            let y = datePicker.year;
+            if (m < 0) { m = 11; y--; }
+            if (m > 11) { m = 0; y++; }
+            datePicker.year = y;
+            datePicker.month = m;
+            render();
+            return;
+          }
+          if (el.dataset.pickDate && datePicker) {
+            if (datePicker.which === "from") profilePeriod.from = el.dataset.pickDate;
+            else profilePeriod.to = el.dataset.pickDate;
+            profilePeriod.msg = null;
+            datePicker = null;
+            render();
+            return;
+          }
+
+          const act = el.dataset.action;
+          if (act === "back") {
+            if (topRoute().name === "newtx") {
+              if (newTx.debt !== null) { newTx.debt = null; render(); return; }
+              if (newTx.side !== null) { newTx.side = null; render(); return; }
+            }
+            pop();
+          } else if (act === "toggle-theme") {
+            state.theme = state.theme === "dark" ? "light" : "dark";
+            saveState();
+            render();
+          } else if (act === "start-app") {
+            state.started = true;
+            saveState();
+            stack = [{ name: "main" }];
+            render();
+          } else if (act === "open-newtx") {
+            newTx = { side: null, debt: null, query: "" };
+            push({ name: "newtx" });
+          } else if (act === "open-add-party") {
+            addPartyForm = { side: el.dataset.side || "RECEIVABLE", name: "", phone: "", both: false, err: false };
+            push({ name: "addparty" });
+          } else if (act === "ap-toggle-both") {
+            addPartyForm.both = !addPartyForm.both;
+            render();
+          } else if (act === "ap-save") {
+            if (!addPartyForm.name.trim()) {
+              addPartyForm.err = true;
+              render();
+              return;
+            }
+            const id = "p_" + Date.now();
+            const cust = addPartyForm.side === "RECEIVABLE";
+            state.parties.push({
+              id,
+              name: addPartyForm.name.trim(),
+              phone: addPartyForm.phone.trim() || null,
+              isCustomer: cust || addPartyForm.both,
+              isSupplier: !cust || addPartyForm.both,
+            });
+            saveState();
+            stack.pop();
+            push({ name: "party", id, side: addPartyForm.side });
+          } else if (act === "ae-save") {
+            const parts = addEntryForm.text.split(".");
+            const whole = parts[0] || "0";
+            if (whole.length > 11) {
+              addEntryForm.error = "المبلغ كبير جدًا";
+              render();
+              return;
+            }
+            const frac = ((parts[1] || "") + "00").slice(0, 2);
+            const minor = Number(whole) * 100 + Number(frac);
+            if (!addEntryForm.text || addEntryForm.text === "." || !isFinite(minor) || minor <= 0) {
+              addEntryForm.error = "اكتب مبلغًا أكبر من صفر";
+              render();
+              return;
+            }
+            const id = "e_" + Date.now();
+            const prefix = addEntryForm.debt ? "D" : "P";
+            state.entries.push({
+              id,
+              ref: `${prefix}-${String(state.entries.length + 1).padStart(6, "0")}`,
+              partyId: addEntryForm.partyId,
+              side: addEntryForm.side,
+              type: addEntryForm.debt ? "DEBT" : "PAYMENT",
+              cur: addEntryForm.cur || countryCurrency(),
+              amount: minor,
+              date: TODAY,
+              note: addEntryForm.note.trim() || null,
+            });
+            saveState();
+            addEntryForm.savedId = id;
+            addEntryForm.undoLeft = 10;
+            startUndoTimer();
+            render();
+          } else if (act === "ae-undo") {
+            clearInterval(undoTimer);
+            state.entries = state.entries.filter((x) => x.id !== addEntryForm.savedId);
+            saveState();
+            addEntryForm.savedId = null;
+            pop();
+          } else if (act === "ae-done") {
+            clearInterval(undoTimer);
+            addEntryForm.savedId = null;
+            pop();
+          } else if (act === "open-rates") {
+            push({ name: "rates" });
+          } else if (act === "open-backup") {
+            push({ name: "backup" });
+          } else if (act === "do-backup") {
+            state.lastBackupAt = TODAY;
+            saveState();
+            render();
+          } else if (act === "toggle-pin") {
+            state.pinEnabled = !state.pinEnabled;
+            saveState();
+            render();
+          } else if (act === "toggle-secure") {
+            state.secureScreen = !state.secureScreen;
+            saveState();
+            render();
+          } else if (act === "badge-info") {
+            modal = {
+              title: "كيف يُحسب هذا؟",
+              body: "يقارن قيّد المدة التي يستغرقها هذا العميل عادةً في السداد بعمر أقدم دين لم يُسدَّد بعد. الحساب يتم على هاتفك فقط ولا يُرسل إلى أحد.",
+            };
+            render();
+          } else if (act === "reset-demo") {
+            state = seedState();
+            saveState();
+            tab = 0;
+            stack = [{ name: "main" }];
+            render();
+          } else if (act === "close-cal") {
+            datePicker = null;
+            render();
+          } else if (act === "close-modal") {
+            modal = null;
+            render();
+          } else if (act === "modal-confirm") {
+            if (modal && modal.onConfirm) modal.onConfirm();
+          }
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>

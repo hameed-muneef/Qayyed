@@ -52,8 +52,11 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
         return
     }
 
+    androidx.activity.compose.BackHandler(enabled = mode == KMode.START_OVER) {
+        if (!busy) { mode = KMode.HOME; typed = ""; err = null }
+    }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.keyProblemTitle, if (mode == KMode.START_OVER) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
+        TopBar(S.keyProblemTitle, if (mode == KMode.START_OVER && !busy) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (mode == KMode.HOME) {
                 Text(S.keyProblemBody, color = t.text, modifier = Modifier.testTag("key_body"))
