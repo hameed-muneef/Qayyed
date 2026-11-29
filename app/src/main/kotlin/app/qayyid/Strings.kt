@@ -118,7 +118,7 @@ object S {
     const val planActive = "النسخة الكاملة فعّالة"
     const val planGrace = "انتهى الاشتراك. النسخة الكاملة تعمل مؤقتًا، جدّد قريبًا"
     const val planExpired = "انتهى الاشتراك. بياناتك كلها باقية"
-    const val planInvalid = "الرمز غير صالح لهذا الهاتف"
+    const val planInvalid = "تعذر التحقق من الرمز. تأكد أنه رمز هذا الهاتف وأن التاريخ والوقت على هاتفك صحيحان."
     const val until = "حتى"
     const val deviceCode = "رمز هذا الهاتف"
     const val deviceCodeHelp = "أرسل هذا الرمز مع طلب الاشتراك."

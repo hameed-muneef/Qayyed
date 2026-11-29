@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: ["feature/**"]
+    tags: ["v*"]
+  workflow_dispatch:
   pull_request:
     branches: ["main"]
 
@@ -151,3 +153,14 @@ jobs:
           validate-wrappers: true
       - name: App verifier accepts the token from the Docker GUI
         run: ./gradlew :core:domain:cleanTest :core:domain:test --tests '*GuiTokenInteropTest' --stacktrace
+
+  # Release gate: runs only for a version tag or a manual run, never for ordinary feature pushes.
+  # A release build with no licence public key accepts no token at all, so it must not be published.
+  release-key-gate:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Licence public key must be set
+        run: bash ci/check_release_key.sh
