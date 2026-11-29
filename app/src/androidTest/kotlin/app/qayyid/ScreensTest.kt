@@ -387,7 +387,10 @@ class ScreensTest {
         nm.cancelAll()
         val n = Reminders.runNow(app)
         check(n >= 1) { "no reminder was posted" }
-        check(nm.activeNotifications.any { it.id == Reminders.NOTIF_ID }) { "notification not visible" }
+        // The system posts it asynchronously: wait up to 15 s instead of reading once.
+        val end = android.os.SystemClock.uptimeMillis() + 15_000
+        while (nm.activeNotifications.none { it.id == Reminders.NOTIF_ID } && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(300)
+        check(nm.activeNotifications.any { it.id == Reminders.NOTIF_ID }) { "notification not visible (permission granted: " + (androidx.core.content.ContextCompat.checkSelfPermission(app, "android.permission.POST_NOTIFICATIONS") == 0 || android.os.Build.VERSION.SDK_INT < 33) + ", enabled: " + androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled() + ")" }
         check(Reminders.runNow(app) == 0) { "second run on the same day must stay quiet" }
         // The settings holder round-trips through Prefs (snooze, interval, dismissed) and a snooze keeps an account quiet.
         val key = ReminderPlanner.accountKeys(st.snapshot()).first()
