@@ -53,7 +53,7 @@ object ShareStatement {
     fun openWhatsappLink(ctx: Context, link: String) {
         var last: android.content.ActivityNotFoundException? = null
         for (pkg in WA_PACKAGES) {
-            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).setPackage(pkg)); return }
+            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { ctx !is android.app.Activity } ?: 0)); return }
             catch (e: android.content.ActivityNotFoundException) { last = e }
         }
         throw last ?: android.content.ActivityNotFoundException()

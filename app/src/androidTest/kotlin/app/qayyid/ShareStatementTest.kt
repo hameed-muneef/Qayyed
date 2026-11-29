@@ -53,8 +53,8 @@ class ShareStatementTest {
         val installed = listOf("com.whatsapp", "com.whatsapp.w4b").any { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }
         if (installed) return // a real device with WhatsApp: nothing to assert here
         val r1 = runCatching { ShareStatement.startWhatsapp(ctx, StatementFile("a.pdf", byteArrayOf(1)), "x") }
-        assertTrue(r1.exceptionOrNull() is android.content.ActivityNotFoundException)
+        assertTrue("r1=${r1.exceptionOrNull()}", r1.exceptionOrNull() is android.content.ActivityNotFoundException)
         val r2 = runCatching { ShareStatement.openWhatsappLink(ctx, "https://wa.me/967771234567?text=a") }
-        assertTrue(r2.exceptionOrNull() is android.content.ActivityNotFoundException)
+        assertTrue("r2=${r2.exceptionOrNull()}", r2.exceptionOrNull() is android.content.ActivityNotFoundException)
     }
 }
