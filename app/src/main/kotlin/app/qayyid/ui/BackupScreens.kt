@@ -216,7 +216,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
                         step = RStep.WORKING
                         scope.launch {
-                            try { withContext(Dispatchers.IO) { ctl.commit() }; step = RStep.DONE }
+                            try { withContext(Dispatchers.IO) { ctl.commit(s.createdAt) }; step = RStep.DONE }
                             catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
                         }
                     }

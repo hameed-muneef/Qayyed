@@ -218,11 +218,18 @@ class LedgerRepository(
     fun outstanding(debtId: String) = dao.entry(debtId)!!.amountMinor - dao.allocatedToDebt(debtId)
     fun unallocated(paymentId: String) = dao.entry(paymentId)!!.amountMinor - dao.allocatedFromPayment(paymentId)
 
-    /** balance = sum(outstanding of active debts) - sum(unallocated of active payments). */
+    /**
+     * balance = sum(outstanding of active debts) - sum(unallocated of active payments).
+     * Four aggregate queries for the whole account, not two per entry: [verifyAll] runs this over every account,
+     * so a per-entry loop made verification quadratic and issued one query per row on a large ledger.
+     */
     fun identityHolds(partyId: String, side: Side, currency: String): Boolean {
-        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name).sumOf { outstanding(it.id) }
-        val pays = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name).sumOf { unallocated(it.id) }
-        return balance(partyId, side, currency) == debts - pays
+        val s = side.name
+        val debts = dao.activeAmount(partyId, s, currency, EntryType.DEBT.name)
+        val pays = dao.activeAmount(partyId, s, currency, EntryType.PAYMENT.name)
+        val allocatedToDebts = dao.allocatedToActiveDebts(partyId, s, currency)
+        val allocatedFromPayments = dao.allocatedFromActivePayments(partyId, s, currency)
+        return balance(partyId, side, currency) == (debts - allocatedToDebts) - (pays - allocatedFromPayments)
     }
 
     /** Verifies every account's identity. Returns the failing accounts (empty = all good). */
@@ -235,4 +242,14 @@ class LedgerRepository(
     }
 
     fun auditBroken(): Long? = AuditChain.firstBroken(dao.auditAll())
+
+    /**
+     * Records that this database's data came from a backup (BACKUP_AND_RESTORE_DESIGN section 6, step 6: a RESTORE
+     * event in the new database). Appended after the restore was verified, so it continues the restored chain
+     * instead of breaking it. The action name follows the existing "area.what" shape (entry.create, allocation.void).
+     */
+    fun recordRestore(backupCreatedAt: Long): Result<Unit> = tx {
+        audit("backup.restore", "backup_meta", "restore", null, json("created_at" to backupCreatedAt.toString()))
+        Result.Ok(Unit)
+    }
 }

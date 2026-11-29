@@ -69,6 +69,27 @@ interface LedgerDao {
     @Insert fun insertAudit(a: AuditEntity)
     @Query("SELECT * FROM audit_log ORDER BY seq") fun auditAll(): List<AuditEntity>
     @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 1") fun lastAudit(): AuditEntity?
+
+    // empty-database gate for a restore, and one-pass sums for the balance identity
+    @Query("SELECT COUNT(*) FROM party") fun partyCount(): Int
+    @Query("SELECT COUNT(*) FROM currency") fun currencyCount(): Int
+    @Query("SELECT COUNT(*) FROM payment_allocation") fun allocationCount(): Int
+    @Query("SELECT COUNT(*) FROM reference_counter") fun counterCount(): Int
+    @Query("SELECT COUNT(*) FROM audit_log") fun auditCount(): Int
+    @Query("""SELECT COALESCE(SUM(e.amount_minor),0) FROM ledger_entry e
+              WHERE e.party_id=:p AND e.side=:s AND e.currency=:c AND e.type=:type
+                AND NOT EXISTS (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id = e.id)""")
+    fun activeAmount(p: String, s: String, c: String, type: String): Long
+    @Query("""SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a
+              JOIN ledger_entry e ON e.id = a.debt_entry_id
+              WHERE a.voided_at IS NULL AND e.party_id=:p AND e.side=:s AND e.currency=:c
+                AND NOT EXISTS (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id = e.id)""")
+    fun allocatedToActiveDebts(p: String, s: String, c: String): Long
+    @Query("""SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a
+              JOIN ledger_entry e ON e.id = a.payment_entry_id
+              WHERE a.voided_at IS NULL AND e.party_id=:p AND e.side=:s AND e.currency=:c
+                AND NOT EXISTS (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id = e.id)""")
+    fun allocatedFromActivePayments(p: String, s: String, c: String): Long
 }
 
 data class AccountRow(

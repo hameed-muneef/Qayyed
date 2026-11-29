@@ -62,6 +62,8 @@ object IsoDate {
 class Ledger(private val enabledCurrencies: Set<String>) {
     private val entriesById = LinkedHashMap<String, Entry>()
     private val allocations = ArrayList<Allocation>()
+    /** Entry ids that a reversal points at. Kept as a set so [isReversed] is a lookup, not a scan of every entry. */
+    private val reversedIds = HashSet<String>()
     private var seq = 0
 
     val entries: List<Entry> get() = entriesById.values.toList()
@@ -76,7 +78,7 @@ class Ledger(private val enabledCurrencies: Set<String>) {
         else -> null
     }
 
-    fun isReversed(entryId: String) = entriesById.values.any { it.reversesId == entryId }
+    fun isReversed(entryId: String) = entryId in reversedIds
 
     fun recordDebt(account: AccountKey, amount: Minor, date: String, correctionOf: String? = null): Result<Entry> {
         checkAmount(amount)?.let { return err(it) }
@@ -155,6 +157,7 @@ class Ledger(private val enabledCurrencies: Set<String>) {
         if (orig.type == EntryType.PAYMENT) allocations.filter { it.paymentId == entryId }.forEach { it.voided = true }
         val r = Entry(nextId("R"), EntryType.REVERSAL, orig.account, orig.amount, -orig.effect, date, reversesId = entryId)
         entriesById[r.id] = r
+        reversedIds += entryId
         return Result.Ok(r)
     }
 
@@ -200,7 +203,10 @@ class Ledger(private val enabledCurrencies: Set<String>) {
          */
         fun ofStoredEntries(currencies: Set<String>, stored: List<Entry>): Ledger {
             val l = Ledger(currencies)
-            for (e in stored) l.entriesById[e.id] = e
+            for (e in stored) {
+                l.entriesById[e.id] = e
+                e.reversesId?.let { l.reversedIds += it }
+            }
             return l
         }
 

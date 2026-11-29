@@ -4,11 +4,19 @@ import java.io.File
 
 /**
  * Replaces the active database files with a verified staged copy. The old files are kept as previous-*
- * until the caller deletes them, and are put back if any step fails. Close both databases first.
+ * for a grace period so a mistaken restore can be undone, and are put back if any step fails. Close both
+ * databases first.
  */
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
     private const val MARKER = "swap.pending"
+
+    /**
+     * How long the replaced files stay on disk after a restore that succeeded (BACKUP_AND_RESTORE_DESIGN section 6:
+     * keep previous-* for a grace period, proposed 7 days). Until it runs out the old data can still be put back by
+     * hand; the next start or the next restore deletes it once it is older than this.
+     */
+    const val PREVIOUS_GRACE_MILLIS: Long = 7L * 24 * 60 * 60 * 1000
 
     /** Moves a file; false if it was not moved (the caller decides what that means). */
     private fun move(from: File, to: File): Boolean = from.renameTo(to)
@@ -29,6 +37,13 @@ object DatabaseSwap {
         check(failed.isEmpty()) { "rollback could not restore: $failed" }
     }
 
+    /**
+     * Call once the restored database was opened and checked. Removes the "swap pending" marker so the next start does not
+     * treat a finished restore as an interrupted one and roll it back. The previous-* files stay for the grace period.
+     */
+    fun finish(dir: File) { File(dir, MARKER).delete(); syncDir(dir) }
+
+    /** Drop the replaced files now, without waiting for the grace period. */
     fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") {
         suffixes.forEach { File(dir, previous + it).delete() }
         File(dir, MARKER).delete()
@@ -36,12 +51,34 @@ object DatabaseSwap {
     }
 
     /**
+     * Deletes the replaced files only once they are older than [graceMillis], so a restore done by mistake can be
+     * undone during the grace period. A file whose timestamp is unknown is kept. Returns true if anything was deleted.
+     */
+    fun expirePrevious(
+        dir: File, active: String, previous: String = "previous-$active",
+        now: Long = System.currentTimeMillis(), graceMillis: Long = PREVIOUS_GRACE_MILLIS,
+    ): Boolean {
+        var deleted = false
+        suffixes.forEach { s ->
+            val p = File(dir, previous + s)
+            val at = p.lastModified()
+            if (p.exists() && at > 0L && now - at >= graceMillis) deleted = p.delete() || deleted
+        }
+        if (deleted) syncDir(dir)
+        return deleted
+    }
+
+    /**
      * Startup recovery for an interrupted restore. A marker file is written before the swap and removed only when
-     * the swap was checked and the old files were deleted. If it is still there the restore did not finish, so the
-     * previous data is put back (nothing is lost: the old data was kept until then). Also removes an abandoned staging copy.
+     * the swap was checked. If it is still there the restore did not finish, so the previous data is put back
+     * (nothing is lost: the old data was kept until then). Also removes an abandoned staging copy and, once the
+     * grace period is over, the replaced files of an earlier restore.
      * Returns true when it rolled back.
      */
-    fun recover(dir: File, active: String, staged: String, previous: String = "previous-$active"): Boolean {
+    fun recover(
+        dir: File, active: String, staged: String, previous: String = "previous-$active",
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
         var rolledBack = false
         if (File(dir, MARKER).exists()) {
             if (File(dir, previous).exists()) { rollback(dir, active, previous); rolledBack = true }
@@ -50,6 +87,7 @@ object DatabaseSwap {
             rollback(dir, active, previous); rolledBack = true
         }
         suffixes.forEach { File(dir, staged + it).delete() }
+        expirePrevious(dir, active, previous, now)
         return rolledBack
     }
 
@@ -62,7 +100,11 @@ object DatabaseSwap {
         try {
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
-                if (a.exists()) { val p = File(dir, previous + s); check(move(a, p)) { "cannot move $a" }; moved += p to a }
+                if (a.exists()) {
+                    val p = File(dir, previous + s); check(move(a, p)) { "cannot move $a" }; moved += p to a
+                    // renameTo keeps the old file's time (maybe months back); the grace period must count from the restore.
+                    p.setLastModified(System.currentTimeMillis())
+                }
             }
             suffixes.forEach { s ->
                 val st = File(dir, staged + s)

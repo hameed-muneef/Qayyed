@@ -252,4 +252,22 @@ class LedgerRepositoryTest {
             db.ledgerDao().insertAllocation(AllocationEntity("a0", p.id, d.id, 0, 1L, null)); fail("zero allocation accepted")
         } catch (_: SQLiteException) { }
     }
+
+    @Test fun identityHoldsAfterReversalsAndVoidedAllocations() {
+        val d1 = (repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(10_000), "2026-01-01") as Result.Ok).value
+        val d2 = (repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(3_000), "2026-01-02") as Result.Ok).value
+        val p1 = (repo.recordPayment(cust, Side.RECEIVABLE, "YER", Minor(4_000), "2026-01-03") as Result.Ok).value
+        repo.allocate(p1.id, d1.id, Minor(4_000))
+        repo.reverse(d2.id, "2026-01-04", "wrong entry")
+        assertTrue(repo.identityHolds(cust, Side.RECEIVABLE, "YER"))
+        assertTrue(repo.verifyAll().isEmpty())
+    }
+
+    @Test fun restoreIsRecordedInTheAuditChain() {
+        repo.recordRestore(1234L)
+        val last = db.ledgerDao().lastAudit()!!
+        assertEquals("backup.restore", last.action)
+        assertEquals("backup_meta", last.entityType)
+        assertNull(repo.auditBroken())
+    }
 }

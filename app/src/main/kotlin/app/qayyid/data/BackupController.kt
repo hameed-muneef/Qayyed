@@ -8,6 +8,7 @@ import app.qayyid.backup.Secret
 import app.qayyid.database.BackupService
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.DatabaseSwap
+import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.RestoreSummary
 import java.io.ByteArrayInputStream
@@ -46,8 +47,12 @@ class BackupController(private val app: QayyidApp) {
         } finally { staging.close() }
     }
 
-    /** Replaces the current data with the staged copy. Puts the old data back if the new file will not open. */
-    fun commit() {
+    /**
+     * Replaces the current data with the staged copy. Puts the old data back if the new file will not open.
+     * [backupCreatedAt] is the backup's own timestamp, recorded in the new database so its audit trail says the
+     * data came from a restore and which backup it was.
+     */
+    fun commit(backupCreatedAt: Long = 0L) {
         app.closeForSwap()
         val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
         DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME)
@@ -56,7 +61,13 @@ class BackupController(private val app: QayyidApp) {
         } catch (e: Throwable) {
             app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME); throw e
         }
-        DatabaseSwap.deletePrevious(dir, QayyidApp.DB_NAME)
+        DatabaseSwap.finish(dir) // finished restore: the next start must not roll it back
+        // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
+        // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
+        runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }
+        // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
+        // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
+        DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME)
     }
 
     fun discardStaged() { app.deleteDatabase(QayyidApp.STAGING_NAME) }

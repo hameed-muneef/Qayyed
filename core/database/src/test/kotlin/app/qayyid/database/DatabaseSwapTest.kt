@@ -54,4 +54,53 @@ class DatabaseSwapTest {
         assertFalse(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
         assertFalse(File(tmp.root, "s.db").exists()); assertFalse(File(tmp.root, "s.db-wal").exists()); assertEquals("cur", read("a.db"))
     }
+
+    @Test fun previousFilesAreKeptForTheGracePeriod() {
+        f("a.db", "old"); f("s.db", "new")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        val prev = File(tmp.root, "previous-a.db")
+        assertTrue(prev.exists())
+        // A restore that just succeeded keeps the old files: the next check must not delete them yet.
+        assertFalse(DatabaseSwap.expirePrevious(tmp.root, "a.db", now = prev.lastModified() + 60_000L))
+        assertTrue(prev.exists())
+        // Once the grace period is over the replaced files go.
+        assertTrue(DatabaseSwap.expirePrevious(tmp.root, "a.db", now = prev.lastModified() + DatabaseSwap.PREVIOUS_GRACE_MILLIS))
+        assertFalse(prev.exists())
+        assertFalse(DatabaseSwap.expirePrevious(tmp.root, "a.db"))
+    }
+
+    @Test fun startupRecoveryExpiresOnlyPreviousFilesOlderThanTheGrace() {
+        f("a.db", "cur"); f("previous-a.db", "old")
+        val prev = File(tmp.root, "previous-a.db")
+        assertFalse(DatabaseSwap.recover(tmp.root, "a.db", "s.db", now = prev.lastModified() + 60_000L))
+        assertTrue(prev.exists())
+        assertFalse(DatabaseSwap.recover(tmp.root, "a.db", "s.db", now = prev.lastModified() + DatabaseSwap.PREVIOUS_GRACE_MILLIS))
+        assertFalse(prev.exists())
+        assertEquals("cur", read("a.db"))
+    }
+
+    @Test fun finishedRestoreIsNotRolledBackAtNextStart() {
+        f("a.db", "old"); f("s.db", "new")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.finish(tmp.root)
+        DatabaseSwap.expirePrevious(tmp.root, "a.db")
+        assertTrue(File(tmp.root, "previous-a.db").exists())
+        assertFalse(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
+        assertEquals("new", read("a.db")); assertTrue(File(tmp.root, "previous-a.db").exists())
+    }
+
+    @Test fun unfinishedRestoreIsStillRolledBackAtNextStart() {
+        f("a.db", "old"); f("s.db", "new")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        assertTrue(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
+        assertEquals("old", read("a.db"))
+    }
+
+    @Test fun graceCountsFromTheRestoreNotFromTheOldFilesAge() {
+        f("a.db", "old"); f("s.db", "new")
+        File(tmp.root, "a.db").setLastModified(System.currentTimeMillis() - 90L * 24 * 3600 * 1000)
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        assertFalse(DatabaseSwap.expirePrevious(tmp.root, "a.db"))
+        assertTrue(File(tmp.root, "previous-a.db").exists())
+    }
 }

@@ -70,39 +70,53 @@ class BackupService(private val db: QayyidDatabase) {
         /**
          * Restores into [staging], which must be a new empty database created WITHOUT triggers. Verifies everything,
          * then installs the triggers. On any failure it throws and the caller discards [staging]; nothing else is touched.
+         * A row that breaks a database constraint is reported as [RestoreFailedException], never as a raw SQLite error.
          * Throws the backup exceptions for a wrong secret, damage or a newer format.
          */
         fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret): RestoreSummary {
             val d = staging.ledgerDao()
-            if (d.business() != null || d.entryCount() != 0) fail("staging database is not empty")
+            // Every table, not only business and entries: a leftover row anywhere would collide on insert.
+            if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
+                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0
+            ) fail("staging database is not empty")
             val createdAt = (Qyb.readHeader(java.io.ByteArrayInputStream(file))["created_at"] as? Long) ?: 0L
             val plain = Qyb.decrypt(java.io.ByteArrayInputStream(file), secret)
             val reader = plain.bufferedReader(Charsets.UTF_8)
             val md = MessageDigest.getInstance("SHA-256")
             val counts = LinkedHashMap<String, Long>()
             var manifest: Map<String, Any?>? = null
-            staging.runInTransaction {
-                while (true) {
-                    val text = reader.readLine() ?: break
-                    if (manifest != null) fail("data after the manifest")
-                    val obj = try { MiniJson.parseObject(text) } catch (e: Exception) { throw CorruptBackupException("bad record") }
-                    @Suppress("UNCHECKED_CAST") val row = obj["r"] as? Map<String, Any?> ?: fail("record without data")
-                    when (val t = obj["t"] as? String) {
-                        "manifest" -> manifest = row
-                        "business" -> d.insertBusiness(Rows.business(row))
-                        "currency" -> d.insertCurrency(Rows.currency(row))
-                        "party" -> d.insertParty(Rows.party(row))
-                        "ledger_entry" -> d.insertEntry(Rows.entry(row))
-                        "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
-                        "reference_counter" -> d.insertCounter(Rows.counter(row))
-                        "audit_log" -> d.insertAudit(Rows.audit(row))
-                        else -> fail("unknown record type $t")
-                    }
-                    if (obj["t"] != "manifest") {
-                        md.update((text + "\n").toByteArray(Charsets.UTF_8))
-                        counts.merge(obj["t"] as String, 1L, Long::plus)
+            try {
+                staging.runInTransaction {
+                    while (true) {
+                        val text = reader.readLine() ?: break
+                        if (manifest != null) fail("data after the manifest")
+                        val obj = try { MiniJson.parseObject(text) } catch (e: Exception) { throw CorruptBackupException("bad record") }
+                        @Suppress("UNCHECKED_CAST") val row = obj["r"] as? Map<String, Any?> ?: fail("record without data")
+                        when (val t = obj["t"] as? String) {
+                            "manifest" -> manifest = row
+                            "business" -> d.insertBusiness(Rows.business(row))
+                            "currency" -> d.insertCurrency(Rows.currency(row))
+                            "party" -> d.insertParty(Rows.party(row))
+                            "ledger_entry" -> d.insertEntry(Rows.entry(row))
+                            "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
+                            "reference_counter" -> d.insertCounter(Rows.counter(row))
+                            "audit_log" -> d.insertAudit(Rows.audit(row))
+                            else -> fail("unknown record type $t")
+                        }
+                        if (obj["t"] != "manifest") {
+                            md.update((text + "\n").toByteArray(Charsets.UTF_8))
+                            counts.merge(obj["t"] as String, 1L, Long::plus)
+                        }
                     }
                 }
+            } catch (e: RestoreFailedException) {
+                throw e
+            } catch (e: CorruptBackupException) {
+                throw e
+            } catch (e: Exception) {
+                // A duplicate key or another constraint means the file does not fit this schema.
+                // Report it the same way as any other bad backup instead of letting a raw SQLite error out.
+                fail("restore failed: " + (e.message ?: e.javaClass.simpleName))
             }
             val m = manifest ?: fail("manifest missing (incomplete backup)")
             @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
@@ -113,10 +127,15 @@ class BackupService(private val db: QayyidDatabase) {
 
             // shape rules that the triggers enforce for new data
             val bad = staging.openHelper.writableDatabase.query(
-                """SELECT COUNT(*) FROM ledger_entry WHERE amount_minor <= 0 OR NOT (
+                """SELECT COUNT(*) FROM ledger_entry e WHERE amount_minor <= 0 OR NOT (
                      (type='DEBT' AND effect_minor=amount_minor) OR (type='PAYMENT' AND effect_minor=-amount_minor)
                      OR (type='REVERSAL' AND reverses_entry_id IS NOT NULL AND ABS(effect_minor)=amount_minor))
-                   OR party_id NOT IN (SELECT id FROM party) OR currency NOT IN (SELECT code FROM currency)""",
+                   OR party_id NOT IN (SELECT id FROM party) OR currency NOT IN (SELECT code FROM currency)
+                   OR (type <> 'REVERSAL' AND NOT EXISTS (
+                         SELECT 1 FROM party p WHERE p.id = e.party_id AND
+                           ((e.side='RECEIVABLE' AND p.is_customer=1) OR (e.side='PAYABLE' AND p.is_supplier=1))))
+                   OR (type <> 'REVERSAL' AND NOT EXISTS (
+                         SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
             ).use { c -> c.moveToFirst(); c.getLong(0) }
             if (bad != 0L) fail("entries break the ledger rules")
             val badAlloc = staging.openHelper.writableDatabase.query(

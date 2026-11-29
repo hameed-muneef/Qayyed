@@ -3,6 +3,8 @@ package app.qayyid.database
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.qayyid.backup.CorruptBackupException
+import app.qayyid.backup.MiniJson
+import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
@@ -21,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
+import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -131,5 +134,63 @@ class BackupServiceTest {
         assertTrue(!text.contains("YER") && !text.contains("Supplier") && !text.contains("ledger_entry"))
         assertTrue(rkBytes.toList() != emptyList<Byte>())
         assertArrayEquals(rkBytes, rkBytes)
+    }
+
+    // ---- hand-made backups: the checks a normal export can never exercise ----
+
+    /** Rows exactly as the container stores them, plus a manifest whose digest and counts match, so the shape checks are reached. */
+    private fun crafted(rows: List<String>): ByteArray {
+        val out = ByteArrayOutputStream()
+        val sink = Qyb.encrypt(out, pw, rkBytes, linkedMapOf<String, Any?>("created_at" to 7L), 1000)
+        val md = MessageDigest.getInstance("SHA-256")
+        val counts = LinkedHashMap<String, Long>()
+        for (row in rows) {
+            val bytes = (row + "\n").toByteArray(Charsets.UTF_8)
+            md.update(bytes); sink.write(bytes)
+            counts.merge(MiniJson.parseObject(row)["t"] as String, 1L, Long::plus)
+        }
+        val countsJson = counts.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":$v" }
+        val digest = md.digest().joinToString("") { "%02x".format(it) }
+        sink.write(("""{"t":"manifest","r":{"counts":$countsJson,"sha256":"$digest","balances":[],"audit_head":null}}""" + "\n").toByteArray(Charsets.UTF_8))
+        sink.close()
+        return out.toByteArray()
+    }
+
+    private val bizRow = """{"t":"business","r":{"id":1,"name":"Shop","country":"YE","created_at":1}}"""
+    private fun currencyRow(code: String, enabled: Boolean) =
+        """{"t":"currency","r":{"code":"$code","minor_exponent":2,"display_decimals":2,"enabled":$enabled}}"""
+    private fun partyRow(id: String, customer: Boolean, supplier: Boolean) =
+        """{"t":"party","r":{"id":"$id","name":"P","phone":null,"is_customer":$customer,"is_supplier":$supplier,"archived_at":null,"created_at":1}}"""
+    private fun entryRow(id: String, party: String, side: String, currency: String, amount: Long) =
+        """{"t":"ledger_entry","r":{"id":"$id","reference":"D-$id","type":"DEBT","party_id":"$party","side":"$side","currency":"$currency",""" +
+        """"amount_minor":$amount,"effect_minor":$amount,"entry_date":"2026-01-01","due_date":null,"description":null,"created_at":1,""" +
+        """"reverses_entry_id":null,"correction_of_id":null,"actor":"owner"}}"""
+
+    @Test fun stagingGateSeesEveryTable() {
+        val dst = staging()
+        dst.ledgerDao().insertCurrency(CurrencyEntity("USD"))
+        try { BackupService.restoreInto(dst, export(), Secret.Password(pw)); fail("non-empty staging accepted") }
+        catch (_: RestoreFailedException) { }
+    }
+
+    @Test fun duplicateRowIsReportedAsRestoreFailure() {
+        val dst = staging()
+        try { BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw)); fail("duplicate accepted") }
+        catch (_: RestoreFailedException) { }
+        assertEquals(0, dst.ledgerDao().entryCount())
+    }
+
+    @Test fun entryWithTheWrongPartyRoleIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRow("p1", customer = false, supplier = true),
+            entryRow("e1", "p1", "RECEIVABLE", "YER", 100))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("wrong party role accepted") }
+        catch (_: RestoreFailedException) { }
+    }
+
+    @Test fun entryInADisabledCurrencyIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", false), partyRow("p1", customer = true, supplier = false),
+            entryRow("e1", "p1", "RECEIVABLE", "YER", 100))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("disabled currency accepted") }
+        catch (_: RestoreFailedException) { }
     }
 }
