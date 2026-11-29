@@ -530,7 +530,7 @@ fun AddEntryScreen(
             }
             if (proPrompt) AlertDialog(
                 onDismissRequest = { proPrompt = false },
-                confirmButton = { TextButton({ proPrompt = false }) { Text(S.ok, modifier = Modifier.testTag("pro_ok")) } },
+                confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
                 title = { Text(S.proTitle) }, text = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
             )
             Box(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(16.dp)) {
