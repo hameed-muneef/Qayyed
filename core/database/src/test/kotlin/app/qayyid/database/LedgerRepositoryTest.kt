@@ -213,8 +213,8 @@ class LedgerRepositoryTest {
 
     @Test fun badDatesAreRefusedOnEveryWritePath() {
         for (bad in listOf("", "d", "2026-02-30", "=1+1", "2026-1-1")) {
-            assertEquals(LedgerError.InvalidDate, repo.recordDebt(cust, R, "YER", Minor(5), bad).error(), bad)
-            assertEquals(LedgerError.InvalidDate, repo.recordPayment(cust, R, "YER", Minor(5), bad).error(), bad)
+            assertEquals(LedgerError.InvalidDate, repo.recordDebt(cust, R, "YER", Minor(5), bad).error())
+            assertEquals(LedgerError.InvalidDate, repo.recordPayment(cust, R, "YER", Minor(5), bad).error())
         }
         val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
         assertEquals(LedgerError.InvalidDate, repo.reverse(d.id, "x").error())
