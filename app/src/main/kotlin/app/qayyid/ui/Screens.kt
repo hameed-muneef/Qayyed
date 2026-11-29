@@ -939,12 +939,12 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     var remindTick by remember { mutableStateOf(0) }
     var lastTapMs by remember { mutableStateOf(0L) }
     var remindMsg by remember { mutableStateOf<String?>(null) }
-    var again by remember { mutableStateOf<Pair<app.qayyid.data.Store.CollectionItem, String>?>(null) }
+    var again by remember { mutableStateOf<Pair<app.qayyid.data.Snapshot.CollectionItem, String>?>(null) }
     val todayD = java.time.LocalDate.now()
     val remindGroups = remember(snap, remindTick) {
         app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, qapp.prefs.remindAfterDays)
     }
-    fun openReminder(it0: app.qayyid.data.Store.CollectionItem, number: String) {
+    fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
         val amount = formatMinor(it0.openMinor).filter { c -> c != '\u2066' && c != '\u2069' }
         val link = app.qayyid.domain.Phone.whatsappLink(number, S.customerReminderText(it0.name, amount, S.currencyShort(it0.currency)))
         try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
