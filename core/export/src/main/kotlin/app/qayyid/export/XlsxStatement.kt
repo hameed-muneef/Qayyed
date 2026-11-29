@@ -67,8 +67,8 @@ object XlsxStatement {
         // Top block: the picture sits in column A over rows 1-3; title, shop and date are bold beside it.
         row(26) { str("B", "كشف حساب", 1) }
         row(22) { str("B", shopName ?: "", 5) }
-        row(22) { str("B", "تاريخ الإنشاء: \u2066$createdDate\u2069", 5) }
-        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", "\u2066$partyPhone\u2069", 5) else "") }
+        row(22) { str("B", "تاريخ الإنشاء: $createdDate", 5) }
+        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 5) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
         if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", openingMinor, 3) }

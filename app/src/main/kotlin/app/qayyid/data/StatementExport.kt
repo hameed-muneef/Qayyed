@@ -48,7 +48,7 @@ object StatementExport {
         ledgerOf(snap).statement(AccountKey(partyId, side, currency), period.from, period.to).first
 
     /** The words of the period line: only the approved "من" and "إلى". */
-    fun periodLine(period: StatementPeriod.Period) = S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069"
+    fun periodLine(period: StatementPeriod.Period) = S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to
 
     fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null

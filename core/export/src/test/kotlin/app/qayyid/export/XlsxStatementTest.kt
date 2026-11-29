@@ -104,11 +104,17 @@ class XlsxStatementTest {
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
         assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
         assertTrue(sheet.contains("<f>B7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
-        assertTrue(sheet.contains("\u20662026-11-29\u2069"))
+        assertTrue(sheet.contains("تاريخ الإنشاء: 2026-11-29"))
+        assertTrue(sheet.none { it in '\u2066'..'\u2069' || it in '\u202A'..'\u202E' || it == '\u200E' || it == '\u200F' }, "Excel shows bidi controls as boxes")
     }
 
     @Test fun emptyStatementNeverWritesAReversedRange() {
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, debtLabel = "د", paymentLabel = "ع")).getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("<f>SUM(E7:E7)</f>") && sheet.contains("<f>SUM(D7:D7)</f>"), sheet)
+    }
+
+    @Test fun noBidiControlsInAnySheetStringEvenWithPhoneAndPeriod() {
+        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, partyPhone = "0501234567", periodLine = "من 2026-01-01 إلى 2026-01-31"))
+        for ((name, x) in parts) assertTrue(x.none { it in '\u2066'..'\u2069' }, name)
     }
 }
