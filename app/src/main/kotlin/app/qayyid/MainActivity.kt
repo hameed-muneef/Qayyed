@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.BiometricUnlock
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
@@ -94,11 +95,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onStop() { super.onStop(); stoppedAt = SystemClock.elapsedRealtime() }
+    // A stop/start caused by the system fingerprint prompt is not the user leaving the app: it must not re-lock right after a good finger.
+    override fun onStop() { super.onStop(); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
 
     override fun onStart() {
         super.onStart()
         val app = application as QayyidApp
+        if (BiometricUnlock.active) return
         if (stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L) lockRequested.value = true
     }
 }

@@ -15,6 +15,9 @@ import app.qayyid.domain.BiometricRules
  * It never touches the PIN hash or the database key.
  */
 object BiometricUnlock {
+    /** True while the system prompt is on screen (MainActivity ignores stop/start caused by it). */
+    @Volatile var active = false
+
     fun state(context: Context): BiometricRules.State =
         BiometricRules.state(BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG))
 
@@ -28,7 +31,8 @@ object BiometricUnlock {
     /** Shows the system prompt. [onResult] is called once, on the main thread. A wrong finger keeps the prompt open (the system handles the retries and its own lockout). */
     fun prompt(activity: FragmentActivity, title: String, usePinText: String, onResult: (BiometricRules.Result) -> Unit) {
         var done = false
-        fun finish(r: BiometricRules.Result) { if (!done) { done = true; onResult(r) } }
+        active = true
+        fun finish(r: BiometricRules.Result) { if (!done) { done = true; active = false; onResult(r) } }
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = finish(BiometricRules.Result.Success)
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = finish(BiometricRules.fromError(errorCode))

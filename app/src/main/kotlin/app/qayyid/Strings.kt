@@ -234,9 +234,9 @@ object S {
     const val lockFive = "بعد 5 دقائق"
     const val hideRecents = "إخفاء التطبيق من لقطات الشاشة والتطبيقات الأخيرة"
     const val hideRecentsOff = "تنبيه: عند الإيقاف قد تظهر بياناتك في لقطات الشاشة وقائمة التطبيقات الأخيرة."
-    // NEW (fingerprint unlock), wording pending approval. Replaces biometricSoon.
+    // Fingerprint unlock. Wording approved by Main under Hameed's standing authority (33235103). Replaces biometricSoon.
     const val biometricTitle = "فتح التطبيق بالبصمة"
-    const val biometricNote = "تفتح التطبيق بدل كتابة الرمز. الرمز يبقى متاحًا دائمًا."
+    const val biometricNote = "تفتح التطبيق بدل كتابة الرمز. الرمز يبقى متاحًا دائمًا. أي بصمة مسجلة في الهاتف ستفتح التطبيق."
     const val biometricNone = "لا توجد بصمة مسجلة في الهاتف. أضف بصمة من إعدادات الهاتف أولًا."
     const val biometricUnsupported = "البصمة غير متاحة على هذا الهاتف."
     const val biometricNeedPin = "فعّل الرمز أولًا لاستخدام البصمة."
