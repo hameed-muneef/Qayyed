@@ -25,4 +25,13 @@ class MinorTest {
         assertEquals(Minor(30), Minor(10) + Minor(20))
         assertEquals(Minor(-10), Minor(10) - Minor(20))
     }
+    @Test fun displayKeepsTheMinusSignBelowOneUnit() {
+        assertEquals("-0.05", Minor(-5).display())
+        assertEquals("-0.5", Minor(-50).display())
+        assertEquals("-1.5", Minor(-150).display())
+        assertEquals("-12", Minor(-1200).display())
+        assertEquals("0.05", Minor(5).display())
+        assertEquals("0", Minor(0).display())
+        assertEquals("-92233720368547758.08", Minor(Long.MIN_VALUE).display())
+    }
 }

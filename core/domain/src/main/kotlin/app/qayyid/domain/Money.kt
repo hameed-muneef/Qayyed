@@ -21,12 +21,15 @@ value class Minor(val units: Long) {
 
     /** Shows ".00" hidden (owner decision D-1): 1250 -> "12.5", 1200 -> "12", 5 -> "0.05". */
     fun display(): String {
-        val whole = units / 100
-        val frac = (units % 100).let { if (it < 0) -it else it }
+        val neg = units < 0
+        // Negate the small quotient and remainder, not the whole value, so Long.MIN_VALUE cannot overflow.
+        val whole = if (neg) -(units / 100) else units / 100
+        val frac = if (neg) -(units % 100) else units % 100
+        val sign = if (neg) "-" else ""
         return when {
-            frac == 0L -> "$whole"
-            frac % 10 == 0L -> "$whole.${frac / 10}"
-            else -> "$whole.${frac.toString().padStart(2, '0')}"
+            frac == 0L -> "$sign$whole"
+            frac % 10 == 0L -> "$sign$whole.${frac / 10}"
+            else -> "$sign$whole.${frac.toString().padStart(2, '0')}"
         }
     }
 }
