@@ -48,15 +48,15 @@ Multi-device sync; accounts; web client; multiple branches/employees (BUSINESS, 
 ## 6. Subscription tiers (owner decisions, Telegram 32693977 and 32701615)
 | Tier | Content |
 |---|---|
-| FREE | Up to 30 customers, one currency, basic ledger (debts, payments, allocation, reversal, basic statements), CSV export, encrypted backup. |
+| FREE | Up to 30 customers, one currency, basic ledger (debts, payments, allocation, reversal, basic statements), CSV export. Restore from a backup file. |
 | PRO | **Advanced PDF**: professional statement with shop name, logo and contact details; choose period, customer or supplier; debt, payment and closing-balance detail; multi-currency with one section per currency; print or share. **Advanced reports**: customer and supplier movement over a period; debt ageing (recent, 30, 60, 90+ days); most overdue customers and total collections over a period; period comparison, currencies kept separate and never summed with an undocumented rate. **Collection tools**: daily due list; editable WhatsApp reminder templates; manual reminder status (not sent, sent, promised to pay, paid); local scheduled reminders, never automatic sending and no paid messaging service. **Formatted Excel** with print-ready layouts. **Additional currencies**. |
 | BUSINESS | future: employees, branches, permissions; out of v1 |
 
 Free currency (decided, D-15): the currency of the merchant's country. Country setting: OD-36 (proposal: onboarding, changeable with a warning).
 
-Always free in every plan and state: CSV export, encrypted backup (ledger data, attachments and necessary settings), reading all data. The owner said more features may be considered later.
+Always free in every plan and state: CSV export, RESTORE from any backup file or Drive copy, reading all data. Creating a backup (manual file, share sheet, Drive; automatic or not) is a paid feature from the Billing release (relayed decision, batch 19, replaces D-5 for backup; wording of the paid tier is a Billing-release decision). The owner said more features may be considered later.
 
-**After expiry (decided):** data stays readable; backup and export always available; the ledger is never disabled and balances are never hidden. Recording payments and settling debts for **existing** customers stays allowed even above 30 customers. Only creating **new** customers beyond the free limit and adding a **new** currency are blocked. A currency that was already used is never deleted or hidden; its records stay visible and can be settled. Pro features stop (reports, advanced PDF, collection tools, formatted Excel).
+**After expiry (decided):** data stays readable; restore and CSV export always available, backups already stored are kept, creating new backups stops; the ledger is never disabled and balances are never hidden. Recording payments and settling debts for **existing** customers stays allowed even above 30 customers. Only creating **new** customers beyond the free limit and adding a **new** currency are blocked. A currency that was already used is never deleted or hidden; its records stay visible and can be settled. Pro features stop (reports, advanced PDF, collection tools, formatted Excel).
 
 **Commercial terms (decided as a test start, not final):** monthly and yearly licenses; a 14-day Pro trial; a 7-day grace period after license expiry or when verification cannot be completed, after which Pro features stop without touching data. **No final prices**: they wait for a willingness-to-pay test and payment-method fees. Expiry must be verifiable locally, and opening ledger data never depends on the server.
 
