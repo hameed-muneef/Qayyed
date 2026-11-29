@@ -87,7 +87,7 @@ object StatementCsv {
     private class Num(val text: String)
 
     /** 1250 minor units -> "12.50"; always two decimals, no grouping, "-" for negative. Never rounds: minor units are integers. */
-    internal fun amount(units: Long): String {
+    fun amount(units: Long): String {
         val neg = units < 0
         val whole = if (neg) -(units / 100) else units / 100
         val frac = if (neg) -(units % 100) else units % 100
