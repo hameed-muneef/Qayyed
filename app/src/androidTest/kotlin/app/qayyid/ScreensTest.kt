@@ -6,6 +6,8 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -28,11 +30,15 @@ class ScreensTest {
     private fun shot(name: String) {
         rule.waitForIdle(); Thread.sleep(700)
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-        val f = File(dir, "%02d_%s.png".format(++n, name))
-        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        // The app is uninstalled when the run ends, so copy to a shell-owned folder that CI pulls from.
+        val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        val fname = "%02d_%s.png".format(++n, name)
+        File(dir, fname).writeBytes(bytes)
+        // The app is uninstalled when the run ends, so also hand the file to a shell-owned folder that CI pulls from.
         sh("mkdir -p /data/local/tmp/qscreens")
-        sh("cp ${f.absolutePath} /data/local/tmp/qscreens/")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$fname")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
     }
 
     private fun sh(cmd: String) {
@@ -48,6 +54,13 @@ class ScreensTest {
     private fun pad(digits: String) = digits.forEach { click("key_$it") }
 
     @Test fun mainFlows() {
+        try { flows() } catch (e: Throwable) {
+            try { shot("FAILED"); rule.onRoot().printToLog("qscreens") } catch (_: Throwable) {}
+            throw e
+        }
+    }
+
+    private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         ActivityScenario.launch(MainActivity::class.java)

@@ -82,7 +82,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: instrumented-reports
-          path: core/database/build/reports/
+          path: |
+            core/database/build/reports/
+            app/build/reports/androidTests/
           if-no-files-found: ignore
 
   secret-scan:
