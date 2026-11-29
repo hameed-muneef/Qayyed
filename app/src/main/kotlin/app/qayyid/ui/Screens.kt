@@ -486,10 +486,12 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                 }
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
-                @Composable fun amounts() = Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
-                    bal.forEach { (c, v) -> Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                    // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
+                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoney(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        else Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
@@ -498,7 +500,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                             nameBlock(Modifier.weight(1f))
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { amounts() }
+                        amounts()
                     }
                 } else Row(
                     Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }
