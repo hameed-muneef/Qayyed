@@ -99,6 +99,8 @@ class ScreensTest {
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750.00", substring = true)
         shot("customer_profile")
 
+        // The statement period fields now sit above the entry list, so the list starts below the fold: swipe up until the row exists.
+        repeat(4) { if (rule.onAllNodesWithTag("entry_P-000001").fetchSemanticsNodes().isEmpty()) { rule.onRoot().performTouchInput { swipeUp() }; rule.waitForIdle() } }
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         Thread.sleep(1500); shot("payment_cancelled"); click("back")
