@@ -44,3 +44,10 @@ Landscape/tablet; attachment viewer; PIN/lock screen visuals; restore wizard ste
 
 ## 7. Copy update (owner, Telegram 32999100)
 Customer side: debt = "دين عنده", payment = "دفع لي", remaining = "الدين باقي عنده". Supplier side (mirrored by me in the same style, not given by the owner except the payment label): debt = "دين له عندي", payment = "ما دفعته له" (owner), remaining = "الدين باقي له عندي" (owner). Implemented in `Strings.kt` (`debtWord`, `paymentWord`, `remainingWord`). Home buttons use the customer wording; the add screen switches to the supplier wording when the supplier chip is chosen. Still draft until native review (OD-21).
+
+## 8. Exchange-rate estimate (owner request, Telegram 33014479)
+Shown only when 2 or more currencies are in use. Display only: it never changes a balance or an entry.
+- Rates screen (More > Exchange rates): for each non-base currency one field "1 <currency> = ___ <base>", with the date it was last set. Editable any time. Base currency picker, default = the shop's country currency.
+- Home: one extra card "الإجمالي التقديري" under the per-currency cards, labeled "تقدير بسعر الصرف الذي أدخلته" with the base currency. Per-currency totals stay visible above it. A currency with no rate is left out and the card says so.
+- Example to test: 10,000 YER + 200 USD at 1 USD = 500 YER shows 110,000 YER.
+- Math: integer minor units, rate stored as an integer scaled by 10^6, round half away from zero once per currency, then add.

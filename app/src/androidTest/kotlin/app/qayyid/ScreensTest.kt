@@ -151,13 +151,13 @@ class ScreensTest {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
         shot("home_rich_top")
-        repeat(2) { rule.onNodeWithTag("card_receivable").performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
+        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
         shot("home_bigfont_top")
-        rule.onNodeWithTag("card_receivable").performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f) }; Thread.sleep(500); shot("home_bigfont_scroll")
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_bigfont_scroll")
         sh("settings put system font_scale 1.0")
         // a roomier screen
         sh("wm size 1080x2280"); sh("wm density 440")

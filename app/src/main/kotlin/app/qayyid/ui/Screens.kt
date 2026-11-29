@@ -234,7 +234,7 @@ fun StatTile(label: String, value: String, accent: androidx.compose.ui.graphics.
     Column(modifier.background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(14.dp)) {
         Text(label, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
-        Text(value, color = accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(value, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
