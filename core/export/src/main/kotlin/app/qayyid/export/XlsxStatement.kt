@@ -71,7 +71,7 @@ object XlsxStatement {
         row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", "\u2066$partyPhone\u2069", 5) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
-        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("F", openingMinor, 3) }
+        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", openingMinor, 3) }
         r++ // blank line
         row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
@@ -86,9 +86,10 @@ object XlsxStatement {
         }
         val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
         // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
-        val openRef = if (hasOpening) "F$openingRow" else "0"
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) + str("F", "", 9) }
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+        val openRef = if (hasOpening) "B$openingRow" else "0"
+        val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$totalRow-D${totalRow + 1}", openingMinor + debts - pays, 4) }
         sheet.append("</sheetData>")
         sheet.append("""<autoFilter ref="A$headerRow:F$lastData"/>""")

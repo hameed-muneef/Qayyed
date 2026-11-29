@@ -102,8 +102,13 @@ class XlsxStatementTest {
         val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
-        assertTrue(sheet.contains("<c r=\"F7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
-        assertTrue(sheet.contains("<f>F7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
+        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
+        assertTrue(sheet.contains("<f>B7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
         assertTrue(sheet.contains("\u20662026-11-29\u2069"))
+    }
+
+    @Test fun emptyStatementNeverWritesAReversedRange() {
+        val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, debtLabel = "د", paymentLabel = "ع")).getValue("xl/worksheets/sheet1.xml")
+        assertTrue(sheet.contains("<f>SUM(E7:E7)</f>") && sheet.contains("<f>SUM(D7:D7)</f>"), sheet)
     }
 }

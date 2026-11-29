@@ -28,7 +28,7 @@ object StatementPdf {
     private const val W = 595; private const val H = 842; private const val M = 36
     private const val CW = W - 2 * M
     /** date, number, description, payment, debt, running balance (right to left). */
-    private val colW = intArrayOf(62, 62, 111, 84, 84, 112)
+    private val colW = intArrayOf(66, 60, 97, 92, 92, 116) // sums to CW (523)
     private const val FOOTER = "تم إنشاء هذا الكشف آلياً بواسطة تطبيق قيّد (Qayyid) لإدارة الحسابات والديون"
 
     /** 1234567 minor -> "12,345.67": thousands separators, two decimals, Western digits. */
