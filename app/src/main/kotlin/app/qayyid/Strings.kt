@@ -131,6 +131,8 @@ object S {
     const val statementFailed = "تعذر حفظ كشف الحساب"
     const val whatsappWord = "واتساب"
     const val statementWord = "كشف حساب"
+    const val statementCsvWord = "كشف (جدول)"
+    const val statementPdfWord = "كشف (PDF)"
     const val noWhatsapp = "لا يوجد تطبيق واتساب على هذا الهاتف"
     const val noPhone = "لا يوجد رقم هاتف لهذا الشخص"
     const val undoLeft = "تراجع"

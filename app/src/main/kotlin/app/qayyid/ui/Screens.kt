@@ -541,14 +541,18 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     }
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (cur in snap.balances(p.id, side).map { it.first }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoftButton(S.statementWord + " · " + S.currencyName(cur), "profile_statement_" + cur, Modifier.weight(1f)) {
+                    val curs = snap.balances(p.id, side).map { it.first }
+                    for (cur in curs) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (curs.size > 1) Text(S.currencyName(cur), color = t.textSecondary, fontSize = 12.sp)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SoftButton(S.statementCsvWord, "profile_statement_" + cur, Modifier.weight(1f)) {
                             val f = app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                             if (f != null) { pending = f; saver.launch(f.fileName) }
                         }
-                        SoftButton("PDF · " + S.currencyName(cur), "profile_pdf_" + cur, Modifier.weight(1f)) {
+                        SoftButton(S.statementPdfWord, "profile_pdf_" + cur, Modifier.weight(1f)) {
                             val f = app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                             if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
+                        }
                         }
                     }
                 }

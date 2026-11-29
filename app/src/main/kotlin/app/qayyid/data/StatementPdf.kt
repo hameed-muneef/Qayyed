@@ -22,7 +22,7 @@ import java.io.OutputStream
  */
 object StatementPdf {
     private const val W = 595; private const val H = 842; private const val M = 40
-    private val colW = intArrayOf(80, 50, 200, 90, 95) // date, number, description, amount, balance (right to left)
+    private val colW = intArrayOf(80, 75, 160, 95, 105) // date, number, description, amount, balance (right to left)
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String): StatementFile? {
         val party = snap.party(partyId) ?: return null
