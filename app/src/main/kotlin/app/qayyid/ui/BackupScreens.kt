@@ -1,5 +1,7 @@
 package app.qayyid.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +52,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Round check mark badge for the "done" states. */
+@Composable
+private fun CheckDisc(color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.size(72.dp).background(color.copy(alpha = 0.14f), androidx.compose.foundation.shape.CircleShape), Alignment.Center) {
+        Text("✓", color = color, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 private enum class Step { HOME, PASSWORD, KEY, WORKING, DONE, FAILED }
 
 /** Backup: password, recovery key to write down, then pick a place to save. */
@@ -88,20 +98,21 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (step) {
                 Step.HOME -> {
-                    Card { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(S.lastBackup, color = t.textSecondary, fontSize = 14.sp)
+                    HeroCard(positive = last != 0L) {
+                        Text(S.lastBackup, color = heroMuted(), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(6.dp))
                         Text(if (last == 0L) S.neverBackedUp else isolate(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(last))),
-                            color = if (last == 0L) t.amber else t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("last_backup"))
-                    } }
+                            color = if (last == 0L) t.amber else t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("last_backup"))
+                    }
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
                     BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
                     SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onRestore)
                 }
                 Step.PASSWORD -> {
                     OutlinedTextField(pw, { pw = it; err = null }, label = { Text(S.password) }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("bk_pw"))
+                        visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("bk_pw"))
                     OutlinedTextField(pw2, { pw2 = it; err = null }, label = { Text(S.passwordAgain) }, singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("bk_pw2"))
+                        visualTransformation = PasswordVisualTransformation(), shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("bk_pw2"))
                     Text(S.passwordHint, color = t.textSecondary, fontSize = 14.sp)
                     err?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
                     BigButton(S.next, "bk_next") {
@@ -126,7 +137,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 Step.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp, modifier = Modifier.testTag("working")) }
                 Step.DONE -> {
                     val (sum, ok) = result!!
-                    Text("✓", color = if (ok) t.teal else t.amber, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    CheckDisc(if (ok) t.teal else t.amber)
                     Text(S.backupDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("backup_done"))
                     Text(if (ok) S.verifiedBadge else S.notVerified, color = if (ok) t.teal else t.amber)
                     Text("${sum.counts["ledger_entry"] ?: 0} ${S.entriesWord}", color = t.textSecondary)
@@ -195,7 +206,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     BigButton(S.chooseFile, "choose_file") { picker.launch(arrayOf("*/*")) }
                 }
                 RStep.SECRET -> {
-                    OutlinedTextField(secret, { secret = it; err = null }, singleLine = true,
+                    OutlinedTextField(secret, { secret = it; err = null }, singleLine = true, shape = RoundedCornerShape(14.dp),
                         label = { Text(if (useKey) S.recoveryKeyTitle else S.password) },
                         visualTransformation = if (useKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth().testTag("rs_secret"))
@@ -206,12 +217,14 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
                 RStep.CONFIRM -> {
                     val s = summary!!
-                    Card { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(S.restoreSummary, color = t.textSecondary, fontSize = 14.sp)
+                    HeroCard(positive = true) {
+                        Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
                         Text("${s.counts["party"] ?: 0} ${S.partiesWord} · ${s.counts["ledger_entry"] ?: 0} ${S.entriesWord}", color = t.text, fontSize = 20.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
+                        Spacer(Modifier.height(4.dp))
                         Text(S.verifiedBadge, color = t.teal)
-                    } }
+                    }
                     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
                     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
                         step = RStep.WORKING
@@ -222,7 +235,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     }
                 }
                 RStep.DONE -> {
-                    Text("✓", color = t.teal, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    CheckDisc(t.teal)
                     Text(S.restoredDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
                     BigButton(S.done, "rs_done", onClick = onRestored)
                 }

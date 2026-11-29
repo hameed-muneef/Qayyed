@@ -82,9 +82,11 @@ fun RatesScreen(app: QayyidApp, snap: Snapshot, onBack: () -> Unit) {
     var tick by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.ratesTitle, onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(S.rateAbout, color = t.textSecondary, fontSize = 12.sp)
-            if (snap.activeCurrencies().size < 2) Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one"))
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HeroCard {
+                Text(S.rateAbout, color = heroMuted(), fontSize = 13.sp)
+            }
+            if (snap.activeCurrencies().size < 2) GroupCard { Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one")) }
             curs.forEach { c ->
                 key(c, tick) { RateRow(app, c, base) { tick++ } }
             }
@@ -98,9 +100,9 @@ private fun RateRow(app: QayyidApp, cur: String, base: String, onSaved: () -> Un
     val saved = app.prefs.fxRate(cur, base)
     var text by remember { mutableStateOf(saved?.let { fmt(it) } ?: "") }
     var err by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(S.rateLabel(cur, base), color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        OutlinedTextField(text, { text = it; err = false }, singleLine = true, isError = err,
+    Column(Modifier.fillMaxWidth().softCard(t).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(S.rateLabel(cur, base), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(text, { text = it; err = false }, singleLine = true, isError = err, shape = RoundedCornerShape(14.dp),
             supportingText = { if (err) Text(S.rateInvalid) }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(S.rateSetOn + ": " + (app.prefs.fxDate(cur)?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("rate_date_$cur"))

@@ -115,27 +115,33 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (mode) {
                 SMode.MENU -> {
-                    Text(if (has) "🔒 " + S.pinOn else S.pinOff,
-                        color = if (has) t.teal else t.amber, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.testTag("pin_state"))
-                    if (savedNote) Text(S.pinSaved, color = t.teal, modifier = Modifier.testTag("pin_saved"))
-                    Text(S.pinExplain, color = t.textSecondary, fontSize = 14.sp)
+                    HeroCard(positive = has) {
+                        Text(if (has) "🔒 " + S.pinOn else S.pinOff,
+                            color = if (has) t.teal else t.amber, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.testTag("pin_state"))
+                        if (savedNote) { Spacer(Modifier.height(4.dp)); Text(S.pinSaved, color = t.teal, modifier = Modifier.testTag("pin_saved")) }
+                        Spacer(Modifier.height(6.dp))
+                        Text(S.pinExplain, color = heroMuted(), fontSize = 14.sp)
+                    }
                     if (!has) BigButton(S.pinEnable, "pin_enable") { mode = SMode.LEN }
                     else {
                         SoftButton(S.pinChange, "pin_change", Modifier.fillMaxWidth()) { mode = SMode.OLD_CHANGE; msg = null }
                         SoftButton(S.pinDisable, "pin_disable", Modifier.fillMaxWidth()) { mode = SMode.OLD_DISABLE; msg = null }
-                        Text(S.autoLock, color = t.text, fontWeight = FontWeight.SemiBold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(0 to S.lockNow, 60 to S.lockMinute, 300 to S.lockFive).forEach { (sec, label) ->
-                                FilterChip(autoLock == sec, { autoLock = sec; prefs.autoLockSeconds = sec }, label = { Text(label) }, modifier = Modifier.testTag("autolock_$sec"))
+                        GroupCard {
+                            Text(S.autoLock, color = t.text, fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(0 to S.lockNow, 60 to S.lockMinute, 300 to S.lockFive).forEach { (sec, label) ->
+                                    FilterChip(autoLock == sec, { autoLock = sec; prefs.autoLockSeconds = sec }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("autolock_$sec"))
+                                }
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    GroupCard { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(S.hideRecents, color = t.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         Switch(secure, { secure = it; prefs.secureScreen = it; onSecureChange() },
                             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
                             modifier = Modifier.testTag("secure_switch"))
-                    }
+                    } }
                     if (!secure) Text(S.hideRecentsOff, color = t.amber, fontSize = 14.sp)
                     Text(S.biometricSoon, color = t.textSecondary, fontSize = 14.sp)
                 }
@@ -173,11 +179,13 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.settings, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Card { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(S.shop, color = t.textSecondary, fontSize = 14.sp)
-                Text(snap.business?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = t.textSecondary, modifier = Modifier.testTag("country_now"))
-            } }
+            HeroCard {
+                Text(S.shop, color = heroMuted(), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
+                Text(snap.business?.name ?: "", color = t.text, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
+            }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
             run {
                 val bctx = androidx.compose.ui.platform.LocalContext.current
@@ -186,19 +194,19 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 var pendingBase by remember { mutableStateOf<String?>(null) }
                 val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies(), countryCurrency(snap))
                 // Only offered when there is a real choice. A change rewrites or drops saved rates, so it asks first.
-                if (cands.size >= 2) {
+                if (cands.size >= 2) GroupCard {
                     Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         cands.forEach { c ->
-                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, modifier = Modifier.testTag("base_$c"))
+                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("base_$c"))
                         }
                     }
                 }
                 pendingBase?.let { c ->
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { pendingBase = null },
-                        title = { Text(S.baseChangeTitle) }, text = { Text(S.baseChangeMsg) },
+                    QayyidDialog(
+                        onDismiss = { pendingBase = null }, title = S.baseChangeTitle, content = { Text(S.baseChangeMsg) },
                         confirmButton = { androidx.compose.material3.TextButton(onClick = {
                             bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c; pendingBase = null
                         }, modifier = Modifier.testTag("base_confirm")) { Text(S.baseChangeConfirm, color = t.navy) } },
@@ -206,10 +214,12 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     )
                 }
             }
-            Text(S.appearance, color = t.text, fontWeight = FontWeight.SemiBold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("system" to S.themeSystem, "light" to S.themeLight, "dark" to S.themeDark).forEach { (id, label) ->
-                    FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, modifier = Modifier.testTag("theme_$id"))
+            SectionTitle(S.appearance)
+            GroupCard {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("system" to S.themeSystem, "light" to S.themeLight, "dark" to S.themeDark).forEach { (id, label) ->
+                        FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("theme_$id"))
+                    }
                 }
             }
             val rctx = androidx.compose.ui.platform.LocalContext.current
@@ -220,23 +230,24 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
                 }
-                Switch(checked = remOn, onCheckedChange = { remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp) }, modifier = Modifier.testTag("reminders_switch"))
+                Switch(checked = remOn, onCheckedChange = { remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp) },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                    modifier = Modifier.testTag("reminders_switch"))
             } }
             Text(S.languageRow, color = t.textSecondary)
-            Text(S.privacyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
+            SectionTitle(S.privacyTitle)
             Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }
         }
     }
     if (pick) {
-        AlertDialog(
-            onDismissRequest = { pick = false; chosen = null }, containerColor = t.surface, titleContentColor = t.text, textContentColor = t.text,
-            title = { Text(S.countryChange) },
-            text = {
+        QayyidDialog(
+            onDismiss = { pick = false; chosen = null }, title = S.countryChange,
+            content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(S.countryWarn, fontSize = 14.sp)
                     S.countries.forEach { (code, label, _) ->
-                        Row(Modifier.fillMaxWidth().background(if (chosen == code) t.tealTint else t.surface, RoundedCornerShape(10.dp))
-                            .border(1.dp, t.border, RoundedCornerShape(10.dp)).clickable { chosen = code }.padding(12.dp).testTag("pick_country_$code")) {
+                        Row(Modifier.fillMaxWidth().background(if (chosen == code) t.lavTint else t.surface, RoundedCornerShape(14.dp))
+                            .border(1.dp, if (chosen == code) t.navy else t.border, RoundedCornerShape(14.dp)).clickable { chosen = code }.padding(12.dp).testTag("pick_country_$code")) {
                             Text(label, fontWeight = if (chosen == code) FontWeight.Bold else FontWeight.Normal)
                         }
                     }

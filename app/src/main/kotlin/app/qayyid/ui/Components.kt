@@ -115,11 +115,15 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
 
 @Composable
 fun EmptyState(text: String, actionText: String?, actionTag: String, onAction: () -> Unit) {
+    val t = LocalTokens.current
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("📒", fontSize = 48.sp)
-        Spacer(Modifier.height(12.dp))
-        Text(text, color = LocalTokens.current.textSecondary, fontSize = 16.sp)
-        if (actionText != null) { Spacer(Modifier.height(16.dp)); BigButton(actionText, actionTag, onClick = onAction) }
+        // A soft violet disc behind the glyph, the same wash as the home hero card.
+        Box(Modifier.size(96.dp).background(androidx.compose.ui.graphics.Brush.linearGradient(
+            if (t.isDark) listOf(Color(0xFF0C2B66), Color(0xFF0E5A66)) else listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center) { Text("📒", fontSize = 44.sp) }
+        Spacer(Modifier.height(16.dp))
+        Text(text, color = t.textSecondary, fontSize = 16.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (actionText != null) { Spacer(Modifier.height(20.dp)); BigButton(actionText, actionTag, onClick = onAction) }
     }
 }
 

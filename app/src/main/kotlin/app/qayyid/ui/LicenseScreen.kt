@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,12 +48,12 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
         TopBar(S.licenseTitle, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The wordmark has navy letters, so it always sits on white (also in the dark theme).
-            Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(20.dp)).padding(12.dp), horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(20.dp)).border(1.dp, t.border, RoundedCornerShape(20.dp)).padding(12.dp), horizontalArrangement = Arrangement.Center) {
                 androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_wordmark), contentDescription = null,
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.height(96.dp))
             }
             note?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("license_note")) }
-            Column(Modifier.fillMaxWidth().background(if (state.pro) t.tealTint else t.surface, RoundedCornerShape(20.dp)).padding(16.dp)) {
+            HeroCard(positive = state.pro) {
                 val label = when (state.status) {
                     LicenseStatus.FREE -> S.planFree
                     LicenseStatus.ACTIVE -> S.planActive + " " + S.until + " " + date(state.expiresAt)
@@ -60,15 +61,17 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
                     LicenseStatus.EXPIRED -> S.planExpired
                     LicenseStatus.INVALID -> S.planInvalid
                 }
-                Text(label, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("license_status"))
-                if (!state.pro) { Spacer(Modifier.height(4.dp)); Text(S.freeNote, color = t.textSecondary, fontSize = 12.sp) }
+                Text(label, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("license_status"))
+                if (!state.pro) { Spacer(Modifier.height(6.dp)); Text(S.freeNote, color = heroMuted(), fontSize = 13.sp) }
             }
-            Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(16.dp)) {
-                Text(S.deviceCode, color = t.textSecondary, fontSize = 12.sp)
+            GroupCard {
+                Text(S.deviceCode, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Spacer(Modifier.height(4.dp))
                 Text(isolate(did), color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("device_code"))
+                Spacer(Modifier.height(4.dp))
                 Text(S.deviceCodeHelp, color = t.textSecondary, fontSize = 12.sp)
             }
-            OutlinedTextField(token, { token = it; msg = null }, label = { Text(S.tokenField) }, modifier = Modifier.fillMaxWidth().testTag("license_token"))
+            OutlinedTextField(token, { token = it; msg = null }, label = { Text(S.tokenField) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("license_token"))
             msg?.let { Text(it, color = if (it == S.activated) t.teal else t.rust, fontSize = 13.sp, modifier = Modifier.testTag("license_msg")) }
             BigButton(S.activate, "license_activate", enabled = token.isNotBlank()) {
                 val r = app.license.activate(token)
