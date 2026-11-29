@@ -184,6 +184,16 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, modifier = Modifier.testTag("theme_$id"))
                 }
             }
+            val rctx = androidx.compose.ui.platform.LocalContext.current
+            val qapp = rctx.applicationContext as app.qayyid.QayyidApp
+            var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
+            Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
+                    Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
+                }
+                Switch(checked = remOn, onCheckedChange = { remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp) }, modifier = Modifier.testTag("reminders_switch"))
+            } }
             Text(S.languageRow, color = t.textSecondary)
             Text(S.privacyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
             Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }

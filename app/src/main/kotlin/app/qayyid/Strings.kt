@@ -131,6 +131,8 @@ object S {
     const val statementFailed = "تعذر حفظ كشف الحساب"
     const val whatsappWord = "واتساب"
     const val statementWord = "كشف حساب"
+    const val reminderSwitch = "تذكير التحصيل"
+    const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
     const val statementPdfWord = "كشف (PDF)"
     const val noWhatsapp = "لا يوجد تطبيق واتساب على هذا الهاتف"
