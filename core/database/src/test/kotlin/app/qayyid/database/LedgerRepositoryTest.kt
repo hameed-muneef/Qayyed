@@ -156,7 +156,9 @@ class LedgerRepositoryTest {
     @Test fun databaseMatchesDomainModelOnRandomOperations() {
         for (seed in 1..8) {
             val rnd = Random(seed)
-            db.clearAllTables()
+            db.close() // clearAllTables is refused by the append-only triggers, so use a fresh database
+            db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
+            repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
             repo.setupBusiness("Shop", "YE", listOf("YER", "SAR", "USD"))
             val parties = listOf("a" to (true to true), "b" to (true to false), "c" to (true to false))
                 .associate { (n, r) -> n to (repo.addParty(n, null, r.first, r.second) as Result.Ok).value }
