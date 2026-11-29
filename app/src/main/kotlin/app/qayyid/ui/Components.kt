@@ -78,8 +78,8 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(formatMinor(v), color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(app.qayyid.S.currencyName(cur), color = t.textSecondary, fontSize = 14.sp)
+                Text(formatMinor(v), color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(app.qayyid.S.currencyName(cur), color = t.textSecondary, fontSize = 14.sp, maxLines = 1, softWrap = false)
             }
         }
     }

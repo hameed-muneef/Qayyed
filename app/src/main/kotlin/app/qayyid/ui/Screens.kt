@@ -189,7 +189,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val today = java.time.LocalDate.now()
         val monthStart = today.withDayOfMonth(1).toString()
         val curs = snap.activeCurrencies()
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 90.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { SummaryCard(S.totalCustomerDebt, snap.totals(Side.RECEIVABLE), t.teal, t.tealTint, Modifier.testTag("card_receivable")) }
             item { SummaryCard(S.totalSupplierDebt, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
             if (curs.isNotEmpty()) item {
@@ -226,7 +226,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                     StatTile(S.suppliersWithDebt, snap.suppliersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_suppliers"))
                 }
             }
-            item { AgingCard(snap, curs.first(), today, curs.size > 1) }
+            curs.forEach { c -> item(key = "aging_$c") { AgingCard(snap, c, today, curs.size > 1) } }
             item { WeekChart(snap, curs.first(), today, curs.size > 1) }
             item { BackupStatus(lastBackup, onBackup) }
             item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
@@ -377,7 +377,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search) }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 90.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item { SoftButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } }
             items(shown, key = { it.id }) { p ->
                 Row(
