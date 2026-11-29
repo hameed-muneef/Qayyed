@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -88,7 +89,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             val dark = when (themeMode.value) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             QayyidTheme(dark) {
-                Box(Modifier.systemBarsPadding().fillMaxSize().background(LocalTokens.current.bg)) {
+                Box(Modifier.systemBarsPadding().imePadding().fillMaxSize().background(LocalTokens.current.bg)) {
                     QayyidRoot(app, lockRequested, themeMode.value, { themeMode.value = it; app.prefs.theme = it }, ::applySecure)
                 }
             }

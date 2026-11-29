@@ -7,11 +7,11 @@ plugins {
 android {
     // Placeholder application id: permanent once published, owner decision OD-28 still open.
     namespace = "app.qayyid"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "app.qayyid"
         minSdk = 26 // owner decision D-7, to be confirmed after library and device testing
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
     }

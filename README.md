@@ -24,7 +24,7 @@ Branch `feature/qayyid-v1`. Version in `app/build.gradle.kts` is 1.0.0 (versionC
 | `docs/` | Design, decisions, release and guides. Start at [docs/README.md](docs/README.md) and [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md) |
 
 ## Build and test
-Needs JDK 17. The app module also needs the Android SDK (compileSdk 35, minSdk 26). Gradle 8.9 through the wrapper.
+Needs JDK 17. The app module also needs the Android SDK (compileSdk 36, targetSdk 36, minSdk 26). Gradle 8.11.1 through the wrapper.
 
 ```
 # pure Kotlin modules, plain JDK, no Android SDK
