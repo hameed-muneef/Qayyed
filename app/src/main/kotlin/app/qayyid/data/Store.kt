@@ -5,6 +5,7 @@ import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.PartyEntity
 import app.qayyid.database.QayyidDatabase
+import app.qayyid.domain.CollectionReminders
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
@@ -62,17 +63,16 @@ class Snapshot(
      */
     fun aging(side: Side, currency: String, today: java.time.LocalDate): List<Long> {
         val b = LongArray(4)
-        for (p in partiesOf(side)) {
-            val es = entries.filter { live(it) && it.partyId == p.id && it.side == side.name && it.currency == currency }
-            var paid = es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor }
-            for (d in es.filter { it.type == "DEBT" }.sortedBy { it.entryDate }) {
-                val open = d.amountMinor - minOf(paid, d.amountMinor); paid -= minOf(paid, d.amountMinor)
-                if (open <= 0) continue
-                val age = java.time.temporal.ChronoUnit.DAYS.between(safeDate(d.entryDate), today)
-                b[if (age <= 30) 0 else if (age <= 60) 1 else if (age <= 90) 2 else 3] += open
-            }
+        for (p in partiesOf(side)) for ((date, open) in openDebts(p.id, side, currency)) {
+            b[CollectionReminders.bucketOf(java.time.temporal.ChronoUnit.DAYS.between(safeDate(date), today)).ordinal] += open
         }
         return b.toList()
+    }
+
+    /** What is still open per debt (date, amount) for one account: payments taken off the oldest debts first. One rule for aging, Collection and reminders. */
+    fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
+        val es = entries.filter { live(it) && it.partyId == partyId && it.side == side.name && it.currency == currency }
+        return CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
     }
 
     /** One customer's open debt in one currency, with the age in days of the oldest unpaid debt. */
@@ -85,17 +85,9 @@ class Snapshot(
     fun collection(today: java.time.LocalDate): List<CollectionItem> {
         val out = ArrayList<CollectionItem>()
         for (p in partiesOf(Side.RECEIVABLE)) for (c in currencies) {
-            val es = entries.filter { live(it) && it.partyId == p.id && it.side == Side.RECEIVABLE.name && it.currency == c }
-            if (es.isEmpty()) continue
-            var paid = es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor }
-            var open = 0L; var oldest = -1L
-            for (d in es.filter { it.type == "DEBT" }.sortedBy { it.entryDate }) {
-                val o = d.amountMinor - minOf(paid, d.amountMinor); paid -= minOf(paid, d.amountMinor)
-                if (o <= 0) continue
-                open += o
-                if (oldest < 0) oldest = java.time.temporal.ChronoUnit.DAYS.between(safeDate(d.entryDate), today)
-            }
-            if (open > 0) out += CollectionItem(p.id, p.name, p.phone, c, open, oldest)
+            val open = openDebts(p.id, Side.RECEIVABLE, c)
+            if (open.isEmpty()) continue
+            out += CollectionItem(p.id, p.name, p.phone, c, open.sumOf { it.second }, java.time.temporal.ChronoUnit.DAYS.between(safeDate(open.first().first), today))
         }
         return out.sortedByDescending { it.oldestDays }
     }

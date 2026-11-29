@@ -199,7 +199,24 @@ class ScreensTest {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
+        reminders(app, st)
         freeLimitAndLicense(st)
+    }
+
+    /** Collection reminders: the 75-day customer is due, the notification is really posted, and a second run the same day stays quiet. */
+    private fun reminders(app: QayyidApp, st: app.qayyid.data.Store) {
+        val today = app.qayyid.data.LocalClock.today().toString()
+        val due = app.qayyid.data.ReminderPlanner.due(st.snapshot(), app.prefs::reminderState, today)
+        check(due.any { it.name == "مريم علي" }) { "75-day debt not due: " + due.map { it.name } }
+        check(due.none { it.name == "علي محمد" }) { "a fresh debt must not be due" }
+        val nm = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        nm.cancelAll()
+        val n = app.qayyid.data.Reminders.runNow(app)
+        check(n >= 1) { "no reminder was posted" }
+        check(nm.activeNotifications.any { it.id == app.qayyid.data.Reminders.NOTIF_ID }) { "notification not visible" }
+        check(app.qayyid.data.Reminders.runNow(app) == 0) { "second run on the same day must stay quiet" }
+        val next = app.qayyid.data.LocalClock.nextFire()
+        check(next > System.currentTimeMillis() && next - System.currentTimeMillis() <= 24 * 3600_000L + 3600_000L) { "next 09:00 out of range" }
     }
 
     /** Free plan cap (D-11), the licence screen, and that a junk token never turns Pro on. */

@@ -114,6 +114,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     LaunchedEffect(Unit) {
         try {
             withContext(Dispatchers.IO) { app.license.refresh() }
+            app.qayyid.data.Reminders.schedule(app)
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
