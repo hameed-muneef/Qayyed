@@ -49,7 +49,7 @@ class KeyRecoveryInstrumentedTest {
     private fun classifyOpen(): DbKeyProblem? = try { store().getOrCreate(); null } catch (e: Exception) { DbKeyProblem.classify(e) }
 
     /** Makes the database with one debt and returns its backup file. */
-    private fun makeDataAndBackup(): Pair<ByteArray, Long> {
+    private fun makeDataAndBackup(): Pair<ByteArray, String> {
         val key = store().getOrCreate()
         val db = QayyidDatabaseFactory.openEncrypted(ctx, name, key)
         val repo = LedgerRepository(db)
@@ -101,7 +101,7 @@ class KeyRecoveryInstrumentedTest {
         val key = store().getOrCreate()
         assertArrayEquals(k2, key)
         val db = QayyidDatabaseFactory.openEncrypted(ctx, name, key)
-        assertEquals(12_345, LedgerRepository(db).balance(p, Side.RECEIVABLE, "YER"))
+        assertEquals(12_345L, LedgerRepository(db).balance(p, Side.RECEIVABLE, "YER"))
         assertTrue(LedgerRepository(db).verifyAll().isEmpty()) // audit chain still verifies
         db.close()
         DatabaseSwap.finish(dbDir, companion())
