@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -130,10 +131,10 @@ fun MainScaffold(
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 androidx.compose.material3.Button(
-                    onClick = onNewTx, shape = RoundedCornerShape(14.dp),
+                    onClick = onNewTx, shape = RoundedCornerShape(22.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
                     elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(4.dp),
-                    modifier = Modifier.height(44.dp).testTag("new_tx"),
+                    modifier = Modifier.height(42.dp).testTag("new_tx"),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                 }
             }
@@ -185,7 +186,13 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lastBackup = remember(snap) { (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L }
     Column(Modifier.fillMaxSize()) {
-        TopBar(snap.business?.name ?: S.appName, null)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(S.hello, color = t.textSecondary, fontSize = 11.sp)
+                Text(snap.business?.name ?: S.appName, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+            IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 34)
+        }
         if (snap.parties.isEmpty()) {
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
@@ -200,30 +207,45 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (curs.isNotEmpty()) item {
                 val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
+                val c0 = curs.first()
+                val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
+                val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                 Column(Modifier.fillMaxWidth().testTag("card_net")
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(t.tealTint, t.blueTint)), RoundedCornerShape(14.dp))
-                    .border(1.dp, t.teal.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(t.tealTint, t.blueTint)), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 16.dp, vertical = 14.dp)) {
                     Text(S.netLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    net.forEach { (c, v) ->
+                    net.forEachIndexed { i, (c, v) ->
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (curs.size > 1) 17.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (i == 0) 26.sp else 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
+                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                    if (r0 + p0 > 0) {
+                        val share = r0.toFloat() / (r0 + p0)
+                        Spacer(Modifier.height(10.dp))
+                        Row(Modifier.fillMaxWidth().height(7.dp).background(t.rust.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).testTag("split_bar")) {
+                            Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(t.teal.copy(alpha = 0.6f), RoundedCornerShape(4.dp)))
+                            Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
+                        }
+                        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = t.textSecondary, fontSize = 10.sp)
+                            Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = t.textSecondary, fontSize = 10.sp)
                         }
                     }
                 }
             }
             item {
                 Pair2(stack) { m ->
-                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, m.testTag("card_receivable"))
-                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, m.testTag("card_payable"))
+                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, m.testTag("card_receivable"), glyph = "↓")
+                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, m.testTag("card_payable"), glyph = "↑")
                 }
             }
             item {
                 val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart) }
                 val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart) }
                 Pair2(stack) { m ->
-                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, lineTag = { "stat_collected_$it" })
-                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, lineTag = { "stat_purchases_$it" })
+                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
+                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
                 }
             }
             if (curs.size >= 2) item { EstimateCard(snap, curs, rec, pay) }
@@ -242,7 +264,11 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             }
             item { BackupStatus(lastBackup, onBackup) }
             item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = t.text) }
-            items(snap.recent(5), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
+            item {
+                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    snap.recent(5).forEach { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
+                }
+            }
         }
     }
 }
@@ -260,15 +286,23 @@ fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, show
     val t = LocalTokens.current
     val b = snap.aging(Side.RECEIVABLE, currency, today)
     val labels = listOf(S.age0, S.age1, S.age2, S.age3)
-    Column(Modifier.fillMaxWidth().testTag("aging_card").background(t.amberTint, RoundedCornerShape(14.dp)).border(1.dp, t.amber.copy(alpha = 0.15f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+    val shades = listOf(Color(0xFFF3D98A), Color(0xFFEBBF64), Color(0xFFE0A04A), Color(0xFFC9783E))
+    val total = b.sum()
+    Column(Modifier.fillMaxWidth().testTag("aging_card").background(t.amberTint, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(4.dp))
-        if (b.all { it == 0L }) Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)
-        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            b.forEachIndexed { i, v ->
-                Column(Modifier.weight(1f)) {
-                    Text(labels[i], color = t.textSecondary, fontSize = 10.sp, maxLines = 1)
-                    Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("aging_$i"))
+        Spacer(Modifier.height(6.dp))
+        if (total == 0L) Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)
+        else {
+            Row(Modifier.fillMaxWidth().height(8.dp).background(t.surface.copy(alpha = 0.5f), RoundedCornerShape(4.dp))) {
+                b.forEachIndexed { i, v -> if (v > 0) Box(Modifier.weight(v.toFloat() / total).fillMaxHeight().background(shades[i])) }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                b.forEachIndexed { i, v ->
+                    Column(Modifier.weight(1f)) {
+                        Text(labels[i], color = t.textSecondary, fontSize = 9.sp, maxLines = 1)
+                        Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("aging_$i"))
+                    }
                 }
             }
         }
@@ -353,18 +387,24 @@ fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
 fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     val cancelled = e.id in snap.reversedIds
-    val word = when (e.type) { "DEBT" -> S.debtWord(e.side == "RECEIVABLE"); "PAYMENT" -> S.paymentWord(e.side == "RECEIVABLE"); else -> S.reversal }
+    val customer = e.side == "RECEIVABLE"
+    val word = when (e.type) { "DEBT" -> S.debtWord(customer); "PAYMENT" -> S.paymentWord(customer); else -> S.reversal }
     val color = when {
         cancelled -> t.textSecondary
         e.type == "REVERSAL" -> t.amber
-        e.type == "PAYMENT" -> if (e.side == "RECEIVABLE") t.teal else t.rust
-        else -> if (e.side == "RECEIVABLE") t.teal else t.rust
+        e.type == "PAYMENT" -> if (customer) t.teal else t.rust
+        else -> if (customer) t.teal else t.rust
+    }
+    val (glyph, tint) = when {
+        e.type == "REVERSAL" -> "↺" to t.amberTint
+        e.type == "PAYMENT" -> (if (customer) "↓" else "↑") to (if (customer) t.tealTint else t.rustTint)
+        else -> "＋" to (if (customer) t.tealTint else t.rustTint)
     }
     Row(
-        Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(12.dp)).border(1.dp, t.border, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp).testTag("entry_${e.reference}"),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp).testTag("entry_${e.reference}"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        IconBadge(glyph, tint, color, 30)
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
             Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -397,10 +437,11 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             item { SoftButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } }
             items(shown, key = { it.id }) { p ->
                 Row(
-                    Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
+                    Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp))
                         .clickable { onParty(p.id, side) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("party_${p.name}"),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 36)
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                         p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
@@ -454,19 +495,35 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         TopBar(p?.name ?: "", onBack)
         if (p == null) return@Column
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            p.phone?.let { ph -> item { Text(isolate(ph), color = t.textSecondary, fontSize = 16.sp) } }
             item {
-                SummaryCard(S.remainingWord(customers), snap.balances(p.id, side), if (customers) t.teal else t.rust,
-                    if (customers) t.tealTint else t.rustTint, Modifier.testTag("profile_balance"), big = true)
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), color = if (customers) t.navy else t.rust, onColor = Color.White, onClick = onDebt)
-                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blue,
-                        onColor = Color.White, onClick = onPayment)
+                Column(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(if (customers) t.tealTint else t.rustTint, t.surface)), RoundedCornerShape(24.dp)).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconBadge(p.name.take(1), t.surface, if (customers) t.teal else t.rust, 46)
+                    p.phone?.let { ph -> Spacer(Modifier.height(4.dp)); Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp) }
+                    Spacer(Modifier.height(8.dp))
+                    Text(S.remainingWord(customers), color = t.textSecondary, fontSize = 11.sp)
+                    Column(Modifier.testTag("profile_balance").semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+                        val bal = snap.balances(p.id, side)
+                        if (bal.isEmpty()) Text(formatMinor(0), color = if (customers) t.teal else t.rust, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        bal.forEach { (c, v) ->
+                            Text(formatMinor(v), color = if (customers) t.teal else t.rust, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 10.sp)
+                        }
+                    }
                 }
             }
-            items(snap.entriesOf(p.id, side), key = { it.id }) { e -> EntryRow(snap, e, showParty = false) { onEntry(e.id) } }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), color = if (customers) t.navy else t.rust, onColor = Color.White, onClick = onDebt)
+                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blueTint, onColor = t.blue, onClick = onPayment)
+                }
+            }
+            item { Text(S.log, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            item {
+                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    snap.entriesOf(p.id, side).forEach { e -> EntryRow(snap, e, showParty = false) { onEntry(e.id) } }
+                }
+            }
         }
     }
 }

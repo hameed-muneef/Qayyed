@@ -57,14 +57,14 @@ fun NewTxScreen(
         val d = debt
         when {
             sd == null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Choice(S.kindCustomer, "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
-                Choice(S.kindSupplier, "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
+                                Choice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
+                Choice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
             }
             d == null -> {
                 val cust = sd == Side.RECEIVABLE
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Choice(S.debtWord(cust), "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
-                    Choice(S.paymentWord(cust), "act_payment", t.blue, t.blueTint) { debt = false }
+                                        Choice(S.debtWord(cust), "＋", "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
+                    Choice(S.paymentWord(cust), "↓", "act_payment", t.blue, t.blueTint) { debt = false }
                 }
             }
             else -> {
@@ -119,11 +119,14 @@ fun NewTxScreen(
 }
 
 @Composable
-private fun Choice(title: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+private fun Choice(title: String, glyph: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Box(
-        Modifier.fillMaxWidth().height(104.dp).background(tint, RoundedCornerShape(16.dp)).border(1.dp, accent.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).testTag(tag),
-        contentAlignment = Alignment.Center,
-    ) { Text(title, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+    Column(
+        Modifier.fillMaxWidth().height(150.dp).background(tint, RoundedCornerShape(26.dp)).clickable(onClick = onClick).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        IconBadge(glyph, t.surface.copy(alpha = 0.9f), accent, 54)
+        Spacer(Modifier.height(10.dp))
+        Text(title, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
 }

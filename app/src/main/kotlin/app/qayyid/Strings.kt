@@ -22,6 +22,10 @@ object S {
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
     const val more = "المزيد"
+    const val hello = "مرحبًا"
+    const val splitOwedToMe = "لك"
+    const val splitIOwe = "عليك"
+    const val log = "السجل"
     const val ratesTitle = "أسعار الصرف"
     const val estTotal = "الإجمالي التقديري"
     const val estNote = "تقدير بسعر الصرف الذي أدخلته، لا يغيّر حساباتك"
@@ -204,6 +208,8 @@ object S {
         Triple("YE", "اليمن", "YER"), Triple("EG", "مصر", "EGP"),
         Triple("SA", "السعودية", "SAR"), Triple("AE", "الإمارات", "AED"),
     )
+    /** Short form for narrow cards. */
+    fun currencyShort(code: String) = when (code) { "YER" -> "ر.ي"; "EGP" -> "ج.م"; "SAR" -> "ر.س"; "AED" -> "د.إ"; else -> code }
     fun currencyName(code: String) = when (code) {
         "YER" -> "ريال يمني"; "EGP" -> "جنيه مصري"; "SAR" -> "ريال سعودي"; "AED" -> "درهم إماراتي"; else -> code
     }

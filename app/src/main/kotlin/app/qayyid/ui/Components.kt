@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -34,7 +35,7 @@ import androidx.compose.ui.unit.sp
 fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: Color = LocalTokens.current.navy,
               onColor: Color = LocalTokens.current.onNavy, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
-        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
+        onClick = onClick, enabled = enabled, shape = RoundedCornerShape(24.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
     ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
@@ -68,21 +69,32 @@ fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(12.dp)) { content() }
 }
 
-/** Compact tinted card: one line per currency, never summed. Green = owed to me, terracotta = I owe, blue and lavender = neutral monthly figures. */
+/** Round badge with a glyph. */
 @Composable
-fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier, big: Boolean = false, lineTag: ((String) -> String)? = null) {
+fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 30, modifier: Modifier = Modifier) {
+    Box(modifier.size(size.dp).background(tint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Text(glyph, color = fg, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Pastel stat card with a round icon badge (design direction A, Telegram 33194372). One line per currency, never summed. */
+@Composable
+fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier, big: Boolean = false,
+                glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
-    val size = if (big) 22.sp else 15.sp
-    Column(modifier.fillMaxWidth().background(tint, RoundedCornerShape(14.dp)).border(1.dp, accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
-        .padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}) {
+    Column(modifier.fillMaxWidth().background(tint, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}) {
+        if (glyph != null) { IconBadge(glyph, t.surface.copy(alpha = 0.85f), accent, 26); Spacer(Modifier.height(6.dp)) }
         Text(title, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
-        Spacer(Modifier.height(4.dp))
-        if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = size, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(2.dp))
+        if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
+            val txt = formatMinor(v)
+            // Long amounts get a smaller size instead of being cut off.
+            val size = if (big) 24.sp else if (txt.length <= 9) 15.sp else if (txt.length <= 11) 13.sp else 11.sp
             Row(Modifier.fillMaxWidth().let { m -> if (lineTag != null) m.testTag(lineTag(cur)) else m }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(formatMinor(v), color = accent, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Text(txt, color = accent, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(6.dp))
-                Text(app.qayyid.S.currencyName(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
             }
         }
     }
