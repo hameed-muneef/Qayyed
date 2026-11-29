@@ -36,6 +36,7 @@ import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
+import app.qayyid.ui.NewTxScreen
 import app.qayyid.ui.PartyProfileScreen
 import app.qayyid.ui.ProfileScreen
 import app.qayyid.ui.QayyidTheme
@@ -148,7 +149,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onEntry = { push(Route.Details(it)) },
             onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); else -> push(Route.Settings) } },
         )
-        Route.NewTx -> app.qayyid.ui.NewTxScreen(sn,
+        Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
             onAddNamed = { name, side, debt ->
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }) { res, _ ->
