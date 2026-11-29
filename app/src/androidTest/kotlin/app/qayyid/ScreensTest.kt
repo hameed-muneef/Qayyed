@@ -120,7 +120,12 @@ class ScreensTest {
         waitTag(tag)
     }
 
-    private fun click(tag: String) { waitTag(tag); rule.onNodeWithTag(tag).performClick() }
+    /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
+    private fun click(tag: String) {
+        waitTag(tag)
+        try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
+        rule.onNodeWithTag(tag).performClick()
+    }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
     private fun pad(digits: String) = digits.forEach { click("key_$it") }
 
