@@ -65,8 +65,13 @@ class Prefs(app: QayyidApp) {
     /** The settings holder over the stored state of [keys] plus the master switch. */
     fun reminderSettings(keys: Collection<String>) = app.qayyid.domain.ReminderSettings(remindersOn, keys.associateWith(::reminderState))
     /** Forgets every per-account reminder state (snooze, dismissed, interval, last reminded). Used after a restore: the keys belong to the old data. */
-    fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("rem_") }.forEach { e.remove(it) }; e.apply() }
+    fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("rem_") || it.startsWith("wa_last_") }.forEach { e.remove(it) }; e.apply() }
     fun setLastReminded(key: String, date: String) { sp.edit().putString("rem_last_$key", date).remove("rem_snooze_$key").apply() }
+    /** Days after which an open debt shows in "who do I remind today". Owner: 30 by default, changeable in settings. */
+    var remindAfterDays: Int get() = app.qayyid.domain.RemindToday.clampDays(sp.getInt("remind_after_days", app.qayyid.domain.RemindToday.DEFAULT_DAYS)); set(v) { sp.edit().putInt("remind_after_days", app.qayyid.domain.RemindToday.clampDays(v)).apply() }
+    /** The date WhatsApp was last opened for a reminder to this customer and currency. We cannot know whether the user pressed send. */
+    fun lastWhatsappReminder(key: String): String? = sp.getString("wa_last_$key", null)
+    fun setLastWhatsappReminder(key: String, date: String) { sp.edit().putString("wa_last_$key", date).apply() }
     /** Fingerprint unlock on top of the PIN. Off by default; only the user's own switch turns it on. Not a key and not a secret. */
     var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */

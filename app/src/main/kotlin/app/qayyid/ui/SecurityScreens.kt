@@ -307,6 +307,15 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
                     modifier = Modifier.semantics { contentDescription = S.reminderSwitch }.testTag("reminders_switch"))
             } }
+            var remDays by remember { mutableStateOf(qapp.prefs.remindAfterDays) }
+            Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(S.remindDaysSetting, color = t.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SoftButton("+", "remind_days_plus") { remDays = app.qayyid.domain.RemindToday.clampDays(remDays + app.qayyid.domain.RemindToday.STEP_DAYS); qapp.prefs.remindAfterDays = remDays }
+                    Text(remDays.toString(), color = t.text, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("remind_days_value"))
+                    SoftButton("-", "remind_days_minus") { remDays = app.qayyid.domain.RemindToday.clampDays(remDays - app.qayyid.domain.RemindToday.STEP_DAYS); qapp.prefs.remindAfterDays = remDays }
+                }
+            } }
             Text(S.languageRow, color = t.textSecondary)
             SectionTitle(S.privacyTitle)
             Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }

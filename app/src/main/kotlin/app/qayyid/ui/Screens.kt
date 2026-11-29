@@ -934,10 +934,72 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
 fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val t = LocalTokens.current
     val items = remember(snap) { snap.collection(java.time.LocalDate.now()) }
+    val rctx = androidx.compose.ui.platform.LocalContext.current
+    val qapp = rctx.applicationContext as app.qayyid.QayyidApp
+    var remindTick by remember { mutableStateOf(0) }
+    var lastTapMs by remember { mutableStateOf(0L) }
+    var remindMsg by remember { mutableStateOf<String?>(null) }
+    var again by remember { mutableStateOf<Pair<app.qayyid.data.Store.CollectionItem, String>?>(null) }
+    val todayD = java.time.LocalDate.now()
+    val remindGroups = remember(snap, remindTick) {
+        app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, qapp.prefs.remindAfterDays)
+    }
+    fun openReminder(it0: app.qayyid.data.Store.CollectionItem, number: String) {
+        val amount = formatMinor(it0.openMinor).filter { c -> c != '\u2066' && c != '\u2069' }
+        val link = app.qayyid.domain.Phone.whatsappLink(number, S.customerReminderText(it0.name, amount, S.currencyShort(it0.currency)))
+        try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
+        catch (_: android.content.ActivityNotFoundException) { remindMsg = S.noWhatsapp }
+    }
+    again?.let { (it0, number) ->
+        QayyidDialog(onDismiss = { again = null }, title = S.remindAgainTitle,
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { again = null; openReminder(it0, number) }, modifier = Modifier.testTag("remind_again_yes")) { Text(S.remindAgainYes) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
+            content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(S.collection, null)
-        if (items.isEmpty()) { EmptyState(S.collectionEmpty, null, "none") {}; return@Column }
         LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 4.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { Text(S.remindTodayTitle, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("remind_title")) }
+            if (remindGroups.isEmpty()) item { Text(S.remindTodayEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("remind_empty")) }
+            else {
+                item { Text(S.remindTodayNote, color = t.textSecondary, fontSize = 11.sp) }
+                remindMsg?.let { m -> item { Text(m, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("remind_msg")) } }
+                for (g in remindGroups) {
+                    item(key = "rg_" + g.currency) { Text(S.currencyName(g.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    items(g.rows, key = { "rr_" + it.partyId + "|" + it.currency }) { r ->
+                        val ci = items.first { x -> x.partyId == r.partyId && x.currency == r.currency }
+                        val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                        val key = r.partyId + "|" + r.currency
+                        val last = qapp.prefs.lastWhatsappReminder(key)
+                        val recent = app.qayyid.domain.RemindToday.remindedRecently(last, todayD)
+                        val lastDays = app.qayyid.domain.RemindToday.daysSince(last, todayD)
+                        Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).clickable { onParty(r.partyId) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("remind_row_" + r.name + "_" + r.currency).let { if (recent) it.alpha(0.6f) else it },
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(r.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(S.daysAgo(r.oldestDays), color = t.textSecondary, fontSize = 11.sp)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(formatMinor(r.openMinor), color = t.teal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp)
+                                }
+                            }
+                            if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
+                            if (number == null) {
+                                Text(S.remindNoPhone, color = t.rust, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("remind_nophone_" + r.name + "_" + r.currency))
+                            } else SoftButton(S.remindTodayButton, "remind_btn_" + r.name + "_" + r.currency, Modifier.fillMaxWidth().semantics { contentDescription = S.remindTodayButtonDesc(r.name) }) {
+                                val now = System.currentTimeMillis()
+                                if (now - lastTapMs < 2000L) return@SoftButton
+                                lastTapMs = now
+                                if (recent) again = ci to number else openReminder(ci, number)
+                            }
+                        }
+                    }
+                }
+            }
+            if (items.isEmpty()) item { Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty")) }
             item { Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp)) }
             items(items, key = { it.partyId + it.currency }) { it0 ->
                 val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
