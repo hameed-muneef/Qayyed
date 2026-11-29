@@ -141,7 +141,7 @@ object S {
 
     // Wording chosen by the owner (Telegram 32999100), mirrored for the supplier side in the same style.
     fun debtWord(customer: Boolean) = if (customer) "دين عنده" else "دين له عندي"
-    fun paymentWord(customer: Boolean) = if (customer) "ما تم دفعه" else "ما دفعته له"
+    fun paymentWord(customer: Boolean) = if (customer) "دفع لي" else "ما دفعته له"
     fun remainingWord(customer: Boolean) = if (customer) "الدين باقي عنده" else "الدين باقي له عندي"
 
     val countries = listOf(
