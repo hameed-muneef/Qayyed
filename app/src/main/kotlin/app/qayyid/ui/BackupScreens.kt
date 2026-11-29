@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
+import app.qayyid.backup.BoundedRead
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.RecoveryKey
@@ -173,7 +174,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { app.qayyid.backup.BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
+            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
             if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
         }
     }
@@ -190,8 +191,8 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     is WrongSecretException -> S.errWrongSecret
                     is NewerFormatException -> S.errNewer
                     is CorruptBackupException -> S.errCorrupt
-                    is RestoreFailedException -> S.errCheckFailed
-                    else -> S.errCheckFailed
+                    is RestoreFailedException -> if (diskFull(e)) S.errNoSpace else S.errCheckFailed
+                    else -> if (diskFull(e)) S.errNoSpace else S.errCheckFailed
                 }
                 step = RStep.SECRET
             }
@@ -244,4 +245,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
             }
         }
     }
+}
+
+/** True when the failure (or its cause chain) is a full disk while staging the backup: "No space left on device" or SQLite "database or disk is full". */
+private fun diskFull(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(6).any {
+    it.javaClass.simpleName == "SQLiteFullException" || (it.message ?: "").let { m -> m.contains("No space left", true) || m.contains("disk is full", true) || m.contains("ENOSPC", true) }
 }

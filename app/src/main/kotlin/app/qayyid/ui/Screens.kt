@@ -294,7 +294,7 @@ private fun Pair2(stack: Boolean, content: @Composable (Modifier) -> Unit) {
 @Composable
 fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, showCurrency: Boolean) {
     val t = LocalTokens.current
-    val b = snap.aging(Side.RECEIVABLE, currency, today)
+    val b = androidx.compose.runtime.remember(snap, currency, today) { snap.aging(Side.RECEIVABLE, currency, today) }
     val labels = listOf(S.age0, S.age1, S.age2, S.age3)
     val shades = listOf(Color(0xFFF3D98A), Color(0xFFEBBF64), Color(0xFFE0A04A), Color(0xFFC9783E))
     val total = b.sum()

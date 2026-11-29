@@ -194,6 +194,7 @@ object S {
     const val usePassword = "استخدم كلمة السر"
     const val restoreNow = "استرجاع"
     const val errWrongSecret = "كلمة السر أو مفتاح الاسترداد غير صحيح"
+    const val errNoSpace = "لا توجد مساحة كافية على الجهاز" // disk full while staging a restore; approved by Main (relayed)
     const val errCorrupt = "الملف تالف أو ناقص. لم يتغير شيء."
     const val errNewer = "هذه النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا."
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
