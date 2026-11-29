@@ -115,7 +115,7 @@ object StatementPdf {
             StatementBranding.logo?.let { c!!.drawBitmap(it, null, RectF(W - M - iconSz, fy - 1, W - M.toFloat(), fy - 1 + iconSz * it.height / it.width), null) }
             val fp = tp(8.5f, grey)
             block(FOOTER, M + 90f, CW - 90 - iconSz.toInt() - 6, fp, atY = fy)
-            val pg = "صفحة \u2066$pageNo\u2069 من \u2066${if (totalPages > 0) totalPages else pageNo}\u2069"
+            val pg = "صفحة $pageNo من ${if (totalPages > 0) totalPages else pageNo}"
             block(pg, M.toFloat(), 84, fp, right = false, atY = fy)
         }
         fun header() {
@@ -128,7 +128,7 @@ object StatementPdf {
             block(S.statementWord, tr - 170, 170, tp(11f, grey), atY = y + nameH + 1)
             var ly = y + 2
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
-            block("تاريخ الإنشاء: \u2066$today\u2069", M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            block("تاريخ الإنشاء: $today", M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
             val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
@@ -143,7 +143,7 @@ object StatementPdf {
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
             lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
-            if (period != null) lines += Triple(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", tp(10f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
@@ -192,7 +192,7 @@ object StatementPdf {
         tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
         tableRow(arrayOf("", "", remW, "", "", money(closing)), -1, true)
         page?.let { footer(); doc.finishPage(it) }
-        doc.writeTo(out)
+        if (totalPages > 0) doc.writeTo(out) // the counting pass only needs the page count: skip encoding a whole discarded PDF
         doc.close()
         return pageNo
     }
