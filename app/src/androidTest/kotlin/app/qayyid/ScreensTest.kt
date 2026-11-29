@@ -302,6 +302,14 @@ class ScreensTest {
         shot("font2_home_top")
         rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_home_scroll")
         click("tab_3"); settle(); shot("font2_collection")
+        // largest allowed amount (99,999,999,999.99) at font 2.0, dark theme
+        val big = id(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
+        st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, day(1))
+        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle(); shot("font2_dark_home")
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_dark_home_scroll")
+        click("tab_3"); settle(); shot("font2_dark_collection")
+        click("tab_1"); settle(); shot("font2_dark_customers")
+        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
         sh("settings put system font_scale 1.0")
         // a roomier screen
         sh("wm size 1080x2280"); sh("wm density 440")
