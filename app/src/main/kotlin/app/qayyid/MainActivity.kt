@@ -35,6 +35,7 @@ import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
+import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
@@ -188,7 +189,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         }
         Route.Rates -> RatesScreen(app, sn) { pop() }
         is Route.License -> LicenseScreen(app, r.note) { pop() }
-        Route.About -> app.qayyid.ui.AboutScreen { pop() }
+        Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->

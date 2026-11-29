@@ -21,6 +21,8 @@ class Snapshot(
     val parties: List<PartyEntity>,
     val entries: List<LedgerEntryEntity>,
 ) {
+    /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
+    val isEmptyShop: Boolean get() = parties.isEmpty() && entries.isEmpty()
     val reversedIds: Set<String> = entries.mapNotNull { it.reversesEntryId }.toSet()
     private val sums = HashMap<Triple<String, String, String>, Long>()
     init { for (e in entries) sums.merge(Triple(e.partyId, e.side, e.currency), e.effectMinor, Long::plus) }

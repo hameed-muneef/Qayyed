@@ -205,7 +205,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             }
             IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 38)
         }
-        if (snap.parties.isEmpty() && snap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
+        if (snap.isEmptyShop) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
         }
