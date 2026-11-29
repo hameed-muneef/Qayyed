@@ -263,12 +263,6 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                 }
             }
             item { BackupStatus(lastBackup, onBackup) }
-            item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = t.text) }
-            item {
-                Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    snap.recent(5).forEach { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
-                }
-            }
         }
     }
 }

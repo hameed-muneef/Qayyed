@@ -8,7 +8,7 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [x] PIN lock and settings (country change with warning, theme). Partly: biometric not built, no Keystore pepper.
 - [x] Country setting warning (settings, with audit).
 - [x] Dark theme switch exists. Partly: only seen on the settings screen.
-- [~] Home redesign with general statistics, no customer list (Telegram 33001182, 33006290, 33008482): totals per currency, net, this month collected and supplier purchases, counts, weekly chart, backup status, recent activity. Overdue replaced by debt age buckets (D-27).
+- [~] Home redesign with general statistics, no customer list (Telegram 33001182, 33006290, 33008482): totals per currency, net, this month collected and supplier purchases, counts, weekly chart, backup status. Recent-movements log removed from Home by owner (Telegram 33200291): Home is statistics only; entries live on customer/supplier profiles. Overdue replaced by debt age buckets (D-27).
 - [~] Exchange-rate estimate (Telegram 33014479). Built: FxEstimate (unit-tested, 110,000 case), rates screen under More, Home card. Not built: base currency picker (base = country currency). Rates are kept in app settings, not in the backup (my assumption). Spec: SCREEN_SPECS section 8, decisions D-24, OD-37.
 - [ ] Collection tab and reminders
 - [ ] 30-customer free cap and Pro gating
