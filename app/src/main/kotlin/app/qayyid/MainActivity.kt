@@ -56,6 +56,7 @@ sealed interface Route {
     data class Restore(val hasData: Boolean) : Route
     data object Backup : Route
     data object Security : Route
+    data object About : Route
     data object Settings : Route
     data object NewTx : Route
     data object Rates : Route
@@ -165,7 +166,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
-            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); "rates" -> push(Route.Rates); "license" -> push(Route.License()); else -> push(Route.Settings) } },
+            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); "rates" -> push(Route.Rates); "about" -> push(Route.About); "license" -> push(Route.License()); else -> push(Route.Settings) } },
         )
         Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
@@ -187,6 +188,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         }
         Route.Rates -> RatesScreen(app, sn) { pop() }
         is Route.License -> LicenseScreen(app, r.note) { pop() }
+        Route.About -> app.qayyid.ui.AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->

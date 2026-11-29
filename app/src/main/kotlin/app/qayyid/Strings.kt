@@ -203,6 +203,10 @@ object S {
     const val replaceNow = "استبدل البيانات"
     const val restoredDone = "تم الاسترجاع"
     const val security = "الأمان"
+    // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).
+    const val aboutTitle = "حول التطبيق"
+    const val versionLabel = "الإصدار"
+    const val aboutTagline = "قيّد لإدارة الحسابات والديون"
     const val settings = "الإعدادات"
 
     const val lockTitle = "أدخل الرمز"

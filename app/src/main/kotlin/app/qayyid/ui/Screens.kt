@@ -171,12 +171,14 @@ fun MoreScreen(onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(S.more, null)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "license" to S.licenseTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
+            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "license" to S.licenseTitle, "security" to S.security, "settings" to S.settings, "about" to S.aboutTitle).forEach { (id, label) ->
                 Row(
-                    Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
-                        .clickable { onOpen(id) }.padding(16.dp).testTag("menu_$id"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) { Text(label, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold); Text("‹", color = t.textSecondary, fontSize = 20.sp) }
+                    Modifier.fillMaxWidth().softCard(t).clickable { onOpen(id) }.padding(horizontal = 16.dp, vertical = 16.dp).testTag("menu_$id"),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    Box(Modifier.size(28.dp).background(t.lavTint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) { Text("‹", color = t.navy, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                }
             }
         }
     }
@@ -706,10 +708,10 @@ fun AddEntryScreen(
                     }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, modifier = Modifier.testTag("cur_$c"))
                 }
             }
-            if (proPrompt) AlertDialog(
-                onDismissRequest = { proPrompt = false },
+            if (proPrompt) QayyidDialog(
+                onDismiss = { proPrompt = false }, title = S.proTitle,
                 confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
-                title = { Text(S.proTitle) }, text = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
+                dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
             )
             Box(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Column {
@@ -790,9 +792,8 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
         }
     }
     if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text(S.cancelEntry) }, text = { Text(S.cancelExplain) },
+        QayyidDialog(
+            onDismiss = { confirm = false }, title = S.cancelEntry, content = { Text(S.cancelExplain) },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

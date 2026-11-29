@@ -1,0 +1,53 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.R
+import app.qayyid.S
+
+/** About screen: logo, name, tagline and the app version (read from the installed package, Western digits). */
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    val t = LocalTokens.current
+    val ctx = LocalContext.current
+    val version = androidx.compose.runtime.remember { try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "" } catch (_: Throwable) { "" } }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.aboutTitle, onBack)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            HeroCard {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.logo_icon), contentDescription = null, modifier = Modifier.size(84.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(S.appName, color = t.text, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(4.dp))
+                    Text(S.aboutTagline, color = heroMuted(), fontSize = 15.sp, modifier = Modifier.testTag("about_tagline"))
+                }
+            }
+            GroupCard {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.versionLabel, color = t.text, fontWeight = FontWeight.SemiBold)
+                    Text(version, color = t.textSecondary, modifier = Modifier.testTag("about_version"))
+                }
+            }
+        }
+    }
+}
+
