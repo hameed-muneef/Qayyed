@@ -1,0 +1,210 @@
+package app.qayyid.domain
+
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/**
+ * Collection reminders by debt age. Pure Kotlin, no Android, no database.
+ *
+ * Rules from the product docs:
+ * - D-27 (OPEN_DECISIONS): no due-date field on debts. Age buckets 0-30, 31-60, 61-90, 91+ days
+ *   (owner-confirmed 2026-11-29: day 90 stays in the 61-90 bucket),
+ *   estimated by taking payments off the oldest debts first. Reminders are based on debt age.
+ *   Optional per-customer reminder interval.
+ * - OD-23 (proposal): reminders fire at 09:00 local, overdue reminders weekly.
+ * - FR-7 / NFR-1: amounts stay integer minor units and are never mixed across currencies.
+ * - Aging is a pure FIFO estimate (owner-confirmed for v1): when the user explicitly allocates a
+ *   payment to a specific debt in the ledger, this estimate can diverge from those allocations.
+ *   Allocation-aware open items are a post-v1 item.
+ * - Reminder wording (D-23, agreed with the owner): customer "الدين باقي عنده",
+ *   supplier "الدين باقي له عندي".
+ *
+ * Deterministic: the current date is always passed in; nothing reads a wall clock.
+ * Dates are canonical ISO strings ("2026-01-01"), the same convention as Ledger. The persistence
+ * layer enforces the format; the domain deliberately does not re-validate on every call. The app
+ * layer supplies [today] and the [FIRE_TIME_LOCAL] fire time from one local-timezone source.
+ */
+object CollectionReminders {
+
+    /** Age tiers (D-27). The docs write the top bucket "90+"; read inclusively after 61-90, so 91 days and over. */
+    enum class AgeBucket { FRESH, DUE, OVERDUE, SEVERELY_OVERDUE }
+
+    /** One debt that still has an open balance, per (party, side, currency). */
+    data class OpenItem(
+        val partyId: String,
+        val side: Side,
+        val currency: String,
+        /** Date of the debt entry, ISO "yyyy-MM-dd". */
+        val date: String,
+        /** Open amount in minor units, always positive. */
+        val outstandingMinor: Long,
+    )
+
+    /** Per (party, side, currency) reminder bookkeeping the app persists between runs. */
+    data class ReminderState(
+        /** ISO date of the last reminder for this account, or null if never reminded. */
+        val lastRemindedAt: String? = null,
+        /** Snoozed until this ISO date (inclusive); no reminder fires before it. */
+        val snoozedUntil: String? = null,
+        /** Dismissed accounts get no reminders at all (schema status CANCELLED). */
+        val dismissed: Boolean = false,
+        /** Optional per-customer interval in days (D-27); null uses [DEFAULT_INTERVAL_DAYS]. */
+        val intervalDays: Int? = null,
+    )
+
+    /** What the app should do for one (party, side, currency) account on [today]. */
+    data class Assessment(
+        val partyId: String,
+        val side: Side,
+        val currency: String,
+        val bucket: AgeBucket?,
+        val outstandingMinor: Long,
+        /** ISO date of the oldest open debt after FIFO payment allocation, null when nothing is open. */
+        val oldestOpenDate: String?,
+        /** True when a reminder should fire on [today]. */
+        val due: Boolean,
+        /** Next ISO date a reminder can fire, at [FIRE_TIME_LOCAL]; [due] implies this is today; null when none applies (dismissed or no balance). */
+        val nextReminderDate: String?,
+        /** Agreed user-facing wording for the remaining debt on this side (D-23). */
+        val remainingWording: String,
+    )
+
+    /** OD-23 proposal: reminders fire at 09:00 local. */
+    const val FIRE_TIME_LOCAL = "09:00"
+
+    /** OD-23 proposal: overdue reminders weekly. Also used for the DUE tier for one simple rule. */
+    const val DEFAULT_INTERVAL_DAYS = 7
+
+    /** Age in whole days between two ISO dates; negative when [from] is after [to]. */
+    fun ageInDays(from: String, to: String): Long =
+        ChronoUnit.DAYS.between(LocalDate.parse(from), LocalDate.parse(to))
+
+    /** Bucket for an age in days (D-27): 0-30, 31-60, 61-90, 91+. */
+    fun bucketOf(ageDays: Long): AgeBucket = when {
+        ageDays <= 30 -> AgeBucket.FRESH
+        ageDays <= 60 -> AgeBucket.DUE
+        ageDays <= 90 -> AgeBucket.OVERDUE
+        else -> AgeBucket.SEVERELY_OVERDUE
+    }
+
+    /**
+     * D-27 aging estimate: [paymentsMinor] is taken off the oldest debts first.
+     * [debts] are (date, amountMinor) pairs for one account; the result lists what is still open.
+     * Same-date debts tie-break by amount so the estimate is identical for any input order.
+     */
+    fun fifoOpen(debts: List<Pair<String, Long>>, paymentsMinor: Long): List<Pair<String, Long>> {
+        require(paymentsMinor >= 0)
+        var remaining = paymentsMinor
+        val open = ArrayList<Pair<String, Long>>()
+        for ((date, amount) in debts.sortedWith(compareBy<Pair<String, Long>> { it.first }.thenBy { it.second })) {
+            var left = amount
+            if (remaining > 0) {
+                val applied = minOf(remaining, left)
+                left -= applied
+                remaining -= applied
+            }
+            if (left > 0) open += date to left
+        }
+        return open
+    }
+
+    /** Agreed wording (D-23): what remains on this side. */
+    fun remainingWording(side: Side): String =
+        if (side == Side.RECEIVABLE) REMAINING_CUSTOMER else REMAINING_SUPPLIER
+
+    /**
+     * Assess one (party, side, currency) account on [today]. Never mixes currencies:
+     * [openItems] must all belong to the same account; assess each currency separately.
+     */
+    fun assess(
+        partyId: String,
+        side: Side,
+        currency: String,
+        openItems: List<OpenItem>,
+        state: ReminderState,
+        today: String,
+    ): Assessment {
+        val items = openItems.filter { it.outstandingMinor > 0 }
+        val wording = remainingWording(side)
+        val outstanding = items.sumOf { it.outstandingMinor }
+        if (items.isEmpty()) {
+            return Assessment(partyId, side, currency, null, 0, null, due = false, nextReminderDate = null, remainingWording = wording)
+        }
+        if (state.dismissed) {
+            val oldest = items.minOf { it.date }
+            return Assessment(
+                partyId, side, currency, bucketOf(ageInDays(oldest, today)), outstanding, oldest,
+                due = false, nextReminderDate = null, remainingWording = wording,
+            )
+        }
+
+        val oldest = items.minOf { it.date }
+        val bucket = bucketOf(ageInDays(oldest, today))
+
+        // Snooze wins over everything except dismissal. Report the real next fireable date:
+        // at snooze expiry the account may still be FRESH or waiting out its interval.
+        if (state.snoozedUntil != null && today < state.snoozedUntil) {
+            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), state.snoozedUntil)
+            // Bucket and balance describe the account today; only the fire date comes from the wake assessment.
+            return atWake.copy(due = false, bucket = bucket)
+        }
+
+        if (bucket == AgeBucket.FRESH) {
+            // Remind when the oldest open debt crosses into the DUE tier (31 days).
+            val next = items.minOf { LocalDate.parse(it.date).plusDays(31) }.format(ISO)
+            return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)
+        }
+
+        // A persisted interval of 0 or less would make every assessment due (reminder spam); clamp to 1.
+        val interval = (state.intervalDays ?: DEFAULT_INTERVAL_DAYS).coerceAtLeast(1).toLong()
+        val last = state.lastRemindedAt
+        return if (last == null) {
+            Assessment(partyId, side, currency, bucket, outstanding, oldest, due = true, nextReminderDate = today, remainingWording = wording)
+        } else {
+            val next = LocalDate.parse(last).plusDays(interval).format(ISO)
+            val due = today >= next
+            // When the cadence was missed, the next fireable date is today, never a past date.
+            Assessment(partyId, side, currency, bucket, outstanding, oldest, due = due, nextReminderDate = if (due) today else next, remainingWording = wording)
+        }
+    }
+
+    /** Assess every account present in [openItems], keyed by (party, side, currency) so currencies never mix. */
+    fun assessAll(
+        openItems: List<OpenItem>,
+        states: Map<String, ReminderState>,
+        today: String,
+    ): List<Assessment> =
+        openItems
+            .groupBy { Triple(it.partyId, it.side, it.currency) }
+            .map { (key, items) ->
+                val stateKey = "${key.first}|${key.second}|${key.third}"
+                assess(key.first, key.second, key.third, items, states[stateKey] ?: ReminderState(), today)
+            }
+            .sortedWith(compareBy({ it.partyId }, { it.side }, { it.currency }))
+
+    /** State key used by [assessAll]: "partyId|SIDE|currency". */
+    fun stateKey(partyId: String, side: Side, currency: String) = "$partyId|$side|$currency"
+
+    /** Snooze [state] until [until] (inclusive ISO date). */
+    fun snooze(state: ReminderState, until: String) = state.copy(snoozedUntil = until)
+
+    /** Dismiss reminders for an account (schema status CANCELLED); a new debt does not un-dismiss. */
+    fun dismiss(state: ReminderState) = state.copy(dismissed = true, snoozedUntil = null)
+
+    /** Re-enable reminders for a dismissed account. */
+    fun resume(state: ReminderState) = state.copy(dismissed = false)
+
+    /** Record that a reminder fired on [date]; clears any snooze. */
+    fun recordFired(state: ReminderState, date: String) = state.copy(lastRemindedAt = date, snoozedUntil = null)
+
+    // Agreed wording, verbatim (D-23).
+    const val DEBT_CUSTOMER = "دين عنده"
+    const val PAYMENT_CUSTOMER = "دفع لي"
+    const val DEBT_SUPPLIER = "دين له عندي"
+    const val PAYMENT_SUPPLIER = "ما دفعته له"
+    const val REMAINING_CUSTOMER = "الدين باقي عنده"
+    const val REMAINING_SUPPLIER = "الدين باقي له عندي"
+
+    private val ISO: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+}
