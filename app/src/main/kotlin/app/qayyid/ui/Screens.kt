@@ -439,30 +439,46 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             EmptyState(if (customers) S.emptyCustomers else S.emptySuppliers, if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
             return@Column
         }
-        OutlinedTextField(query, { query = it }, placeholder = { Text(S.search) }, singleLine = true,
+        OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary) }, singleLine = true,
+            leadingIcon = { Text("\uD83D\uDD0D", fontSize = 16.sp) }, shape = RoundedCornerShape(16.dp),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = t.navy, unfocusedBorderColor = t.textSecondary, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { SoftButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } }
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shown, key = { it.id }) { p ->
+                val accent = if (customers) t.teal else t.rust
                 Row(
-                    Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp))
-                        .clickable { onParty(p.id, side) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("party_${p.name}"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                    Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp).testTag("party_${p.name}"),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 36)
-                    Column(Modifier.weight(1f)) {
-                        Text(p.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                     }
-                    Column(horizontalAlignment = Alignment.End) {
+                    // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val bal = snap.balances(p.id, side).filter { it.second != 0L }
-                        if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 14.sp)
-                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = if (customers) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
+                        if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
+                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
                     }
                 }
             }
         }
+        Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 20.dp)) {
+            BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
+        }
     }
+}
+
+/** Small rounded label: balance chips, status chips. Colour pairs are the AA pairs of the palette (text on its own tint). */
+@Composable
+private fun Pill(text: String, fg: Color, bg: Color, outlined: Boolean = false) {
+    val t = LocalTokens.current
+    val shape = RoundedCornerShape(50)
+    Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+        modifier = Modifier.background(bg, shape).then(if (outlined) Modifier.border(1.dp, t.textSecondary, shape) else Modifier).padding(horizontal = 10.dp, vertical = 3.dp))
 }
 
 // ---------- party ----------
