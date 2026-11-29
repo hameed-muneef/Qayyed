@@ -186,7 +186,7 @@ fun SoonScreen(title: String) {
 fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit, onBackup: () -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val lastBackup = remember(snap) { (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L }
+    val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -553,7 +553,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 val todayIso = app.qayyid.data.LocalClock.today().toString()
                 fun periodOutcome(cur: String?): app.qayyid.domain.StatementPeriod.Outcome {
                     val dates = snap.entries.filter { it.partyId == p.id && it.side == side.name && (cur == null || it.currency == cur) }.map { it.entryDate }
-                    return app.qayyid.domain.StatementPeriod.resolved(pFrom, pTo, dates, todayIso)
+                    return app.qayyid.domain.StatementPeriod.resolved(pFrom, pTo, dates + todayIso, todayIso) // a blank end means up to today
                 }
                 val chosen = pFrom.isNotBlank() || pTo.isNotBlank()
                 val periodBad = chosen && periodOutcome(null) is app.qayyid.domain.StatementPeriod.Outcome.Bad
@@ -686,7 +686,7 @@ fun AddEntryScreen(
             // Free plan: country currency and currencies the books already use. Others show a Pro prompt.
             val allowed = (listOf(defaultCur) + snap.activeCurrencies()).toSet()
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(S.countries.map { it.third }.distinct()) { c ->
+                items((S.countries.map { it.third } + snap.activeCurrencies()).distinct()) { c ->
                     FilterChip(currency == c, {
                         if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
                     }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, modifier = Modifier.testTag("cur_$c"))
@@ -721,7 +721,7 @@ fun AddEntryScreen(
                     k == "." -> if (text.contains('.')) text else (if (text.isEmpty()) "0." else "$text.")
                     text.contains('.') && text.substringAfter('.').length >= 2 -> text
                     text == "0" -> k
-                    text.length >= 12 -> text
+                    !text.contains('.') && text.length >= 11 -> text // 11 integer digits is the ledger cap (10^13 minor units); decimals still allowed
                     else -> text + k
                 }
             }

@@ -130,7 +130,7 @@ class Store(private val db: QayyidDatabase) {
         repo.useCurrency(currency)
         var left = amount
         val allocs = LinkedHashMap<String, Minor>()
-        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT").sortedBy { it.entryDate }) { // oldest by date, not by insert order
+        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT").sortedWith(compareBy({ it.entryDate }, { it.id }))) { // oldest by date, not by insert order
             if (left <= 0) break
             val open = d.amountMinor - dao.allocatedToDebt(d.id)
             if (open <= 0) continue

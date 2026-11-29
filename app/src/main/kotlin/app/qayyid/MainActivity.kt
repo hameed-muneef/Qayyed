@@ -133,10 +133,12 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
 
     fun push(r: Route) { stack.add(r) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    fun <T> io(work: () -> T, then: (T, Snapshot) -> Unit) {
+    /** A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags). */
+    fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
         scope.launch {
-            val (r, fresh) = withContext(Dispatchers.IO) { val r = work(); r to s.snapshot() }
-            snap = fresh; then(r, fresh)
+            val out = try { withContext(Dispatchers.IO) { val r = work(); r to s.snapshot() } } catch (e: Exception) { null }
+            if (out == null) { android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch }
+            snap = out.second; then(out.first, out.second)
         }
     }
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -193,11 +195,11 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onEntry = { push(Route.Details(it)) }, onBack = { pop() })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { pid, side, cur, amt, note, done ->
-                io({ if (r.debt) s.addDebt(pid, side, cur, amt, note) else s.addPayment(pid, side, cur, amt, note) }) { res, _ -> done(res) }
+                io({ if (r.debt) s.addDebt(pid, side, cur, amt, note) else s.addPayment(pid, side, cur, amt, note) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },
-            undo = { id, done -> io({ s.cancel(id) }) { res, _ -> done(res) } },
+            undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             snapshotNow = { snap ?: sn }, onClose = { pop() })
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
-            onCancelEntry = { id, done -> io({ s.cancel(id) }) { res, _ -> done(res) } }, onBack = { pop() })
+            onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } }, onBack = { pop() })
     }
 }
