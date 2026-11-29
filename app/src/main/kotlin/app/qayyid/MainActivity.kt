@@ -26,6 +26,9 @@ import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
+import app.qayyid.ui.LicenseScreen
+import app.qayyid.data.Reminders
+import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
@@ -114,7 +117,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     LaunchedEffect(Unit) {
         try {
             withContext(Dispatchers.IO) { app.license.refresh() }
-            app.qayyid.data.Reminders.schedule(app)
+            Reminders.schedule(app)
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
@@ -159,7 +162,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onAddNamed = { name, side, debt ->
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
-                    else if ((res as? Result.Err)?.error == app.qayyid.domain.LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
+                    else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
                 }
             },
             onAddByPhone = { side -> pop(); push(Route.AddParty(side)) },
@@ -180,7 +183,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             io({ s.addParty(name, phone, c, sp) }) { res, _ ->
                 pop()
                 if (res is Result.Ok) push(Route.Party(res.value, r.side))
-                else if ((res as? Result.Err)?.error == app.qayyid.domain.LedgerError.FreeLimitReached) push(Route.License(S.errLimit))
+                else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) push(Route.License(S.errLimit))
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,

@@ -114,9 +114,11 @@ class StatementCsvTest {
 
     @Test fun escapesCommasQuotesAndNewlines() {
         val l = ledger()
-        l.recordDebt(customerYer, Minor(100), "2026-01-01,note\"x\n")
-        val text = StatementCsv.exportAccount(l, customerYer).text()
-        assertTrue(text.contains("\"2026-01-01,note\"\"x\n\""))
+        l.recordDebt(customerYer, Minor(100), "2026-01-01")
+        val text = StatementCsv.exportAccount(l, customerYer, currencyLabel = { "a,b\"c\nd" }).text()
+        assertTrue(text.contains("\"a,b\"\"c\nd\""))
+        val guarded = StatementCsv.exportAccount(l, customerYer, currencyLabel = { "=cmd" }).text()
+        assertTrue(guarded.contains("'=cmd"))
     }
 
     @Test fun periodStatementStartsWithOpeningBalance() {
@@ -126,7 +128,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-02-01")
         val csv = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31")
         val rows = csv.rows()
-        assertEquals(listOf("2026-01-01", "الدين باقي عنده", "YER", "", "0"), rows[1]) // opening
+        assertEquals(listOf("2026-01-01", "الدين باقي عنده", "YER", "", "0.00"), rows[1]) // opening
         assertEquals(4, rows.size) // header + opening + the two entries in range
         assertEquals("75.00", rows.last()[4])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
