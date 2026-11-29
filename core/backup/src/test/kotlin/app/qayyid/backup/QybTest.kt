@@ -1,0 +1,132 @@
+package app.qayyid.backup
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.security.SecureRandom
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class QybTest {
+    private val meta = mapOf("created_at" to 1L, "app_version" to "0.0.1", "db_schema_version" to 1)
+    private val pw = "correct horse".toCharArray()
+    private val rk = RecoveryKey.generate()
+    private val fast = 1000
+
+    private fun make(data: ByteArray, password: CharArray = pw, key: ByteArray = rk): ByteArray {
+        val bo = ByteArrayOutputStream()
+        Qyb.encrypt(bo, password, key, meta, iterations = fast).use { it.write(data) }
+        return bo.toByteArray()
+    }
+    private fun read(file: ByteArray, s: Secret): ByteArray = Qyb.decrypt(ByteArrayInputStream(file), s).readBytes()
+    private fun sample(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }
+
+    @Test fun pbkdf2MatchesRfc7914Vector() {
+        val dk = Kdf.pbkdf2("passwd".toByteArray(), "salt".toByteArray(), 1)
+        assertEquals("55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc", dk.joinToString("") { "%02x".format(it) })
+    }
+
+    @Test fun pbkdf2AgreesWithPlatformForAsciiMoreIterations() {
+        val spec = javax.crypto.spec.PBEKeySpec("secret".toCharArray(), "NaCl".toByteArray(), 2000, 256)
+        val platform = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        assertContentEquals(platform, Kdf.pbkdf2("secret".toByteArray(), "NaCl".toByteArray(), 2000))
+    }
+
+    @Test fun roundTripSmallMultiChunkAndEmpty() {
+        for (n in listOf(0, 1, 100, Qyb.CHUNK - 1, Qyb.CHUNK, Qyb.CHUNK + 1, 3 * Qyb.CHUNK + 17)) {
+            val d = sample(n)
+            assertContentEquals(d, read(make(d), Secret.Password(pw)), "size $n")
+            assertContentEquals(d, read(make(d), Secret.Recovery(RecoveryKey.format(rk))), "size $n via recovery key")
+        }
+        val d = sample(200_000)
+        assertContentEquals(d, read(make(d), Secret.Recovery(RecoveryKey.format(rk))))
+    }
+
+    @Test fun defaultIterationsRoundTrip() {
+        val bo = ByteArrayOutputStream()
+        Qyb.encrypt(bo, pw, rk, meta).use { it.write("hello".toByteArray()) }
+        assertEquals("hello", String(read(bo.toByteArray(), Secret.Password(pw))))
+        assertTrue(String(bo.toByteArray(), Charsets.ISO_8859_1).contains("600000"))
+    }
+
+    @Test fun arabicPasswordAndNormalisation() {
+        val arabic = "كلمة سر قوية ١٢٣".toCharArray()
+        val f = make("data".toByteArray(), password = arabic)
+        assertEquals("data", String(read(f, Secret.Password(arabic))))
+        val composed = "é".toCharArray(); val decomposed = "e\u0301".toCharArray()
+        assertEquals("x", String(read(make("x".toByteArray(), password = composed), Secret.Password(decomposed))))
+    }
+
+    @Test fun wrongSecretsAreRejected() {
+        val f = make(sample(1000))
+        assertFailsWith<WrongSecretException> { read(f, Secret.Password("wrong".toCharArray())) }
+        assertFailsWith<WrongSecretException> { read(f, Secret.Recovery(RecoveryKey.format(RecoveryKey.generate()))) }
+        assertFailsWith<WrongSecretException> { read(f, Secret.Recovery("not a key")) }
+    }
+
+    @Test fun recoveryKeyTextHasTypoCheck() {
+        val text = RecoveryKey.format(rk)
+        assertEquals(11, text.split("-").size)
+        assertContentEquals(rk, RecoveryKey.parse(text.lowercase().replace("-", " ")))
+        val chars = text.toCharArray(); val i = text.indexOf('-') + 2
+        chars[i] = if (chars[i] == 'A') 'B' else 'A'
+        assertNull(RecoveryKey.parse(String(chars)))
+    }
+
+    @Test fun anyDamageIsDetected() {
+        val d = sample(3 * Qyb.CHUNK)
+        val f = make(d)
+        val hdrLen = 12 + java.nio.ByteBuffer.wrap(f, 8, 4).int
+        val positions = listOf(0, 9, 20, hdrLen - 3, hdrLen + 2, hdrLen + 100, f.size / 2, f.size - 1, f.size - 20)
+        for (p in positions) {
+            val bad = f.copyOf(); bad[p] = (bad[p].toInt() xor 0x01).toByte()
+            val ok = try { read(bad, Secret.Password(pw)); false } catch (e: Exception) {
+                e is WrongSecretException || e is CorruptBackupException || e is NewerFormatException
+            }
+            assertTrue(ok, "damage at byte $p must be rejected with a backup error")
+        }
+    }
+
+    @Test fun truncationReorderAndExtraDataAreDetected() {
+        val f = make(sample(3 * Qyb.CHUNK + 5))
+        for (cut in listOf(5, 30, f.size / 3, f.size / 2, f.size - 1)) {
+            assertFailsWith<CorruptBackupException>("cut at $cut") { read(f.copyOf(cut), Secret.Password(pw)) }
+        }
+        assertFailsWith<CorruptBackupException> { read(f + byteArrayOf(0, 0, 0, 20) + ByteArray(20), Secret.Password(pw)) }
+        // drop the whole last chunk: previous chunk was not flagged last, so it must fail
+        val hdr = 12 + java.nio.ByteBuffer.wrap(f, 8, 4).int
+        var o = hdr; val ends = ArrayList<Int>()
+        while (o < f.size) { o += 4 + java.nio.ByteBuffer.wrap(f, o, 4).int; ends += o }
+        assertFailsWith<CorruptBackupException> { read(f.copyOf(ends[ends.size - 2]), Secret.Password(pw)) }
+        // swap chunk 0 and 1
+        val c0 = f.copyOfRange(hdr, ends[0]); val c1 = f.copyOfRange(ends[0], ends[1]); val rest = f.copyOfRange(ends[1], f.size)
+        assertFailsWith<CorruptBackupException> { read(f.copyOf(hdr) + c1 + c0 + rest, Secret.Password(pw)) }
+    }
+
+    @Test fun newerFormatAndGarbage() {
+        val f = make("x".toByteArray())
+        val text = String(f, Charsets.ISO_8859_1)
+        val patched = text.replaceFirst("\"format_version\":1", "\"format_version\":2").toByteArray(Charsets.ISO_8859_1)
+        assertEquals(2, assertFailsWith<NewerFormatException> { read(patched, Secret.Password(pw)) }.found)
+        assertFailsWith<CorruptBackupException> { read("hello world, not a backup".toByteArray(), Secret.Password(pw)) }
+        assertFailsWith<CorruptBackupException> { read(ByteArray(0), Secret.Password(pw)) }
+    }
+
+    @Test fun headerHoldsNoBusinessDataAndBackupsDiffer() {
+        val a = make("same".toByteArray()); val b = make("same".toByteArray())
+        assertNotEquals(a.toList(), b.toList())
+        val header = Qyb.readHeader(ByteArrayInputStream(a))
+        assertEquals(1L, header["format_version"])
+        assertTrue(header.containsKey("wraps") && header.containsKey("kdf"))
+        assertTrue(!String(a, Charsets.ISO_8859_1).contains("same"))
+    }
+
+    @Test fun miniJsonRoundTrip() {
+        val v = linkedMapOf("a" to "x\"y\\z\n\u0001é", "n" to -5L, "l" to listOf(1L, null, true), "o" to linkedMapOf("k" to "v"))
+        assertEquals(v, MiniJson.parseObject(MiniJson.write(v)))
+    }
+}
