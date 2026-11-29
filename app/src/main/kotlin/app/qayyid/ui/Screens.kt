@@ -113,6 +113,7 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String) -> U
 fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
+    onNewTx: () -> Unit = {},
 ) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -123,6 +124,14 @@ fun MainScaffold(
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
                 3 -> SoonScreen(S.collection)
                 else -> MoreScreen(onMore)
+            }
+            if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                androidx.compose.material3.Button(
+                    onClick = onNewTx, shape = RoundedCornerShape(18.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
+                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(8.dp),
+                    modifier = Modifier.height(56.dp).testTag("new_tx"),
+                ) { Text(S.newTx, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
             }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
@@ -180,14 +189,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val today = java.time.LocalDate.now()
         val monthStart = today.withDayOfMonth(1).toString()
         val curs = snap.activeCurrencies()
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // quick actions first: the two things a shopkeeper does all day
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton(S.debtWord(true), "new_debt", Modifier.weight(1f), onClick = onNewDebt)
-                    BigButton(S.paymentWord(true), "new_payment", Modifier.weight(1f), color = t.teal, onColor = t.onTeal, onClick = onNewPayment)
-                }
-            }
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 90.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { SummaryCard(S.totalCustomerDebt, snap.totals(Side.RECEIVABLE), t.teal, t.tealTint, Modifier.testTag("card_receivable")) }
             item { SummaryCard(S.totalSupplierDebt, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
             if (curs.isNotEmpty()) item {
@@ -224,10 +226,33 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                     StatTile(S.suppliersWithDebt, snap.suppliersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_suppliers"))
                 }
             }
+            item { AgingCard(snap, curs.first(), today, curs.size > 1) }
             item { WeekChart(snap, curs.first(), today, curs.size > 1) }
             item { BackupStatus(lastBackup, onBackup) }
             item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
             items(snap.recent(4), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
+        }
+    }
+}
+
+/** Debt age instead of "overdue" (owner, Telegram 33059627): no due dates; how long money has been owed. */
+@Composable
+fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, showCurrency: Boolean) {
+    val t = LocalTokens.current
+    val b = snap.aging(Side.RECEIVABLE, currency, today)
+    val labels = listOf(S.age0, S.age1, S.age2, S.age3)
+    Card(Modifier.testTag("aging_card")) {
+        Column {
+            Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(S.agingNote, color = t.textSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            if (b.all { it == 0L }) Text(S.allSettled, color = t.textSecondary, fontSize = 14.sp)
+            b.forEachIndexed { i, v ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(labels[i], color = t.textSecondary, fontSize = 14.sp)
+                    Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("aging_$i"))
+                }
+            }
         }
     }
 }
@@ -343,7 +368,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     val customers = side == Side.RECEIVABLE
     var query by remember { mutableStateOf("") }
     val all = snap.partiesOf(side)
-    val shown = all.filter { query.isBlank() || it.name.contains(query.trim(), true) || (it.phone ?: "").contains(query.trim()) }
+    val shown = all.filter { app.qayyid.domain.PersonSearch.matches(it.name, it.phone, query) }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (customers) S.customers else S.suppliers, null)
         if (all.isEmpty()) {
@@ -352,7 +377,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search) }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 90.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { SoftButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } }
             items(shown, key = { it.id }) { p ->
                 Row(
                     Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
@@ -371,7 +397,6 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 }
             }
         }
-        Box(Modifier.padding(16.dp)) { BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) } }
     }
 }
 
@@ -442,7 +467,9 @@ fun AddEntryScreen(
     val t = LocalTokens.current
     var side by remember { mutableStateOf(presetSide) }
     var partyId by remember { mutableStateOf(presetParty) }
-    var currency by remember { mutableStateOf(snap.currencies.firstOrNull() ?: "") }
+    val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
+    var currency by remember { mutableStateOf(defaultCur) }
+    var proPrompt by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -491,11 +518,21 @@ fun AddEntryScreen(
                     }
                 }
             } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            if (snap.currencies.size > 1) {
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(snap.currencies) { c -> FilterChip(currency == c, { currency = c }, label = { Text(S.currencyName(c)) }) }
+            // Currency is chosen per transaction; default is the country currency (owner, Telegram 33058559).
+            // Free plan: country currency and currencies the books already use. Others show a Pro prompt.
+            val allowed = (listOf(defaultCur) + snap.activeCurrencies()).toSet()
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(S.countries.map { it.third }.distinct()) { c ->
+                    FilterChip(currency == c, {
+                        if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
+                    }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, modifier = Modifier.testTag("cur_$c"))
                 }
             }
+            if (proPrompt) AlertDialog(
+                onDismissRequest = { proPrompt = false },
+                confirmButton = { TextButton({ proPrompt = false }) { Text(S.ok, modifier = Modifier.testTag("pro_ok")) } },
+                title = { Text(S.proTitle) }, text = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
+            )
             Box(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(16.dp)) {
                 Column {
                     Text(S.amount, color = t.textSecondary, fontSize = 14.sp)

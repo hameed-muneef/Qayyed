@@ -52,6 +52,7 @@ sealed interface Route {
     data object Backup : Route
     data object Security : Route
     data object Settings : Route
+    data object NewTx : Route
     data class AddParty(val side: Side) : Route
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
@@ -139,13 +140,23 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         )
         Route.Main -> MainScaffold(
             tab, { tab = it }, sn,
-            onNewDebt = { push(Route.AddEntry(true, null, Side.RECEIVABLE)) },
-            onNewPayment = { push(Route.AddEntry(false, null, Side.RECEIVABLE)) },
+            onNewDebt = { push(Route.NewTx) },
+            onNewPayment = { push(Route.NewTx) },
+            onNewTx = { push(Route.NewTx) },
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
             onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); else -> push(Route.Settings) } },
         )
+        Route.NewTx -> app.qayyid.ui.NewTxScreen(sn,
+            onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
+            onAddNamed = { name, side, debt ->
+                io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }) { res, _ ->
+                    if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
+                }
+            },
+            onAddByPhone = { side -> pop(); push(Route.AddParty(side)) },
+            onBack = { pop() })
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) {
             scope.launch {

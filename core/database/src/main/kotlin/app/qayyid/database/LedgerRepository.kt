@@ -67,6 +67,15 @@ class LedgerRepository(
         Result.Ok(Unit)
     }
 
+    /** Using a currency in a transaction switches it on (owner, Telegram 33058559). Which currencies a plan may use is a licence matter, not a ledger one. */
+    fun useCurrency(code: String): Result<Unit> = tx {
+        if (dao.currency(code) == null) {
+            dao.insertCurrency(CurrencyEntity(code))
+            audit("currency.enable", "currency", code, null, json("code" to code))
+        }
+        Result.Ok(Unit)
+    }
+
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
         if (!isCustomer && !isSupplier) return@tx err(LedgerError.AllocationMismatch)
         val id = newId()
