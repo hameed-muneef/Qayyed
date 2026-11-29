@@ -226,6 +226,7 @@ class ScreensTest {
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
     private fun statements(st: Store) {
+        app.qayyid.data.Entitlement.forcedPro = true // the free cap (30 customers) was filled by the previous test
         val snap = st.snapshot()
         val today = LocalClock.today().toString()
         val cust = snap.parties.first { p -> p.isCustomer && snap.balances(p.id, Side.RECEIVABLE).isNotEmpty() }
