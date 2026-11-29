@@ -481,22 +481,33 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shown, key = { it.id }) { p ->
                 val accent = if (customers) t.teal else t.rust
-                Row(
+                @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (bigText) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
+                }
+                // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
+                @Composable fun amounts() = Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val bal = snap.balances(p.id, side).filter { it.second != 0L }
+                    if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
+                    bal.forEach { (c, v) -> Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
+                }
+                if (bigText) {
+                    // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
+                    Column(Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("party_${p.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
+                            nameBlock(Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { amounts() }
+                    }
+                } else Row(
                     Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }
                         .padding(horizontal = 16.dp, vertical = 14.dp).testTag("party_${p.name}"),
                     horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
-                    }
-                    // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        val bal = snap.balances(p.id, side).filter { it.second != 0L }
-                        if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
-                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1) }
-                    }
+                    nameBlock(Modifier.weight(1f))
+                    amounts()
                 }
             }
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
