@@ -26,8 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
-      - name: Unit tests (domain and database, JVM)
-        run: ./gradlew :core:domain:test :core:database:testDebugUnitTest --stacktrace
+      - name: Unit tests (domain, backup format, database; JVM)
+        run: ./gradlew :core:domain:test :core:backup:test :core:database:testDebugUnitTest --stacktrace
       - name: Lint and debug build (app)
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Upload reports

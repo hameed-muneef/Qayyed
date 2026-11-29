@@ -57,3 +57,11 @@ Corrupted byte at start/middle/end; truncated file; wrong password; wrong recove
 
 ## 10. Honest limits
 A backup protects against loss, not against a merchant who shares the password. A backup taken after the device was compromised preserves the compromised data. Audit chain inside backups is tamper-evident only against casual edits.
+
+## 11. Implementation status (stage "backup")
+Implemented and tested in CI: `core:backup` (the `.qyb` container) and `BackupService` / `DatabaseSwap` in `core:database`.
+- KDF: **PBKDF2-HMAC-SHA256, own implementation, 600,000 iterations by default** (stored in the header). Argon2id is not used (OD-16 closed with the fallback: no extra native library). Tests use 1,000 iterations.
+- Key model: random data key, wrapped twice (password, 32-byte recovery key shown as 11 groups of 5 base32 characters with a 2-byte typo check). No key of the phone is in or needed by the file. Restore uses the new phone's own database key.
+- Content: one JSON line per row, then a manifest line (row counts, SHA-256 of all earlier bytes, balances per account, audit head hash). Restore loads into an empty staging database WITHOUT triggers, checks everything (counts, digest, ledger rules, balances equal to entries and allocations, audit chain, head hash), and only then installs the triggers. Any failure: the staging database is thrown away and the current data is untouched.
+- Swap: `DatabaseSwap` moves the current database files to `previous-*`, puts the staged one in place, and rolls back on failure. Wiring to screens is not done.
+- NOT done: attachments (no attachment table exists yet); the PIN is deliberately not in the backup (new phone = new PIN); the snapshot is built in memory (fine for thousands of entries, not tested for very large data); file picker / share UI; reminders; verified only on emulator API 30 and Robolectric.

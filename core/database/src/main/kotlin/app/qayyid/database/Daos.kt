@@ -38,6 +38,14 @@ interface LedgerDao {
     @Query("SELECT DISTINCT party_id, side, currency FROM ledger_entry")
     fun accounts(): List<AccountRow>
 
+    // full-table reads for backup
+    @Query("SELECT * FROM business") fun allBusiness(): List<BusinessEntity>
+    @Query("SELECT * FROM currency ORDER BY code") fun allCurrencies(): List<CurrencyEntity>
+    @Query("SELECT * FROM party ORDER BY created_at, id") fun allParties(): List<PartyEntity>
+    @Query("SELECT * FROM payment_allocation ORDER BY created_at, id") fun allAllocations(): List<AllocationEntity>
+    @Query("SELECT * FROM reference_counter ORDER BY kind") fun allCounters(): List<ReferenceCounterEntity>
+    @Insert fun insertCounter(c: ReferenceCounterEntity)
+
     // allocations
     @Insert fun insertAllocation(a: AllocationEntity)
     @Query("SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")

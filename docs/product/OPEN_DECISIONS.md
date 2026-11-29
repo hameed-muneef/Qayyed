@@ -81,3 +81,7 @@ Prices (OD-9),  the final license server host (OD-13); distribution beyond the f
 - A3: Backups are user-initiated, plus gentle reminders; no automatic upload ever.
 - A4: Sample data in mockups is fictional.
 - A5: Dates in Gregorian calendar; Hijri display not in v1.
+
+## Implementation decisions (backup stage)
+- D-21: Backup KDF = PBKDF2-HMAC-SHA256 (own implementation, 600k iterations default, stored in header). OD-16 closed. Source: my choice to avoid a native dependency; owner may still ask for Argon2id later (format version bump).
+- D-22: Backup file = logical rows (JSON lines) in an AES-256-GCM chunked container with password + recovery-key wraps; PIN and phone keys are not included. Per D-14.

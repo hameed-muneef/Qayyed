@@ -70,6 +70,20 @@ object QayyidDatabaseFactory {
             .build()
     }
 
+    /**
+     * Staging database for a restore: encrypted with the key of THIS phone, created WITHOUT triggers.
+     * Triggers are installed only after the restored data passed verification (see [BackupService]).
+     */
+    fun openEncryptedStaging(context: Context, name: String, key: ByteArray): QayyidDatabase {
+        System.loadLibrary("sqlcipher")
+        return Room.databaseBuilder(context, QayyidDatabase::class.java, name)
+            .openHelperFactory(SupportOpenHelperFactory(key))
+            .build()
+    }
+
+    fun inMemoryStagingForTests(context: Context): QayyidDatabase =
+        Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java).allowMainThreadQueries().build()
+
     /** Plain in-memory database for JVM tests only. Never use in the app. */
     fun inMemoryForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java)

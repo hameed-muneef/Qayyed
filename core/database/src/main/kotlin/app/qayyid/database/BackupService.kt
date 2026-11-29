@@ -1,0 +1,183 @@
+package app.qayyid.database
+
+import app.qayyid.backup.CorruptBackupException
+import app.qayyid.backup.MiniJson
+import app.qayyid.backup.Qyb
+import app.qayyid.backup.Secret
+import app.qayyid.domain.Side
+import java.io.InputStream
+import java.io.OutputStream
+import java.security.MessageDigest
+
+class RestoreFailedException(val reason: String) : Exception(reason)
+
+/** What a restore found, shown to the merchant before anything replaces the current data. */
+data class RestoreSummary(val createdAt: Long, val counts: Map<String, Long>, val accounts: Int)
+
+/**
+ * Logical backup (ADR-007): rows as canonical JSON lines inside the encrypted `.qyb` container, never the raw
+ * database file and never a phone key. Content = one line per row, then one `manifest` line with row counts,
+ * a SHA-256 of all earlier bytes, per-account balances and the audit head hash.
+ * Not yet covered: attachments (the table does not exist yet) and bounded memory for very large datasets
+ * (rows are read into memory by table).
+ */
+class BackupService(private val db: QayyidDatabase) {
+    private val dao = db.ledgerDao()
+
+    /** Writes an encrypted backup. Returns the summary of what was written. */
+    fun export(
+        out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
+        now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
+    ): RestoreSummary {
+        lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
+        lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
+        lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>
+        db.runInTransaction { // one consistent snapshot
+            biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
+            alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll()
+        }
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 1)
+        val md = MessageDigest.getInstance("SHA-256")
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations)
+        fun line(type: String, row: Map<String, Any?>) {
+            val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
+            md.update(bytes); sink.write(bytes)
+        }
+        biz.forEach { line("business", Rows.toMap(it)) }
+        cur.forEach { line("currency", Rows.toMap(it)) }
+        par.forEach { line("party", Rows.toMap(it)) }
+        ent.forEach { line("ledger_entry", Rows.toMap(it)) }
+        alo.forEach { line("payment_allocation", Rows.toMap(it)) }
+        cnt.forEach { line("reference_counter", Rows.toMap(it)) }
+        aud.forEach { line("audit_log", Rows.toMap(it)) }
+        val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
+            "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
+            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong())
+        val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
+            linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
+                "balance" to v.sumOf { it.effectMinor }, "entries" to v.size.toLong()) }
+        val manifest = linkedMapOf<String, Any?>("counts" to counts, "sha256" to hex(md.digest()), "balances" to balances,
+            "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
+        sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
+        sink.close()
+        return RestoreSummary(now, counts, balances.size)
+    }
+
+    companion object {
+        private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
+        private fun fail(reason: String): Nothing = throw RestoreFailedException(reason)
+
+        /**
+         * Restores into [staging], which must be a new empty database created WITHOUT triggers. Verifies everything,
+         * then installs the triggers. On any failure it throws and the caller discards [staging]; nothing else is touched.
+         * Throws the backup exceptions for a wrong secret, damage or a newer format.
+         */
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret): RestoreSummary {
+            val d = staging.ledgerDao()
+            if (d.business() != null || d.entryCount() != 0) fail("staging database is not empty")
+            val createdAt = (Qyb.readHeader(java.io.ByteArrayInputStream(file))["created_at"] as? Long) ?: 0L
+            val plain = Qyb.decrypt(java.io.ByteArrayInputStream(file), secret)
+            val reader = plain.bufferedReader(Charsets.UTF_8)
+            val md = MessageDigest.getInstance("SHA-256")
+            val counts = LinkedHashMap<String, Long>()
+            var manifest: Map<String, Any?>? = null
+            staging.runInTransaction {
+                while (true) {
+                    val text = reader.readLine() ?: break
+                    if (manifest != null) fail("data after the manifest")
+                    val obj = try { MiniJson.parseObject(text) } catch (e: Exception) { throw CorruptBackupException("bad record") }
+                    @Suppress("UNCHECKED_CAST") val row = obj["r"] as? Map<String, Any?> ?: fail("record without data")
+                    when (val t = obj["t"] as? String) {
+                        "manifest" -> manifest = row
+                        "business" -> d.insertBusiness(Rows.business(row))
+                        "currency" -> d.insertCurrency(Rows.currency(row))
+                        "party" -> d.insertParty(Rows.party(row))
+                        "ledger_entry" -> d.insertEntry(Rows.entry(row))
+                        "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
+                        "reference_counter" -> d.insertCounter(Rows.counter(row))
+                        "audit_log" -> d.insertAudit(Rows.audit(row))
+                        else -> fail("unknown record type $t")
+                    }
+                    if (obj["t"] != "manifest") {
+                        md.update((text + "\n").toByteArray(Charsets.UTF_8))
+                        counts.merge(obj["t"] as String, 1L, Long::plus)
+                    }
+                }
+            }
+            val m = manifest ?: fail("manifest missing (incomplete backup)")
+            @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
+            for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log")) {
+                if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
+            }
+            if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
+
+            // shape rules that the triggers enforce for new data
+            val bad = staging.openHelper.writableDatabase.query(
+                """SELECT COUNT(*) FROM ledger_entry WHERE amount_minor <= 0 OR NOT (
+                     (type='DEBT' AND effect_minor=amount_minor) OR (type='PAYMENT' AND effect_minor=-amount_minor)
+                     OR (type='REVERSAL' AND reverses_entry_id IS NOT NULL AND ABS(effect_minor)=amount_minor))
+                   OR party_id NOT IN (SELECT id FROM party) OR currency NOT IN (SELECT code FROM currency)""",
+            ).use { c -> c.moveToFirst(); c.getLong(0) }
+            if (bad != 0L) fail("entries break the ledger rules")
+            val badAlloc = staging.openHelper.writableDatabase.query(
+                """SELECT COUNT(*) FROM payment_allocation a WHERE amount_minor <= 0
+                   OR payment_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='PAYMENT')
+                   OR debt_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='DEBT')""",
+            ).use { c -> c.moveToFirst(); c.getLong(0) }
+            if (badAlloc != 0L) fail("allocations break the ledger rules")
+
+            val repo = LedgerRepository(staging)
+            if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")
+            @Suppress("UNCHECKED_CAST") val balances = m["balances"] as List<Map<String, Any?>>
+            for (b in balances) {
+                val got = repo.balance(b["party"] as String, Side.valueOf(b["side"] as String), b["currency"] as String)
+                if (got != b["balance"] as Long) fail("balance differs from the manifest")
+            }
+            if (balances.size != d.accounts().size) fail("account list differs from the manifest")
+            if (repo.auditBroken() != null) fail("audit chain is broken")
+            val head = d.lastAudit()?.hash?.let { hex(it) }
+            if (head != m["audit_head"]) fail("audit head differs from the manifest")
+
+            QayyidDatabase.installTriggers(staging.openHelper.writableDatabase)
+            return RestoreSummary(createdAt, mCounts, balances.size)
+        }
+    }
+}
+
+/** Entity <-> flat map conversion for the backup lines. */
+internal object Rows {
+    private fun b64(b: ByteArray) = java.util.Base64.getEncoder().encodeToString(b)
+    private fun unb64(s: String) = java.util.Base64.getDecoder().decode(s)
+    private fun s(m: Map<String, Any?>, k: String) = m[k] as? String ?: throw CorruptBackupException("missing $k")
+    private fun sn(m: Map<String, Any?>, k: String) = m[k] as String?
+    private fun l(m: Map<String, Any?>, k: String) = m[k] as? Long ?: throw CorruptBackupException("missing $k")
+    private fun ln(m: Map<String, Any?>, k: String) = m[k] as Long?
+    private fun bo(m: Map<String, Any?>, k: String) = m[k] as? Boolean ?: throw CorruptBackupException("missing $k")
+
+    fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country, "created_at" to e.createdAt)
+    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), s(m, "name"), s(m, "country"), l(m, "created_at"))
+    fun toMap(e: CurrencyEntity) = linkedMapOf<String, Any?>("code" to e.code, "minor_exponent" to e.minorExponent.toLong(),
+        "display_decimals" to e.displayDecimals.toLong(), "enabled" to e.enabled)
+    fun currency(m: Map<String, Any?>) = CurrencyEntity(s(m, "code"), l(m, "minor_exponent").toInt(), l(m, "display_decimals").toInt(), bo(m, "enabled"))
+    fun toMap(e: PartyEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "phone" to e.phone,
+        "is_customer" to e.isCustomer, "is_supplier" to e.isSupplier, "archived_at" to e.archivedAt, "created_at" to e.createdAt)
+    fun party(m: Map<String, Any?>) = PartyEntity(s(m, "id"), s(m, "name"), sn(m, "phone"), bo(m, "is_customer"), bo(m, "is_supplier"), ln(m, "archived_at"), l(m, "created_at"))
+    fun toMap(e: LedgerEntryEntity) = linkedMapOf<String, Any?>("id" to e.id, "reference" to e.reference, "type" to e.type,
+        "party_id" to e.partyId, "side" to e.side, "currency" to e.currency, "amount_minor" to e.amountMinor, "effect_minor" to e.effectMinor,
+        "entry_date" to e.entryDate, "due_date" to e.dueDate, "description" to e.description, "created_at" to e.createdAt,
+        "reverses_entry_id" to e.reversesEntryId, "correction_of_id" to e.correctionOfId, "actor" to e.actor)
+    fun entry(m: Map<String, Any?>) = LedgerEntryEntity(s(m, "id"), s(m, "reference"), s(m, "type"), s(m, "party_id"), s(m, "side"),
+        s(m, "currency"), l(m, "amount_minor"), l(m, "effect_minor"), s(m, "entry_date"), sn(m, "due_date"), sn(m, "description"),
+        l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"))
+    fun toMap(e: AllocationEntity) = linkedMapOf<String, Any?>("id" to e.id, "payment_entry_id" to e.paymentEntryId,
+        "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt, "voided_at" to e.voidedAt)
+    fun allocation(m: Map<String, Any?>) = AllocationEntity(s(m, "id"), s(m, "payment_entry_id"), s(m, "debt_entry_id"),
+        l(m, "amount_minor"), l(m, "created_at"), ln(m, "voided_at"))
+    fun toMap(e: ReferenceCounterEntity) = linkedMapOf<String, Any?>("kind" to e.kind, "next_value" to e.nextValue)
+    fun counter(m: Map<String, Any?>) = ReferenceCounterEntity(s(m, "kind"), l(m, "next_value"))
+    fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
+        "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
+        "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
+    fun audit(m: Map<String, Any?>) = AuditEntity(l(m, "seq"), l(m, "at"), s(m, "actor"), s(m, "action"), s(m, "entity_type"),
+        s(m, "entity_id"), sn(m, "before_json"), sn(m, "after_json"), unb64(s(m, "prev_hash")), unb64(s(m, "hash")))
+}
