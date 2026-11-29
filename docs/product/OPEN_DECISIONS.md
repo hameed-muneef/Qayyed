@@ -28,6 +28,7 @@ Status updated after the owner's answers in Telegram message 32693977 (Nov 29, 2
 | D-18 | The 14-day trial is a one-time trial key, sent manually, bound to the device; the server prevents repeats (no local-only trial). | LICENSING_DESIGN |
 | D-19 | License server: a cheap Cloudflare worker or a small local program (owner's words; hosting not final). Holds no customer data. Prices later. | LICENSING_DESIGN |
 | D-20 | Branch history cleanup: new clean branch `feature/qayyid-v1` from main with the current docs and scaffold; the old branch is deleted with a normal delete. Old head feb898a. | n/a |
+| D-31 | Support and privacy contact lines (owner, Telegram 35555492, relayed by Main): phone and WhatsApp +967770428433 and +201150635538; emails cairoyemen@gmail.com and hameedmuneef2014@gmail.com. Not yet shown in the app: no placeholder existed, and an About/Help line needs approved Arabic wording. | About screen, privacy text |
 
 Note on D-6: the message said the 30-customer limit would be clarified "below", but no clarification text was in the message. Until the owner says otherwise OD-3 stays as proposed (active customers count; archived and suppliers do not).
 
