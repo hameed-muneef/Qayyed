@@ -209,8 +209,8 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                 }
                 SMode.LEN -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(len == 6, { len = 6 }, label = { Text(S.pinSix) }, modifier = Modifier.testTag("len_6"))
-                        FilterChip(len == 4, { len = 4 }, label = { Text(S.pinFour) }, modifier = Modifier.testTag("len_4"))
+                        FilterChip(len == 6, { len = 6 }, label = { Text(S.pinSix) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(len == 6), modifier = Modifier.testTag("len_6"))
+                        FilterChip(len == 4, { len = 4 }, label = { Text(S.pinFour) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(len == 4), modifier = Modifier.testTag("len_4"))
                     }
                     BigButton(S.next, "len_next") { mode = SMode.NEW1 }
                 }

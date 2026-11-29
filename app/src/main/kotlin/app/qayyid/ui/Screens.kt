@@ -688,13 +688,13 @@ fun AddEntryScreen(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (presetParty == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(customers, { side = Side.RECEIVABLE; partyId = null }, label = { Text(S.customers) }, modifier = Modifier.testTag("side_customers"))
-                    FilterChip(!customers, { side = Side.PAYABLE; partyId = null }, label = { Text(S.suppliers) }, modifier = Modifier.testTag("side_suppliers"))
+                    FilterChip(customers, { side = Side.RECEIVABLE; partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                    FilterChip(!customers, { side = Side.PAYABLE; partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
                 }
                 Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(snap.partiesOf(side), key = { it.id }) { p ->
-                        FilterChip(partyId == p.id, { partyId = p.id }, label = { Text(p.name) }, modifier = Modifier.testTag("pick_${p.name}"))
+                        FilterChip(partyId == p.id, { partyId = p.id }, label = { Text(p.name) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(partyId == p.id), modifier = Modifier.testTag("pick_${p.name}"))
                     }
                 }
             } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -705,7 +705,7 @@ fun AddEntryScreen(
                 items((S.countries.map { it.third } + snap.activeCurrencies()).distinct()) { c ->
                     FilterChip(currency == c, {
                         if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
-                    }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, modifier = Modifier.testTag("cur_$c"))
+                    }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                 }
             }
             if (proPrompt) QayyidDialog(
