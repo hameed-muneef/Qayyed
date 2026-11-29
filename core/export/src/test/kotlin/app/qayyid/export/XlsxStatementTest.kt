@@ -31,7 +31,7 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("<v>25.00</v>"), "a payment sits in the payment column as a positive number")
         assertTrue(sheet.contains("بقالة &lt;الأمل&gt; &amp; &quot;شركاه&quot;"))
         assertTrue(sheet.contains("state=\"frozen\"") && sheet.contains("ySplit=\"7\""), "header row must be frozen")
-        assertTrue(sheet.contains("fitToPage") && sheet.contains("الرصيد السابق"))
+        assertTrue(sheet.contains("fitToPage"))
         assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("الرقم"))
     }
 
@@ -103,7 +103,7 @@ class XlsxStatementTest {
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
         assertTrue(sheet.contains("<c r=\"F7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
-        assertTrue(sheet.contains("<f>F7+E11-D12</f>"))
+        assertTrue(sheet.contains("<f>F7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
         assertTrue(sheet.contains("\u20662026-11-29\u2069"))
     }
 }
