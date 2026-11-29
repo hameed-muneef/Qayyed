@@ -73,12 +73,11 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     val t = LocalTokens.current
     val pm = app.pin
     var msg by remember { mutableStateOf<String?>(null) }
-    var until by remember { mutableStateOf(pm.lockedUntil()) }
+    var locked by remember { mutableStateOf(pm.lockRemainingMs() > 0L) }
     var left by remember { mutableStateOf(0L) }
-    LaunchedEffect(until) {
-        while (until > System.currentTimeMillis()) { left = (until - System.currentTimeMillis() + 999) / 1000; delay(500) }
-        left = 0
-        if (until != 0L) { until = 0; msg = null }
+    LaunchedEffect(locked) { // the wait is read from the monotonic clock in PinManager, never from the date on the phone
+        while (true) { val r = pm.lockRemainingMs(); left = (r + 999) / 1000; if (r <= 0L) break; delay(500) }
+        if (locked) { locked = false; msg = null }
     }
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
@@ -87,7 +86,7 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
             when (val r = pm.verify(pin)) {
                 PinResult.Ok -> onUnlocked()
                 is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                is PinResult.Locked -> { until = r.untilMs; msg = S.pinWrong }
+                is PinResult.Locked -> { locked = true; msg = S.pinWrong }
             }
         }
         Spacer(Modifier.weight(1f))

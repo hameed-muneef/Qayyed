@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Base64
 import app.qayyid.QayyidApp
 import app.qayyid.backup.Kdf
+import app.qayyid.domain.LockoutStore
+import app.qayyid.domain.PinLockout
 import java.security.MessageDigest
 import java.security.SecureRandom
 
@@ -72,17 +74,34 @@ class Prefs(app: QayyidApp) {
 sealed interface PinResult {
     data object Ok : PinResult
     data class Wrong(val attemptsBeforeDelay: Int) : PinResult
-    data class Locked(val untilMs: Long) : PinResult
+    /** [remainingMs] is the wait left on a monotonic clock, not a wall-clock time. */
+    data class Locked(val remainingMs: Long) : PinResult
 }
 
 /**
  * PIN lock (SR-1, SR-2 partly). The PIN is stored only as a salted PBKDF2 hash, never used as an encryption key,
  * compared in constant time. Not done yet: a Keystore pepper on top of the hash.
  * Throttling (my assumption, not an owner decision): 5 wrong tries, then a wait of 30 s that doubles with every further
- * wrong try, up to 15 minutes.
+ * wrong try, up to 15 minutes. The wait is counted on the monotonic clock (see [PinLockout]); the wall clock is not used.
+ * The hash, salt and length keys are unchanged.
  */
-class PinManager(private val prefs: Prefs, private val iterations: Int = 100_000, private val now: () -> Long = { System.currentTimeMillis() }) {
+class PinManager(
+    private val prefs: Prefs, private val iterations: Int = 100_000,
+    elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+    bootId: () -> Long = { -1L },
+    private val wallNow: () -> Long = { System.currentTimeMillis() },
+) {
     private val sp = prefs.sp
+    private val lockout = PinLockout(object : LockoutStore {
+        override var fails: Int get() = sp.getInt("pin_fails", 0); set(v) { sp.edit().putInt("pin_fails", v).apply() }
+        override var waitMs: Long get() = sp.getLong("pin_wait_ms", 0L); set(v) { sp.edit().putLong("pin_wait_ms", v).apply() }
+        override var startedAt: Long get() = sp.getLong("pin_wait_start", 0L); set(v) { sp.edit().putLong("pin_wait_start", v).apply() }
+        override var bootId: Long get() = sp.getLong("pin_wait_boot", 0L); set(v) { sp.edit().putLong("pin_wait_boot", v).apply() }
+    }, elapsed, bootId).also { lo ->
+        // old builds kept a wall-clock "locked until"; carry a running wait over once, then drop that field
+        val legacy = sp.getLong("pin_locked_until", 0L)
+        if (legacy != 0L) { lo.migrateLegacy(legacy, wallNow()); sp.edit().remove("pin_locked_until").apply() }
+    }
     val hasPin: Boolean get() = sp.contains("pin_hash")
     val length: Int get() = sp.getInt("pin_len", 6)
 
@@ -91,26 +110,24 @@ class PinManager(private val prefs: Prefs, private val iterations: Int = 100_000
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         sp.edit().putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
             .putString("pin_hash", Base64.encodeToString(Kdf.pbkdf2(pin.toByteArray(), salt, iterations), Base64.NO_WRAP))
-            .putInt("pin_len", pin.length).putInt("pin_fails", 0).putLong("pin_locked_until", 0).apply()
+            .putInt("pin_len", pin.length).apply()
+        lockout.reset()
     }
 
-    fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").putInt("pin_fails", 0).putLong("pin_locked_until", 0).apply() }
+    fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").apply(); lockout.reset() }
 
-    fun lockedUntil(): Long = sp.getLong("pin_locked_until", 0).takeIf { it > now() } ?: 0L
+    /** Milliseconds the user still has to wait, 0 when a try is allowed. */
+    fun lockRemainingMs(): Long = lockout.remainingMs()
 
     fun verify(pin: String): PinResult {
-        lockedUntil().let { if (it > 0) return PinResult.Locked(it) }
+        lockout.remainingMs().let { if (it > 0) return PinResult.Locked(it) }
         val salt = Base64.decode(sp.getString("pin_salt", "") ?: "", Base64.NO_WRAP)
         val want = Base64.decode(sp.getString("pin_hash", "") ?: "", Base64.NO_WRAP)
         val got = Kdf.pbkdf2(pin.toByteArray(), salt, iterations)
-        if (MessageDigest.isEqual(want, got)) { sp.edit().putInt("pin_fails", 0).putLong("pin_locked_until", 0).apply(); return PinResult.Ok }
-        val fails = sp.getInt("pin_fails", 0) + 1
-        val e = sp.edit().putInt("pin_fails", fails)
-        if (fails >= 5) {
-            val wait = minOf(30_000L shl (fails - 5).coerceAtMost(5), 900_000L)
-            val until = now() + wait
-            e.putLong("pin_locked_until", until).apply(); return PinResult.Locked(until)
+        if (MessageDigest.isEqual(want, got)) { lockout.reset(); return PinResult.Ok }
+        return when (val o = lockout.recordWrong()) {
+            is PinLockout.Outcome.Wrong -> PinResult.Wrong(o.triesLeft)
+            is PinLockout.Outcome.Locked -> PinResult.Locked(o.remainingMs)
         }
-        e.apply(); return PinResult.Wrong(5 - fails)
     }
 }
