@@ -47,6 +47,9 @@ fun AboutScreen(onBack: () -> Unit) {
                     Text(version, color = t.textSecondary, modifier = Modifier.testTag("about_version"))
                 }
             }
+            GroupCard {
+                Text(S.supportLine(isolate("+201150635538"), isolate("+967770428433"), isolate("cairoyemen@gmail.com")), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("about_support"))
+            }
         }
     }
 }

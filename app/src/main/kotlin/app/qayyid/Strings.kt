@@ -210,6 +210,8 @@ object S {
     const val aboutTitle = "حول التطبيق"
     const val versionLabel = "الإصدار"
     const val aboutTagline = "قيّد لإدارة الحسابات والديون"
+    // Support and privacy contact (owner gave the numbers and email, Telegram 35555492; wording approved by Main under 33235103). Callers pass the values already LTR-isolated.
+    fun supportLine(wa1: String, wa2: String, mail: String) = "للدعم والخصوصية: واتساب $wa1 أو $wa2، البريد $mail"
     const val settings = "الإعدادات"
 
     const val lockTitle = "أدخل الرمز"
