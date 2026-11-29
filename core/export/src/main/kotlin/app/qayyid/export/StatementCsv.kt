@@ -20,11 +20,12 @@ object StatementCsv {
     private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
     /** Owner-approved label for the opening row of a period statement. */
-    private const val OPENING_LABEL = "الرصيد السابق"
+    const val OPENING_LABEL = "الرصيد السابق"
 
-    private data class Wording(val debt: String, val payment: String, val remaining: String)
+    /** The one source of the D-23 statement wording, shared by CSV, Excel and PDF. */
+    data class Wording(val debt: String, val payment: String, val remaining: String)
 
-    private fun wording(side: Side) = when (side) {
+    fun wording(side: Side) = when (side) {
         Side.RECEIVABLE -> Wording("دين عنده", "دفع لي", "الدين باقي عنده")
         Side.PAYABLE -> Wording("دين له عندي", "ما دفعته له", "الدين باقي له عندي")
     }

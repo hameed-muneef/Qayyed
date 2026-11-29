@@ -35,9 +35,8 @@ object StatementPdf {
 
     fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String) {
         val cust = side == Side.RECEIVABLE
-        val debtW = if (cust) "دين عنده" else "دين له عندي"
-        val payW = if (cust) "دفع لي" else "ما دفعته له"
-        val remW = if (cust) "الدين باقي عنده" else "الدين باقي له عندي"
+        val wd = StatementCsv.wording(side)
+        val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
         val tone = if (cust) Color.rgb(0x1F, 0x6B, 0x5C) else Color.rgb(0xA6, 0x45, 0x1E)
         val tint = if (cust) Color.rgb(0xE3, 0xF2, 0xEE) else Color.rgb(0xFA, 0xE8, 0xE2)
         val doc = PdfDocument()

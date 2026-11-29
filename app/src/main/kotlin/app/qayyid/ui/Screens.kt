@@ -540,6 +540,12 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
                     }
                 }
+                val xlsxSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri: android.net.Uri? ->
+                    val f = pending; pending = null
+                    if (uri != null && f != null) {
+                        msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
+                    }
+                }
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val curs = snap.balances(p.id, side).map { it.first }
                     for (cur in curs) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -552,6 +558,12 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         SoftButton(S.statementPdfWord, "profile_pdf_" + cur, Modifier.weight(1f)) {
                             val f = app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                             if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
+                        }
+                        SoftButton(S.statementXlsxWord, "profile_xlsx_" + cur, Modifier.weight(1f)) {
+                            if (!app.qayyid.data.Entitlement.pro) msg = S.excelNeedsPro else {
+                                val f = app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                                if (f != null) { pending = f; xlsxSaver.launch(f.fileName) }
+                            }
                         }
                         }
                     }

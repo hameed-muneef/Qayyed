@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
@@ -118,7 +119,18 @@ class ScreensTest {
         click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
         Thread.sleep(1500); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
         click("theme_dark"); Thread.sleep(500); shot("settings_dark")
-        click("theme_light"); click("back")
+        click("theme_light")
+        // reminders switch: on by default, off then on again, and the stored setting follows
+        val qa = ctx as QayyidApp
+        waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
+        check(qa.prefs.remindersOn) { "reminders must default to on" }
+        rule.onNodeWithTag("reminders_switch").performClick(); Thread.sleep(500)
+        check(!qa.prefs.remindersOn) { "switch off did not stick" }
+        shot("settings_reminders_off")
+        rule.onNodeWithTag("reminders_switch").performClick(); Thread.sleep(500)
+        check(qa.prefs.remindersOn) { "switch on did not stick" }
+        shot("settings_reminders_on")
+        click("back")
 
         // ---- security: turn the PIN on ----
         waitTag("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
@@ -227,6 +239,21 @@ class ScreensTest {
                 pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap("pdf_statement_p${i + 1}", b)
             }
         }
+        // 45 rows: the PDF must paginate and repeat the header
+        val big = (st.addParty("عميل الكشف الطويل", null, true, false) as app.qayyid.domain.Result.Ok).value
+        for (i in 1..45) { st.addDebt(big, Side.RECEIVABLE, cur, 100L * i, null, "2026-0${1 + i % 9}-1${i % 9}"); if (i % 7 == 0) st.addPayment(big, Side.RECEIVABLE, cur, 50L, null, "2026-0${1 + i % 9}-2${i % 9}") }
+        val snap2 = st.snapshot()
+        val long = app.qayyid.data.StatementPdf.file(snap2, big, Side.RECEIVABLE, cur, today)!!
+        val lf = File(ctx.cacheDir, "long.pdf").also { it.writeBytes(long.bytes) }
+        android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(lf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+            check(r.pageCount >= 2) { "45+ rows must need 2 pages, got ${r.pageCount}" }
+            for (i in 0 until 2) r.openPage(i).use { pg ->
+                val b = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888); b.eraseColor(android.graphics.Color.WHITE)
+                pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap("pdf_long_p${i + 1}", b)
+            }
+        }
+        val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
+        check(xl.bytes[0] == 'P'.code.toByte() && xl.bytes[1] == 'K'.code.toByte() && xl.fileName.endsWith(".xlsx")) { "xlsx not a zip" }
         val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(csv != null && csv.fileName.startsWith("كشف-") && csv.fileName.endsWith(".csv")) { "no csv" }
         val text = String(csv.bytes, Charsets.UTF_8)
