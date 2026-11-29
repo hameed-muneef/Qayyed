@@ -117,8 +117,8 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                 SMode.MENU -> {
                     HeroCard(positive = has) {
                         Text(if (has) "🔒 " + S.pinOn else S.pinOff,
-                            color = if (has) t.teal else t.amber, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.testTag("pin_state"))
-                        if (savedNote) { Spacer(Modifier.height(4.dp)); Text(S.pinSaved, color = t.teal, modifier = Modifier.testTag("pin_saved")) }
+                            color = if (has) heroTeal() else t.amber, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, modifier = Modifier.testTag("pin_state"))
+                        if (savedNote) { Spacer(Modifier.height(4.dp)); Text(S.pinSaved, color = heroTeal(), modifier = Modifier.testTag("pin_saved")) }
                         Spacer(Modifier.height(6.dp))
                         Text(S.pinExplain, color = heroMuted(), fontSize = 14.sp)
                     }
@@ -131,7 +131,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(0 to S.lockNow, 60 to S.lockMinute, 300 to S.lockFive).forEach { (sec, label) ->
-                                    FilterChip(autoLock == sec, { autoLock = sec; prefs.autoLockSeconds = sec }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("autolock_$sec"))
+                                    FilterChip(autoLock == sec, { autoLock = sec; prefs.autoLockSeconds = sec }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(autoLock == sec), modifier = Modifier.testTag("autolock_$sec"))
                                 }
                             }
                         }
@@ -200,7 +200,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     Spacer(Modifier.height(10.dp))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         cands.forEach { c ->
-                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("base_$c"))
+                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(baseNow == c), modifier = Modifier.testTag("base_$c"))
                         }
                     }
                 }
@@ -218,7 +218,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             GroupCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("system" to S.themeSystem, "light" to S.themeLight, "dark" to S.themeDark).forEach { (id, label) ->
-                        FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), modifier = Modifier.testTag("theme_$id"))
+                        FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(theme == id), modifier = Modifier.testTag("theme_$id"))
                     }
                 }
             }

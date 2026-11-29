@@ -223,7 +223,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                         Text("${s.counts["party"] ?: 0} ${S.partiesWord} · ${s.counts["ledger_entry"] ?: 0} ${S.entriesWord}", color = t.text, fontSize = 20.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
                         Spacer(Modifier.height(4.dp))
-                        Text(S.verifiedBadge, color = t.teal)
+                        Text(S.verifiedBadge, color = heroTeal())
                     }
                     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
                     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
