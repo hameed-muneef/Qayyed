@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.env
+*.keystore
+*.jks
+local.properties
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar

@@ -1,0 +1,43 @@
+# Screen-by-screen specifications
+
+Mockups: [mockups/](mockups/) (sheet numbers in brackets). Draft Arabic copy. States listed per screen; every screen also needs the common states in section 3. Entitlement-gated items say so. [OPEN] items point to OPEN_DECISIONS.
+
+## 1. Navigation
+Bottom bar (5): الرئيسية · العملاء · الموردون · التحصيل · المزيد. Depth <= 3 (tab -> profile -> transaction details). Global quick actions: "دين جديد" and "تسجيل دفعة" on Home; "+" on lists; "دين"/"دفعة" on profiles (party preselected). Add-debt and payment are full-screen flows with the numeric pad, back returns without saving after a "discard?" check only if an amount was typed. Android system back always works. More holds: reports, reminders, backup, security, subscription, appearance, about/privacy, business profile.
+
+## 2. Screens (21 required)
+| # | Screen [sheet] | Purpose and content | Primary action | Key states and rules |
+|---|---|---|---|---|
+| 1 | Splash [01] | Logo, name, tagline; shown while DB opens/migrates | none | If DB key invalid: route to recovery message (restore from backup). Max ~1 s normally. |
+| 2 | First launch [01] | Value in 3 lines: data only on phone, offline, encrypted backup in your hands | ابدأ | Secondary: "استرجاع من نسخة" (J8). No permissions asked. |
+| 3 | Business profile [01] | Shop name (required), country, phone, currencies (preselected by country) | متابعة | FREE tier: one currency only (OD-2), note shown. Logo later in settings. Validation inline. |
+| 4 | Home dashboard [01, 07 dark] | Receivables per currency, payables per currency (separate cards, never summed), quick actions, today's collection summary, recent transactions | دين جديد / تسجيل دفعة | Empty: empty-state with "أضف أول عميل". Many currencies: stacked list, largest first, expandable. Backup-stale banner (OD-23-like). Overdue count in amber. |
+| 5 | Customer list [02] | Search (name, phone), filters: all / owe me / overdue; rows with balance per currency | + عميل جديد | Paginated; balances from ledger; archived hidden behind filter. Search is Arabic-normalised. FREE cap 30 new customers: paywall explains (OD-3, D-11). |
+| 6 | Supplier list [02] | Same for suppliers; due soon chips | + مورد جديد | A party with both roles appears in both lists, each showing its own side's balance. |
+| 7 | Customer profile [02, 07] | Contact (call, WhatsApp), balance per currency (card), actions دين / دفعة / كشف, history list with type, date, signed amount | دفعة | Reversed entries shown struck/"ملغى" with link to its reversal. Other-side balance shown if the party is also a supplier. Notes/attachments section. Archive in overflow. |
+| 8 | Supplier profile [02] | Mirror of 7 with payable semantics (rust) | دفعة للمورد | Same rules. |
+| 9 | Add customer [03] | Name (required), phone, role toggles, note | حفظ | Duplicate name/phone warning, never blocked. Role toggles let it also be a supplier. |
+| 10 | Add supplier [03] | Same | حفظ | Same. |
+| 11 | Add debt [03, 07] | Party (pre-filled or search + inline new), currency chips, amount (numeric pad), optional: note, due date, photo | حفظ الدين | 3 main steps (party, amount+currency, save). Last-used currency preselected. Amount > 0 and under ceiling. Disabled currency not offered. Optional fields collapsed. Result: confirmation sheet with undo. |
+| 12 | Record payment [03, 07] | Party, currency, amount, "المبلغ كامل" shortcut, allocation line (oldest first, tap to change; or unallocated) | حفظ الدفعة | Overpayment: shows credit remainder text. Allocation limited to same currency and side. Receipt shareable afterwards. |
+| 13 | Transaction details [04] | Type, amount, reference, dates, due date, settled/remaining, attachments, audit history | تصحيح / إرسال | Correct opens dialog [08]: cancel entry, or cancel and re-enter. Old values remain visible. Debts with active allocations explain they must be un-allocated first. |
+| 14 | Account statement [04] | Period selector, currency, preview of the PDF layout, share PDF, Excel (PRO) | مشاركة PDF | Works offline. One section per currency; opening balance, lines, closing balance, reference S-YYYY-NNNNNN, generation date. Long statements paginate. Loading and failure states. |
+| 15 | Daily collection [04] | Overdue and due-today totals per currency, rows with call and WhatsApp buttons, recently collected | واتساب | Totals per currency not summed. Expected collection = outstanding of debts due. WhatsApp opens prefilled editable text; merchant sends. "Enhanced" features gated per D-10. |
+| 16 | Reminders [04] | Toggles for due, overdue, notification privacy; upcoming list; custom reminder | + تذكير خاص | Permission rationale then system prompt on first enable (Android 13+). Denied state explains and offers settings. Late-delivery notice. |
+| 17 | Reports [05] | Receivable ageing per currency, top debtors, monthly summary | | Scope per D-10; advanced ones PRO. Minimal charts (bars only). |
+| 18 | Backup and restore [05] | Last backup, backup now, password/recovery key, restore, history | احفظ نسخة الآن | Success shows file name, size, verified badge. Failure explains reason and that data is unchanged. Restore flow J8 with summary and confirmation. |
+| 19 | Security [05] | PIN, biometric, auto-lock, hide in recents, plain-language statement of what protection means | | Change PIN needs old PIN. Throttling state shows remaining delay. Screenshots allowed toggle with warning. |
+| 20 | Subscription [05] | Current plan and expiry, plan cards (prices from owner), enter-key field and "how to get a key" help (no receipt upload, no payment; see LICENSING_DESIGN; mockup [05] still shows the older receipt flow and must be redrawn), "your data stays accessible" note | طلب الاشتراك | States: FREE, ACTIVE, GRACE (banner), EXPIRED, INVALID, key rejected (already used / unknown), server unreachable (current activation kept). Never claims activation before a verified token. |
+| 21 | General settings [06] | Shop profile, currencies, appearance, digits, language (v1 Arabic), about, privacy text | | Privacy text lists exactly what leaves the device (after verification). |
+
+## 3. Common states for every screen
+Loading (skeleton, never a blocking spinner for local data), empty (illustration, one sentence, one action) [06], error (what happened, what is safe, next action) [06], offline (no banner needed: offline is normal; only license screens mention connectivity), locked (lock screen, amounts hidden in recents), low storage (explain before writing), very large font scale, small 320 dp width, landscape (works, not optimised).
+
+## 4. Interaction rules
+Save confirmation: confirmation sheet with check, new balance, undo (10 s), share [08]. Undo creates an immediate reversal (audited). Destructive wording uses "إلغاء القيد" not "حذف". No deletion of financial records anywhere. Number input via in-app pad to avoid keyboard digit/locale problems. Phone numbers always shown LTR-isolated.
+
+## 5. Messaging templates (editable before sending, never auto-sent)
+Five templates (debt reminder, payment confirmation, statement notification, payment request, friendly overdue reminder); placeholders {name} {shop} {amount} {currency} {date}. The legacy reminder wording is a starting point only; final wording: OD-21. Country code handling for `wa.me` by business country (assumption: 967 YE, 20 EG, 966 SA, 971 AE).
+
+## 6. Not designed yet (Stage B follow-ups)
+Landscape/tablet; attachment viewer; PIN/lock screen visuals; restore wizard step visuals; license import by file/code; admin dashboard (separate product); onboarding for existing PWA users (none assumed, OD-25); accessibility review with TalkBack on a device.

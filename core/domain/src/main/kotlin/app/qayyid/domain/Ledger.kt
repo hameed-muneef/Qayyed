@@ -1,0 +1,172 @@
+package app.qayyid.domain
+
+/**
+ * In-memory implementation of the ledger rules in docs/architecture/LEDGER_AND_DATABASE_DESIGN.md.
+ * Pure Kotlin, no Android, no database. The Room layer will persist the same rules later.
+ * Rules: append-only entries, positive integer minor units, derived balances, reversal cancels one
+ * entry exactly once, allocations link a payment to a debt of the same account.
+ */
+enum class Side { RECEIVABLE, PAYABLE }
+enum class EntryType { DEBT, PAYMENT, REVERSAL }
+
+data class AccountKey(val partyId: String, val side: Side, val currency: String)
+
+data class Entry(
+    val id: String,
+    val type: EntryType,
+    val account: AccountKey,
+    val amount: Minor,
+    /** Signed effect on the balance: DEBT +amount, PAYMENT -amount, REVERSAL minus the reversed effect. */
+    val effect: Long,
+    val entryDate: String,
+    val reversesId: String? = null,
+    val correctionOfId: String? = null,
+)
+
+class Allocation(val id: String, val paymentId: String, val debtId: String, val amount: Minor, var voided: Boolean = false)
+
+sealed interface LedgerError {
+    data object AmountNotPositive : LedgerError
+    data object AmountTooLarge : LedgerError
+    data object UnknownEntry : LedgerError
+    data object CurrencyDisabled : LedgerError
+    data object AlreadyReversed : LedgerError
+    data object CannotReverseReversal : LedgerError
+    data object AllocationExceedsPayment : LedgerError
+    data object AllocationExceedsDebt : LedgerError
+    data object AllocationMismatch : LedgerError
+    data object EntryReversed : LedgerError
+    data object DebtHasActiveAllocations : LedgerError
+    data object NotAPayment : LedgerError
+    data object NotADebt : LedgerError
+}
+
+sealed interface Result<out T> {
+    data class Ok<T>(val value: T) : Result<T>
+    data class Err(val error: LedgerError) : Result<Nothing>
+}
+
+class Ledger(private val enabledCurrencies: Set<String>) {
+    private val entriesById = LinkedHashMap<String, Entry>()
+    private val allocations = ArrayList<Allocation>()
+    private var seq = 0
+
+    val entries: List<Entry> get() = entriesById.values.toList()
+    val activeAllocations: List<Allocation> get() = allocations.filter { !it.voided }
+
+    private fun nextId(prefix: String) = "$prefix-${++seq}"
+    private fun err(e: LedgerError) = Result.Err(e)
+
+    private fun checkAmount(a: Minor): LedgerError? = when {
+        a.units <= 0 -> LedgerError.AmountNotPositive
+        a.units > MAX_UNITS -> LedgerError.AmountTooLarge
+        else -> null
+    }
+
+    fun isReversed(entryId: String) = entriesById.values.any { it.reversesId == entryId }
+
+    fun recordDebt(account: AccountKey, amount: Minor, date: String, correctionOf: String? = null): Result<Entry> {
+        checkAmount(amount)?.let { return err(it) }
+        if (account.currency !in enabledCurrencies) return err(LedgerError.CurrencyDisabled)
+        val e = Entry(nextId("D"), EntryType.DEBT, account, amount, amount.units, date, correctionOfId = correctionOf)
+        entriesById[e.id] = e
+        return Result.Ok(e)
+    }
+
+    /** [allocs] maps debt id to amount. All-or-nothing: any error leaves the ledger unchanged. */
+    fun recordPayment(
+        account: AccountKey, amount: Minor, date: String,
+        allocs: Map<String, Minor> = emptyMap(), correctionOf: String? = null,
+    ): Result<Entry> {
+        checkAmount(amount)?.let { return err(it) }
+        if (account.currency !in enabledCurrencies) return err(LedgerError.CurrencyDisabled)
+        val total = allocs.values.sumOf { it.units }
+        if (total > amount.units) return err(LedgerError.AllocationExceedsPayment)
+        for ((debtId, a) in allocs) {
+            checkAmount(a)?.let { return err(it) }
+            checkAllocatable(debtId, account, a)?.let { return err(it) }
+        }
+        val e = Entry(nextId("P"), EntryType.PAYMENT, account, amount, -amount.units, date, correctionOfId = correctionOf)
+        entriesById[e.id] = e
+        for ((debtId, a) in allocs) allocations += Allocation(nextId("A"), e.id, debtId, a)
+        return Result.Ok(e)
+    }
+
+    private fun checkAllocatable(debtId: String, account: AccountKey, a: Minor): LedgerError? {
+        val debt = entriesById[debtId] ?: return LedgerError.UnknownEntry
+        if (debt.type != EntryType.DEBT) return LedgerError.NotADebt
+        if (debt.account != account) return LedgerError.AllocationMismatch
+        if (isReversed(debtId)) return LedgerError.EntryReversed
+        if (a.units > outstanding(debtId)) return LedgerError.AllocationExceedsDebt
+        return null
+    }
+
+    /** Allocate part of an existing (for example unallocated) payment to a debt. */
+    fun allocate(paymentId: String, debtId: String, amount: Minor): Result<Allocation> {
+        checkAmount(amount)?.let { return err(it) }
+        val p = entriesById[paymentId] ?: return err(LedgerError.UnknownEntry)
+        if (p.type != EntryType.PAYMENT) return err(LedgerError.NotAPayment)
+        if (isReversed(paymentId)) return err(LedgerError.EntryReversed)
+        if (amount.units > unallocated(paymentId)) return err(LedgerError.AllocationExceedsPayment)
+        checkAllocatable(debtId, p.account, amount)?.let { return err(it) }
+        val a = Allocation(nextId("A"), paymentId, debtId, amount)
+        allocations += a
+        return Result.Ok(a)
+    }
+
+    /**
+     * Reverse one entry exactly once. Reversing a payment voids its allocations.
+     * Reversing a debt that still has active allocations is refused (void them first).
+     */
+    fun reverse(entryId: String, date: String): Result<Entry> {
+        val orig = entriesById[entryId] ?: return err(LedgerError.UnknownEntry)
+        if (orig.type == EntryType.REVERSAL) return err(LedgerError.CannotReverseReversal)
+        if (isReversed(entryId)) return err(LedgerError.AlreadyReversed)
+        if (orig.type == EntryType.DEBT && allocations.any { !it.voided && it.debtId == entryId }) {
+            return err(LedgerError.DebtHasActiveAllocations)
+        }
+        if (orig.type == EntryType.PAYMENT) allocations.filter { it.paymentId == entryId }.forEach { it.voided = true }
+        val r = Entry(nextId("R"), EntryType.REVERSAL, orig.account, orig.amount, -orig.effect, date, reversesId = entryId)
+        entriesById[r.id] = r
+        return Result.Ok(r)
+    }
+
+    /** Void one allocation (allocations are never edited or deleted). */
+    fun voidAllocation(allocationId: String): Result<Unit> {
+        val a = allocations.firstOrNull { it.id == allocationId } ?: return err(LedgerError.UnknownEntry)
+        a.voided = true
+        return Result.Ok(Unit)
+    }
+
+    // ---- derived quantities ----
+    fun balance(account: AccountKey): Long = entriesById.values.filter { it.account == account }.sumOf { it.effect }
+
+    fun accounts(): Set<AccountKey> = entriesById.values.map { it.account }.toSet()
+
+    fun allocatedToDebt(debtId: String) = allocations.filter { !it.voided && it.debtId == debtId }.sumOf { it.amount.units }
+    fun allocatedFromPayment(paymentId: String) = allocations.filter { !it.voided && it.paymentId == paymentId }.sumOf { it.amount.units }
+    fun outstanding(debtId: String) = entriesById.getValue(debtId).amount.units - allocatedToDebt(debtId)
+    fun unallocated(paymentId: String) = entriesById.getValue(paymentId).amount.units - allocatedFromPayment(paymentId)
+
+    private fun active(type: EntryType, account: AccountKey) =
+        entriesById.values.filter { it.type == type && it.account == account && !isReversed(it.id) }
+
+    /** Identity from the design: balance = sum(outstanding of active debts) - sum(unallocated of active payments). */
+    fun identityHolds(account: AccountKey): Boolean {
+        val debts = active(EntryType.DEBT, account).sumOf { outstanding(it.id) }
+        val pays = active(EntryType.PAYMENT, account).sumOf { unallocated(it.id) }
+        return balance(account) == debts - pays
+    }
+
+    /** Opening and closing per account for a period, by entry date (ISO strings compare correctly). */
+    fun statement(account: AccountKey, from: String, to: String): Pair<Long, Long> {
+        val opening = entriesById.values.filter { it.account == account && it.entryDate < from }.sumOf { it.effect }
+        val inPeriod = entriesById.values.filter { it.account == account && it.entryDate >= from && it.entryDate <= to }.sumOf { it.effect }
+        return opening to (opening + inPeriod)
+    }
+
+    companion object {
+        /** Documented cap: 10^13 minor units. */
+        const val MAX_UNITS = 10_000_000_000_000L
+    }
+}
