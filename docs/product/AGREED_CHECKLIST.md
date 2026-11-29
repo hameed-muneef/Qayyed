@@ -18,3 +18,5 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [ ] CSV export
 - [ ] 10-second undo countdown (Undo button exists, no timer)
 - [ ] Call and WhatsApp buttons on the customer profile
+- [ ] New transaction flow: always-visible button, customer/supplier first then two actions, live person search by name or phone with Arabic normalization, inline add new (SCREEN_SPECS section 9). Waiting for owner choice of layout A or B.
+- [ ] Customers list: tap a person to open the profile with دين عنده / دفع لي on top, statement as a secondary action.

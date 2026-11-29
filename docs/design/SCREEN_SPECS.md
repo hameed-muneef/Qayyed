@@ -51,3 +51,10 @@ Shown only when 2 or more currencies are in use. Display only: it never changes 
 - Home: one extra card "الإجمالي التقديري" under the per-currency cards, labeled "تقدير بسعر الصرف الذي أدخلته" with the base currency. Per-currency totals stay visible above it. A currency with no rate is left out and the card says so.
 - Example to test: 10,000 YER + 200 USD at 1 USD = 500 YER shows 110,000 YER.
 - Math: integer minor units, rate stored as an integer scaled by 10^6, round half away from zero once per currency, then add.
+
+## 9. New transaction flow (owner, Telegram 33042889, 33044961, 33047908; agreed in chat, layout A vs B still open)
+A button "＋ عملية جديدة" always visible on Home opens a short flow:
+1. Customer or supplier (two choices).
+2. Two actions that fit: customer = "دين عنده" / "دفع لي"; supplier = "دين له عندي" / "ما دفعته له".
+3. Pick the person with live search: name or phone, suggestions from the first letters or digits. Name matching ignores Arabic diacritics and treats أ إ آ ا, ى ي, ة ه as the same; phone matching works on any part of the number (digits only). When nothing matches, an inline "add new" row creates the person with the typed text and continues.
+4. Amount on the number pad, optional note, save (existing confirmation and undo).
