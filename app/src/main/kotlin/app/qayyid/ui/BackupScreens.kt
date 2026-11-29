@@ -144,7 +144,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     CheckDisc(if (ok) t.teal else t.amber)
                     Text(S.backupDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("backup_done"))
                     Text(if (ok) S.verifiedBadge else S.notVerified, color = if (ok) t.teal else t.amber)
-                    Text(S.entriesCount(sum.counts["ledger_entry"] ?: 0), color = t.textSecondary)
+                    Text(S.entriesCount(sum.counts["ledger_entry"] ?: 0L), color = t.textSecondary)
                     BigButton(S.done, "bk_done") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 }
                 Step.FAILED -> {
@@ -225,7 +225,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     HeroCard(positive = true) {
                         Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
                         Spacer(Modifier.height(6.dp))
-                        Text(S.partiesCount(s.counts["party"] ?: 0) + " · " + S.entriesCount(s.counts["ledger_entry"] ?: 0), color = t.text, fontSize = 20.sp,
+                        Text(S.partiesCount(s.counts["party"] ?: 0L) + " · " + S.entriesCount(s.counts["ledger_entry"] ?: 0L), color = t.text, fontSize = 20.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
                         Spacer(Modifier.height(4.dp))
                         Text(S.verifiedBadge, color = heroTeal())

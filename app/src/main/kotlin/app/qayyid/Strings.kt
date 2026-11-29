@@ -204,11 +204,11 @@ object S {
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
     /** Arabic number agreement (1, 2, 3 to 10, 11 and up). Numbers stay in Western digits, isolated left-to-right like isolate() in ui/Format.kt. */
-    private fun counted(n: Int, one: String, two: String, few: String, many: String) =
-        if (n == 1) one else if (n == 2) two else if (n in 3..10) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
-    fun entriesCount(n: Int) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
-    fun partiesCount(n: Int) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
-    fun secondsCount(n: Int) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
+    private fun counted(n: Long, one: String, two: String, few: String, many: String) =
+        if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
+    fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
+    fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
+    fun secondsCount(n: Long) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
     const val replaceWarning = "سيحلّ محلّ البيانات الحالية على هذا الهاتف."
     const val replaceNow = "استبدل البيانات"
     const val restoredDone = "تم الاسترجاع"
