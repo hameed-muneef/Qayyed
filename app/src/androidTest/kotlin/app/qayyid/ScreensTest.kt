@@ -288,14 +288,16 @@ class ScreensTest {
         click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle(); shot("dark_home")
         click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
         click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
-        // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 75-day debt shows the add-number line.
+        // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 50-day debt shows the add-number line.
         val old = id(st.addParty("عميل قديم للتذكير", "770000555", true, false))
         check(st.addDebt(old, Side.RECEIVABLE, "YER", 5_000_000L, null, day(40)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        val nop = id(st.addParty("عميل بلا رقم", null, true, false))
+        check(st.addDebt(nop, Side.RECEIVABLE, "YER", 2_000_000L, null, day(50)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today")
         waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
-        waitTagScroll("remind_nophone_مريم علي_YER")
+        waitTagScroll("remind_nophone_عميل بلا رقم_YER")
         check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
         click("remind_btn_عميل قديم للتذكير_YER"); settle()
         // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
