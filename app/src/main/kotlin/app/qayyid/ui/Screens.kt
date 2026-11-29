@@ -268,7 +268,7 @@ fun AddPartyScreen(side: Side, onSave: (String, String?, Boolean, Boolean) -> Un
             OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
-                Switch(both, { both = it })
+                Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary))
             }
         }
         Box(Modifier.padding(16.dp)) {

@@ -131,7 +131,9 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(S.hideRecents, color = t.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        Switch(secure, { secure = it; prefs.secureScreen = it; onSecureChange() }, modifier = Modifier.testTag("secure_switch"))
+                        Switch(secure, { secure = it; prefs.secureScreen = it; onSecureChange() },
+                            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                            modifier = Modifier.testTag("secure_switch"))
                     }
                     if (!secure) Text(S.hideRecentsOff, color = t.amber, fontSize = 14.sp)
                     Text(S.biometricSoon, color = t.textSecondary, fontSize = 14.sp)
@@ -189,7 +191,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
     }
     if (pick) {
         AlertDialog(
-            onDismissRequest = { pick = false; chosen = null },
+            onDismissRequest = { pick = false; chosen = null }, containerColor = t.surface, titleContentColor = t.text, textContentColor = t.text,
             title = { Text(S.countryChange) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
