@@ -145,6 +145,7 @@ fun NumberPad(dot: Boolean = true, onKey: (String) -> Unit) {
                     Box(
                         Modifier.weight(1f).heightIn(min = 48.dp).background(t.surface, RoundedCornerShape(14.dp))
                             .border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { onKey(k) }
+                            .then(if (k == "⌫") Modifier.semantics { contentDescription = app.qayyid.S.deleteDigit } else Modifier)
                             .testTag(if (k == "⌫") "key_back" else if (k == ".") "key_dot" else "key_$k"),
                         contentAlignment = Alignment.Center,
                     ) { Text(k, fontSize = 24.sp, color = t.text, fontWeight = FontWeight.SemiBold) }

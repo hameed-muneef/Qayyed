@@ -101,6 +101,7 @@ object S {
     const val alsoCustomer = "هو عميل أيضًا"
     const val save = "حفظ"
     const val back = "رجوع"
+    const val deleteDigit = "مسح رقم" // description of the keypad delete key for TalkBack only; approved by Main (relayed)
     const val reversal = "إلغاء قيد"
     const val cancelled = "ملغى"
     const val settled = "لا يوجد دين"
