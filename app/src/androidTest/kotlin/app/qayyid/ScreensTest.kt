@@ -297,7 +297,7 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today")
         waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
-        waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(app.qayyid.S.remindNoPhone, substring = true)
+        waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
         check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
         click("remind_btn_عميل قديم للتذكير_YER"); settle()
         // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
@@ -306,7 +306,7 @@ class ScreensTest {
         app.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(app.qayyid.S.remindOpened, substring = true); settle(); shot("remind_today_recent")
+        click("tab_3"); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
         Thread.sleep(2100)
         click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no")
         click("tab_0")
