@@ -22,6 +22,17 @@ class Prefs(app: QayyidApp) {
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString("rem_last_$key", null), snoozedUntil = sp.getString("rem_snooze_$key", null),
         dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 })
+    /** Stores one account's whole reminder state (interval, snooze, dismissed, last reminded); null fields are removed. */
+    fun saveReminderState(key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
+        val e = sp.edit()
+        if (st.lastRemindedAt != null) e.putString("rem_last_$key", st.lastRemindedAt) else e.remove("rem_last_$key")
+        if (st.snoozedUntil != null) e.putString("rem_snooze_$key", st.snoozedUntil) else e.remove("rem_snooze_$key")
+        if (st.dismissed) e.putBoolean("rem_dismiss_$key", true) else e.remove("rem_dismiss_$key")
+        if (st.intervalDays != null) e.putInt("rem_interval_$key", st.intervalDays) else e.remove("rem_interval_$key")
+        e.apply()
+    }
+    /** The settings holder over the stored state of [keys] plus the master switch. */
+    fun reminderSettings(keys: Collection<String>) = app.qayyid.domain.ReminderSettings(remindersOn, keys.associateWith(::reminderState))
     fun setLastReminded(key: String, date: String) { sp.edit().putString("rem_last_$key", date).remove("rem_snooze_$key").apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }

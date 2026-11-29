@@ -273,6 +273,15 @@ class ScreensTest {
         check(n >= 1) { "no reminder was posted" }
         check(nm.activeNotifications.any { it.id == Reminders.NOTIF_ID }) { "notification not visible" }
         check(Reminders.runNow(app) == 0) { "second run on the same day must stay quiet" }
+        // The settings holder round-trips through Prefs (snooze, interval, dismissed) and a snooze keeps an account quiet.
+        val key = ReminderPlanner.accountKeys(st.snapshot()).first()
+        val snoozed = (app.prefs.reminderSettings(listOf(key)).withSnoozeDays(key, 3, today) as app.qayyid.domain.ReminderSettings.Change.Ok).settings
+        app.prefs.saveReminderState(key, snoozed.state(key))
+        check(app.prefs.reminderState(key).snoozedUntil == snoozed.state(key).snoozedUntil && snoozed.state(key).snoozedUntil != null) { "snooze did not round-trip" }
+        val withInterval = (snoozed.withInterval(key, 14) as app.qayyid.domain.ReminderSettings.Change.Ok).settings
+        app.prefs.saveReminderState(key, withInterval.state(key).copy(snoozedUntil = null))
+        check(app.prefs.reminderSettings(listOf(key)).effectiveIntervalDays(key) == 14) { "interval did not round-trip" }
+        app.prefs.saveReminderState(key, app.qayyid.domain.CollectionReminders.ReminderState(lastRemindedAt = today))
         val next = LocalClock.nextFire()
         check(next > System.currentTimeMillis() && next - System.currentTimeMillis() <= 24 * 3600_000L + 3600_000L) { "next 09:00 out of range" }
     }

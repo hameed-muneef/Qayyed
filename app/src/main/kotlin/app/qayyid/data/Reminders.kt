@@ -35,10 +35,18 @@ object LocalClock {
 object ReminderPlanner {
     class Due(val partyId: String, val name: String, val currency: String, val key: String)
 
-    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String): List<Due> {
+    private fun openItems(snap: Snapshot): List<CollectionReminders.OpenItem> {
         val items = ArrayList<CollectionReminders.OpenItem>()
         for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.currencies)
             for ((d, amt) in snap.openDebts(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, d, amt)
+        return items
+    }
+
+    /** Every account key that has an open debt, the keys the settings holder needs state for. */
+    fun accountKeys(snap: Snapshot): List<String> = openItems(snap).map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct()
+
+    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String): List<Due> {
+        val items = openItems(snap)
         val states = items.map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct().associateWith(state)
         return CollectionReminders.assessAll(items.filter { runCatching { java.time.LocalDate.parse(it.date) }.isSuccess }, states, today)
             .filter { it.due }
@@ -64,7 +72,10 @@ object Reminders {
         if (!app.prefs.remindersOn) return 0
         val snap = app.store().snapshot()
         val today = LocalClock.today().toString()
-        val due = ReminderPlanner.due(snap, app.prefs::reminderState, today)
+        // The settings holder (master switch + per-account state) is what decides; the rules inside are still CollectionReminders'.
+        var settings = app.prefs.reminderSettings(ReminderPlanner.accountKeys(snap))
+        if (!settings.enabled) return 0
+        val due = ReminderPlanner.due(snap, settings::state, today).filter { settings.active(it.key) }
         if (due.isEmpty()) return 0
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.collection, NotificationManager.IMPORTANCE_DEFAULT))
@@ -78,7 +89,7 @@ object Reminders {
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setContentIntent(open).setAutoCancel(true).build()
         try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { return 0 } // no notification permission on Android 13+: nothing is marked as sent
-        due.forEach { app.prefs.setLastReminded(it.key, today) }
+        due.forEach { settings = settings.withFired(it.key, today); app.prefs.saveReminderState(it.key, settings.state(it.key)) }
         return names.size
     }
 }
