@@ -99,12 +99,14 @@ fun EmptyState(text: String, actionText: String?, actionTag: String, onAction: (
 fun NumberPad(onKey: (String) -> Unit) {
     val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(".", "0", "⌫"))
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Digits keep their usual left-to-right grid even in a right-to-left screen.
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         rows.forEach { r ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 r.forEach { k ->
                     Box(
-                        Modifier.weight(1f).height(56.dp).background(t.surface, RoundedCornerShape(14.dp))
+                        Modifier.weight(1f).height(48.dp).background(t.surface, RoundedCornerShape(14.dp))
                             .border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable { onKey(k) }
                             .testTag(if (k == "⌫") "key_back" else if (k == ".") "key_dot" else "key_$k"),
                         contentAlignment = Alignment.Center,
@@ -112,5 +114,6 @@ fun NumberPad(onKey: (String) -> Unit) {
                 }
             }
         }
+    }
     }
 }

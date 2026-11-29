@@ -187,7 +187,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
             Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
-            (if (e.effectMinor < 0) "−" else "+") + formatMinor(e.amountMinor) + " " + e.currency,
+            formatMoney(e.effectMinor, e.currency, signed = true),
             color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -223,7 +223,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     Column(horizontalAlignment = Alignment.End) {
                         val bal = snap.balances(p.id, side).filter { it.second != 0L }
                         if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 14.sp)
-                        bal.forEach { (c, v) -> Text(formatMinor(v) + " " + c, color = if (customers) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = if (customers) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                     }
                 }
             }
@@ -318,8 +318,8 @@ fun AddEntryScreen(
             Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
-            Text("${if (done.type == "DEBT") S.debt else S.payment}: " + formatMinor(done.amountMinor) + " " + done.currency, color = t.text, fontSize = 18.sp)
-            Text("${S.newBalance}: " + formatMinor(bal) + " " + done.currency, color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
+            Text("${if (done.type == "DEBT") S.debt else S.payment}: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -357,7 +357,7 @@ fun AddEntryScreen(
                 Column {
                     Text(S.amount, color = t.textSecondary, fontSize = 14.sp)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                        Text(isolate(text.ifEmpty { "0" }), color = if (text.isEmpty()) t.textSecondary else accent, fontSize = 36.sp,
+                        Text(isolate(groupTyped(text)), color = if (text.isEmpty()) t.textSecondary else accent, fontSize = 36.sp,
                             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("amount_text"))
                         Text(S.currencyName(currency), color = t.textSecondary, fontSize = 14.sp)
                     }
@@ -369,7 +369,8 @@ fun AddEntryScreen(
             }
             OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
             error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
-            NumberPad { k ->
+        }
+        NumberPad { k ->
                 error = null
                 text = when {
                     k == "⌫" -> text.dropLast(1)
@@ -380,7 +381,6 @@ fun AddEntryScreen(
                     else -> text + k
                 }
             }
-        }
         Box(Modifier.padding(16.dp)) {
             BigButton(if (isDebt) S.saveDebt else S.savePayment, "save", color = accent, onColor = onAccent,
                 enabled = !busy && partyId != null && currency.isNotEmpty()) {
@@ -417,7 +417,7 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(word + if (cancelled) " (${S.cancelled})" else "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(snap.party(e.partyId)?.name ?: "", color = t.textSecondary, fontSize = 16.sp)
-                    Text(formatMinor(e.amountMinor) + " " + e.currency, color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                    Text(formatMoney(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         textDecoration = if (cancelled) TextDecoration.LineThrough else null)
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
                     Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary)
