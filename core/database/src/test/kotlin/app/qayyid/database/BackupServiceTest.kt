@@ -43,7 +43,7 @@ class BackupServiceTest {
         val ali = repo.addParty("علي", "777", true, false).ok()
         val sup = repo.addParty("Supplier", null, false, true).ok()
         val d1 = repo.recordDebt(ali, R, "YER", Minor(10_000), "2026-01-01").ok()
-        val d2 = repo.recordDebt(ali, R, "SAR", Minor(5_050), "2026-01-02", "line1\nline2 \u0000 ✓").ok()
+        val d2 = repo.recordDebt(ali, R, "SAR", Minor(5_050), "2026-01-02", description = "line1\nline2 \u0000 ✓").ok()
         val p1 = repo.recordPayment(ali, R, "YER", Minor(4_000), "2026-01-03").ok()
         repo.allocate(p1.id, d1.id, Minor(4_000)).ok()
         repo.recordDebt(sup, P, "YER", Minor(900), "2026-01-04").ok()
