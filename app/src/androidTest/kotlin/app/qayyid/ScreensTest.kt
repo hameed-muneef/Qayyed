@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
@@ -126,7 +127,28 @@ class ScreensTest {
         waitTag("pin_title"); shot("lock_screen")
         pad("0000"); Thread.sleep(800); shot("lock_wrong")
         pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
+        newTransactionFlow()
         homeWithData()
+    }
+
+    /** Layout A flow: kind, action, live search, amount; inline add; currency default and the Pro prompt. */
+    private fun newTransactionFlow() {
+        click("new_tx"); waitTag("kind_customer"); shot("newtx_1_kind")
+        click("kind_customer"); waitTag("act_debt"); shot("newtx_2_action")
+        click("act_debt"); type("person_search", "علي"); waitTag("person_علي محمد"); shot("newtx_3_search_name")
+        rule.onNodeWithTag("person_search").performTextClearance()
+        type("person_search", "7712"); waitTag("person_علي محمد"); shot("newtx_3b_search_phone")
+        click("person_علي محمد")
+        pad("100"); waitTag("cur_EGP"); shot("newtx_4_amount")
+        click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
+        click("save"); waitTag("saved_title"); shot("newtx_saved")
+        rule.onNodeWithTag("saved_balance").assertTextContains("SAR", substring = true)
+        click("done")
+        // inline add of a new supplier
+        waitTag("new_tx"); click("new_tx"); click("kind_supplier"); click("act_debt")
+        type("person_search", "مورد الجملة"); waitTag("add_new_person"); shot("newtx_add_inline"); click("add_new_person")
+        waitTag("amount_text"); pad("500"); click("save"); waitTag("saved_title"); click("done")
+        waitTag("card_receivable")
     }
 
     /** Fills the books with a week of activity (two currencies, a supplier) and photographs the redesigned Home. */
@@ -146,6 +168,8 @@ class ScreensTest {
         st.addPayment(c3, Side.RECEIVABLE, "YER", 1_500_000, null, day(1))
         st.addDebt(s1, Side.PAYABLE, "YER", 12_000_000, null, day(4))
         st.addPayment(s1, Side.PAYABLE, "YER", 4_000_000, null, day(0))
+        st.addDebt(c3, Side.RECEIVABLE, "YER", 2_500_000, null, day(75))
+        st.addDebt(c2, Side.RECEIVABLE, "YER", 900_000, null, day(120))
         st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, day(2))
         st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, day(0))
         val sc = ActivityScenario.launch(MainActivity::class.java)
