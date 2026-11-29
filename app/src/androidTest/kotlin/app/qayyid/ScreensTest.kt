@@ -284,6 +284,13 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         shot("home_bigfont_top")
         rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_bigfont_scroll")
+        // the largest system text (2.0): lock screen, home hero, aging card, collection pills
+        sh("settings put system font_scale 2.0")
+        sc.close(); ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); settle(); shot("font2_pin_screen"); pad("1234"); waitTag("card_receivable"); settle()
+        shot("font2_home_top")
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_home_scroll")
+        click("tab_3"); settle(); shot("font2_collection")
         sh("settings put system font_scale 1.0")
         // a roomier screen
         sh("wm size 1080x2280"); sh("wm density 440")
