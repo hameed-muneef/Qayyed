@@ -89,16 +89,16 @@ data class ReminderSettings(
     // ---- what the screen shows next, from the same rules the notification job uses ----
 
     /** Accounts with a reminder due on [today], from the open items the app already computed. */
-    fun dueKeys(openItems: List<CollectionReminders.OpenItem>, today: String): List<String> =
-        if (!enabled) emptyList() else CollectionReminders.assessAll(openItems, states, today).filter { it.due }
+    fun dueKeys(openItems: List<CollectionReminders.OpenItem>, today: String, dueAfterDays: Int = CollectionReminders.DEFAULT_DUE_AFTER_DAYS): List<String> =
+        if (!enabled) emptyList() else CollectionReminders.assessAll(openItems, states, today, dueAfterDays).filter { it.due }
             .map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }
 
     /** Next date a reminder can fire for one account, or null when none applies (switch off, dismissed, nothing open). */
-    fun nextReminderDate(key: String, openItems: List<CollectionReminders.OpenItem>, today: String): String? {
+    fun nextReminderDate(key: String, openItems: List<CollectionReminders.OpenItem>, today: String, dueAfterDays: Int = CollectionReminders.DEFAULT_DUE_AFTER_DAYS): String? {
         if (!enabled) return null
         val account = openItems.filter { CollectionReminders.stateKey(it.partyId, it.side, it.currency) == key }
         if (account.isEmpty()) return null
-        val a = CollectionReminders.assess(account.first().partyId, account.first().side, account.first().currency, account, state(key), today)
+        val a = CollectionReminders.assess(account.first().partyId, account.first().side, account.first().currency, account, state(key), today, dueAfterDays)
         return a.nextReminderDate
     }
 

@@ -75,6 +75,8 @@ object CollectionReminders {
 
     /** OD-23 proposal: overdue reminders weekly. Also used for the DUE tier for one simple rule. */
     const val DEFAULT_INTERVAL_DAYS = 7
+    /** An open debt older than this many days is due for a reminder. Same default as the "who to remind" list. */
+    const val DEFAULT_DUE_AFTER_DAYS = 30
 
     /** Age in whole days between two ISO dates; negative when [from] is after [to]. */
     fun ageInDays(from: String, to: String): Long =
@@ -124,6 +126,7 @@ object CollectionReminders {
         openItems: List<OpenItem>,
         state: ReminderState,
         today: String,
+        dueAfterDays: Int = DEFAULT_DUE_AFTER_DAYS,
     ): Assessment {
         // An item whose date is not a real ISO date (e.g. from a damaged backup) is left out instead of crashing LocalDate.parse.
         val items = openItems.filter { it.outstandingMinor > 0 && IsoDate.isValid(it.date) }
@@ -146,14 +149,14 @@ object CollectionReminders {
         // Snooze wins over everything except dismissal. Report the real next fireable date:
         // at snooze expiry the account may still be FRESH or waiting out its interval.
         if (state.snoozedUntil != null && today < state.snoozedUntil) {
-            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), state.snoozedUntil)
+            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), state.snoozedUntil, dueAfterDays)
             // Bucket and balance describe the account today; only the fire date comes from the wake assessment.
             return atWake.copy(due = false, bucket = bucket)
         }
 
-        if (bucket == AgeBucket.FRESH) {
-            // Remind when the oldest open debt crosses into the DUE tier (31 days).
-            val next = items.minOf { LocalDate.parse(it.date).plusDays(31) }.format(ISO)
+        if (ageInDays(oldest, today) <= dueAfterDays) {
+            // Remind when the oldest open debt gets older than [dueAfterDays] (owner: 30 by default, one setting shared with the "who to remind" list).
+            val next = items.minOf { LocalDate.parse(it.date).plusDays(dueAfterDays + 1L) }.format(ISO)
             return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)
         }
 
@@ -175,12 +178,13 @@ object CollectionReminders {
         openItems: List<OpenItem>,
         states: Map<String, ReminderState>,
         today: String,
+        dueAfterDays: Int = DEFAULT_DUE_AFTER_DAYS,
     ): List<Assessment> =
         openItems
             .groupBy { Triple(it.partyId, it.side, it.currency) }
             .map { (key, items) ->
                 val stateKey = "${key.first}|${key.second}|${key.third}"
-                assess(key.first, key.second, key.third, items, states[stateKey] ?: ReminderState(), today)
+                assess(key.first, key.second, key.third, items, states[stateKey] ?: ReminderState(), today, dueAfterDays)
             }
             .sortedWith(compareBy({ it.partyId }, { it.side }, { it.currency }))
 

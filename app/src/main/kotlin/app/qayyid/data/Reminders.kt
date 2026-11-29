@@ -45,10 +45,10 @@ object ReminderPlanner {
     /** Every account key that has an open debt, the keys the settings holder needs state for. */
     fun accountKeys(snap: Snapshot): List<String> = openItems(snap).map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct()
 
-    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String): List<Due> {
+    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String, dueAfterDays: Int = CollectionReminders.DEFAULT_DUE_AFTER_DAYS): List<Due> {
         val items = openItems(snap)
         val states = items.map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct().associateWith(state)
-        return CollectionReminders.assessAll(items.filter { runCatching { java.time.LocalDate.parse(it.date) }.isSuccess }, states, today)
+        return CollectionReminders.assessAll(items.filter { runCatching { java.time.LocalDate.parse(it.date) }.isSuccess }, states, today, dueAfterDays)
             .filter { it.due }
             .map { a -> Due(a.partyId, snap.party(a.partyId)?.name ?: "", a.currency, CollectionReminders.stateKey(a.partyId, a.side, a.currency)) }
     }
@@ -75,7 +75,7 @@ object Reminders {
         // The settings holder (master switch + per-account state) is what decides; the rules inside are still CollectionReminders'.
         var settings = app.prefs.reminderSettings(ReminderPlanner.accountKeys(snap))
         if (!settings.enabled) return 0
-        val due = ReminderPlanner.due(snap, settings::state, today).filter { settings.active(it.key) }
+        val due = ReminderPlanner.due(snap, settings::state, today, app.prefs.remindAfterDays).filter { settings.active(it.key) }
         if (due.isEmpty()) return 0
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.collection, NotificationManager.IMPORTANCE_DEFAULT))

@@ -35,8 +35,8 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [~] WhatsApp: share statement file (explicit tap, one-time warning, no INTERNET) and customer reminder button. CI covers the share intent, URI bytes, cache-only exposure and the no-WhatsApp failure. NOT tested: real WhatsApp, Arabic rendering inside WhatsApp, the dialog on a device.
 - [~] Statement PDF render check (API 36): Arabic shaping, RTL, page numbers viewed on pages 1 and 3 of the long file; no boxes seen.
 - [~] Font 2.0 dark and largest amount 99,999,999,999.99: test added, screenshots to be reviewed from CI.
-- [ ] Reminder section on the Collection screen (threshold 30 days approved by the owner, changeable in app). Not started.
-- [ ] Repayment badge (after the reminder section). Not started.
+- [~] Reminder section "من أذكّره اليوم" on the Collection screen (30 days, changeable in More > Settings, stepper 5 to 365). Built, CI emulator test covers listing, the add-number line, the no-WhatsApp failure and the resend confirm. The old full list stays below it, so rows appear twice (accepted by the owner for now). The 9am notification uses the same threshold (owner, 36324562). Not tested: real WhatsApp.
+- [~] Repayment badge: domain logic and unit tests only, no UI and no strings applied yet. Numbers (3 paid debts, floor 7 days, x1/x2, cap 90, grace 3) are draft judgment, not owner decisions.
 - [ ] Reports page hidden in release 1. Credit limit (needs Room v2 and a migration) not started; risk assessment owed.
 - Release 2 only: backup to Drive or any destination (paid), restore stays free. Nothing of it is in release 1.
 - Unverified: AA contrast, real Excel, fingerprint prompt on an emulator, reboot on a device, release signing, applicationId app.qayyid placeholder.
