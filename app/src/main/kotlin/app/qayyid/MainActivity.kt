@@ -8,6 +8,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,7 +88,7 @@ class MainActivity : FragmentActivity() {
         themeMode.value = app.prefs.theme
         applySecure()
         // Same look on every Android version: content under the bars, bars transparent (Android 15+ does this anyway, and Android 16 no longer allows opting out).
-        androidx.activity.enableEdgeToEdge()
+        enableEdgeToEdge()
         setContent {
             val dark = when (themeMode.value) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             // The in-app theme can differ from the phone's theme: bar icons must follow the app's theme, not the phone's.
