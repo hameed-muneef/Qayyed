@@ -1,0 +1,208 @@
+package app.qayyid.database
+
+import app.qayyid.domain.EntryType
+import app.qayyid.domain.Ledger
+import app.qayyid.domain.LedgerError
+import app.qayyid.domain.Minor
+import app.qayyid.domain.Result
+import app.qayyid.domain.Side
+import java.util.UUID
+
+/**
+ * Persistent ledger. Every use case runs in one database transaction (all or nothing). The domain
+ * rules are checked here first, with typed errors; the triggers in [QayyidDatabase] are the backstop.
+ * Blocking calls: call from a background dispatcher.
+ */
+class LedgerRepository(
+    private val db: QayyidDatabase,
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val actor: String = "owner",
+) {
+    private val dao = db.ledgerDao()
+
+    private fun <T> tx(block: () -> Result<T>): Result<T> {
+        var out: Result<T>? = null
+        try {
+            db.runInTransaction { out = block(); if (out is Result.Err) throw Rollback() }
+        } catch (_: Rollback) {
+        }
+        return out!!
+    }
+    private class Rollback : RuntimeException()
+    private fun err(e: LedgerError) = Result.Err(e)
+
+    private fun audit(action: String, type: String, id: String, before: String?, after: String?) {
+        val prev = dao.lastAudit()?.hash ?: AuditChain.GENESIS
+        val at = clock()
+        val h = AuditChain.hash(prev, at, actor, action, type, id, before, after)
+        dao.insertAudit(AuditEntity(at = at, actor = actor, action = action, entityType = type, entityId = id,
+            beforeJson = before, afterJson = after, prevHash = prev, hash = h))
+    }
+
+    private fun json(vararg kv: Pair<String, String?>) =
+        kv.joinToString(",", "{", "}") { (k, v) -> "\"$k\":" + (v?.let { "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" } ?: "null") }
+
+    private fun reference(kind: String): String {
+        dao.ensureCounter(kind)
+        val n = dao.counter(kind)
+        dao.bumpCounter(kind)
+        return "$kind-" + n.toString().padStart(6, '0')
+    }
+
+    // ---- setup ----
+    fun setupBusiness(name: String, country: String, currencies: List<String>) {
+        db.runInTransaction {
+            dao.insertBusiness(BusinessEntity(name = name, country = country, createdAt = clock()))
+            currencies.forEach { dao.insertCurrency(CurrencyEntity(it)) }
+            audit("business.create", "business", "1", null, json("name" to name, "country" to country))
+        }
+    }
+
+    /** Country decides the free currency (D-15). Changing it is audited with old and new value. */
+    fun changeCountry(newCountry: String): Result<Unit> = tx {
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        dao.setCountry(newCountry)
+        audit("business.country.change", "business", "1", json("country" to b.country), json("country" to newCountry))
+        Result.Ok(Unit)
+    }
+
+    fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
+        if (!isCustomer && !isSupplier) return@tx err(LedgerError.AllocationMismatch)
+        val id = newId()
+        dao.insertParty(PartyEntity(id, name, phone, isCustomer, isSupplier, null, clock()))
+        audit("party.create", "party", id, null, json("name" to name))
+        Result.Ok(id)
+    }
+
+    // ---- ledger use cases ----
+    private fun checkAmount(a: Minor): LedgerError? = when {
+        a.units <= 0 -> LedgerError.AmountNotPositive
+        a.units > Ledger.MAX_UNITS -> LedgerError.AmountTooLarge
+        else -> null
+    }
+
+    private fun checkAccount(partyId: String, side: Side, currency: String): LedgerError? {
+        val p = dao.party(partyId) ?: return LedgerError.UnknownEntry
+        val roleOk = if (side == Side.RECEIVABLE) p.isCustomer else p.isSupplier
+        if (!roleOk) return LedgerError.AllocationMismatch
+        val c = dao.currency(currency)
+        if (c == null || !c.enabled) return LedgerError.CurrencyDisabled
+        return null
+    }
+
+    private fun insertEntry(type: EntryType, partyId: String, side: Side, currency: String, amount: Minor, effect: Long,
+                            date: String, due: String?, text: String?, reverses: String?, correctionOf: String?): LedgerEntryEntity {
+        val kind = when (type) { EntryType.DEBT -> "D"; EntryType.PAYMENT -> "P"; EntryType.REVERSAL -> "R" }
+        val e = LedgerEntryEntity(newId(), reference(kind), type.name, partyId, side.name, currency, amount.units, effect,
+            date, due, text, clock(), reverses, correctionOf, actor)
+        dao.insertEntry(e)
+        audit("entry.create", "ledger_entry", e.id, null, json("reference" to e.reference, "type" to e.type, "amount" to e.amountMinor.toString()))
+        return e
+    }
+
+    fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
+                   due: String? = null, description: String? = null, correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+        checkAmount(amount)?.let { return@tx err(it) }
+        checkAccount(partyId, side, currency)?.let { return@tx err(it) }
+        Result.Ok(insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf))
+    }
+
+    fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
+                      allocs: Map<String, Minor> = emptyMap(), description: String? = null,
+                      correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+        checkAmount(amount)?.let { return@tx err(it) }
+        checkAccount(partyId, side, currency)?.let { return@tx err(it) }
+        if (allocs.values.sumOf { it.units } > amount.units) return@tx err(LedgerError.AllocationExceedsPayment)
+        for ((debtId, a) in allocs) {
+            checkAmount(a)?.let { return@tx err(it) }
+            checkAllocatable(debtId, partyId, side, currency, a)?.let { return@tx err(it) }
+        }
+        val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf)
+        for ((debtId, a) in allocs) insertAllocation(e.id, debtId, a)
+        Result.Ok(e)
+    }
+
+    private fun insertAllocation(paymentId: String, debtId: String, a: Minor): String {
+        val id = newId()
+        dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null))
+        audit("allocation.create", "payment_allocation", id, null, json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString()))
+        return id
+    }
+
+    private fun checkAllocatable(debtId: String, partyId: String, side: Side, currency: String, a: Minor): LedgerError? {
+        val debt = dao.entry(debtId) ?: return LedgerError.UnknownEntry
+        if (debt.type != EntryType.DEBT.name) return LedgerError.NotADebt
+        if (debt.partyId != partyId || debt.side != side.name || debt.currency != currency) return LedgerError.AllocationMismatch
+        if (dao.isReversed(debtId)) return LedgerError.EntryReversed
+        if (a.units > debt.amountMinor - dao.allocatedToDebt(debtId)) return LedgerError.AllocationExceedsDebt
+        return null
+    }
+
+    fun allocate(paymentId: String, debtId: String, amount: Minor): Result<String> = tx {
+        checkAmount(amount)?.let { return@tx err(it) }
+        val p = dao.entry(paymentId) ?: return@tx err(LedgerError.UnknownEntry)
+        if (p.type != EntryType.PAYMENT.name) return@tx err(LedgerError.NotAPayment)
+        if (dao.isReversed(paymentId)) return@tx err(LedgerError.EntryReversed)
+        if (amount.units > p.amountMinor - dao.allocatedFromPayment(paymentId)) return@tx err(LedgerError.AllocationExceedsPayment)
+        checkAllocatable(debtId, p.partyId, Side.valueOf(p.side), p.currency, amount)?.let { return@tx err(it) }
+        Result.Ok(insertAllocation(paymentId, debtId, amount))
+    }
+
+    fun voidAllocation(allocationId: String): Result<Unit> = tx {
+        if (dao.allocation(allocationId) == null) return@tx err(LedgerError.UnknownEntry)
+        if (dao.voidAllocation(allocationId, clock()) == 1) {
+            audit("allocation.void", "payment_allocation", allocationId, null, null)
+        }
+        Result.Ok(Unit)
+    }
+
+    fun reverse(entryId: String, date: String, reason: String? = null): Result<LedgerEntryEntity> = tx {
+        val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
+        if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
+        if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
+        if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
+        if (o.type == EntryType.PAYMENT.name) dao.voidAllocationsOfPayment(entryId, clock())
+        Result.Ok(insertEntry(EntryType.REVERSAL, o.partyId, Side.valueOf(o.side), o.currency, Minor(o.amountMinor),
+            -o.effectMinor, date, null, reason, entryId, null))
+    }
+
+    /** Note edit (D-3): allowed, audited with old and new value and time. */
+    fun editNote(entryId: String, newText: String?): Result<Unit> = tx {
+        val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
+        dao.setDescription(entryId, newText)
+        audit("entry.note.edit", "ledger_entry", entryId, json("description" to o.description), json("description" to newText))
+        Result.Ok(Unit)
+    }
+
+    /** Date edit (D-3): allowed, audited. Amount, currency and party can never be edited. */
+    fun editEntryDate(entryId: String, newDate: String): Result<Unit> = tx {
+        val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
+        dao.setEntryDate(entryId, newDate)
+        audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
+        Result.Ok(Unit)
+    }
+
+    // ---- derived quantities ----
+    fun balance(partyId: String, side: Side, currency: String) = dao.balance(partyId, side.name, currency)
+    fun outstanding(debtId: String) = dao.entry(debtId)!!.amountMinor - dao.allocatedToDebt(debtId)
+    fun unallocated(paymentId: String) = dao.entry(paymentId)!!.amountMinor - dao.allocatedFromPayment(paymentId)
+
+    /** balance = sum(outstanding of active debts) - sum(unallocated of active payments). */
+    fun identityHolds(partyId: String, side: Side, currency: String): Boolean {
+        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name).sumOf { outstanding(it.id) }
+        val pays = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name).sumOf { unallocated(it.id) }
+        return balance(partyId, side, currency) == debts - pays
+    }
+
+    /** Verifies every account's identity. Returns the failing accounts (empty = all good). */
+    fun verifyAll(): List<AccountRow> =
+        dao.accounts().filter { !identityHolds(it.partyId, Side.valueOf(it.side), it.currency) }
+
+    fun statement(partyId: String, side: Side, currency: String, from: String, to: String): Pair<Long, Long> {
+        val opening = dao.openingBalance(partyId, side.name, currency, from)
+        return opening to (opening + dao.periodEffect(partyId, side.name, currency, from, to))
+    }
+
+    fun auditBroken(): Long? = AuditChain.firstBroken(dao.auditAll())
+}

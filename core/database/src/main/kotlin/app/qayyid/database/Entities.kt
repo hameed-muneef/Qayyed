@@ -1,0 +1,94 @@
+package app.qayyid.database
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "business")
+data class BusinessEntity(
+    @PrimaryKey val id: Int = 1,
+    val name: String,
+    /** ISO country code chosen at first run, changeable with a warning (OD-36 proposal). */
+    val country: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+@Entity(tableName = "currency")
+data class CurrencyEntity(
+    @PrimaryKey val code: String,
+    @ColumnInfo(name = "minor_exponent") val minorExponent: Int = 2,
+    @ColumnInfo(name = "display_decimals") val displayDecimals: Int = 2,
+    val enabled: Boolean = true,
+)
+
+@Entity(tableName = "party")
+data class PartyEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val phone: String?,
+    @ColumnInfo(name = "is_customer") val isCustomer: Boolean,
+    @ColumnInfo(name = "is_supplier") val isSupplier: Boolean,
+    @ColumnInfo(name = "archived_at") val archivedAt: Long?,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+@Entity(
+    tableName = "ledger_entry",
+    indices = [
+        Index(value = ["reference"], unique = true),
+        Index(value = ["reverses_entry_id"], unique = true),
+        Index(value = ["party_id", "side", "currency", "entry_date"]),
+        Index(value = ["entry_date"]),
+    ],
+)
+data class LedgerEntryEntity(
+    @PrimaryKey val id: String,
+    val reference: String,
+    val type: String, // DEBT | PAYMENT | REVERSAL
+    @ColumnInfo(name = "party_id") val partyId: String,
+    val side: String, // RECEIVABLE | PAYABLE
+    val currency: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "effect_minor") val effectMinor: Long,
+    @ColumnInfo(name = "entry_date") val entryDate: String,
+    @ColumnInfo(name = "due_date") val dueDate: String?,
+    val description: String?,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "reverses_entry_id") val reversesEntryId: String?,
+    @ColumnInfo(name = "correction_of_id") val correctionOfId: String?,
+    val actor: String,
+)
+
+@Entity(
+    tableName = "payment_allocation",
+    indices = [Index(value = ["payment_entry_id"]), Index(value = ["debt_entry_id"])],
+)
+data class AllocationEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "payment_entry_id") val paymentEntryId: String,
+    @ColumnInfo(name = "debt_entry_id") val debtEntryId: String,
+    @ColumnInfo(name = "amount_minor") val amountMinor: Long,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "voided_at") val voidedAt: Long?,
+)
+
+@Entity(tableName = "reference_counter")
+data class ReferenceCounterEntity(
+    @PrimaryKey val kind: String,
+    @ColumnInfo(name = "next_value") val nextValue: Long,
+)
+
+@Entity(tableName = "audit_log", indices = [Index(value = ["entity_type", "entity_id"])])
+data class AuditEntity(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    val at: Long,
+    val actor: String,
+    val action: String,
+    @ColumnInfo(name = "entity_type") val entityType: String,
+    @ColumnInfo(name = "entity_id") val entityId: String,
+    @ColumnInfo(name = "before_json") val beforeJson: String?,
+    @ColumnInfo(name = "after_json") val afterJson: String?,
+    @ColumnInfo(name = "prev_hash") val prevHash: ByteArray,
+    val hash: ByteArray,
+)

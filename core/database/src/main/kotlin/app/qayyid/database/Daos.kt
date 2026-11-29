@@ -1,0 +1,69 @@
+package app.qayyid.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+
+@Dao
+interface LedgerDao {
+    // business, currency, party
+    @Insert fun insertBusiness(b: BusinessEntity)
+    @Query("SELECT * FROM business WHERE id = 1") fun business(): BusinessEntity?
+    @Query("UPDATE business SET country = :country WHERE id = 1") fun setCountry(country: String)
+    @Insert fun insertCurrency(c: CurrencyEntity)
+    @Query("SELECT * FROM currency WHERE code = :code") fun currency(code: String): CurrencyEntity?
+    @Insert fun insertParty(p: PartyEntity)
+    @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
+    @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)
+
+    // entries
+    @Insert fun insertEntry(e: LedgerEntryEntity)
+    @Query("SELECT * FROM ledger_entry WHERE id = :id") fun entry(id: String): LedgerEntryEntity?
+    @Query("SELECT * FROM ledger_entry ORDER BY rowid") fun allEntries(): List<LedgerEntryEntity>
+    @Query("SELECT COUNT(*) FROM ledger_entry") fun entryCount(): Int
+    @Query("SELECT EXISTS(SELECT 1 FROM ledger_entry WHERE reverses_entry_id = :id)") fun isReversed(id: String): Boolean
+    @Query("UPDATE ledger_entry SET description = :text WHERE id = :id") fun setDescription(id: String, text: String?)
+    @Query("UPDATE ledger_entry SET entry_date = :date WHERE id = :id") fun setEntryDate(id: String, date: String)
+    @Query("SELECT COALESCE(SUM(effect_minor),0) FROM ledger_entry WHERE party_id=:p AND side=:s AND currency=:c")
+    fun balance(p: String, s: String, c: String): Long
+    @Query("""SELECT COALESCE(SUM(effect_minor),0) FROM ledger_entry
+              WHERE party_id=:p AND side=:s AND currency=:c AND entry_date < :from""")
+    fun openingBalance(p: String, s: String, c: String, from: String): Long
+    @Query("""SELECT COALESCE(SUM(effect_minor),0) FROM ledger_entry
+              WHERE party_id=:p AND side=:s AND currency=:c AND entry_date >= :from AND entry_date <= :to""")
+    fun periodEffect(p: String, s: String, c: String, from: String, to: String): Long
+    @Query("""SELECT * FROM ledger_entry e WHERE party_id=:p AND side=:s AND currency=:c AND type=:type
+              AND NOT EXISTS (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id = e.id) ORDER BY rowid""")
+    fun activeEntries(p: String, s: String, c: String, type: String): List<LedgerEntryEntity>
+    @Query("SELECT DISTINCT party_id, side, currency FROM ledger_entry")
+    fun accounts(): List<AccountRow>
+
+    // allocations
+    @Insert fun insertAllocation(a: AllocationEntity)
+    @Query("SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")
+    fun allocatedToDebt(id: String): Long
+    @Query("SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE payment_entry_id=:id AND voided_at IS NULL")
+    fun allocatedFromPayment(id: String): Long
+    @Query("SELECT COUNT(*) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")
+    fun activeAllocationsOfDebt(id: String): Int
+    @Query("UPDATE payment_allocation SET voided_at = :at WHERE payment_entry_id = :paymentId AND voided_at IS NULL")
+    fun voidAllocationsOfPayment(paymentId: String, at: Long)
+    @Query("SELECT * FROM payment_allocation WHERE id = :id") fun allocation(id: String): AllocationEntity?
+    @Query("UPDATE payment_allocation SET voided_at = :at WHERE id = :id AND voided_at IS NULL") fun voidAllocation(id: String, at: Long): Int
+
+    // reference counters
+    @Query("INSERT OR IGNORE INTO reference_counter(kind, next_value) VALUES(:kind, 1)") fun ensureCounter(kind: String)
+    @Query("SELECT next_value FROM reference_counter WHERE kind = :kind") fun counter(kind: String): Long
+    @Query("UPDATE reference_counter SET next_value = next_value + 1 WHERE kind = :kind") fun bumpCounter(kind: String)
+
+    // audit
+    @Insert fun insertAudit(a: AuditEntity)
+    @Query("SELECT * FROM audit_log ORDER BY seq") fun auditAll(): List<AuditEntity>
+    @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 1") fun lastAudit(): AuditEntity?
+}
+
+data class AccountRow(
+    @androidx.room.ColumnInfo(name = "party_id") val partyId: String,
+    val side: String,
+    val currency: String,
+)

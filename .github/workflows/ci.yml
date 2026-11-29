@@ -26,8 +26,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
-      - name: Unit tests (domain)
-        run: ./gradlew :core:domain:test --stacktrace
+      - name: Unit tests (domain and database, JVM)
+        run: ./gradlew :core:domain:test :core:database:testDebugUnitTest --stacktrace
       - name: Lint and debug build (app)
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Upload reports
@@ -46,6 +46,37 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Encrypted database tests on an emulator (API 30)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: ./gradlew :core:database:connectedDebugAndroidTest --stacktrace
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumented-reports
+          path: core/database/build/reports/
+          if-no-files-found: ignore
 
   secret-scan:
     runs-on: ubuntu-latest

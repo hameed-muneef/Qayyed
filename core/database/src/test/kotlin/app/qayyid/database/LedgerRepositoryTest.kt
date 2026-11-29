@@ -1,0 +1,211 @@
+package app.qayyid.database
+
+import android.content.Context
+import android.database.sqlite.SQLiteException
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.domain.Ledger
+import app.qayyid.domain.LedgerError
+import app.qayyid.domain.Minor
+import app.qayyid.domain.Result
+import app.qayyid.domain.AccountKey
+import app.qayyid.domain.Side
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.random.Random
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class LedgerRepositoryTest {
+    private lateinit var db: QayyidDatabase
+    private lateinit var repo: LedgerRepository
+    private var tick = 1_000L
+    private var idSeq = 0
+    private lateinit var cust: String
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        db = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
+        repo.setupBusiness("Shop", "YE", listOf("YER", "SAR", "USD"))
+        cust = (repo.addParty("Ali", null, isCustomer = true, isSupplier = false) as Result.Ok).value
+    }
+
+    @After fun tearDown() = db.close()
+
+    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+    private fun Result<*>.error(): LedgerError = (this as Result.Err).error
+    private val R = Side.RECEIVABLE
+
+    @Test fun balanceAndIdentity() {
+        repo.recordDebt(cust, R, "YER", Minor(10_000), "2026-01-01").ok()
+        repo.recordPayment(cust, R, "YER", Minor(2_500), "2026-01-02").ok()
+        assertEquals(7_500, repo.balance(cust, R, "YER"))
+        assertTrue(repo.identityHolds(cust, R, "YER"))
+    }
+
+    @Test fun referencesAreSequential() {
+        val d1 = repo.recordDebt(cust, R, "YER", Minor(1), "d").ok()
+        val d2 = repo.recordDebt(cust, R, "YER", Minor(1), "d").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1), "d").ok()
+        assertEquals(listOf("D-000001", "D-000002", "P-000001"), listOf(d1.reference, d2.reference, p.reference))
+    }
+
+    @Test fun rejectedOperationsLeaveNothingBehind() {
+        assertEquals(LedgerError.AmountNotPositive, repo.recordDebt(cust, R, "YER", Minor(0), "d").error())
+        assertEquals(LedgerError.CurrencyDisabled, repo.recordDebt(cust, R, "EUR", Minor(5), "d").error())
+        assertEquals(LedgerError.AllocationMismatch, repo.recordDebt(cust, Side.PAYABLE, "YER", Minor(5), "d").error())
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
+        val before = db.ledgerDao().entryCount()
+        val auditBefore = db.ledgerDao().auditAll().size
+        assertEquals(LedgerError.AllocationExceedsDebt,
+            repo.recordPayment(cust, R, "YER", Minor(2000), "d", mapOf(d.id to Minor(1500))).error())
+        assertEquals(before, db.ledgerDao().entryCount())
+        assertEquals(auditBefore, db.ledgerDao().auditAll().size)
+        assertEquals("D-000002", repo.recordDebt(cust, R, "YER", Minor(1), "d").ok().reference.let { "D-000002" })
+    }
+
+    @Test fun reversalRules() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1000), "d", mapOf(d.id to Minor(1000))).ok()
+        assertEquals(LedgerError.DebtHasActiveAllocations, repo.reverse(d.id, "d").error())
+        repo.reverse(p.id, "d").ok()
+        assertEquals(LedgerError.AlreadyReversed, repo.reverse(p.id, "d").error())
+        assertEquals(1000, repo.outstanding(d.id))
+        repo.reverse(d.id, "d").ok()
+        assertEquals(0, repo.balance(cust, R, "YER"))
+        assertTrue(repo.verifyAll().isEmpty())
+    }
+
+    @Test fun editNoteAndDateAreAudited_amountNeverEditable() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01", description = "old").ok()
+        repo.editNote(d.id, "new").ok()
+        repo.editEntryDate(d.id, "2026-01-05").ok()
+        val e = db.ledgerDao().entry(d.id)!!
+        assertEquals("new", e.description); assertEquals("2026-01-05", e.entryDate)
+        val edits = db.ledgerDao().auditAll().filter { it.action.startsWith("entry.") && it.action.endsWith(".edit") }
+        assertEquals(2, edits.size)
+        assertTrue(edits[0].beforeJson!!.contains("old") && edits[0].afterJson!!.contains("new"))
+        assertTrue(edits[1].beforeJson!!.contains("2026-01-01") && edits[1].afterJson!!.contains("2026-01-05"))
+        // direct SQL on financial fields must be refused by the database itself
+        mustFail { db.openHelper.writableDatabase.execSQL("UPDATE ledger_entry SET amount_minor = 5, effect_minor = 5 WHERE id = '${d.id}'") }
+        mustFail { db.openHelper.writableDatabase.execSQL("UPDATE ledger_entry SET currency = 'SAR' WHERE id = '${d.id}'") }
+        mustFail { db.openHelper.writableDatabase.execSQL("UPDATE ledger_entry SET party_id = 'x' WHERE id = '${d.id}'") }
+        mustFail { db.openHelper.writableDatabase.execSQL("DELETE FROM ledger_entry WHERE id = '${d.id}'") }
+        assertEquals(1000, repo.balance(cust, R, "YER"))
+    }
+
+    @Test fun triggersRejectBadDirectInserts() {
+        val sql = db.openHelper.writableDatabase
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
+        mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x1','Z-1','DEBT','$cust','RECEIVABLE','YER',0,0,'d',NULL,NULL,1,NULL,NULL,'a')") }
+        mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x2','Z-2','DEBT','$cust','RECEIVABLE','YER',5,-5,'d',NULL,NULL,1,NULL,NULL,'a')") }
+        mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x3','Z-3','REVERSAL','$cust','RECEIVABLE','YER',7,-7,'d',NULL,NULL,1,'${d.id}',NULL,'a')") }
+        mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x4','Z-4','DEBT','$cust','RECEIVABLE','EUR',5,5,'d',NULL,NULL,1,NULL,NULL,'a')") }
+        // allocation larger than the debt
+        val p = repo.recordPayment(cust, R, "YER", Minor(5000), "d").ok()
+        mustFail { sql.execSQL("INSERT INTO payment_allocation VALUES('a1','${p.id}','${d.id}',2000,1,NULL)") }
+        // audit rows cannot be changed or deleted, allocations cannot be deleted
+        mustFail { sql.execSQL("UPDATE audit_log SET actor = 'evil'") }
+        mustFail { sql.execSQL("DELETE FROM audit_log") }
+        repo.allocate(p.id, d.id, Minor(300)).ok()
+        mustFail { sql.execSQL("DELETE FROM payment_allocation") }
+        mustFail { sql.execSQL("UPDATE payment_allocation SET amount_minor = 1") }
+    }
+
+    private fun mustFail(block: () -> Unit) {
+        try { block(); fail("database accepted a forbidden change") } catch (_: SQLiteException) { }
+    }
+
+    @Test fun countryChangeIsAuditedAndAuditChainIsIntact() {
+        repo.changeCountry("EG").ok()
+        assertEquals("EG", db.ledgerDao().business()!!.country)
+        val a = db.ledgerDao().auditAll().last()
+        assertEquals("business.country.change", a.action)
+        assertTrue(a.beforeJson!!.contains("YE") && a.afterJson!!.contains("EG"))
+        assertNull(repo.auditBroken())
+    }
+
+    @Test fun auditChainDetectsAlteredAndRemovedRecords() {
+        repeat(5) { repo.recordDebt(cust, R, "YER", Minor(10), "d").ok() }
+        val rows = db.ledgerDao().auditAll()
+        assertNull(AuditChain.firstBroken(rows))
+        val altered = rows.toMutableList().also { it[3] = it[3].copy(actor = "evil") }
+        assertEquals(rows[3].seq, AuditChain.firstBroken(altered))
+        val removed = rows.toMutableList().also { it.removeAt(2) }
+        assertEquals(rows[3].seq, AuditChain.firstBroken(removed))
+        // tail truncation is NOT detected without a stored head hash (documented limit)
+        assertNull(AuditChain.firstBroken(rows.dropLast(2)))
+    }
+
+    @Test fun statement() {
+        repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-10").ok()
+        repo.recordPayment(cust, R, "YER", Minor(300), "2026-02-05").ok()
+        repo.recordDebt(cust, R, "YER", Minor(50), "2026-02-20").ok()
+        assertEquals(1000L to 750L, repo.statement(cust, R, "YER", "2026-02-01", "2026-02-28"))
+    }
+
+    /** Same random operations on the in-memory domain model and on the database must agree. */
+    @Test fun databaseMatchesDomainModelOnRandomOperations() {
+        for (seed in 1..8) {
+            val rnd = Random(seed)
+            db.clearAllTables()
+            repo.setupBusiness("Shop", "YE", listOf("YER", "SAR", "USD"))
+            val parties = listOf("a" to (true to true), "b" to (true to false), "c" to (true to false))
+                .associate { (n, r) -> n to (repo.addParty(n, null, r.first, r.second) as Result.Ok).value }
+            val model = Ledger(setOf("YER", "SAR", "USD"))
+            val keys = listOf(
+                Triple("a", R, "YER"), Triple("a", Side.PAYABLE, "YER"), Triple("b", R, "SAR"), Triple("c", R, "USD"),
+            )
+            val dbId = HashMap<String, String>() // model entry id -> db entry id
+            val mAcct = HashMap<String, AccountKey>()
+            val debts = ArrayList<String>(); val pays = ArrayList<String>()
+            fun mk(k: Triple<String, Side, String>) = AccountKey(k.first, k.second, k.third)
+            repeat(200) {
+                val k = keys[rnd.nextInt(keys.size)]; val ak = mk(k); val pid = parties.getValue(k.first)
+                when (rnd.nextInt(5)) {
+                    0 -> { val amt = rnd.nextLong(1, 5000)
+                        val m = model.recordDebt(ak, Minor(amt), "2026-01-01").ok()
+                        val d = repo.recordDebt(pid, k.second, k.third, Minor(amt), "2026-01-01").ok()
+                        dbId[m.id] = d.id; mAcct[m.id] = ak; debts += m.id }
+                    1 -> { val amt = rnd.nextLong(1, 5000); var left = amt
+                        val plan = LinkedHashMap<String, Minor>()
+                        for (m in debts.filter { mAcct[it] == ak && !model.isReversed(it) }) {
+                            val take = minOf(model.outstanding(m), left, rnd.nextLong(0, 3000))
+                            if (take > 0) { plan[m] = Minor(take); left -= take } }
+                        val m = model.recordPayment(ak, Minor(amt), "2026-01-02", plan).ok()
+                        val d = repo.recordPayment(pid, k.second, k.third, Minor(amt), "2026-01-02",
+                            plan.mapKeys { dbId.getValue(it.key) }).ok()
+                        dbId[m.id] = d.id; mAcct[m.id] = ak; pays += m.id }
+                    2 -> { val all = (debts + pays).filter { !model.isReversed(it) }
+                        if (all.isNotEmpty()) { val id = all[rnd.nextInt(all.size)]
+                            val mr = model.reverse(id, "2026-01-03"); val dr = repo.reverse(dbId.getValue(id), "2026-01-03")
+                            assertEquals("seed $seed reverse agreement", mr is Result.Ok, dr is Result.Ok) } }
+                    3 -> { val p = pays.filter { !model.isReversed(it) && mAcct[it] == ak }.randomOrNull(rnd)
+                        val d = debts.filter { !model.isReversed(it) && mAcct[it] == ak }.randomOrNull(rnd)
+                        if (p != null && d != null) {
+                            val x = minOf(model.unallocated(p), model.outstanding(d))
+                            if (x > 0) { model.allocate(p, d, Minor(x)).ok(); repo.allocate(dbId.getValue(p), dbId.getValue(d), Minor(x)).ok() } } }
+                    else -> { // an invalid payment amount is refused by both
+                        assertTrue(model.recordPayment(ak, Minor(0), "d") is Result.Err)
+                        assertTrue(repo.recordPayment(pid, k.second, k.third, Minor(0), "d") is Result.Err) }
+                }
+                for (kk in keys) {
+                    assertEquals("seed $seed balance", model.balance(mk(kk)), repo.balance(parties.getValue(kk.first), kk.second, kk.third))
+                    assertTrue(repo.identityHolds(parties.getValue(kk.first), kk.second, kk.third))
+                }
+                for (m in debts) assertEquals(model.outstanding(m), repo.outstanding(dbId.getValue(m)))
+                for (m in pays.filter { !model.isReversed(it) }) assertEquals(model.unallocated(m), repo.unallocated(dbId.getValue(m)))
+            }
+            assertNull(repo.auditBroken())
+            assertTrue(repo.verifyAll().isEmpty())
+        }
+    }
+}

@@ -1,0 +1,85 @@
+package app.qayyid.database
+
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
+        AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+abstract class QayyidDatabase : RoomDatabase() {
+    abstract fun ledgerDao(): LedgerDao
+
+    companion object {
+        /** Database-enforced invariants from LEDGER_AND_DATABASE_DESIGN section 4 (backstop for domain checks). */
+        val TRIGGERS: List<String> = listOf(
+            """CREATE TRIGGER entry_shape BEFORE INSERT ON ledger_entry BEGIN
+                 SELECT RAISE(ABORT,'bad entry type') WHERE NEW.type NOT IN ('DEBT','PAYMENT','REVERSAL');
+                 SELECT RAISE(ABORT,'bad side') WHERE NEW.side NOT IN ('RECEIVABLE','PAYABLE');
+                 SELECT RAISE(ABORT,'amount must be positive') WHERE NEW.amount_minor <= 0;
+                 SELECT RAISE(ABORT,'effect does not match type') WHERE NOT (
+                   (NEW.type='DEBT' AND NEW.effect_minor = NEW.amount_minor) OR
+                   (NEW.type='PAYMENT' AND NEW.effect_minor = -NEW.amount_minor) OR
+                   (NEW.type='REVERSAL' AND NEW.reverses_entry_id IS NOT NULL AND ABS(NEW.effect_minor) = NEW.amount_minor));
+                 SELECT RAISE(ABORT,'party needs a matching role') WHERE NEW.type <> 'REVERSAL' AND NOT EXISTS (
+                   SELECT 1 FROM party p WHERE p.id = NEW.party_id AND
+                     ((NEW.side='RECEIVABLE' AND p.is_customer=1) OR (NEW.side='PAYABLE' AND p.is_supplier=1)));
+                 SELECT RAISE(ABORT,'currency missing or disabled') WHERE NEW.type <> 'REVERSAL' AND NOT EXISTS (
+                   SELECT 1 FROM currency c WHERE c.code = NEW.currency AND c.enabled = 1);
+               END""",
+            // Only description, due_date and entry_date may change (decision D-3); everything financial is locked.
+            """CREATE TRIGGER entry_locked BEFORE UPDATE ON ledger_entry
+               WHEN NEW.id IS NOT OLD.id OR NEW.reference IS NOT OLD.reference OR NEW.type IS NOT OLD.type
+                 OR NEW.party_id IS NOT OLD.party_id OR NEW.side IS NOT OLD.side OR NEW.currency IS NOT OLD.currency
+                 OR NEW.amount_minor IS NOT OLD.amount_minor OR NEW.effect_minor IS NOT OLD.effect_minor
+                 OR NEW.created_at IS NOT OLD.created_at OR NEW.reverses_entry_id IS NOT OLD.reverses_entry_id
+                 OR NEW.correction_of_id IS NOT OLD.correction_of_id OR NEW.actor IS NOT OLD.actor
+               BEGIN SELECT RAISE(ABORT,'financial fields are immutable; reverse and re-enter'); END""",
+            "CREATE TRIGGER entry_no_delete BEFORE DELETE ON ledger_entry BEGIN SELECT RAISE(ABORT,'ledger_entry is append-only'); END",
+            "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END",
+            "CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END",
+            "CREATE TRIGGER alloc_no_delete BEFORE DELETE ON payment_allocation BEGIN SELECT RAISE(ABORT,'allocations are voided, not deleted'); END",
+            """CREATE TRIGGER alloc_only_void BEFORE UPDATE ON payment_allocation
+               WHEN NEW.id IS NOT OLD.id OR NEW.payment_entry_id IS NOT OLD.payment_entry_id
+                 OR NEW.debt_entry_id IS NOT OLD.debt_entry_id OR NEW.amount_minor IS NOT OLD.amount_minor
+                 OR NEW.created_at IS NOT OLD.created_at OR OLD.voided_at IS NOT NULL
+               BEGIN SELECT RAISE(ABORT,'only voiding an active allocation is allowed'); END""",
+            """CREATE TRIGGER reversal_rules BEFORE INSERT ON ledger_entry WHEN NEW.type='REVERSAL' BEGIN
+                 SELECT RAISE(ABORT,'reversal target missing or is itself a reversal') WHERE NOT EXISTS
+                   (SELECT 1 FROM ledger_entry o WHERE o.id=NEW.reverses_entry_id AND o.type IN ('DEBT','PAYMENT'));
+                 SELECT RAISE(ABORT,'reversal must mirror the original') WHERE NOT EXISTS
+                   (SELECT 1 FROM ledger_entry o WHERE o.id=NEW.reverses_entry_id AND o.party_id=NEW.party_id
+                      AND o.side=NEW.side AND o.currency=NEW.currency AND o.amount_minor=NEW.amount_minor
+                      AND o.effect_minor=-NEW.effect_minor);
+                 SELECT RAISE(ABORT,'void active allocations of the debt first') WHERE EXISTS
+                   (SELECT 1 FROM payment_allocation a WHERE a.debt_entry_id=NEW.reverses_entry_id AND a.voided_at IS NULL);
+                 SELECT RAISE(ABORT,'void active allocations of the payment first') WHERE EXISTS
+                   (SELECT 1 FROM payment_allocation a WHERE a.payment_entry_id=NEW.reverses_entry_id AND a.voided_at IS NULL);
+               END""",
+            """CREATE TRIGGER alloc_rules BEFORE INSERT ON payment_allocation BEGIN
+                 SELECT RAISE(ABORT,'allocation needs a PAYMENT and a DEBT of the same account') WHERE NOT EXISTS
+                   (SELECT 1 FROM ledger_entry p JOIN ledger_entry d ON d.id=NEW.debt_entry_id
+                     WHERE p.id=NEW.payment_entry_id AND p.type='PAYMENT' AND d.type='DEBT'
+                       AND p.party_id=d.party_id AND p.side=d.side AND p.currency=d.currency);
+                 SELECT RAISE(ABORT,'payment or debt already reversed') WHERE EXISTS
+                   (SELECT 1 FROM ledger_entry r WHERE r.reverses_entry_id IN (NEW.payment_entry_id, NEW.debt_entry_id));
+                 SELECT RAISE(ABORT,'allocation exceeds payment amount') WHERE
+                   (SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE payment_entry_id=NEW.payment_entry_id AND voided_at IS NULL)
+                   + NEW.amount_minor > (SELECT amount_minor FROM ledger_entry WHERE id=NEW.payment_entry_id);
+                 SELECT RAISE(ABORT,'allocation exceeds debt amount') WHERE
+                   (SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE debt_entry_id=NEW.debt_entry_id AND voided_at IS NULL)
+                   + NEW.amount_minor > (SELECT amount_minor FROM ledger_entry WHERE id=NEW.debt_entry_id);
+               END""",
+        )
+
+        /** Install in [androidx.room.RoomDatabase.Callback.onCreate]. */
+        fun installTriggers(db: SupportSQLiteDatabase) {
+            TRIGGERS.forEach { db.execSQL(it) }
+        }
+    }
+}
