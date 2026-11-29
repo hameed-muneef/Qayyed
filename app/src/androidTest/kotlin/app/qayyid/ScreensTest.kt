@@ -99,6 +99,12 @@ class ScreensTest {
     private fun waitTag(tag: String, ms: Long = 30_000) =
         rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
 
+    /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
+    private fun waitTagScroll(tag: String) {
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag(tag))
+        waitTag(tag)
+    }
+
     private fun click(tag: String) { waitTag(tag); rule.onNodeWithTag(tag).performClick() }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
     private fun pad(digits: String) = digits.forEach { click("key_$it") }
@@ -242,7 +248,7 @@ class ScreensTest {
         // exchange-rate estimate: rates screen, then the Home card with a rate set (display only)
         click("tab_4"); click("menu_rates"); waitTag("rate_YER"); shot("rates_empty")
         type("rate_YER", "0.007"); click("rate_save_YER"); settle(); shot("rates_saved")
-        click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); settle(); shot("home_estimate")
+        click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); settle(); shot("collection"); click("tab_0")
         click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); settle(); shot("supplier_profile"); click("back")
         click("tab_4"); click("menu_settings"); waitTag("theme_dark")
