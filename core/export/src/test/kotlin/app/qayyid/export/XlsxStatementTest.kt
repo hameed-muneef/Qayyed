@@ -30,6 +30,8 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("<v>1234567.89</v>"), "amount must be a plain number cell")
         assertTrue(sheet.contains("<v>-25.00</v>"))
         assertTrue(sheet.contains("بقالة &lt;الأمل&gt; &amp; &quot;شركاه&quot;"))
+        assertTrue(sheet.contains("state=\"frozen\"") && sheet.contains("ySplit=\"7\""), "header row must be frozen")
+        assertTrue(sheet.contains("fitToPage") && sheet.contains("الرصيد السابق"))
         assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("المرجع"))
     }
 

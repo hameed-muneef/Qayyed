@@ -18,9 +18,12 @@ object XlsxStatement {
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
     ): ByteArray {
         val sheet = StringBuilder()
+        val headerRow = 6 + (if (shopName.isNullOrBlank()) 0 else 1)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
-        sheet.append("""<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>""")
+        sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
+        // The header row stays visible while scrolling (frozen pane under the header).
+        sheet.append("""<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
         sheet.append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="5" width="18" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
@@ -34,10 +37,12 @@ object XlsxStatement {
         row(str("A", "تاريخ الإنشاء") + str("B", createdDate))
         r++ // blank line
         row(str("A", "التاريخ", 2) + str("B", "المرجع", 2) + str("C", "البيان", 2) + str("D", "المبلغ", 2) + str("E", remainingLabel, 2))
+        // Opening line: nothing was owed before the first entry of this statement.
+        row(str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", 0))
         for (x in rows) row(str("A", x.date) + str("B", x.reference) + str("C", x.label) + num("D", x.amountMinor) + num("E", x.balanceMinor))
         row(str("A", remainingLabel, 1) + num("E", closingMinor, 4))
         sheet.append("</sheetData>")
-        sheet.append("""<pageSetup orientation="portrait" paperSize="9"/>""")
+        sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
         sheet.append("</worksheet>")
 
         val out = ByteArrayOutputStream()

@@ -248,9 +248,9 @@ class ScreensTest {
         val lf = File(ctx.cacheDir, "long.pdf").also { it.writeBytes(long.bytes) }
         android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(lf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
             check(r.pageCount >= 2) { "45+ rows must need 2 pages, got ${r.pageCount}" }
-            for (i in 0 until 2) r.openPage(i).use { pg ->
+            for (i in listOf(0, r.pageCount - 1)) r.openPage(i).use { pg ->
                 val b = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888); b.eraseColor(android.graphics.Color.WHITE)
-                pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap("pdf_long_p${i + 1}", b)
+                pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap(if (i == 0) "pdf_long_first" else "pdf_long_last", b)
             }
         }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
