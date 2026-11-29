@@ -2,7 +2,7 @@ package app.qayyid.data
 
 import android.content.Context
 import app.qayyid.QayyidApp
-import app.qayyid.backup.MiniJson
+import app.qayyid.backup.BackupCheck
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
@@ -12,7 +12,6 @@ import app.qayyid.database.DatabaseSwap
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.RestoreSummary
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.OutputStream
 
@@ -23,14 +22,14 @@ class BackupController(private val app: QayyidApp) {
     val lastBackupAt: Long get() = prefs.getLong("last_backup_at", 0L)
 
     /**
-     * Builds the backup in memory and checks it (every chunk decrypts, the manifest counts match the summary) BEFORE the destination is
+     * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
      * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
      */
     fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
         val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations)
         val built = buf.toByteArray()
-        if (!checkContent(built, password, summary)) return summary to false
+        if (!checkContent(built, password, recoveryKey, summary)) return summary to false
         open().use { it.write(built) }
         val back = readBack()
         val verified = back != null && back.contentEquals(built)
@@ -38,21 +37,12 @@ class BackupController(private val app: QayyidApp) {
         return summary to verified
     }
 
-    /** Decrypts the whole file and compares the manifest with the summary, row type by row type. */
-    internal fun checkContent(bytes: ByteArray, password: CharArray, summary: RestoreSummary): Boolean = try {
-        val counts = HashMap<String, Long>()
-        var manifest: Map<String, Any?>? = null
-        Qyb.decrypt(ByteArrayInputStream(bytes), Secret.Password(password.copyOf())).bufferedReader(Charsets.UTF_8).useLines { lines ->
-            for (l in lines) {
-                if (l.isEmpty()) continue
-                val o = MiniJson.parseObject(l)
-                if (o["t"] == "manifest") { @Suppress("UNCHECKED_CAST") manifest = o["r"] as Map<String, Any?> }
-                else counts.merge(o["t"] as String, 1L, Long::plus)
-            }
-        }
-        @Suppress("UNCHECKED_CAST") val mc = (manifest?.get("counts") as? Map<String, Any?>)?.mapValues { it.value as Long }
-        mc != null && summary.counts.all { (k, v) -> (counts[k] ?: 0L) == v && (mc[k] ?: 0L) == v } && counts.keys.all { it in summary.counts }
-    } catch (e: Exception) { false }
+    /**
+     * Opens the whole file with the password AND with the recovery key (as shown to the user) and compares the manifest with the summary,
+     * row type by row type. Both wraps must open and give the same content, so "verified" holds for both ways to restore.
+     */
+    internal fun checkContent(bytes: ByteArray, password: CharArray, recoveryKey: ByteArray, summary: RestoreSummary): Boolean =
+        BackupCheck.verify(bytes, password, recoveryKey, summary.counts)
 
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
