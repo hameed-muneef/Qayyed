@@ -35,15 +35,22 @@ import app.qayyid.data.Snapshot
 import app.qayyid.domain.FxEstimate
 import app.qayyid.domain.Side
 
-fun baseCurrency(snap: Snapshot): String =
+fun countryCurrency(snap: Snapshot): String =
     S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
+
+/** The picked base when it is still a valid choice, else the country currency. */
+fun baseCurrency(snap: Snapshot, prefs: app.qayyid.data.Prefs): String {
+    val country = countryCurrency(snap)
+    val chosen = app.qayyid.domain.BaseCurrency.effective(prefs.chosenBase, country)
+    return app.qayyid.domain.BaseCurrency.validate(chosen, snap.activeCurrencies(), country) ?: country
+}
 
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
 fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long>>, pay: List<Pair<String, Long>>) {
     val t = LocalTokens.current
     val prefs = (LocalContext.current.applicationContext as QayyidApp).prefs
-    val base = baseCurrency(snap).takeIf { it in curs } ?: curs.first()
+    val base = baseCurrency(snap, prefs).takeIf { it in curs } ?: curs.first()
     val rates = curs.filter { it != base }.mapNotNull { c -> prefs.fxRate(c)?.let { c to it } }.toMap()
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
@@ -69,7 +76,7 @@ fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long
 @Composable
 fun RatesScreen(app: QayyidApp, snap: Snapshot, onBack: () -> Unit) {
     val t = LocalTokens.current
-    val base = baseCurrency(snap)
+    val base = baseCurrency(snap, app.prefs)
     val curs = snap.activeCurrencies().filter { it != base }
     var tick by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize().background(t.bg)) {

@@ -15,6 +15,19 @@ class Prefs(app: QayyidApp) {
     var secureScreen: Boolean get() = sp.getBoolean("secure_screen", true); set(v) { sp.edit().putBoolean("secure_screen", v).apply() }
     /** Display-only exchange rates (integer scaled 10^6) and the date they were set. Never touches the ledger. */
     fun fxRate(cur: String): Long? = sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
+    /** The base currency the user picked, or null for the country default. */
+    var chosenBase: String? get() = sp.getString("fx_base", null); set(v) { sp.edit().apply { if (v == null) remove("fx_base") else putString("fx_base", v) }.apply() }
+    /** Changes the base and recomputes the stored rates (BaseCurrency.ratesAfterBaseChange). Rates that cannot be derived are removed. */
+    fun changeBase(old: String, new: String, currencies: Collection<String>) {
+        val rates = currencies.mapNotNull { c -> fxRate(c)?.let { c to it } }.toMap()
+        val dates = currencies.associateWith { fxDate(it) }
+        val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(old, new, rates)
+        val e = sp.edit()
+        for (c in (currencies + old + new).distinct()) { e.remove("fx_$c"); e.remove("fx_date_$c") }
+        val today = java.time.LocalDate.now().toString()
+        for ((c, r) in after) { e.putLong("fx_$c", r); e.putString("fx_date_$c", dates[c] ?: dates[new] ?: today) }
+        e.putString("fx_base", new).apply()
+    }
     fun fxDate(cur: String): String? = sp.getString("fx_date_$cur", null)
     fun setFx(cur: String, scaled: Long, date: String) { sp.edit().putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply() }
     /** Collection reminders on or off. Default on (assumption); on Android 13+ the system also asks for notification permission. */

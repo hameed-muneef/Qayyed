@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -178,6 +179,20 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = t.textSecondary, modifier = Modifier.testTag("country_now"))
             } }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
+            run {
+                val bctx = androidx.compose.ui.platform.LocalContext.current
+                val bapp = bctx.applicationContext as app.qayyid.QayyidApp
+                var baseNow by remember(snap) { mutableStateOf(baseCurrency(snap, bapp.prefs)) }
+                val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies(), countryCurrency(snap))
+                // Only offered when there is a real choice. No heading yet: a label is proposed to the parent, none is added here.
+                if (cands.size >= 2) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    cands.forEach { c ->
+                        FilterChip(baseNow == c, {
+                            if (c != baseNow) { bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c }
+                        }, label = { Text(S.currencyName(c)) }, modifier = Modifier.testTag("base_$c"))
+                    }
+                }
+            }
             Text(S.appearance, color = t.text, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("system" to S.themeSystem, "light" to S.themeLight, "dark" to S.themeDark).forEach { (id, label) ->
