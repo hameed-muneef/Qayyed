@@ -127,7 +127,6 @@ object S {
     const val errLimit = "وصلت إلى حد 30 عميلًا في النسخة المجانية. يمكنك متابعة التسجيل لعملائك الحاليين. لإضافة عملاء جدد فعّل النسخة الكاملة."
     const val freeNote = "المجاني: حتى 30 عميلًا وعملة بلدك. بياناتك لا تُحذف أبدًا."
     const val callWord = "اتصال"
-    const val statementWord = "كشف حساب"
     const val statementSaved = "تم حفظ كشف الحساب"
     const val statementFailed = "تعذر حفظ كشف الحساب"
     const val whatsappWord = "واتساب"
