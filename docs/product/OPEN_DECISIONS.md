@@ -85,3 +85,4 @@ Prices (OD-9),  the final license server host (OD-13); distribution beyond the f
 ## Implementation decisions (backup stage)
 - D-21: Backup KDF = PBKDF2-HMAC-SHA256 (own implementation, 600k iterations default, stored in header). OD-16 closed. Source: my choice to avoid a native dependency; owner may still ask for Argon2id later (format version bump).
 - D-22: Backup file = logical rows (JSON lines) in an AES-256-GCM chunked container with password + recovery-key wraps; PIN and phone keys are not included. Per D-14.
+- D-23: Debt and payment wording (owner, Telegram 32999100): customer "دين عنده" / "ما تم دفعه"; supplier payment "ما دفعته له"; remaining "الدين باقي له عندي". My choices for what he did not state: supplier debt "دين له عندي", customer remaining "الدين باقي عنده", Home quick buttons use the customer wording, history rows use the wording of their side, save buttons read "حفظ: <wording>". Owner may change any of these.

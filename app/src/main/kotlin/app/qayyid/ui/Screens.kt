@@ -173,8 +173,8 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             item { SummaryCard(S.youOwe, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton(S.newDebt, "new_debt", Modifier.weight(1f), onClick = onNewDebt)
-                    BigButton(S.recordPayment, "new_payment", Modifier.weight(1f), color = t.teal, onColor = t.onTeal, onClick = onNewPayment)
+                    BigButton(S.debtWord(true), "new_debt", Modifier.weight(1f), onClick = onNewDebt)
+                    BigButton(S.paymentWord(true), "new_payment", Modifier.weight(1f), color = t.teal, onColor = t.onTeal, onClick = onNewPayment)
                 }
             }
             item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = t.text) }
@@ -187,7 +187,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
 fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     val cancelled = e.id in snap.reversedIds
-    val word = when (e.type) { "DEBT" -> S.debt; "PAYMENT" -> S.payment; else -> S.reversal }
+    val word = when (e.type) { "DEBT" -> S.debtWord(e.side == "RECEIVABLE"); "PAYMENT" -> S.paymentWord(e.side == "RECEIVABLE"); else -> S.reversal }
     val color = when {
         cancelled -> t.textSecondary
         e.type == "REVERSAL" -> t.amber
@@ -290,13 +290,13 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             p.phone?.let { ph -> item { Text(isolate(ph), color = t.textSecondary, fontSize = 16.sp) } }
             item {
-                SummaryCard(if (customers) S.remaining else S.remaining, snap.balances(p.id, side), if (customers) t.teal else t.rust,
+                SummaryCard(S.remainingWord(customers), snap.balances(p.id, side), if (customers) t.teal else t.rust,
                     if (customers) t.tealTint else t.rustTint, Modifier.testTag("profile_balance"))
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton(S.debt, "profile_debt", Modifier.weight(1f), onClick = onDebt)
-                    BigButton(S.payment, "profile_payment", Modifier.weight(1f), color = if (customers) t.teal else t.rust,
+                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), onClick = onDebt)
+                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = if (customers) t.teal else t.rust,
                         onColor = if (customers) t.onTeal else t.onRust, onClick = onPayment)
                 }
             }
@@ -336,7 +336,7 @@ fun AddEntryScreen(
             Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
-            Text("${if (done.type == "DEBT") S.debt else S.payment}: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("${if (done.type == "DEBT") S.debtWord(done.side == "RECEIVABLE") else S.paymentWord(done.side == "RECEIVABLE")}: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -352,7 +352,7 @@ fun AddEntryScreen(
 
     val amount = parseAmount(text)
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (isDebt) S.newDebt else S.recordPayment, onClose)
+        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), onClose)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (presetParty == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -400,7 +400,7 @@ fun AddEntryScreen(
                 }
             }
         Box(Modifier.padding(16.dp)) {
-            BigButton(if (isDebt) S.saveDebt else S.savePayment, "save", color = accent, onColor = onAccent,
+            BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = accent, onColor = onAccent,
                 enabled = !busy && partyId != null && currency.isNotEmpty()) {
                 val a = amount
                 if (a == null || a <= 0) { error = S.errAmount; return@BigButton }
@@ -429,7 +429,7 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
         TopBar(S.details, onBack)
         if (e == null) return@Column
         val cancelled = e.id in snap.reversedIds
-        val word = when (e.type) { "DEBT" -> S.debt; "PAYMENT" -> S.payment; else -> S.reversal }
+        val word = when (e.type) { "DEBT" -> S.debtWord(e.side == "RECEIVABLE"); "PAYMENT" -> S.paymentWord(e.side == "RECEIVABLE"); else -> S.reversal }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

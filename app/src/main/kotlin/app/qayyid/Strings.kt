@@ -24,8 +24,6 @@ object S {
     const val more = "المزيد"
     const val owedToYou = "لك عند العملاء"
     const val youOwe = "عليك للموردين"
-    const val newDebt = "دين جديد"
-    const val recordPayment = "تسجيل دفعة"
     const val recent = "آخر الحركات"
     const val emptyHome = "ما في حركات لسه. أضف أول عميل وابدأ."
     const val addFirstCustomer = "أضف أول عميل"
@@ -40,14 +38,9 @@ object S {
     const val alsoCustomer = "هو عميل أيضًا"
     const val save = "حفظ"
     const val back = "رجوع"
-    const val debt = "دين"
-    const val payment = "دفعة"
     const val reversal = "إلغاء قيد"
     const val cancelled = "ملغى"
-    const val remaining = "المتبقي"
     const val settled = "لا يوجد دين"
-    const val saveDebt = "حفظ الدين"
-    const val savePayment = "حفظ الدفعة"
     const val amount = "المبلغ"
     const val note = "ملاحظة (اختياري)"
     const val fullAmount = "المبلغ كامل"
@@ -145,6 +138,11 @@ object S {
     const val languageRow = "اللغة: العربية"
     const val privacyTitle = "الخصوصية"
     const val privacyText = "بياناتك على هذا الهاتف فقط ومشفرة. حاليًا لا يغادر الهاتف أي شيء. النسخ الاحتياطي ملف تحفظه أنت."
+
+    // Wording chosen by the owner (Telegram 32999100), mirrored for the supplier side in the same style.
+    fun debtWord(customer: Boolean) = if (customer) "دين عنده" else "دين له عندي"
+    fun paymentWord(customer: Boolean) = if (customer) "ما تم دفعه" else "ما دفعته له"
+    fun remainingWord(customer: Boolean) = if (customer) "الدين باقي عنده" else "الدين باقي له عندي"
 
     val countries = listOf(
         Triple("YE", "اليمن", "YER"), Triple("EG", "مصر", "EGP"),
