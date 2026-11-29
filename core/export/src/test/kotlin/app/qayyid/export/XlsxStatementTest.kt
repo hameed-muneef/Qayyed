@@ -35,6 +35,25 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("المرجع"))
     }
 
+    /** Every cell ref must name the row it sits in (it used to be one row behind, starting at A0). */
+    @Test fun cellRefsMatchTheirRows() {
+        for (shop in listOf<String?>("محل", null)) for (period in listOf<String?>("من 2026-01-01 إلى 2026-02-01", null)) {
+            val rows = listOf(XlsxStatement.Row("2026-01-02", "D-000001", "دين عنده", 1000, 1000))
+            val sheet = unzip(XlsxStatement.build(shop, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 1000, openingMinor = 0, periodLine = period)).getValue("xl/worksheets/sheet1.xml")
+            val rowRe = Regex("""<row r="(\d+)">(.*?)</row>""")
+            var last = 0
+            for (m in rowRe.findAll(sheet)) {
+                val n = m.groupValues[1].toInt()
+                assertTrue(n > last, "row numbers must grow"); last = n
+                val refs = Regex("""<c r="([A-Z]+)(\d+)"""").findAll(m.groupValues[2]).toList()
+                assertTrue(refs.isNotEmpty())
+                for (c in refs) assertEquals(n, c.groupValues[2].toInt(), "cell ${c.value} in row $n")
+            }
+            assertTrue(!sheet.contains("r=\"A0\""))
+            val pane = Regex("""ySplit="(\d+)"""").find(sheet)!!.groupValues[1].toInt()
+            assertTrue(sheet.contains("<row r=\"$pane\"><c r=\"A$pane\" s=\"2\"")) // the frozen row is the column-title row
+        }
+    }
     @Test fun textIsNeverAFormula() {
         val bytes = XlsxStatement.build(null, "=HYPERLINK(\"x\")", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", emptyList(), 0)
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")

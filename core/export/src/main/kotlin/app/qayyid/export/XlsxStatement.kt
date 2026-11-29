@@ -31,21 +31,22 @@ object XlsxStatement {
         sheet.append("""<cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="14" customWidth="1"/><col min="3" max="3" width="30" customWidth="1"/><col min="4" max="5" width="18" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
-        fun row(cells: String) { r++; sheet.append("""<row r="$r">""").append(cells).append("</row>") }
+        /** The cells are built AFTER the row number moves, so every cell ref matches its row (they were one row behind, "A0" first). */
+        fun row(cells: () -> String) { r++; sheet.append("""<row r="$r">""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
         fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
-        row(str("A", "كشف حساب", 1))
-        if (!shopName.isNullOrBlank()) row(str("A", "التاجر") + str("B", shopName))
-        row(str("A", partyRole) + str("B", partyName))
-        row(str("A", "العملة") + str("B", currencyName))
-        row(str("A", "تاريخ الإنشاء") + str("B", createdDate))
-        if (periodLine != null) row(str("A", periodLine))
+        row { str("A", "كشف حساب", 1) }
+        if (!shopName.isNullOrBlank()) row { str("A", "التاجر") + str("B", shopName) }
+        row { str("A", partyRole) + str("B", partyName) }
+        row { str("A", "العملة") + str("B", currencyName) }
+        row { str("A", "تاريخ الإنشاء") + str("B", createdDate) }
+        if (periodLine != null) row { str("A", periodLine) }
         r++ // blank line
-        row(str("A", "التاريخ", 2) + str("B", "المرجع", 2) + str("C", "البيان", 2) + str("D", "المبلغ", 2) + str("E", remainingLabel, 2))
+        row { str("A", "التاريخ", 2) + str("B", "المرجع", 2) + str("C", "البيان", 2) + str("D", "المبلغ", 2) + str("E", remainingLabel, 2) }
         // Opening line: the balance before the first entry of this statement (0 for a full history).
-        row(str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", openingMinor))
-        for (x in rows) row(str("A", x.date) + str("B", x.reference) + str("C", x.label) + num("D", x.amountMinor) + num("E", x.balanceMinor))
-        row(str("A", remainingLabel, 1) + num("E", closingMinor, 4))
+        row { str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", openingMinor) }
+        for (x in rows) row { str("A", x.date) + str("B", x.reference) + str("C", x.label) + num("D", x.amountMinor) + num("E", x.balanceMinor) }
+        row { str("A", remainingLabel, 1) + num("E", closingMinor, 4) }
         sheet.append("</sheetData>")
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
         sheet.append("</worksheet>")

@@ -39,9 +39,9 @@ class LicenseManager(private val app: QayyidApp, private val keys: () -> Map<Str
 
     /** Accepts a pasted token only if it is valid for this phone right now. The old token stays until the new one is checked and written. */
     fun activate(token: String): LicenseState {
-        val r = LicenseVerifier.evaluate(token.trim(), keys(), deviceId(), now(), sp.getLong("high_water", 0L))
+        val r = LicenseVerifier.evaluate(token.filterNot { it.isWhitespace() }, keys(), deviceId(), now(), sp.getLong("high_water", 0L))
         if (r.state.status == LicenseStatus.ACTIVE || r.state.status == LicenseStatus.GRACE) {
-            sp.edit().putString("token", token.trim()).putLong("high_water", r.highWater).commit()
+            sp.edit().putString("token", token.filterNot { it.isWhitespace() }).putLong("high_water", r.highWater).commit()
             Entitlement.state = r.state
         }
         return r.state

@@ -21,17 +21,37 @@ class BackupController(private val app: QayyidApp) {
 
     val lastBackupAt: Long get() = prefs.getLong("last_backup_at", 0L)
 
-    /** Writes the backup, then reads it back and decrypts every chunk to prove the file is good. */
+    /**
+     * Builds the backup in memory and checks it (every chunk decrypts, the manifest counts match the summary) BEFORE the destination is
+     * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
+     */
     fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS): Pair<RestoreSummary, Boolean> {
-        val out = open()
-        val summary = out.use { BackupService(app.db()).export(it, password, recoveryKey, appVersion(), iterations = iterations) }
-        val bytes = readBack()
-        val verified = bytes != null && try {
-            Qyb.decrypt(ByteArrayInputStream(bytes), Secret.Password(password.copyOf())).use { it.readBytes() }; true
-        } catch (e: Exception) { false }
+        val buf = java.io.ByteArrayOutputStream()
+        val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations)
+        val built = buf.toByteArray()
+        if (!checkContent(built, password, summary)) return summary to false
+        open().use { it.write(built) }
+        val back = readBack()
+        val verified = back != null && back.contentEquals(built)
         if (verified) prefs.edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
         return summary to verified
     }
+
+    /** Decrypts the whole file and compares the manifest with the summary, row type by row type. */
+    internal fun checkContent(bytes: ByteArray, password: CharArray, summary: RestoreSummary): Boolean = try {
+        val counts = HashMap<String, Long>()
+        var manifest: Map<String, Any?>? = null
+        Qyb.decrypt(ByteArrayInputStream(bytes), Secret.Password(password.copyOf())).bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (l in lines) {
+                if (l.isEmpty()) continue
+                val o = app.qayyid.backup.MiniJson.parseObject(l)
+                if (o["t"] == "manifest") { @Suppress("UNCHECKED_CAST") manifest = o["r"] as Map<String, Any?> }
+                else counts.merge(o["t"] as String, 1L, Long::plus)
+            }
+        }
+        @Suppress("UNCHECKED_CAST") val mc = (manifest?.get("counts") as? Map<String, Any?>)?.mapValues { it.value as Long }
+        mc != null && summary.counts.all { (k, v) -> (counts[k] ?: 0L) == v && (mc[k] ?: 0L) == v } && counts.keys.all { it in summary.counts }
+    } catch (e: Exception) { false }
 
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
@@ -62,6 +82,7 @@ class BackupController(private val app: QayyidApp) {
             app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME); throw e
         }
         DatabaseSwap.finish(dir) // finished restore: the next start must not roll it back
+        runCatching { (app as QayyidApp).prefs.clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
         runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }

@@ -42,9 +42,23 @@ class BaseCurrencyTest {
         assertTrue(BaseCurrency.ratesAfterBaseChange("YER", "EUR", mapOf("USD" to 500_000_000L)).isEmpty())
     }
     @Test fun underivableRatesAreDropped() {
-        // new base worth a tiny amount of old base: the old base would exceed the maximum rate
-        val r = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1L, "SAR" to 5_000_000L))
-        assertTrue("YER" !in r.keys)
+        // 1 USD = 1,000,000 YER, 1 EUR = 0.000001 YER: EUR derives to 1e-12 USD, rounds to 0 and is dropped; YER = 0.000001 USD stays.
+        val z = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1_000_000L * 1_000_000L, "EUR" to 1L))
+        assertNull(z["EUR"]); assertEquals(1L, z["YER"])
+        // 1 USD = 0.000001 YER: old base would be 1e12 USD-millionths = exactly the cap and stays; a rate above the cap is dropped.
+        val big = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1L, "SAR" to 5_000_000L))
+        assertNull(big["SAR"]); assertEquals(FxEstimate.MAX_RATE_SCALED, big["YER"])
+    }
+    @Test fun derivedRateRoundsHalfAway() {
+        val r = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 3_000_000L, "SAR" to 1_000_000L))
+        assertEquals(333_333L, r["SAR"]); assertEquals(333_333L, r["YER"])
+    }
+    @Test fun estimateAgreesAfterBaseChange() {
+        val old = mapOf("USD" to 500_000_000L, "SAR" to 125_000_000L)
+        val amounts = listOf("YER" to 1000L, "USD" to 2L, "SAR" to 8L)
+        val a = BaseCurrency.estimate("YER", amounts, old)!!.totalMinor
+        val b = BaseCurrency.estimate("USD", amounts, BaseCurrency.ratesAfterBaseChange("YER", "USD", old))!!.totalMinor
+        assertEquals(a, b * 500)
     }
     @Test fun estimateNullForSingleCurrency() {
         assertNull(BaseCurrency.estimate("YER", listOf("YER" to 1000L, "USD" to 0L), emptyMap()))

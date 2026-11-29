@@ -79,6 +79,8 @@ object Reminders {
         if (due.isEmpty()) return 0
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.collection, NotificationManager.IMPORTANCE_DEFAULT))
+        // Nothing can be shown (notifications off for the app, or the channel muted): do not mark anyone as reminded.
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return 0
         val names = due.map { it.name }.distinct()
         val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Names stay off the lock screen: the public version shows only the title (OD-23: private by default).
@@ -105,5 +107,13 @@ class ReminderReceiver : BroadcastReceiver() {
 
 /** Re-arms the alarm after a reboot or an app update. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent?) { Reminders.schedule(ctx) }
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        val pending = goAsync()
+        Thread {
+            try {
+                // The phone was off at 09:00: catch up once today. runNow stays quiet for anyone already reminded today.
+                if (!LocalDateTime.now(LocalClock.zone).toLocalTime().isBefore(LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL))) runCatching { Reminders.runNow(ctx) }
+            } finally { runCatching { Reminders.schedule(ctx) }; pending.finish() }
+        }.start()
+    }
 }

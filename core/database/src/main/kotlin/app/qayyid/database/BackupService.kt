@@ -118,47 +118,54 @@ class BackupService(private val db: QayyidDatabase) {
                 // Report it the same way as any other bad backup instead of letting a raw SQLite error out.
                 fail("restore failed: " + (e.message ?: e.javaClass.simpleName))
             }
-            val m = manifest ?: fail("manifest missing (incomplete backup)")
-            @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-            for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log")) {
-                if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
-            }
-            if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
+            val summary = try {
+                val m = manifest ?: fail("manifest missing (incomplete backup)")
+                @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log")) {
+                    if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
+                }
+                if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
 
-            // shape rules that the triggers enforce for new data
-            val bad = staging.openHelper.writableDatabase.query(
-                """SELECT COUNT(*) FROM ledger_entry e WHERE amount_minor <= 0 OR NOT (
-                     (type='DEBT' AND effect_minor=amount_minor) OR (type='PAYMENT' AND effect_minor=-amount_minor)
-                     OR (type='REVERSAL' AND reverses_entry_id IS NOT NULL AND ABS(effect_minor)=amount_minor))
-                   OR party_id NOT IN (SELECT id FROM party) OR currency NOT IN (SELECT code FROM currency)
-                   OR (type <> 'REVERSAL' AND NOT EXISTS (
-                         SELECT 1 FROM party p WHERE p.id = e.party_id AND
-                           ((e.side='RECEIVABLE' AND p.is_customer=1) OR (e.side='PAYABLE' AND p.is_supplier=1))))
-                   OR (type <> 'REVERSAL' AND NOT EXISTS (
-                         SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
-            ).use { c -> c.moveToFirst(); c.getLong(0) }
-            if (bad != 0L) fail("entries break the ledger rules")
-            val badAlloc = staging.openHelper.writableDatabase.query(
-                """SELECT COUNT(*) FROM payment_allocation a WHERE amount_minor <= 0
-                   OR payment_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='PAYMENT')
-                   OR debt_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='DEBT')""",
-            ).use { c -> c.moveToFirst(); c.getLong(0) }
-            if (badAlloc != 0L) fail("allocations break the ledger rules")
+                // shape rules that the triggers enforce for new data
+                val bad = staging.openHelper.writableDatabase.query(
+                    """SELECT COUNT(*) FROM ledger_entry e WHERE amount_minor <= 0 OR NOT (
+                         (type='DEBT' AND effect_minor=amount_minor) OR (type='PAYMENT' AND effect_minor=-amount_minor)
+                         OR (type='REVERSAL' AND reverses_entry_id IS NOT NULL AND ABS(effect_minor)=amount_minor))
+                       OR party_id NOT IN (SELECT id FROM party) OR currency NOT IN (SELECT code FROM currency)
+                       OR (type <> 'REVERSAL' AND NOT EXISTS (
+                             SELECT 1 FROM party p WHERE p.id = e.party_id AND
+                               ((e.side='RECEIVABLE' AND p.is_customer=1) OR (e.side='PAYABLE' AND p.is_supplier=1))))
+                       OR (type <> 'REVERSAL' AND NOT EXISTS (
+                             SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (bad != 0L) fail("entries break the ledger rules")
+                val badAlloc = staging.openHelper.writableDatabase.query(
+                    """SELECT COUNT(*) FROM payment_allocation a WHERE amount_minor <= 0
+                       OR payment_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='PAYMENT')
+                       OR debt_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='DEBT')""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (badAlloc != 0L) fail("allocations break the ledger rules")
 
-            val repo = LedgerRepository(staging)
-            if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")
-            @Suppress("UNCHECKED_CAST") val balances = m["balances"] as List<Map<String, Any?>>
-            for (b in balances) {
-                val got = repo.balance(b["party"] as String, Side.valueOf(b["side"] as String), b["currency"] as String)
-                if (got != b["balance"] as Long) fail("balance differs from the manifest")
+                val repo = LedgerRepository(staging)
+                if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")
+                @Suppress("UNCHECKED_CAST") val balances = m["balances"] as List<Map<String, Any?>>
+                for (b in balances) {
+                    val got = repo.balance(b["party"] as String, Side.valueOf(b["side"] as String), b["currency"] as String)
+                    if (got != b["balance"] as Long) fail("balance differs from the manifest")
+                }
+                if (balances.size != d.accounts().size) fail("account list differs from the manifest")
+                if (repo.auditBroken() != null) fail("audit chain is broken")
+                val head = d.lastAudit()?.hash?.let { hex(it) }
+                if (head != m["audit_head"]) fail("audit head differs from the manifest")
+                RestoreSummary(createdAt, mCounts, balances.size)
+            } catch (e: RestoreFailedException) {
+                throw e
+            } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
+                fail("manifest is malformed")
             }
-            if (balances.size != d.accounts().size) fail("account list differs from the manifest")
-            if (repo.auditBroken() != null) fail("audit chain is broken")
-            val head = d.lastAudit()?.hash?.let { hex(it) }
-            if (head != m["audit_head"]) fail("audit head differs from the manifest")
 
             QayyidDatabase.installTriggers(staging.openHelper.writableDatabase)
-            return RestoreSummary(createdAt, mCounts, balances.size)
+            return summary
         }
     }
 }

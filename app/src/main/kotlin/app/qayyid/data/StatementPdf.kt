@@ -26,16 +26,17 @@ object StatementPdf {
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedBy { it.entryDate }
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
-        write(out, rows, party.name, side, currency, today, period, opening)
-        return StatementFile(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", out.toByteArray())
+        write(out, rows, party.name, side, currency, today, period, opening, all.mapNotNull { it.reversesEntryId }.toSet())
+        return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
 
-    fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L) {
+    fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L,
+              reversedIds: Set<String>? = null) {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
         val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
@@ -53,7 +54,7 @@ object StatementPdf {
         /** Draws RTL text right-aligned inside [right-width, right]; returns its height. */
         fun text(s: String, right: Float, width: Int, p: TextPaint, ltrNumber: Boolean = false): Float {
             val layout = StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-                .setTextDirection(if (ltrNumber) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).build()
+                .setTextDirection(if (ltrNumber) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
             c!!.save(); c!!.translate(right - width, y); layout.draw(c); c!!.restore()
             return layout.height.toFloat()
         }
@@ -96,7 +97,8 @@ object StatementPdf {
             for (i in cells.indices) { h = maxOf(h, text(cells[i], x - 6, colW[i] - 12, tp(10.5f, if (i == 4) tone else ink), ltrNumber = i != 2)); x -= colW[i] }
             y += h + 6; c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }); y += 5
         }
-        val reversed = rows.mapNotNull { it.reversesEntryId }.toSet()
+        // A debt reversed after the period end must still show as cancelled: use the reversals of the whole account when given.
+        val reversed = reversedIds ?: rows.mapNotNull { it.reversesEntryId }.toSet()
         val line = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }
         for (e in rows) {
             if (y > H - M - 60) newPage()

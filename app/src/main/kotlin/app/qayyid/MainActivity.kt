@@ -116,8 +116,9 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
 
     LaunchedEffect(Unit) {
         try {
-            withContext(Dispatchers.IO) { app.license.refresh() }
-            Reminders.schedule(app)
+            // A licence or alarm failure must not stop the books from opening.
+            try { withContext(Dispatchers.IO) { app.license.refresh() } } catch (e: Exception) { }
+            try { Reminders.schedule(app) } catch (e: Exception) { }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
