@@ -103,6 +103,7 @@ class XlsxStatementTest {
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
         assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
+        assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
         assertTrue(sheet.contains("<f>B7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
         assertTrue(sheet.contains(">تاريخ الإنشاء<") && sheet.contains(">2026-11-29<"))
         assertTrue(sheet.none { it in '\u2066'..'\u2069' || it in '\u202A'..'\u202E' || it == '\u200E' || it == '\u200F' }, "Excel shows bidi controls as boxes")
@@ -116,5 +117,15 @@ class XlsxStatementTest {
     @Test fun noBidiControlsInAnySheetStringEvenWithPhoneAndPeriod() {
         val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, partyPhone = "0501234567", periodLine = "من 2026-01-01 إلى 2026-01-31"))
         for ((name, x) in parts) assertTrue(x.none { it in '\u2066'..'\u2069' }, name)
+    }
+
+    /** A phone number with spaces or a leading + must keep its order in the RTL sheet without bidi control characters: its cell reads left-to-right. */
+    @Test fun phoneAndDateCellsReadLeftToRight() {
+        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "الدين باقي عنده", emptyList(), 0, partyPhone = "+967 77 123 4567"))
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        assertTrue(Regex("""<c r="E4" s="10" t="inlineStr"><is><t xml:space="preserve">\+967 77 123 4567</t>""").containsMatchIn(sheet))
+        assertTrue(Regex("""<c r="B3" s="10" """).containsMatchIn(sheet))
+        val styles = parts.getValue("xl/styles.xml")
+        assertTrue(styles.contains("""<cellXfs count="11">""") && styles.contains("""readingOrder="1""""))
     }
 }
