@@ -107,6 +107,9 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         }
     }
     LaunchedEffect(offerBio) { if (offerBio) askBio() } // once when the lock screen appears
+    // The lock screen cannot scroll and the number pad must stay fully visible, so its text stops growing at 1.3x (like the bottom bar).
+    val dd = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.3f))) {
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         Text("🔒", fontSize = 40.sp)
@@ -120,6 +123,7 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
         bioMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("bio_msg")) }
         Spacer(Modifier.weight(1f))
+    }
     }
 }
 

@@ -232,7 +232,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                     Text(S.netLabel, color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     net.forEachIndexed { i, (c, v) ->
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (i == 0) 34.sp else 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
+                            FitAmountText(formatMinor(v), if (v < 0) t.rust else t.teal, if (i == 0) 34f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
                             Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
@@ -307,11 +307,20 @@ fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, show
                 b.forEachIndexed { i, v -> if (v > 0) Box(Modifier.weight(v.toFloat() / total).fillMaxHeight().background(shades[i])) }
             }
             Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // With a large phone font four narrow columns would cut the labels and amounts: list the four ages one under the other instead.
+            val stackAges = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            if (stackAges) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                b.forEachIndexed { i, v ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(labels[i], color = t.textSecondary, fontSize = 11.sp)
+                        FitAmountText(formatMinor(v), if (i == 3 && v > 0) t.rust else t.text, 12f, FontWeight.Bold, Modifier.testTag("aging_$i"))
+                    }
+                }
+            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 b.forEachIndexed { i, v ->
                     Column(Modifier.weight(1f)) {
                         Text(labels[i], color = t.textSecondary, fontSize = 9.sp, maxLines = 1)
-                        Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("aging_$i"))
+                        FitAmountText(formatMinor(v), if (i == 3 && v > 0) t.rust else t.text, 11f, FontWeight.Bold, Modifier.testTag("aging_$i"))
                     }
                 }
             }
@@ -875,8 +884,9 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
             item { Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp)) }
             items(items, key = { it.partyId + it.currency }) { it0 ->
                 val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
-                val tint = listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
-                val fg = listOf(t.amber, t.amber, Color(0xFF9A5A1E), t.rust)[bucket]
+                // Both themes: every pill text passes 4.5:1 on its tint (the old light tints with light-theme text were unreadable in dark mode).
+                val tint = if (t.isDark) listOf(t.amberTint, Color(0xFF4A3510), Color(0xFF4A2A14), t.rustTint)[bucket] else listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
+                val fg = if (t.isDark) listOf(t.amber, t.amber, Color(0xFFF2B27A), t.rust)[bucket] else listOf(t.amber, t.amber, Color(0xFF8A4E14), t.rust)[bucket]
                 Row(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).clickable { onParty(it0.partyId) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("collect_${it0.name}"),
                     horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)

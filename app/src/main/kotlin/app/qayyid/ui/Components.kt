@@ -57,7 +57,7 @@ fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, onClick
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().background(t.bar).padding(horizontal = 8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(t.bar).padding(horizontal = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             // In RTL the back arrow points right (towards the start).
             Box(Modifier.width(48.dp).height(48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
@@ -183,4 +183,12 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
             "more" -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
         }
     }
+}
+
+/** An amount that shrinks until it fits its line (never clipped), whatever the phone font size. Same idea as the summary cards. */
+@Composable
+fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight, modifier: Modifier = Modifier, minSp: Float = 9f) {
+    var sz by androidx.compose.runtime.remember(txt, startSp) { androidx.compose.runtime.mutableStateOf(startSp) }
+    Text(txt, color = color, fontSize = sz.sp, fontWeight = weight, maxLines = 1, softWrap = false, modifier = modifier,
+        onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f })
 }
