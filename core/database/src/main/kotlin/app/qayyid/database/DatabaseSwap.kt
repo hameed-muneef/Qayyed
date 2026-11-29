@@ -92,6 +92,9 @@ object DatabaseSwap {
         var rolledBack = false
         if (File(dir, MARKER).exists()) {
             if (File(dir, previous).exists()) { rollback(dir, active, previous); rolledBack = true }
+            else suffixes.forEach { s -> // died right after the old undo copy was set aside: put it back
+                val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
+            }
             File(dir, MARKER).delete()
         } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
             rollback(dir, active, previous); rolledBack = true
