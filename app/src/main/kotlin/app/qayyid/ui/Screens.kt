@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -54,18 +55,18 @@ import app.qayyid.domain.Side
 @Composable
 fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxSize().background(t.navy).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         Text("📒", fontSize = 64.sp)
-        Text(S.appName, color = t.onNavy, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(S.tagline, color = t.onNavy.copy(alpha = 0.8f), fontSize = 16.sp)
+        Text(S.appName, color = t.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+        Text(S.tagline, color = t.textSecondary, fontSize = 16.sp)
         Spacer(Modifier.height(32.dp))
         listOf(S.welcome1, S.welcome2, S.welcome3).forEach {
-            Text("✓  $it", color = t.onNavy, fontSize = 18.sp, modifier = Modifier.padding(vertical = 6.dp))
+            Text("✓  $it", color = t.text, fontSize = 18.sp, modifier = Modifier.padding(vertical = 6.dp))
         }
         Spacer(Modifier.weight(1f))
-        BigButton(S.start, "start", color = t.onNavy, onColor = t.navy, onClick = onStart)
-        TextButton(onClick = onRestore, modifier = Modifier.testTag("welcome_restore")) { Text(S.restoreFromBackup, color = t.onNavy, fontSize = 16.sp) }
+        BigButton(S.start, "start", onClick = onStart)
+        TextButton(onClick = onRestore, modifier = Modifier.testTag("welcome_restore")) { Text(S.restoreFromBackup, color = t.navy, fontSize = 16.sp) }
     }
 }
 
@@ -127,17 +128,17 @@ fun MainScaffold(
             }
             if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 androidx.compose.material3.Button(
-                    onClick = onNewTx, shape = RoundedCornerShape(18.dp),
+                    onClick = onNewTx, shape = RoundedCornerShape(14.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
-                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(8.dp),
-                    modifier = Modifier.height(56.dp).testTag("new_tx"),
-                ) { Text(S.newTx, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(4.dp),
+                    modifier = Modifier.height(44.dp).testTag("new_tx"),
+                ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
             }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
-        NavigationBar(containerColor = t.surface) {
+        NavigationBar(containerColor = t.surface, modifier = Modifier.height(64.dp)) {
             listOf(S.home to "🏠", S.customers to "👥", S.suppliers to "🚚", S.collection to "🔔", S.more to "⋯").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
@@ -156,7 +157,7 @@ fun MoreScreen(onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(S.more, null)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("backup" to S.backupTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
+            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
                 Row(
                     Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
                         .clickable { onOpen(id) }.padding(16.dp).testTag("menu_$id"),
@@ -189,48 +190,54 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val today = java.time.LocalDate.now()
         val monthStart = today.withDayOfMonth(1).toString()
         val curs = snap.activeCurrencies()
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SummaryCard(S.totalCustomerDebt, snap.totals(Side.RECEIVABLE), t.teal, t.tealTint, Modifier.testTag("card_receivable")) }
-            item { SummaryCard(S.totalSupplierDebt, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
+        val rec = snap.totals(Side.RECEIVABLE)
+        val pay = snap.totals(Side.PAYABLE)
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (curs.isNotEmpty()) item {
-                val net = curs.map { c -> c to (snap.totals(Side.RECEIVABLE).firstOrNull { it.first == c }?.second ?: 0L) - (snap.totals(Side.PAYABLE).firstOrNull { it.first == c }?.second ?: 0L) }
-                Card(Modifier.testTag("card_net")) {
-                    Column {
-                        Text(S.netLabel, color = t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        net.forEach { (c, v) ->
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                                Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                Text(S.currencyName(c), color = t.textSecondary, fontSize = 14.sp)
-                            }
-                        }
-                    }
-                }
-            }
-            item { Text(S.thisMonth, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
-            curs.forEach { c ->
-                item(key = "month_$c") {
-                    val collected = snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart)
-                    val bought = snap.flow("DEBT", Side.PAYABLE, c, monthStart)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (curs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            StatTile(S.collectedMonth, formatMinor(collected), t.teal, Modifier.weight(1f).testTag("stat_collected_$c"))
-                            StatTile(S.purchasesMonth, formatMinor(bought), t.rust, Modifier.weight(1f).testTag("stat_purchases_$c"))
+                val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
+                Column(Modifier.fillMaxWidth().testTag("card_net")
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(t.tealTint, t.blueTint)), RoundedCornerShape(14.dp))
+                    .border(1.dp, t.teal.copy(alpha = 0.12f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                    Text(S.netLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    net.forEach { (c, v) ->
+                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (curs.size > 1) 17.sp else 22.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StatTile(S.customersWithDebt, snap.customersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_customers"))
-                    StatTile(S.suppliersWithDebt, snap.suppliersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_suppliers"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, Modifier.weight(1f).testTag("card_receivable"))
+                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, Modifier.weight(1f).testTag("card_payable"))
                 }
             }
+            item {
+                val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart) }
+                val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, Modifier.weight(1f), lineTag = { "stat_collected_$it" })
+                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, Modifier.weight(1f), lineTag = { "stat_purchases_$it" })
+                }
+            }
+            if (curs.size >= 2) item { EstimateCard(snap, curs, rec, pay) }
             curs.forEach { c -> item(key = "aging_$c") { AgingCard(snap, c, today, curs.size > 1) } }
-            item { WeekChart(snap, curs.first(), today, curs.size > 1) }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(0.8f).background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp).testTag("stat_customers")) {
+                        Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                        Text(snap.customersWithBalance().toString(), color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                        Text(snap.suppliersWithBalance().toString(), color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("stat_suppliers"))
+                    }
+                    Box(Modifier.weight(1.2f)) { WeekChart(snap, curs.first(), today, curs.size > 1) }
+                }
+            }
             item { BackupStatus(lastBackup, onBackup) }
-            item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
-            items(snap.recent(4), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
+            item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = t.text) }
+            items(snap.recent(5), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
         }
     }
 }
@@ -241,16 +248,15 @@ fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, show
     val t = LocalTokens.current
     val b = snap.aging(Side.RECEIVABLE, currency, today)
     val labels = listOf(S.age0, S.age1, S.age2, S.age3)
-    Card(Modifier.testTag("aging_card")) {
-        Column {
-            Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            Text(S.agingNote, color = t.textSecondary, fontSize = 12.sp)
-            Spacer(Modifier.height(8.dp))
-            if (b.all { it == 0L }) Text(S.allSettled, color = t.textSecondary, fontSize = 14.sp)
+    Column(Modifier.fillMaxWidth().testTag("aging_card").background(t.amberTint, RoundedCornerShape(14.dp)).border(1.dp, t.amber.copy(alpha = 0.15f), RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        if (b.all { it == 0L }) Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)
+        else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             b.forEachIndexed { i, v ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(labels[i], color = t.textSecondary, fontSize = 14.sp)
-                    Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("aging_$i"))
+                Column(Modifier.weight(1f)) {
+                    Text(labels[i], color = t.textSecondary, fontSize = 10.sp, maxLines = 1)
+                    Text(formatMinor(v), color = if (i == 3 && v > 0) t.rust else t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.testTag("aging_$i"))
                 }
             }
         }
@@ -260,10 +266,10 @@ fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, show
 @Composable
 fun StatTile(label: String, value: String, accent: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     val t = LocalTokens.current
-    Column(modifier.background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(14.dp)) {
-        Text(label, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
-        Text(value, color = accent, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+    Column(modifier.background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp)) {
+        Text(label, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Text(value, color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -277,22 +283,20 @@ fun WeekChart(snap: Snapshot, currency: String, today: java.time.LocalDate, show
     val max = (got + gave).max()
     Card(Modifier.testTag("week_chart")) {
         Column {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(S.weekTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
+            Text(S.weekTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Legend(S.weekCollected, t.teal); Legend(S.weekNewDebt, t.navy)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Legend(S.weekCollected, t.teal); Legend(S.weekNewDebt, t.blue)
             }
-            Spacer(Modifier.height(10.dp))
-            if (max == 0L) Text(S.weekEmpty, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
-            else Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            Spacer(Modifier.height(6.dp))
+            if (max == 0L) Text(S.weekEmpty, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+            else Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                 days.forEachIndexed { i, d ->
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom, modifier = Modifier.fillMaxHeight()) {
                         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                            Bar(got[i], max, t.teal); Bar(gave[i], max, t.navy)
+                            Bar(got[i], max, t.teal); Bar(gave[i], max, t.blue)
                         }
-                        Text(S.dayLetters[d.dayOfWeek.value - 1].toString(), color = t.textSecondary, fontSize = 12.sp)
+                        Text(S.dayLetters[d.dayOfWeek.value - 1].toString(), color = t.textSecondary, fontSize = 9.sp)
                     }
                 }
             }
@@ -305,13 +309,13 @@ private fun Legend(text: String, color: androidx.compose.ui.graphics.Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
         Spacer(Modifier.width(6.dp))
-        Text(text, color = LocalTokens.current.textSecondary, fontSize = 12.sp)
+        Text(text, color = LocalTokens.current.textSecondary, fontSize = 10.sp)
     }
 }
 
 @Composable
 private fun Bar(v: Long, max: Long, color: androidx.compose.ui.graphics.Color) {
-    Box(Modifier.width(10.dp).fillMaxHeight(if (v <= 0) 0.02f else (v.toFloat() / max).coerceIn(0.05f, 1f)).background(color, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+    Box(Modifier.width(7.dp).fillMaxHeight(if (v <= 0) 0.02f else (v.toFloat() / max).coerceIn(0.05f, 1f)).background(color, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
 }
 
 @Composable
@@ -342,21 +346,21 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
         cancelled -> t.textSecondary
         e.type == "REVERSAL" -> t.amber
         e.type == "PAYMENT" -> if (e.side == "RECEIVABLE") t.teal else t.rust
-        else -> t.navy
+        else -> if (e.side == "RECEIVABLE") t.teal else t.rust
     }
     Row(
-        Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick).padding(12.dp).testTag("entry_${e.reference}"),
+        Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(12.dp)).border(1.dp, t.border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp).testTag("entry_${e.reference}"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
-            Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 12.sp)
+            Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
             formatMoney(e.effectMinor, e.currency, signed = true),
-            color = color, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+            color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
     }
@@ -377,22 +381,22 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search) }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 16.dp, 16.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { SoftButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } }
             items(shown, key = { it.id }) { p ->
                 Row(
                     Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
-                        .clickable { onParty(p.id, side) }.padding(14.dp).testTag("party_${p.name}"),
+                        .clickable { onParty(p.id, side) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("party_${p.name}"),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 14.sp) }
+                        Text(p.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         val bal = snap.balances(p.id, side).filter { it.second != 0L }
                         if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 14.sp)
-                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = if (customers) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                        bal.forEach { (c, v) -> Text(formatMoney(v, c), color = if (customers) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 14.sp) }
                     }
                 }
             }
@@ -441,13 +445,13 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             p.phone?.let { ph -> item { Text(isolate(ph), color = t.textSecondary, fontSize = 16.sp) } }
             item {
                 SummaryCard(S.remainingWord(customers), snap.balances(p.id, side), if (customers) t.teal else t.rust,
-                    if (customers) t.tealTint else t.rustTint, Modifier.testTag("profile_balance"))
+                    if (customers) t.tealTint else t.rustTint, Modifier.testTag("profile_balance"), big = true)
             }
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), onClick = onDebt)
-                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = if (customers) t.teal else t.rust,
-                        onColor = if (customers) t.onTeal else t.onRust, onClick = onPayment)
+                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), color = if (customers) t.navy else t.rust, onColor = Color.White, onClick = onDebt)
+                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blue,
+                        onColor = Color.White, onClick = onPayment)
                 }
             }
             items(snap.entriesOf(p.id, side), key = { it.id }) { e -> EntryRow(snap, e, showParty = false) { onEntry(e.id) } }
@@ -476,8 +480,8 @@ fun AddEntryScreen(
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
     var busy by remember { mutableStateOf(false) }
     val customers = side == Side.RECEIVABLE
-    val accent = if (isDebt) t.navy else if (customers) t.teal else t.rust
-    val onAccent = if (isDebt) t.onNavy else if (customers) t.onTeal else t.onRust
+    val accent = if (!isDebt) t.blue else if (customers) t.teal else t.rust
+    val onAccent = Color.White
 
     val done = saved
     if (done != null) {

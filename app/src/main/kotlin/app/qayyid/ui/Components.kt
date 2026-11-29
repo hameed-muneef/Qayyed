@@ -36,50 +36,53 @@ fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: C
     Button(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag),
-    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+    ) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
 fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, LocalTokens.current.border),
-        modifier = modifier.height(56.dp).testTag(tag),
-    ) { Text(text, fontSize = 16.sp, color = LocalTokens.current.text, fontWeight = FontWeight.SemiBold) }
+        modifier = modifier.height(48.dp).testTag(tag),
+    ) { Text(text, fontSize = 14.sp, color = LocalTokens.current.text, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?) {
     val t = LocalTokens.current
-    Row(Modifier.fillMaxWidth().background(t.navy).padding(horizontal = 8.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().background(t.bar).padding(horizontal = 8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             // In RTL the back arrow points right (towards the start).
             Box(Modifier.width(48.dp).height(48.dp).clickable(onClick = onBack).testTag("back"), contentAlignment = Alignment.Center) {
-                Text("→", color = t.onNavy, fontSize = 24.sp)
+                Text("→", color = t.onBar, fontSize = 22.sp)
             }
         } else Spacer(Modifier.width(16.dp))
-        Text(title, color = t.onNavy, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Text(title, color = t.onBar, fontSize = 18.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val t = LocalTokens.current
-    Box(modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(16.dp)) { content() }
+    Box(modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(12.dp)) { content() }
 }
 
-/** Summary card: one line per currency, never summed. Teal for money owed to me, rust for money I owe. */
+/** Compact tinted card: one line per currency, never summed. Green = owed to me, terracotta = I owe, blue and lavender = neutral monthly figures. */
 @Composable
-fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier) {
+fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier, big: Boolean = false, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
-    Column(modifier.fillMaxWidth().background(tint, RoundedCornerShape(16.dp)).padding(16.dp).semantics(mergeDescendants = true) {}) {
-        Text(title, color = t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+    val size = if (big) 22.sp else 15.sp
+    Column(modifier.fillMaxWidth().background(tint, RoundedCornerShape(14.dp)).border(1.dp, accent.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+        .padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}) {
+        Text(title, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Spacer(Modifier.height(4.dp))
+        if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = size, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(formatMinor(v), color = accent, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                Text(app.qayyid.S.currencyName(cur), color = t.textSecondary, fontSize = 14.sp, maxLines = 1, softWrap = false)
+            Row(Modifier.fillMaxWidth().let { m -> if (lineTag != null) m.testTag(lineTag(cur)) else m }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                Text(formatMinor(v), color = accent, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Spacer(Modifier.width(6.dp))
+                Text(app.qayyid.S.currencyName(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
             }
         }
     }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,16 +57,14 @@ fun NewTxScreen(
         val d = debt
         when {
             sd == null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(S.whoWith, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Choice(S.kindCustomer, S.kindCustomerHint, "kind_customer", t.teal) { side = Side.RECEIVABLE }
-                Choice(S.kindSupplier, S.kindSupplierHint, "kind_supplier", t.rust) { side = Side.PAYABLE }
+                                Choice(S.kindCustomer, "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
+                Choice(S.kindSupplier, "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
             }
             d == null -> {
                 val cust = sd == Side.RECEIVABLE
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(S.whatHappened, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Choice(S.debtWord(cust), if (cust) S.actDebtHint else S.actSupDebtHint, "act_debt", t.navy) { debt = true }
-                    Choice(S.paymentWord(cust), if (cust) S.actPaymentHint else S.actSupPaymentHint, "act_payment", if (cust) t.teal else t.rust) { debt = false }
+                                        Choice(S.debtWord(cust), "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
+                    Choice(S.paymentWord(cust), "act_payment", t.blue, t.blueTint) { debt = false }
                 }
             }
             else -> {
@@ -75,7 +74,8 @@ fun NewTxScreen(
                 val q = query.trim()
                 val numeric = q.isNotEmpty() && PersonSearch.digits(q).length == PersonSearch.normalize(q).replace(" ", "").replace("+", "").replace("-", "").length
                 Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text((if (d) S.debtWord(cust) else S.paymentWord(cust)), color = t.textSecondary, fontSize = 14.sp)
+                    Text((if (cust) S.kindCustomer else S.kindSupplier) + " · " + (if (d) S.debtWord(cust) else S.paymentWord(cust)), color = t.teal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.background(t.tealTint, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp))
                     OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("person_search"))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -119,18 +119,11 @@ fun NewTxScreen(
 }
 
 @Composable
-private fun Choice(title: String, hint: String, tag: String, accent: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+private fun Choice(title: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
     val t = LocalTokens.current
-    Row(
-        Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick).padding(18.dp).testTag(tag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(2.dp))
-            Text(hint, color = t.textSecondary, fontSize = 14.sp)
-        }
-        Text("‹", color = t.textSecondary, fontSize = 24.sp)
-    }
+    Box(
+        Modifier.fillMaxWidth().height(104.dp).background(tint, RoundedCornerShape(16.dp)).border(1.dp, accent.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) { Text(title, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
 }

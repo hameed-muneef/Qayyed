@@ -175,6 +175,10 @@ class ScreensTest {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
         shot("home_rich_top")
+        // exchange-rate estimate: rates screen, then the Home card with a rate set (display only)
+        click("tab_4"); click("menu_rates"); waitTag("rate_SAR"); shot("rates_empty")
+        type("rate_SAR", "140"); click("rate_save_SAR"); Thread.sleep(400); shot("rates_saved")
+        click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")

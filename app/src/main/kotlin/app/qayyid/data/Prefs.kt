@@ -13,6 +13,10 @@ class Prefs(app: QayyidApp) {
     var theme: String get() = sp.getString("theme", "system") ?: "system"; set(v) { sp.edit().putString("theme", v).apply() }
     /** Hide the app content in the recents list and block screenshots (SR-1). On by default. */
     var secureScreen: Boolean get() = sp.getBoolean("secure_screen", true); set(v) { sp.edit().putBoolean("secure_screen", v).apply() }
+    /** Display-only exchange rates (integer scaled 10^6) and the date they were set. Never touches the ledger. */
+    fun fxRate(cur: String): Long? = sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
+    fun fxDate(cur: String): String? = sp.getString("fx_date_$cur", null)
+    fun setFx(cur: String, scaled: Long, date: String) { sp.edit().putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }
 }

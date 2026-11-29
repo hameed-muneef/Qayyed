@@ -1,0 +1,41 @@
+package app.qayyid.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class FxEstimateTest {
+    @Test fun ownerExample110000() {
+        val rate = FxEstimate.parseRate("500")!!
+        val r = FxEstimate.total("YER", listOf("YER" to 1_000_000L, "USD" to 20_000L), mapOf("USD" to rate))
+        assertEquals(11_000_000L, r.totalMinor) // 110,000.00
+        assertEquals(emptyList(), r.missing)
+    }
+    @Test fun parseRate() {
+        assertEquals(500_000_000L, FxEstimate.parseRate("500"))
+        assertEquals(100L, FxEstimate.parseRate("0.0001"))
+        assertEquals(3_750_000L, FxEstimate.parseRate(" 3.75 "))
+        assertNull(FxEstimate.parseRate("0")); assertNull(FxEstimate.parseRate("-1")); assertNull(FxEstimate.parseRate("1.0000001"))
+        assertNull(FxEstimate.parseRate("abc")); assertNull(FxEstimate.parseRate(""))
+    }
+    @Test fun roundsHalfAwayFromZero() {
+        // 1 minor unit at 0.5 -> 0.5 -> rounds to 1; -1 -> -1; 1 at 0.4 -> 0
+        assertEquals(1L, FxEstimate.convert(1, 500_000))
+        assertEquals(-1L, FxEstimate.convert(-1, 500_000))
+        assertEquals(0L, FxEstimate.convert(1, 400_000))
+        assertEquals(2L, FxEstimate.convert(3, 500_000)) // 1.5 -> 2
+        assertEquals(-2L, FxEstimate.convert(-3, 500_000))
+    }
+    @Test fun missingRateIsLeftOutAndReported() {
+        val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to 5L, "SAR" to 0L), emptyMap())
+        assertEquals(100L, r.totalMinor); assertEquals(listOf("USD"), r.missing)
+    }
+    @Test fun roundsOncePerCurrency() {
+        // two currencies each 0.5 rounded up separately = 2, not rounding the sum
+        val r = FxEstimate.total("X", listOf("A" to 1L, "B" to 1L), mapOf("A" to 500_000L, "B" to 500_000L))
+        assertEquals(2L, r.totalMinor)
+    }
+    @Test fun negativeNetConverts() {
+        assertEquals(-5_000_000L, FxEstimate.convert(-10_000, 500_000_000))
+    }
+}
