@@ -21,6 +21,7 @@ import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.data.Store
 import app.qayyid.data.LocalClock
+import app.qayyid.data.Entitlement
 import app.qayyid.data.ReminderPlanner
 import app.qayyid.domain.CollectionReminders
 import app.qayyid.domain.ReminderSettings
@@ -224,7 +225,7 @@ class ScreensTest {
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
         reminders(app, st); baseCurrencyPrefs(app)
-        try { freeLimitAndLicense(st); statements(st) } finally { app.qayyid.data.Entitlement.forcedPro = false } // never leave the Pro override on
+        try { freeLimitAndLicense(st); statements(st) } finally { Entitlement.forcedPro = false } // never leave the Pro override on
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
