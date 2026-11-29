@@ -75,6 +75,14 @@ class ScreensTest {
     @Test fun mainFlows() {
         try { flows() } catch (e: Throwable) {
             try { shot("FAILED"); rule.onRoot().printToLog("qscreens") } catch (_: Throwable) {}
+            try {
+                val sb = StringBuilder()
+                rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach { sb.append(it.config.toString()).append('\n'); fun walk(nd: androidx.compose.ui.semantics.SemanticsNode, d: Int) { sb.append(" ".repeat(d)).append(nd.config).append(' ').append(nd.boundsInRoot).append('\n'); nd.children.forEach { c -> walk(c, d + 1) } }; walk(it, 0) }
+                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/tree.txt")
+                android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(sb.toString().toByteArray()) }
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+            } catch (_: Throwable) {}
             throw e
         }
     }
