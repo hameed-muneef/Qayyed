@@ -559,12 +559,15 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             val f = app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                             if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
                         }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementXlsxWord, "profile_xlsx_" + cur, Modifier.weight(1f)) {
                             if (!app.qayyid.data.Entitlement.pro) msg = S.excelNeedsPro else {
                                 val f = app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                                 if (f != null) { pending = f; xlsxSaver.launch(f.fileName) }
                             }
                         }
+                        Spacer(Modifier.weight(1f))
                         }
                     }
                 }

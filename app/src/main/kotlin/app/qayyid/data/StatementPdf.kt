@@ -26,7 +26,7 @@ object StatementPdf {
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }
+        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedBy { it.entryDate }
         if (rows.isEmpty()) return null
         val out = java.io.ByteArrayOutputStream()
         write(out, rows, party.name, side, currency, today)

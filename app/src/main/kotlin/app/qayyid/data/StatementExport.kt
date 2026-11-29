@@ -16,7 +16,7 @@ object StatementExport {
     /** The snapshot's stored rows as a read-only domain ledger. Nothing is re-recorded. */
     fun ledgerOf(snap: Snapshot): Ledger = Ledger.ofStoredEntries(
         snap.currencies.toSet(),
-        snap.entries.map {
+        snap.entries.sortedBy { it.entryDate }.map {
             Entry(
                 id = it.id, type = EntryType.valueOf(it.type),
                 account = AccountKey(it.partyId, Side.valueOf(it.side), it.currency),
@@ -37,7 +37,7 @@ object StatementExport {
     /** Excel (Pro): the same rows as the PDF, as real numbers. */
     fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }
+        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedBy { it.entryDate }
         if (rows.isEmpty()) return null
         val w = StatementCsv.wording(side)
         val reversed = rows.mapNotNull { it.reversesEntryId }.toSet()
