@@ -58,3 +58,8 @@ A button "＋ عملية جديدة" always visible on Home opens a short flow:
 2. Two actions that fit: customer = "دين عنده" / "دفع لي"; supplier = "دين له عندي" / "ما دفعته له".
 3. Pick the person with live search: name or phone, suggestions from the first letters or digits. Name matching ignores Arabic diacritics and treats أ إ آ ا, ى ي, ة ه as the same; phone matching works on any part of the number (digits only). When nothing matches, an inline "add new" row creates the person with the typed text and continues.
 4. Amount on the number pad, optional note, save (existing confirmation and undo).
+
+## 10. Currency per transaction and debt age (D-26, D-27)
+- Amount screen: currency chips, default = country currency; a locked chip for currencies the plan does not include; tapping it explains that extra currencies are in the paid plan.
+- Exchange-rate estimate (section 8): the base currency defaults to the country currency; a currency is listed on the rates screen once it appears in the books (automatically enabled by use).
+- Home: card "عمر الديون عند العملاء" with four rows (حتى ٣٠ يوم, ٣١ إلى ٦٠, ٦١ إلى ٩٠, أكثر من ٩٠) per currency; a note says it is an estimate. The Collection tab will list customers by oldest unpaid debt (to build).
