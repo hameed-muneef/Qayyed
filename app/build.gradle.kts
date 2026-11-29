@@ -13,7 +13,7 @@ android {
         minSdk = 26 // owner decision D-7, to be confirmed after library and device testing
         targetSdk = 35
         versionCode = 1
-        versionName = "0.0.1-scaffold"
+        versionName = "1.0.0"
     }
     buildTypes {
         release {

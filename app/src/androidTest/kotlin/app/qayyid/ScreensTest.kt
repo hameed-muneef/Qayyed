@@ -142,7 +142,7 @@ class ScreensTest {
 
         waitTag("start"); shot("welcome"); click("start")
         waitTag("shop_name"); type("shop_name", "بقالة الأمل"); shot("business_profile"); click("continue")
-        waitTag("add_first"); shot("home_empty")
+        waitTag("add_first"); settle(); shot("home_empty")
         click("add_first")
         type("party_name", "علي محمد"); type("party_phone", "771234567"); shot("add_customer"); click("save")
 
@@ -161,6 +161,8 @@ class ScreensTest {
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250.00", substring = true)
         shot("profile_after_cancel")
+        // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
         click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
@@ -273,7 +275,7 @@ class ScreensTest {
             }
         }
         click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle(); shot("dark_home")
-        click("tab_3"); settle(); shot("dark_collection"); click("tab_2"); settle(); shot("dark_suppliers")
+        click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
         click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
