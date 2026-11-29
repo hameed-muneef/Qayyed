@@ -113,7 +113,7 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         Text("🔒", fontSize = 40.sp)
-        PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${isolate(left.toString())} ${S.pinSeconds}" else msg, enabled = left == 0L) { pin ->
+        PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left.toInt())}" else msg, enabled = left == 0L) { pin ->
             when (val r = pm.verify(pin)) {
                 PinResult.Ok -> onUnlocked()
                 is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
