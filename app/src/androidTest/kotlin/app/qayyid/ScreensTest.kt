@@ -99,8 +99,8 @@ class ScreensTest {
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750.00", substring = true)
         shot("customer_profile")
 
-        // The statement period fields now sit above the entry list, so the list starts below the fold: swipe up until the row exists.
-        repeat(4) { if (rule.onAllNodesWithTag("entry_P-000001").fetchSemanticsNodes().isEmpty()) { rule.onRoot().performTouchInput { swipeUp() }; rule.waitForIdle() } }
+        // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
+        waitTag("entry_P-000001"); rule.onNodeWithTag("entry_P-000001").performScrollTo()
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         Thread.sleep(1500); shot("payment_cancelled"); click("back")
@@ -224,8 +224,7 @@ class ScreensTest {
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
         reminders(app, st); baseCurrencyPrefs(app)
-        freeLimitAndLicense(st)
-        statements(st)
+        try { freeLimitAndLicense(st); statements(st) } finally { app.qayyid.data.Entitlement.forcedPro = false } // never leave the Pro override on
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
@@ -257,6 +256,20 @@ class ScreensTest {
                 pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap(if (i == 0) "pdf_long_first" else "pdf_long_last", b)
             }
         }
+        // A debt inside the period that is cancelled AFTER the period ends must still read as cancelled in CSV and Excel (and PDF uses the same ids).
+        val rv = (st.addParty("عميل الإلغاء المتأخر", null, true, false) as app.qayyid.domain.Result.Ok).value
+        val dbt = (st.addDebt(rv, Side.RECEIVABLE, cur, 700L, null, "2026-03-05") as app.qayyid.domain.Result.Ok).value
+        st.cancel(dbt.id) // the reversal is dated today, after the period
+        val per = (app.qayyid.domain.StatementPeriod.of("2026-03-01", "2026-03-31") as app.qayyid.domain.StatementPeriod.Outcome.Ok).period
+        val snap3 = st.snapshot()
+        val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
+        val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
+            var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
+        check(sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must show as cancelled" }
+        check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
+        val cp = app.qayyid.data.StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
+        check(String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: cancelled debt not marked" }
+        check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
         check(xl.bytes[0] == 'P'.code.toByte() && xl.bytes[1] == 'K'.code.toByte() && xl.fileName.endsWith(".xlsx")) { "xlsx not a zip" }
         val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
