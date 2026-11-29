@@ -12,7 +12,7 @@ class QayyidApp : Application() {
     @Volatile private var db: QayyidDatabase? = null
     private var recovered = false
 
-    override fun onCreate() { super.onCreate(); app.qayyid.data.StatementBranding.init(this) }
+    override fun onCreate() { super.onCreate(); app.qayyid.data.StatementBranding.init(this); app.qayyid.data.ShareStatement.clean(this) }
 
     @Synchronized fun store(): Store {
         store?.let { return it }

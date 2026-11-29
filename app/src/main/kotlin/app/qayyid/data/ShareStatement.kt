@@ -35,6 +35,30 @@ object ShareStatement {
         return Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
+    private val WA_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+
+    /** Starts the share straight into WhatsApp (or WhatsApp Business) only, never the all-apps chooser. Throws ActivityNotFoundException when neither is installed. */
+    fun startWhatsapp(ctx: Context, f: StatementFile, text: String?) {
+        val chooser = intent(ctx, f, "", text)
+        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        var last: android.content.ActivityNotFoundException? = null
+        for (pkg in WA_PACKAGES) {
+            try { ctx.startActivity(Intent(send).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { ctx !is android.app.Activity } ?: 0)); return }
+            catch (e: android.content.ActivityNotFoundException) { last = e }
+        }
+        throw last ?: android.content.ActivityNotFoundException()
+    }
+
+    /** Opens a wa.me link in WhatsApp only (never the browser). Throws ActivityNotFoundException when WhatsApp is missing. */
+    fun openWhatsappLink(ctx: Context, link: String) {
+        var last: android.content.ActivityNotFoundException? = null
+        for (pkg in WA_PACKAGES) {
+            try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)).setPackage(pkg)); return }
+            catch (e: android.content.ActivityNotFoundException) { last = e }
+        }
+        throw last ?: android.content.ActivityNotFoundException()
+    }
+
     /** Called at app start: no statement copy stays in the cache longer than needed. */
     fun clean(ctx: Context) { File(ctx.cacheDir, DIR).listFiles()?.forEach { it.delete() } }
 }

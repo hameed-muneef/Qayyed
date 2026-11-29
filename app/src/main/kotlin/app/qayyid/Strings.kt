@@ -286,7 +286,7 @@ object S {
     // WhatsApp: share a statement file and customer reminder. Wording approved by the owner (via Main); the app only opens WhatsApp, the user presses send.
     const val shareStatementWhatsapp = "إرسال الكشف عبر واتساب"
     /** [number] must already be LTR-isolated by the caller. */
-    fun shareHint(name: String, number: String) = "سيُرسل الكشف إلى $name ($number). تأكد من الاسم والرقم قبل الإرسال."
+    fun shareHint(name: String, number: String) = "سيُفتح واتساب لتختار المحادثة. أرسل الكشف إلى $name ($number) وتأكد من الاسم والرقم قبل الإرسال."
     const val shareWarnTitle = "سيغادر الملف هاتفك"
     const val shareWarnText = "سيُرسل كشف الحساب إلى هذا الشخص عبر واتساب. بعد الإرسال تصبح نسخة الملف خارج قيّد. واتساب تطبيق مستقل له سياسة خصوصية خاصة به."
     const val reminderWhatsapp = "إرسال تذكير عبر واتساب"

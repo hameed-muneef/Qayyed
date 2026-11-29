@@ -648,13 +648,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     QayyidDialog(onDismiss = { shareCur = null }, title = if (first) S.shareWarnTitle else S.shareStatementWhatsapp,
                         confirmButton = {
                             TextButton(onClick = {
-                                shareCur = null; sharePrefs.edit().putBoolean(warnedKey, true).apply()
+                                shareCur = null
                                 val (okP, per) = periodFor(cur)
+                                if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = S.dateReversed
                                 if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
                                     val f = withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) }
                                     val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
                                     if (f == null) { msg = S.whatsappShareFailed } else {
-                                        try { ctx.startActivity(app.qayyid.data.ShareStatement.intent(ctx, f, S.shareStatementWhatsapp, text)) }
+                                        try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
                                         catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
                                         catch (_: Exception) { msg = S.whatsappShareFailed }
                                     }
@@ -701,7 +702,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 if (waNumber == null) msg = S.noPhone else {
                                     val amount = formatMinor(bal).filter { it != '\u2066' && it != '\u2069' }
                                     val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, amount, S.currencyShort(cur)))
-                                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.onFailure { msg = S.noWhatsapp }
+                                    runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }.onFailure { msg = S.noWhatsapp }
                                 }
                             }
                         }
