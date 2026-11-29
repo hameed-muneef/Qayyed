@@ -150,7 +150,8 @@ jobs:
       - name: Private key is not in the image and is encrypted in the volume
         run: |
           ! docker run --rm --entrypoint sh qayyid-issuer -c 'ls /data /app | grep -i "private\|ledger"'
-          sudo grep -q "BEGIN ENCRYPTED PRIVATE KEY" "$RUNNER_TEMP/qdata/private-key.pem"
+          sudo grep -q '"kdf":"scrypt"' "$RUNNER_TEMP/qdata/private-key.pem"
+          ! sudo grep -q "BEGIN" "$RUNNER_TEMP/qdata/private-key.pem"
       - name: Login mode requires the password
         run: |
           docker rm -f qi

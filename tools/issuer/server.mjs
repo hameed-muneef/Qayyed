@@ -100,7 +100,7 @@ const server = http.createServer(async (rq, rs) => {
         if (pw !== String(b.confirm || '')) return send(rs, 400, { error: 'كلمتا السر مختلفتان' });
         const r = await cli(['keygen'], { pass: pw }); if (!r.ok) return send(rs, 500, { error: r.err || 'فشل إنشاء المفتاح' });
       } else {
-        if (Date.now() < unlockPausedUntil) return send(rs, 429, { error: 'محاولات كتير غلط. استنى ' + Math.ceil((unlockPausedUntil - Date.now()) / 60000) + ' دقيقة وحاول تاني.' });
+        if (Date.now() < unlockPausedUntil) return send(rs, 429, { error: 'محاولات خاطئة كثيرة. انتظر ' + Math.ceil((unlockPausedUntil - Date.now()) / 60000) + ' دقيقة ثم حاول مرة أخرى.' });
         const r = await cli(['check'], { pass: pw });
         if (!r.ok) { if (++unlockFails >= 5) { unlockFails = 0; unlockPausedUntil = Date.now() + Math.min(15, 2 ** unlockStrikes++) * 60000; } return send(rs, 401, { error: 'كلمة السر غلط' }); }
         unlockFails = 0; unlockStrikes = 0;
