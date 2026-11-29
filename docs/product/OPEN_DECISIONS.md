@@ -29,7 +29,7 @@ Status updated after the owner's answers in Telegram message 32693977 (Nov 29, 2
 | D-19 | License server: a cheap Cloudflare worker or a small local program (owner's words; hosting not final). Holds no customer data. Prices later. | LICENSING_DESIGN |
 | D-20 | Branch history cleanup: new clean branch `feature/qayyid-v1` from main with the current docs and scaffold; the old branch is deleted with a normal delete. Old head feb898a. | n/a |
 | D-40 | Support and privacy contact lines (owner, Telegram 35555492, relayed by Main): phone and WhatsApp +967770428433 and +201150635538; emails cairoyemen@gmail.com and hameedmuneef2014@gmail.com. Not yet shown in the app: no placeholder existed, and an About/Help line needs approved Arabic wording. | About screen, privacy text |
-| D-41 | Developer name shown in About: "لُبّ لابس (Lubb Labs)" (owner, Telegram 35643137, relayed by Main). A name only, not a claim of a registered company. | About screen |
+| D-41 | Developer name: exactly "Hameed Moneef" (Latin spelling), per Main's relay of Hameed (36160645) on 2026-11-29. Replaces the earlier "Lubb Labs" name, which was taken. A name only, not a claim of a registered company. The About screen currently shows no developer line; adding one needs an approved Arabic string and Main's go-ahead. |
 
 Note on D-6: the message said the 30-customer limit would be clarified "below", but no clarification text was in the message. Until the owner says otherwise OD-3 stays as proposed (active customers count; archived and suppliers do not).
 
