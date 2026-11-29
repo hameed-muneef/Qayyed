@@ -40,14 +40,14 @@ object StatementPdf {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
         val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
-        val tone = if (cust) Color.rgb(0x1F, 0x6B, 0x5C) else Color.rgb(0xA6, 0x45, 0x1E)
-        val tint = if (cust) Color.rgb(0xE3, 0xF2, 0xEE) else Color.rgb(0xFA, 0xE8, 0xE2)
+        val tone = if (cust) Color.rgb(0x1F, 0x6E, 0x52) else Color.rgb(0x9E, 0x4A, 0x33)
+        val tint = Color.rgb(0xEE, 0xE8, 0xFB) // header band in the logo violet tint (palette from the official logo)
         val doc = PdfDocument()
         var pageNo = 0
         var page: PdfDocument.Page? = null
         var c: Canvas? = null
         var y = 0f
-        val ink = Color.rgb(0x10, 0x25, 0x3A); val grey = Color.rgb(0x5B, 0x67, 0x75)
+        val ink = Color.rgb(0x14, 0x19, 0x3A); val grey = Color.rgb(0x57, 0x5E, 0x80)
         fun tp(size: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = size; this.color = color; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }

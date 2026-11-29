@@ -20,20 +20,26 @@ class Tokens(
     val bar: Color = Color(0xFFF6F8F7), val onBar: Color = Color(0xFF26332E),
 )
 
-/** Light calm palette, approved by the owner (mock-e3, Telegram 33136471). `navy` is now the calm primary green used for buttons. */
+/**
+ * Palette taken from the official logo (owner's Telegram 34560886): violet #6B17CD (wordmark), blue #294AF1 (pen), deep navy #031231 (dark logo ground).
+ * Text pairs are checked for WCAG AA (4.5:1) against their surfaces: violet on white 8.0, secondary text on tints 5.3, money green 5.4 and rust 5.2 on their tints.
+ * Money colours keep their meaning (green = owed to me, rust = I owe): only darkened until they pass AA. `navy` is the primary action colour (violet).
+ */
 val LightTokens = Tokens(
-    navy = Color(0xFF3E9B78), onNavy = Color.White, teal = Color(0xFF2A7F5F), tealTint = Color(0xFFE3F4EA),
-    rust = Color(0xFFB25D44), rustTint = Color(0xFFFCEBE4), amber = Color(0xFF8A6418), amberTint = Color(0xFFFFF4D6),
-    bg = Color(0xFFF6F8F7), surface = Color.White, border = Color(0xFFE2E8E5),
-    text = Color(0xFF26332E), textSecondary = Color(0xFF66746D), onTeal = Color.White, onRust = Color.White,
+    navy = Color(0xFF6B17CD), onNavy = Color.White, teal = Color(0xFF1F6E52), tealTint = Color(0xFFE3F4EA),
+    rust = Color(0xFF9E4A33), rustTint = Color(0xFFFCEBE4), amber = Color(0xFF7A5812), amberTint = Color(0xFFFFF4D6),
+    bg = Color(0xFFF6F5FC), surface = Color.White, border = Color(0xFFE3E0F0),
+    text = Color(0xFF14193A), textSecondary = Color(0xFF575E80), onTeal = Color.White, onRust = Color.White,
+    blue = Color(0xFF294AF1), blueTint = Color(0xFFE6ECFE), lav = Color(0xFF5B3FB5), lavTint = Color(0xFFEEE8FB),
+    bar = Color(0xFFF6F5FC), onBar = Color(0xFF14193A),
 )
 val DarkTokens = Tokens(
-    navy = Color(0xFF8DB8EC), onNavy = Color(0xFF0B1620), teal = Color(0xFF4FD1BF), tealTint = Color(0xFF0F3A37),
+    navy = Color(0xFFB692FF), onNavy = Color(0xFF1A0B3A), teal = Color(0xFF4FD1BF), tealTint = Color(0xFF0F3A37),
     rust = Color(0xFFF4A28C), rustTint = Color(0xFF3A1D14), amber = Color(0xFFF2C66D), amberTint = Color(0xFF3A2C0B),
-    bg = Color(0xFF0B1620), surface = Color(0xFF122230), border = Color(0xFF243A4E),
-    text = Color(0xFFE8EEF4), textSecondary = Color(0xFFA9B8C7), onTeal = Color(0xFF06231F), onRust = Color(0xFF2A0E06),
-    blue = Color(0xFF8DB8EC), blueTint = Color(0xFF16304A), lav = Color(0xFFB9ADEB), lavTint = Color(0xFF241F3D),
-    bar = Color(0xFF0B1620), onBar = Color(0xFFE8EEF4),
+    bg = Color(0xFF031231), surface = Color(0xFF0B1E45), border = Color(0xFF1D3266),
+    text = Color(0xFFEAF0FF), textSecondary = Color(0xFFA9B6DA), onTeal = Color(0xFF06231F), onRust = Color(0xFF2A0E06),
+    blue = Color(0xFF8FB0FF), blueTint = Color(0xFF14285A), lav = Color(0xFFC3A8FF), lavTint = Color(0xFF22174D),
+    bar = Color(0xFF031231), onBar = Color(0xFFEAF0FF),
 )
 
 val LocalTokens = staticCompositionLocalOf { LightTokens }

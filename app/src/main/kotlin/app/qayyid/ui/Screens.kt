@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.qayyid.R
 import app.qayyid.S
 import app.qayyid.data.Snapshot
 import app.qayyid.database.LedgerEntryEntity
@@ -58,7 +59,7 @@ fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
-        Text("📒", fontSize = 64.sp)
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_icon), contentDescription = null, modifier = Modifier.size(112.dp))
         Text(S.appName, color = t.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
         Text(S.tagline, color = t.textSecondary, fontSize = 16.sp)
         Spacer(Modifier.height(32.dp))
@@ -566,9 +567,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(pFrom, { v -> pFrom = v.filter { it.isDigit() || it == '-' }.take(10) }, label = { Text(S.periodFrom) }, singleLine = true,
-                        isError = fromBad || (periodBad && !toBad), placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_from"))
+                        isError = fromBad || (periodBad && !toBad),
+                        supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_from_msg")) },
+                        placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_from"))
                     OutlinedTextField(pTo, { v -> pTo = v.filter { it.isDigit() || it == '-' }.take(10) }, label = { Text(S.periodTo) }, singleLine = true,
-                        isError = toBad || (periodBad && !fromBad), placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_to"))
+                        isError = toBad || (periodBad && !fromBad),
+                        supportingText = { if (toBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_to_msg"))
+                            else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg")) },
+                        placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_to"))
                 }
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val curs = snap.balances(p.id, side).map { it.first }

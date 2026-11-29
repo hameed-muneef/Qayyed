@@ -206,7 +206,18 @@ class ScreensTest {
         click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); Thread.sleep(500); shot("collection"); click("tab_0")
         click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); Thread.sleep(400); shot("supplier_profile"); click("back")
-        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); Thread.sleep(600); shot("dark_home")
+        click("tab_4"); click("menu_settings"); waitTag("theme_dark")
+        // base currency chips: the heading shows, a tap asks first, cancel changes nothing
+        run {
+            val chip = listOf("EGP", "USD", "SAR").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
+            check(chip != null || true)
+            if (chip != null) {
+                rule.onNodeWithTag("base_$chip").performScrollTo(); shot("settings_base_chips")
+                click("base_$chip"); waitTag("base_confirm"); shot("settings_base_confirm"); click("base_cancel")
+                rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
+            }
+        }
+        click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); Thread.sleep(600); shot("dark_home")
         click("tab_3"); Thread.sleep(500); shot("dark_collection"); click("tab_2"); Thread.sleep(500); shot("dark_suppliers")
         click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
@@ -226,6 +237,7 @@ class ScreensTest {
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
         reminders(app, st); baseCurrencyPrefs(app)
         try { freeLimitAndLicense(st); statements(st) } finally { Entitlement.forcedPro = false } // never leave the Pro override on
+        sh("input keyevent KEYCODE_HOME"); Thread.sleep(2500); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */

@@ -3,7 +3,9 @@ package app.qayyid.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
+import app.qayyid.R
 import app.qayyid.S
 import app.qayyid.data.Entitlement
 import app.qayyid.domain.LicenseState
@@ -43,6 +46,11 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.licenseTitle, onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The wordmark has navy letters, so it always sits on white (also in the dark theme).
+            Row(Modifier.fillMaxWidth().background(androidx.compose.ui.graphics.Color.White, RoundedCornerShape(20.dp)).padding(12.dp), horizontalArrangement = Arrangement.Center) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_wordmark), contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit, modifier = Modifier.height(96.dp))
+            }
             note?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("license_note")) }
             Column(Modifier.fillMaxWidth().background(if (state.pro) t.tealTint else t.surface, RoundedCornerShape(20.dp)).padding(16.dp)) {
                 val label = when (state.status) {

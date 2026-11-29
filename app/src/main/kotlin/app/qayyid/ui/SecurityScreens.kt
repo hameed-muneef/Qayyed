@@ -183,14 +183,27 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 val bctx = androidx.compose.ui.platform.LocalContext.current
                 val bapp = bctx.applicationContext as app.qayyid.QayyidApp
                 var baseNow by remember(snap) { mutableStateOf(baseCurrency(snap, bapp.prefs)) }
+                var pendingBase by remember { mutableStateOf<String?>(null) }
                 val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies(), countryCurrency(snap))
-                // Only offered when there is a real choice. No heading yet: a label is proposed to the parent, none is added here.
-                if (cands.size >= 2) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    cands.forEach { c ->
-                        FilterChip(baseNow == c, {
-                            if (c != baseNow) { bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c }
-                        }, label = { Text(S.currencyName(c)) }, modifier = Modifier.testTag("base_$c"))
+                // Only offered when there is a real choice. A change rewrites or drops saved rates, so it asks first.
+                if (cands.size >= 2) {
+                    Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
+                    Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cands.forEach { c ->
+                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, modifier = Modifier.testTag("base_$c"))
+                        }
                     }
+                }
+                pendingBase?.let { c ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { pendingBase = null },
+                        title = { Text(S.baseChangeTitle) }, text = { Text(S.baseChangeMsg) },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                            bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c; pendingBase = null
+                        }, modifier = Modifier.testTag("base_confirm")) { Text(S.baseChangeConfirm, color = t.navy) } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingBase = null }, modifier = Modifier.testTag("base_cancel")) { Text(S.baseChangeCancel, color = t.textSecondary) } },
+                    )
                 }
             }
             Text(S.appearance, color = t.text, fontWeight = FontWeight.SemiBold)
