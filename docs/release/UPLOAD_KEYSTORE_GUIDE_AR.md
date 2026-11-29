@@ -1,6 +1,6 @@
 # إنشاء مفتاح الرفع (Upload keystore) على جهازك أنت
 
-هذا الدليل يُنفَّذ على حاسوب حميد الشخصي. لا تُرسل الملف ولا كلمات السر في محادثة، ولا تضعها في المستودع. (Draft: commands not run by the author.)
+هذا الدليل يُنفَّذ على حاسوب حميد الشخصي. لا تُرسل الملف ولا كلمات السر في محادثة، ولا تضعها في المستودع. تنبيه: كاتب هذا الدليل لم يشغّل الأوامر بنفسه. جرّبها أول مرة على مجلد تجريبي، وإن اختلف شيء عندك فاتبع رسالة الأداة.
 
 ## لماذا
 Google Play يوقّع التطبيق النهائي بمفتاحه (Play App Signing). أنت تحتاج فقط «مفتاح رفع» تثبت به أن الإصدار منك. إن ضاع يمكن طلب إعادة تعيينه من Play، لكن الأفضل ألا يضيع.
@@ -25,14 +25,20 @@ read -s QAYYID_KEYSTORE_PASSWORD; export QAYYID_KEYSTORE_PASSWORD
 read -s QAYYID_KEY_PASSWORD; export QAYYID_KEY_PASSWORD
 ./gradlew :app:bundleRelease
 ```
-على ويندوز PowerShell:
+على ويندوز PowerShell (يعمل على Windows PowerShell 5 وعلى PowerShell 7). كلمة السر تُكتب عند الطلب فقط، ولا تظهر على الشاشة ولا تدخل سجل الأوامر. المتغيرات تبقى في هذه النافذة فقط، فاترك النافذة مفتوحة حتى ينتهي البناء:
 ```
 $env:QAYYID_KEYSTORE_FILE="C:\Users\<اسمك>\qayyid-keys\qayyid-upload.jks"
 $env:QAYYID_KEY_ALIAS="qayyid-upload"
-$env:QAYYID_KEYSTORE_PASSWORD = Read-Host -AsSecureString | ConvertFrom-SecureString -AsPlainText
-$env:QAYYID_KEY_PASSWORD = $env:QAYYID_KEYSTORE_PASSWORD
+function Read-Secret($prompt) {
+  $s = Read-Host -Prompt $prompt -AsSecureString
+  $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)
+  try { [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b) }
+}
+$env:QAYYID_KEYSTORE_PASSWORD = Read-Secret "Keystore password"
+$env:QAYYID_KEY_PASSWORD = Read-Secret "Key password"
 .\gradlew.bat :app:bundleRelease
 ```
+بعد البناء أغلق النافذة، أو امسح المتغيرات: `Remove-Item Env:QAYYID_KEYSTORE_PASSWORD, Env:QAYYID_KEY_PASSWORD`.
 (إن كان keytool قد طلب كلمة سر واحدة للملف والمفتاح فهما نفس القيمة.) الناتج: `app/build/outputs/bundle/release/app-release.aab`. إن لم تضبط المتغيرات الأربعة يُبنى الإصدار غير موقّع ولا يمكن رفعه.
 
 ## قبل أول رفع
