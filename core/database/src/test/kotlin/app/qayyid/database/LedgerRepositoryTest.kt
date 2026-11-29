@@ -69,7 +69,7 @@ class LedgerRepositoryTest {
             repo.recordPayment(cust, R, "YER", Minor(2000), "d", mapOf(d.id to Minor(1500))).error())
         assertEquals(before, db.ledgerDao().entryCount())
         assertEquals(auditBefore, db.ledgerDao().auditAll().size)
-        assertEquals("D-000002", repo.recordDebt(cust, R, "YER", Minor(1), "d").ok().reference.let { "D-000002" })
+        assertEquals("D-000002", repo.recordDebt(cust, R, "YER", Minor(1), "d").ok().reference) // counter not burned by refusals
     }
 
     @Test fun reversalRules() {
