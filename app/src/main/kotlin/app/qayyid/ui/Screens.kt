@@ -65,15 +65,18 @@ import app.qayyid.domain.Side
 fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.weight(1f))
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_icon), contentDescription = null, modifier = Modifier.size(112.dp))
-        Text(S.appName, color = t.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
-        Text(S.tagline, color = t.textSecondary, fontSize = 16.sp)
-        Spacer(Modifier.height(32.dp))
-        listOf(S.welcome1, S.welcome2, S.welcome3).forEach {
-            Text("✓  $it", color = t.text, fontSize = 18.sp, modifier = Modifier.padding(vertical = 6.dp))
+        // The text part scrolls (large phone fonts, small screens); the Start and restore buttons stay on screen.
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_icon), contentDescription = null, modifier = Modifier.size(112.dp))
+                Text(S.appName, color = t.text, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+                Text(S.tagline, color = t.textSecondary, fontSize = 16.sp)
+                Spacer(Modifier.height(32.dp))
+                listOf(S.welcome1, S.welcome2, S.welcome3).forEach {
+                    Text("✓  $it", color = t.text, fontSize = 18.sp, modifier = Modifier.padding(vertical = 6.dp))
+                }
+            }
         }
-        Spacer(Modifier.weight(1f))
         BigButton(S.start, "start", onClick = onStart)
         TextButton(onClick = onRestore, modifier = Modifier.testTag("welcome_restore")) { Text(S.restoreFromBackup, color = t.navy, fontSize = 16.sp) }
     }
@@ -89,7 +92,7 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String) -> U
         TopBar(S.shopName, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(
-                value = name, onValueChange = { name = it; showError = false }, label = { Text(S.shopName) },
+                value = name, onValueChange = { name = it.take(60); showError = false }, label = { Text(S.shopName) },
                 isError = showError, supportingText = { if (showError) Text(S.required) },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name"),
             )
