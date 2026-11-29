@@ -125,14 +125,18 @@ fun MainScaffold(
                 else -> MoreScreen(onMore)
             }
         }
+        // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
         NavigationBar(containerColor = t.surface) {
             listOf(S.home to "🏠", S.customers to "👥", S.suppliers to "🚚", S.collection to "🔔", S.more to "⋯").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
-                    icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
+                    icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp, maxLines = 1) },
                     modifier = Modifier.testTag("tab_$i"),
                 )
             }
+        }
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,8 +36,8 @@ fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: C
     Button(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
-        modifier = modifier.fillMaxWidth().height(56.dp).testTag(tag),
-    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).testTag(tag),
+    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
 }
 
 @Composable
