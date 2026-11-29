@@ -42,6 +42,8 @@ sealed interface LedgerError {
     data object InvalidDate : LedgerError
     data object InvalidCorrection : LedgerError
     data object PartyNeedsRole : LedgerError
+    /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
+    data object FreeLimitReached : LedgerError
 }
 
 sealed interface Result<out T> {

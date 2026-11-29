@@ -22,6 +22,7 @@ class QayyidApp : Application() {
         return Store(d).also { store = it }
     }
 
+    val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
     val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
     val pin: app.qayyid.data.PinManager by lazy { app.qayyid.data.PinManager(prefs) }
 

@@ -121,8 +121,12 @@ class Store(private val db: QayyidDatabase) {
 
     fun setup(name: String, country: String, currencies: List<String>) = repo.setupBusiness(name, country, currencies)
 
-    fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean) =
-        repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
+    /** Free plan: the 31st customer is refused (D-11). Suppliers and existing customers are never blocked. */
+    fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> {
+        if (customer && !Entitlement.canAddCustomer(dao.allParties().count { it.isCustomer && it.archivedAt == null }))
+            return Result.Err(app.qayyid.domain.LedgerError.FreeLimitReached)
+        return repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
+    }
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)

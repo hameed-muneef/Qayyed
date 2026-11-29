@@ -1,0 +1,71 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.QayyidApp
+import app.qayyid.S
+import app.qayyid.data.Entitlement
+import app.qayyid.domain.LicenseState
+import app.qayyid.domain.LicenseStatus
+import java.time.Instant
+import java.time.ZoneId
+
+/** Plan status, this phone's code, and a field for the activation token the merchant receives. Offline: nothing is sent anywhere. */
+@Composable
+fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    var state by remember { mutableStateOf<LicenseState>(Entitlement.state) }
+    var token by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    val did = remember { app.license.deviceId() }
+    fun date(sec: Long?) = sec?.let { Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate().toString() } ?: ""
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.licenseTitle, onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            note?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("license_note")) }
+            Column(Modifier.fillMaxWidth().background(if (state.pro) t.tealTint else t.surface, RoundedCornerShape(20.dp)).padding(16.dp)) {
+                val label = when (state.status) {
+                    LicenseStatus.FREE -> S.planFree
+                    LicenseStatus.ACTIVE -> S.planActive + " " + S.until + " " + date(state.expiresAt)
+                    LicenseStatus.GRACE -> S.planGrace
+                    LicenseStatus.EXPIRED -> S.planExpired
+                    LicenseStatus.INVALID -> S.planInvalid
+                }
+                Text(label, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("license_status"))
+                if (!state.pro) { Spacer(Modifier.height(4.dp)); Text(S.freeNote, color = t.textSecondary, fontSize = 12.sp) }
+            }
+            Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(16.dp)) {
+                Text(S.deviceCode, color = t.textSecondary, fontSize = 12.sp)
+                Text(isolate(did), color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("device_code"))
+                Text(S.deviceCodeHelp, color = t.textSecondary, fontSize = 12.sp)
+            }
+            OutlinedTextField(token, { token = it; msg = null }, label = { Text(S.tokenField) }, modifier = Modifier.fillMaxWidth().testTag("license_token"))
+            msg?.let { Text(it, color = if (it == S.activated) t.teal else t.rust, fontSize = 13.sp, modifier = Modifier.testTag("license_msg")) }
+            BigButton(S.activate, "license_activate", enabled = token.isNotBlank()) {
+                val r = app.license.activate(token)
+                if (r.status == LicenseStatus.ACTIVE || r.status == LicenseStatus.GRACE) { state = r; msg = S.activated; token = "" } else msg = S.planInvalid
+            }
+        }
+    }
+}

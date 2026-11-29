@@ -1,0 +1,44 @@
+package app.qayyid.data
+
+import android.content.Context
+import android.provider.Settings
+import app.qayyid.QayyidApp
+import app.qayyid.domain.LicenseState
+import app.qayyid.domain.LicenseStatus
+import app.qayyid.domain.LicenseVerifier
+import java.security.MessageDigest
+
+/**
+ * Public keys the app trusts for licence tokens (kid to X.509 P-256 key). EMPTY in this build: the owner has not given a public key
+ * (OD-13), and the private key must never be in this repository. With no key every token is rejected, so nobody gets Pro by accident.
+ */
+object LicenseKeys { val PUBLIC_KEYS: Map<String, ByteArray> = emptyMap() }
+
+/** Stores the licence token and keeps [Entitlement] up to date. Offline only: no network, nothing leaves the phone. */
+class LicenseManager(private val app: QayyidApp, private val keys: () -> Map<String, ByteArray> = { LicenseKeys.PUBLIC_KEYS }, private val now: () -> Long = { System.currentTimeMillis() / 1000 }) {
+    private val sp = app.getSharedPreferences("qayyid_license", Context.MODE_PRIVATE)
+
+    /** Short code the merchant sends with the payment so the key can be tied to this phone. Not reversible to the raw id. */
+    fun deviceId(): String {
+        val raw = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
+        val h = MessageDigest.getInstance("SHA-256").digest(("qayyid-did-v1|" + raw).toByteArray())
+        return h.take(10).joinToString("") { "%02x".format(it) }
+    }
+
+    fun refresh(): LicenseState {
+        val r = LicenseVerifier.evaluate(sp.getString("token", null), keys(), deviceId(), now(), sp.getLong("high_water", 0L))
+        sp.edit().putLong("high_water", r.highWater).apply()
+        Entitlement.state = r.state
+        return r.state
+    }
+
+    /** Accepts a pasted token only if it is valid for this phone right now. The old token stays until the new one is checked and written. */
+    fun activate(token: String): LicenseState {
+        val r = LicenseVerifier.evaluate(token.trim(), keys(), deviceId(), now(), sp.getLong("high_water", 0L))
+        if (r.state.status == LicenseStatus.ACTIVE || r.state.status == LicenseStatus.GRACE) {
+            sp.edit().putString("token", token.trim()).putLong("high_water", r.highWater).commit()
+            Entitlement.state = r.state
+        }
+        return r.state
+    }
+}

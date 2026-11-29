@@ -199,6 +199,27 @@ class ScreensTest {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
+        freeLimitAndLicense(st)
+    }
+
+    /** Free plan cap (D-11), the licence screen, and that a junk token never turns Pro on. */
+    private fun freeLimitAndLicense(st: app.qayyid.data.Store) {
+        app.qayyid.data.Entitlement.forcedPro = false
+        val have = st.snapshot().parties.count { it.isCustomer }
+        for (i in have until 30) check(st.addParty("عميل $i", null, true, false) is app.qayyid.domain.Result.Ok) { "customer $i refused too early" }
+        val over = st.addParty("عميل زيادة", null, true, false)
+        check(over is app.qayyid.domain.Result.Err && over.error == app.qayyid.domain.LedgerError.FreeLimitReached) { "31st customer was not refused" }
+        check(st.addParty("مورد جديد", null, false, true) is app.qayyid.domain.Result.Ok) { "supplier must not be limited" }
+        val first = st.snapshot().parties.first { it.isCustomer }.id
+        check(st.addPayment(first, Side.RECEIVABLE, "YER", 100, null) is app.qayyid.domain.Result.Ok) { "payment on an existing customer must work above the cap" }
+        app.qayyid.data.Entitlement.forcedPro = true
+        check(st.addParty("عميل زيادة", null, true, false) is app.qayyid.domain.Result.Ok) { "Pro must lift the cap" }
+        app.qayyid.data.Entitlement.forcedPro = false
+        ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
+        click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")
+        type("license_token", "not.a.token"); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
+        rule.onNodeWithTag("license_status").assertTextContains("المجانية", substring = true)
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */

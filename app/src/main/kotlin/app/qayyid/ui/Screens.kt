@@ -162,7 +162,7 @@ fun MoreScreen(onOpen: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(S.more, null)
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
+            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "license" to S.licenseTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
                 Row(
                     Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
                         .clickable { onOpen(id) }.padding(16.dp).testTag("menu_$id"),
@@ -513,6 +513,21 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blueTint, onColor = t.blue, onClick = onPayment)
                 }
             }
+            item {
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                var msg by remember { mutableStateOf<String?>(null) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftButton(S.callWord, "profile_call", Modifier.weight(1f)) {
+                        val n = p.phone?.let { app.qayyid.domain.Phone.dialable(it) }
+                        if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$n"))) }.onFailure { msg = S.noPhone }
+                    }
+                    SoftButton(S.whatsappWord, "profile_whatsapp", Modifier.weight(1f)) {
+                        val n = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                        if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$n"))) }.onFailure { msg = S.noWhatsapp }
+                    }
+                }
+                msg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).testTag("profile_msg")) }
+            }
             item { Text(S.log, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             item {
                 Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -560,8 +575,11 @@ fun AddEntryScreen(
             Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
+            // 10 seconds to undo, then the button goes away (the entry can still be cancelled from its details).
+            var left by remember(done.id) { mutableStateOf(10) }
+            androidx.compose.runtime.LaunchedEffect(done.id) { while (left > 0) { kotlinx.coroutines.delay(1000); left-- } }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftButton(S.undo, "undo", Modifier.weight(1f)) {
+                if (left > 0) SoftButton(S.undo + " (" + left + ")", "undo", Modifier.weight(1f)) {
                     undo(done.id) { r -> if (r is Result.Ok) onClose() else error = S.errGeneric }
                 }
                 BigButton(S.done, "done", Modifier.weight(1f), onClick = onClose)

@@ -60,6 +60,7 @@ sealed interface Route {
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
     data class Details(val entryId: String) : Route
+    data class License(val note: String? = null) : Route
 }
 
 class MainActivity : ComponentActivity() {
@@ -112,6 +113,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
 
     LaunchedEffect(Unit) {
         try {
+            withContext(Dispatchers.IO) { app.license.refresh() }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
@@ -149,13 +151,14 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
-            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); "rates" -> push(Route.Rates); else -> push(Route.Settings) } },
+            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); "rates" -> push(Route.Rates); "license" -> push(Route.License()); else -> push(Route.Settings) } },
         )
         Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
             onAddNamed = { name, side, debt ->
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
+                    else if ((res as? Result.Err)?.error == app.qayyid.domain.LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
                 }
             },
             onAddByPhone = { side -> pop(); push(Route.AddParty(side)) },
@@ -169,12 +172,14 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             }
         }
         Route.Rates -> RatesScreen(app, sn) { pop() }
+        is Route.License -> LicenseScreen(app, r.note) { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->
             io({ s.addParty(name, phone, c, sp) }) { res, _ ->
                 pop()
                 if (res is Result.Ok) push(Route.Party(res.value, r.side))
+                else if ((res as? Result.Err)?.error == app.qayyid.domain.LedgerError.FreeLimitReached) push(Route.License(S.errLimit))
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,
