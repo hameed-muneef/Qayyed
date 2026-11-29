@@ -15,10 +15,27 @@ android {
         versionCode = 1
         versionName = "1.0.0"
     }
+    // Release signing reads ONLY from environment variables. No keystore file, alias or password is stored in the repo.
+    // Set all four to sign (see docs/release/UPLOAD_KEYSTORE_GUIDE_AR.md); if any is missing the release build is left unsigned.
+    val ksFile = System.getenv("QAYYID_KEYSTORE_FILE")
+    val ksPass = System.getenv("QAYYID_KEYSTORE_PASSWORD")
+    val keyAliasEnv = System.getenv("QAYYID_KEY_ALIAS")
+    val keyPass = System.getenv("QAYYID_KEY_PASSWORD")
+    val canSign = !ksFile.isNullOrBlank() && !ksPass.isNullOrBlank() && !keyAliasEnv.isNullOrBlank() && !keyPass.isNullOrBlank()
+    signingConfigs {
+        if (canSign) create("release") {
+            storeFile = file(ksFile!!)
+            storePassword = ksPass
+            keyAlias = keyAliasEnv
+            keyPassword = keyPass
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (canSign) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {
