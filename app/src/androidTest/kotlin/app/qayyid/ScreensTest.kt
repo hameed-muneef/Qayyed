@@ -343,6 +343,13 @@ class ScreensTest {
         saveFile("statement_long.xlsx", xl.bytes)
         saveFile("statement_period.xlsx", xp.bytes)
         check(xl.bytes[0] == 'P'.code.toByte() && xl.bytes[1] == 'K'.code.toByte() && xl.fileName.endsWith(".xlsx")) { "xlsx not a zip" }
+        // Supplier variant (payable side, other wording) with a long name and a big amount, saved for outside validation.
+        val sup = (st.addParty("مورد الأدوات المنزلية والكهربائية بالجملة", "0501234567", false, true) as app.qayyid.domain.Result.Ok).value
+        st.addDebt(sup, Side.PAYABLE, cur, 123_456_789L, null, "2026-02-03"); st.addPayment(sup, Side.PAYABLE, cur, 5_000_000L, null, "2026-02-10")
+        val snapS = st.snapshot()
+        val sp = app.qayyid.data.StatementPdf.file(snapS, sup, Side.PAYABLE, cur, today)!!
+        saveFile("statement_supplier.pdf", sp.bytes)
+        saveFile("statement_supplier.xlsx", app.qayyid.data.StatementExport.xlsx(snapS, sup, Side.PAYABLE, cur, today)!!.bytes)
         val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(csv != null && csv.fileName.startsWith("كشف-") && csv.fileName.endsWith(".csv")) { "no csv" }
         val text = String(csv.bytes, Charsets.UTF_8)
