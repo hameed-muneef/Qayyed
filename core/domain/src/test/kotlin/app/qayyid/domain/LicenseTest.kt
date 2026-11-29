@@ -82,4 +82,8 @@ class LicenseTest {
         assertEquals(LicenseStatus.GRACE, ev(old, T0 + 31 * DAY).state.status)
         assertEquals(LicenseStatus.ACTIVE, ev(renewed, T0 + 31 * DAY).state.status)
     }
+    @Test fun periodOverOneHundredYearsIsRejected() {
+        assertEquals(LicenseStatus.INVALID, ev(token(exp = T0 + 101L * 366 * DAY), T0 + DAY).state.status)
+        assertEquals(LicenseStatus.ACTIVE, ev(token(exp = T0 + 36500L * DAY), T0 + DAY).state.status)
+    }
 }

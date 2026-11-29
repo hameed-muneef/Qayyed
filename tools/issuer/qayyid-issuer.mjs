@@ -24,11 +24,19 @@ const die = (m) => { console.error('خطأ: ' + m); process.exit(1); };
 const plans = () => JSON.parse(fs.readFileSync(opt('plans', path.join(HERE, 'plans.json')), 'utf8'));
 const date = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 
+let RL = null; let muted = false; const lines = []; const waiters = []; let closed = false;
 function ask(q, hidden) {
+  if (!RL) {
+    RL = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: !!process.stdin.isTTY });
+    RL._writeToOutput = function (t) { if (!muted) process.stdout.write(t); };
+    RL.on('line', (l) => { const w = waiters.shift(); if (w) w(l); else lines.push(l); });
+    RL.on('close', () => { closed = true; while (waiters.length) waiters.shift()(''); });
+  }
+  process.stdout.write(q);
+  muted = !!hidden && !!process.stdin.isTTY;
   return new Promise((res) => {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
-    if (hidden) { rl._writeToOutput = (s) => { if (s.includes(q)) rl.output.write(s); }; }
-    rl.question(q, (a) => { rl.close(); if (hidden) console.log(''); res(a); });
+    const done = (l) => { muted = false; if (hidden) console.log(''); res(l); };
+    if (lines.length) done(lines.shift()); else if (closed) done(''); else waiters.push(done);
   });
 }
 async function pass(confirm) {
@@ -65,20 +73,120 @@ function verifyToken(token, spkiB64, did, t) {
   const st = t < pl.nbf ? 'لسه ما بدأش' : t < pl.exp ? 'شغال' : t < pl.exp + pl.grace_s ? 'فترة سماح' : 'منتهي';
   return { ok: true, payload: pl, status: st };
 }
-function mint(d, planName, ledger, passphrase) {
-  const cfg = plans(); const plan = cfg.plans[planName];
-  if (!plan) die('خطة غير معروفة: ' + planName + ' (المتاح: ' + Object.keys(cfg.plans).join(', ') + ')');
+const LIFE_DAYS = 36500;
+function planOf(name) {
+  const cfg = plans();
+  if (name === 'custom') {
+    const n = Number(opt('days', ''));
+    if (!Number.isInteger(n) || n < 1 || n > LIFETIME_MAX) die('مدة مخصصة: --days عدد أيام صحيح من 1 إلى ' + LIFETIME_MAX);
+    return { cfg, plan: { days: n, price: Number(opt('price', 0)), label: n + ' يوم (مخصص)' } };
+  }
+  const plan = cfg.plans[name];
+  if (!plan) die('خطة غير معروفة: ' + name + ' (المتاح: ' + Object.keys(cfg.plans).join(', ') + ', custom)');
+  if (opt('price') !== undefined) plan.price = Number(opt('price'));
+  return { cfg, plan };
+}
+const LIFETIME_MAX = LIFE_DAYS;
+function isLife(r, t) { return r.exp - t > 50 * 365 * DAY; }
+function mint(d, planName, ledger, passphrase, forced) {
+  const { cfg, plan } = forced || planOf(planName);
   const t = now(); const rec = ledger.devices[d] || { device: d, lid: 'L-' + crypto.randomBytes(5).toString('hex'), trialUsed: false, seq: 0, exp: 0, history: [] };
-  if (planName === 'trial' && rec.trialUsed) die('التجربة اتعملت قبل كده لنفس الهاتف (' + d + '). مفيش تجربة تانية.');
-  if (planName === 'trial' && rec.exp > t) die('الهاتف عنده اشتراك شغال. التجربة للهواتف الجديدة بس.');
-  const base = Math.max(rec.exp, t);
-  const exp = base + plan.days * DAY;
+  if (isLife(rec, t)) die('الهاتف ده عنده ترخيص مدى الحياة. مفيش حاجة تتجدد.');
+  if (plan.trial && rec.trialUsed) die('التجربة اتعملت قبل كده لنفس الهاتف (' + d + '). مفيش تجربة تانية.');
+  if (plan.trial && rec.exp > t) die('الهاتف عنده اشتراك شغال. التجربة للهواتف الجديدة بس.');
+  const exp = plan.lifetime ? t + LIFE_DAYS * DAY : Math.max(rec.exp, t) + plan.days * DAY;
   const pl = { v: 1, lid: rec.lid, did: d, plan: 'PRO', iat: t, nbf: t - DAY, exp, grace_s: cfg.grace_days * DAY, seq: rec.seq + 1 };
   const token = sign(fs.readFileSync(KEY, 'utf8'), passphrase, pl);
-  rec.seq = pl.seq; rec.exp = exp; if (planName === 'trial') rec.trialUsed = true;
-  rec.history.push({ at: date(t), plan: planName, days: plan.days, price: plan.price, currency: cfg.currency, exp: date(exp), seq: pl.seq, note: opt('note', '') });
+  rec.seq = pl.seq; rec.exp = exp; if (plan.trial) rec.trialUsed = true;
+  rec.history.push({ at: date(t), plan: planName, label: plan.label, days: plan.days, price: plan.price, currency: cfg.currency, exp: date(exp), lifetime: !!plan.lifetime, seq: pl.seq, note: opt('note', '') });
   ledger.devices[d] = rec; saveLedger(ledger);
-  return { token, exp, plan, rec };
+  return { token, exp, plan, rec, life: !!plan.lifetime };
+}
+function whatsapp(r) {
+  return 'السلام عليكم 🌷\nتم تفعيل اشتراك قيّد Pro: ' + r.plan.label + '\n' + (r.life ? 'الصلاحية: مدى الحياة على هذا الهاتف' : 'ينتهي في: ' + date(r.exp)) +
+    '\n\nطريقة التفعيل:\n1) افتح التطبيق ثم شاشة الاشتراك\n2) الصق المفتاح التالي في خانة التفعيل واضغط تفعيل\n\n' + r.token + '\n\nالمفتاح يشتغل على هاتفك فقط. لو غيرت الهاتف كلمنا قبل ما تمسح التطبيق.';
+}
+function show(r) {
+  console.log('\nالخطة: ' + r.plan.label + ' | ' + (r.life ? 'مدى الحياة' : 'ينتهي: ' + date(r.exp)) + ' | السعر المسجل: ' + r.plan.price);
+  console.log('\n----- انسخ الرسالة دي وابعتها واتساب -----\n' + whatsapp(r) + '\n------------------------------------------\n');
+}
+function statusOf(r, t, soonDays, grace) {
+  if (isLife(r, t)) return 'مدى الحياة';
+  if (r.exp > t + soonDays * DAY) return 'شغال';
+  if (r.exp > t) return 'قرب ينتهي';
+  if (t < r.exp + grace * DAY) return 'فترة سماح';
+  return 'منتهي';
+}
+function report(onlyDevice) {
+  const led = loadLedger(); const cfg = plans(); const t = now(); const soon = Number(opt('soon', cfg.expiring_soon_days || 7));
+  const rows = Object.values(led.devices).filter((r) => !onlyDevice || r.device === onlyDevice);
+  if (!rows.length) return console.log('السجل فاضي.');
+  const cnt = {}; const money = {}; const byPlan = {};
+  for (const r of rows) {
+    const st = statusOf(r, t, soon, cfg.grace_days); cnt[st] = (cnt[st] || 0) + 1;
+    for (const h of r.history) { if (h.price) money[h.currency] = (money[h.currency] || 0) + h.price; if (h.plan !== 'move') byPlan[h.label || h.plan] = (byPlan[h.label || h.plan] || 0) + 1; }
+  }
+  const order = { 'قرب ينتهي': 0, 'فترة سماح': 1, 'منتهي': 2, 'شغال': 3, 'مدى الحياة': 4 };
+  rows.sort((a, b) => order[statusOf(a, t, soon, cfg.grace_days)] - order[statusOf(b, t, soon, cfg.grace_days)] || a.exp - b.exp);
+  for (const r of rows) {
+    const st = statusOf(r, t, soon, cfg.grace_days); const left = Math.ceil((r.exp - t) / DAY);
+    console.log(r.device + '  [' + st + ']  ' + (isLife(r, t) ? 'بدون انتهاء' : 'ينتهي ' + date(r.exp) + (left > 0 ? ' (باقي ' + left + ' يوم)' : '')) + '  تجربة:' + (r.trialUsed ? 'اتعملت' : 'لا') + (r.moved ? '  نُقل إلى ' + r.moved : '') + (r.history.at(-1).note ? '  ملاحظة: ' + r.history.at(-1).note : ''));
+    if (onlyDevice) for (const h of r.history) console.log('   ' + h.at + '  ' + (h.label || h.plan) + '  سعر ' + (h.price ?? '-') + ' ' + (h.currency || '') + '  حتى ' + h.exp);
+  }
+  console.log('\nالإجمالي: ' + rows.length + ' هاتف | ' + Object.entries(cnt).map(([k, v]) => k + ': ' + v).join(' | '));
+  console.log('عدد العمليات حسب الخطة: ' + Object.entries(byPlan).map(([k, v]) => k + ': ' + v).join(' | '));
+  console.log('المبالغ المسجلة (تقريبية، من السجل بس): ' + (Object.entries(money).map(([k, v]) => v + ' ' + k).join(' + ') || '0'));
+}
+async function menu() {
+  console.log('\n=== قيّد: إصدار التراخيص (على جهازك فقط) ===');
+  if (!fs.existsSync(KEY)) { console.log('مفيش مفتاح خاص لسه. شغل الأول: node qayyid-issuer.mjs keygen'); return; }
+  const pw = await pass(false);
+  try { crypto.createPrivateKey({ key: fs.readFileSync(KEY, 'utf8'), passphrase: pw }); } catch { die('كلمة السر غلط'); }
+  process.env.QAYYID_PASSPHRASE = pw;
+  for (;;) {
+    console.log('\n1) ترخيص جديد   2) تجديد   3) نقل لهاتف جديد   4) تقارير   5) تفاصيل هاتف   6) المفتاح العام   0) خروج');
+    const c = (await ask('اختار رقم: ')).trim();
+    if (c === '0') return;
+    try {
+      if (c === '1' || c === '2') {
+        const d = normDevice(await ask('رمز الهاتف (من شاشة الاشتراك): '));
+        const cfg = plans(); const keys = Object.keys(cfg.plans);
+        keys.forEach((k, i) => console.log((i + 1) + ') ' + cfg.plans[k].label + (cfg.plans[k].lifetime ? '' : ' - ' + cfg.plans[k].days + ' يوم') + ' - سعر ' + cfg.plans[k].price + ' ' + cfg.currency));
+        console.log((keys.length + 1) + ') مدة مخصصة (عدد أيام)');
+        const n = Number((await ask('اختار الخطة: ')).trim());
+        let forced; let name;
+        if (n === keys.length + 1) {
+          const days = Number((await ask('عدد الأيام: ')).trim()); const price = Number((await ask('السعر المسجل (0 لو مجاني): ')).trim() || 0);
+          if (!Number.isInteger(days) || days < 1 || days > LIFETIME_MAX) { console.log('عدد أيام غلط.'); continue; }
+          name = 'custom'; forced = { cfg, plan: { days, price, label: days + ' يوم (مخصص)' } };
+        } else if (keys[n - 1]) { name = keys[n - 1]; forced = { cfg, plan: cfg.plans[name] }; } else { console.log('اختيار غلط.'); continue; }
+        const led = loadLedger();
+        if (c === '2' && !led.devices[d]) { console.log('الهاتف ده مش في السجل.'); continue; }
+        if (c === '1' && led.devices[d] && led.devices[d].exp > now() && !forced.plan.trial) { console.log('الهاتف عنده اشتراك شغال لحد ' + date(led.devices[d].exp) + '. استخدم 2 (تجديد).'); continue; }
+        console.log('هتصدر: ' + forced.plan.label + ' للهاتف ' + d);
+        if ((await ask('تأكيد؟ (ن/لا): ')).trim() !== 'ن') { console.log('اتلغى.'); continue; }
+        show(mint(d, name, led, pw, forced));
+      } else if (c === '3') {
+        const from = normDevice(await ask('رمز الهاتف القديم: ')); const to = normDevice(await ask('رمز الهاتف الجديد: '));
+        await runMove(from, to, pw);
+      } else if (c === '4') report();
+      else if (c === '5') report(normDevice(await ask('رمز الهاتف: ')));
+      else if (c === '6') console.log('kid=' + KID + '\n' + fs.readFileSync(PUB, 'utf8').trim());
+    } catch (e) { console.log('خطأ: ' + e.message); }
+  }
+}
+async function runMove(from, to, pw) {
+  const led = loadLedger(); const old = led.devices[from];
+  if (!old) die('الهاتف القديم مش في السجل.');
+  const t = now(); if (old.exp <= t) die('اشتراك الهاتف القديم منتهي. اعمل ترخيص جديد للهاتف الجديد.');
+  const nr = led.devices[to] || { device: to, lid: old.lid, trialUsed: old.trialUsed, seq: 0, exp: 0, history: [] };
+  nr.exp = old.exp; nr.trialUsed = nr.trialUsed || old.trialUsed; nr.seq += 1; nr.lid = old.lid;
+  const pl = { v: 1, lid: nr.lid, did: to, plan: 'PRO', iat: t, nbf: t - DAY, exp: nr.exp, grace_s: plans().grace_days * DAY, seq: nr.seq };
+  const token = sign(fs.readFileSync(KEY, 'utf8'), pw, pl);
+  nr.history.push({ at: date(t), plan: 'move', label: 'نقل', from, exp: date(nr.exp), seq: nr.seq, note: opt('note', '') }); old.moved = to;
+  led.devices[to] = nr; saveLedger(led);
+  show({ token, exp: nr.exp, plan: { label: 'نقل الباقي لهاتف جديد', price: 0 }, life: isLife(nr, t) });
+  console.log('ملحوظة: الهاتف القديم يفضل شغال لحد الانتهاء (مفيش إلغاء من غير إنترنت).');
 }
 
 async function main() {
@@ -95,34 +203,23 @@ async function main() {
     console.log('kid=' + KID + '\n' + fs.readFileSync(PUB, 'utf8').trim());
   } else if (cmd === 'issue' || cmd === 'renew') {
     const d = normDevice(opt('device')); const planName = opt('plan');
-    if (!planName) die('حدد الخطة: --plan trial|monthly|yearly');
-    const led = loadLedger();
+    if (!planName) die('حدد الخطة: --plan trial|week|month|quarter|half|year|lifetime|custom (مع custom: --days N)');
+    const led = loadLedger(); const { plan } = planOf(planName);
     if (cmd === 'renew' && !led.devices[d]) die('الهاتف ده مش في السجل. استخدم issue للاشتراك الأول.');
-    if (cmd === 'issue' && led.devices[d] && planName !== 'trial' && led.devices[d].exp > now() && !args.includes('--yes')) die('الهاتف عنده اشتراك شغال لحد ' + date(led.devices[d].exp) + '. استخدم renew للتجديد (بيضيف على الفترة).');
-    const r = mint(d, planName, led, await pass(false));
-    console.log('الخطة: ' + r.plan.label + ' | ينتهي: ' + date(r.exp) + ' | السعر المسجل: ' + r.plan.price + '\nابعت النص ده للتاجر واتساب (سطر واحد):\n\n' + r.token + '\n');
-  } else if (cmd === 'list') {
-    const led = loadLedger(); const t = now();
-    for (const r of Object.values(led.devices)) console.log(r.device + '  ينتهي ' + date(r.exp) + (r.exp > t ? '' : '  (منتهي)') + '  تجربة:' + (r.trialUsed ? 'اتعملت' : 'لا') + '  عمليات:' + r.history.length + (r.moved ? '  نُقل إلى ' + r.moved : ''));
-    if (!Object.keys(led.devices).length) console.log('السجل فاضي.');
+    if (cmd === 'issue' && led.devices[d] && !plan.trial && led.devices[d].exp > now() && !args.includes('--yes')) die('الهاتف عنده اشتراك شغال لحد ' + date(led.devices[d].exp) + '. استخدم renew للتجديد (بيضيف على الفترة).');
+    show(mint(d, planName, led, await pass(false)));
+  } else if (cmd === 'list' || cmd === 'report') {
+    report(args.includes('--device') ? normDevice(opt('device')) : null);
   } else if (cmd === 'move') {
-    const from = normDevice(opt('from')); const to = normDevice(opt('to')); const led = loadLedger(); const old = led.devices[from];
-    if (!old) die('الهاتف القديم مش في السجل.');
-    if (old.exp <= now()) die('اشتراك الهاتف القديم منتهي. اعمل issue عادي للجديد.');
-    const t = now(); const pw = await pass(false);
-    const nr = led.devices[to] || { device: to, lid: old.lid, trialUsed: old.trialUsed, seq: 0, exp: 0, history: [] };
-    nr.exp = old.exp; nr.trialUsed = nr.trialUsed || old.trialUsed; nr.seq += 1; nr.lid = old.lid;
-    const pl = { v: 1, lid: nr.lid, did: to, plan: 'PRO', iat: t, nbf: t - DAY, exp: nr.exp, grace_s: plans().grace_days * DAY, seq: nr.seq };
-    const token = sign(fs.readFileSync(KEY, 'utf8'), pw, pl);
-    nr.history.push({ at: date(t), plan: 'move', from, exp: date(nr.exp), seq: nr.seq, note: opt('note', '') }); old.moved = to;
-    led.devices[to] = nr; saveLedger(led);
-    console.log('نقل الباقي (ينتهي ' + date(nr.exp) + ') للهاتف الجديد. ملحوظة: الهاتف القديم يفضل شغال لحد الانتهاء (مفيش إلغاء بدون نت).\n\n' + token + '\n');
+    await runMove(normDevice(opt('from')), normDevice(opt('to')), await pass(false));
+  } else if (cmd === 'menu' || cmd === undefined) {
+    await menu();
   } else if (cmd === 'verify') {
     const spki = fs.readFileSync(PUB, 'utf8').trim(); const tok = opt('token'); if (!tok) die('--token مطلوب');
     const r = verifyToken(tok, spki, args.includes('--device') ? normDevice(opt('device')) : null, now());
     console.log(r.ok ? 'صحيح. الحالة: ' + r.status + ' | ينتهي ' + date(r.payload.exp) : 'مرفوض: ' + r.why);
   } else {
-    console.log('الأوامر:\n keygen                          إنشاء زوج المفاتيح (مرة واحدة)\n public                          عرض المفتاح العام\n issue  --device كود --plan trial|monthly|yearly [--note نص]\n renew  --device كود --plan monthly|yearly\n move   --from كود-قديم --to كود-جديد    نقل الباقي لهاتف جديد\n list                            السجل\n verify --token نص [--device كود]\nخيارات: --dir مجلد البيانات | --plans ملف الأسعار | --kid k1');
+    console.log('الأوامر:\n (بدون أمر) / menu         القائمة التفاعلية (الأسهل)\n keygen / public            إنشاء المفاتيح / عرض المفتاح العام\n issue|renew --device كود --plan trial|week|month|quarter|half|year|lifetime|custom [--days N] [--price P] [--note نص]\n move --from قديم --to جديد  نقل الباقي لهاتف جديد\n report [--device كود] [--soon أيام]   التقارير\n verify --token نص [--device كود]\nخيارات: --dir مجلد البيانات | --plans ملف الخطط | --kid k1');
   }
 }
-main();
+main().then(() => { if (RL) RL.close(); });

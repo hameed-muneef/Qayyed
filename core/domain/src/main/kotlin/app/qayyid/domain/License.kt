@@ -21,8 +21,8 @@ data class LicenseState(val status: LicenseStatus, val plan: String? = null, val
 }
 
 object LicenseVerifier {
-    /** Longest period a token may claim, so a hostile or buggy token cannot run for centuries (about 5 years). */
-    const val MAX_PERIOD_S = 5L * 366 * 86400
+    /** Longest period a token may claim, so a hostile or buggy token cannot run for centuries (100 years: the longest preset is "lifetime" = 36500 days, always bound to one phone and signed). */
+    const val MAX_PERIOD_S = 100L * 366 * 86400
     /** A clock that jumps back by more than this is not trusted. */
     const val ROLLBACK_TOLERANCE_S = 24L * 3600
 
