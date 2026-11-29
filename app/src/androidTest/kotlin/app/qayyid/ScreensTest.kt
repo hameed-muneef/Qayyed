@@ -219,7 +219,7 @@ class ScreensTest {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
-        reminders(app, st)
+        reminders(app, st); baseCurrencyPrefs(app)
         freeLimitAndLicense(st)
         statements(st)
     }
@@ -284,6 +284,24 @@ class ScreensTest {
         app.prefs.saveReminderState(key, app.qayyid.domain.CollectionReminders.ReminderState(lastRemindedAt = today))
         val next = LocalClock.nextFire()
         check(next > System.currentTimeMillis() && next - System.currentTimeMillis() <= 24 * 3600_000L + 3600_000L) { "next 09:00 out of range" }
+    }
+
+    /** Base currency on the device's real SharedPreferences: rates are tied to their base, a base change derives cross rates, stale keys go, dates stay honest. */
+    private fun baseCurrencyPrefs(app: QayyidApp) {
+        val p = app.prefs
+        p.changeBase("ZZZ", "QQQ", emptyList()) // start clean: QQQ has no rate, so nothing is derived and every fx_ key goes
+        p.setFx("USD", 500_000_000L, "2026-01-01", "YER"); p.setFx("SAR", 130_000_000L, "2026-02-01", "YER")
+        check(p.fxRate("USD", "YER") == 500_000_000L) { "rate not stored" }
+        check(p.fxRate("USD", "SAR") == null) { "a rate set against YER must not read as a SAR rate" }
+        p.changeBase("YER", "USD", listOf("YER", "USD", "SAR"))
+        check(p.chosenBase == "USD") { "base not stored" }
+        check(p.fxRate("SAR", "USD") == 260_000L && p.fxRate("YER", "USD") == 2_000L) { "cross rates wrong" }
+        check(p.fxRate("SAR", "YER") == null) { "old-base reading must be gone" }
+        check(p.fxRate("USD", "USD") == null) { "the base itself has no rate" }
+        check(p.fxDate("SAR") == "2026-01-01") { "derived rate must carry the older source date, got " + p.fxDate("SAR") }
+        p.changeBase("USD", "GBP", listOf("USD")) // GBP had no rate: nothing derivable, even for currencies not in the list
+        check(p.fxRate("SAR", "GBP") == null && p.fxDate("SAR") == null && p.fxDate("YER") == null) { "stale fx keys survived" }
+        p.chosenBase = null
     }
 
     /** Free plan cap (D-11), the licence screen, and that a junk token never turns Pro on. */

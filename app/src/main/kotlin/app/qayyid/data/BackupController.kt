@@ -2,6 +2,7 @@ package app.qayyid.data
 
 import android.content.Context
 import app.qayyid.QayyidApp
+import app.qayyid.backup.MiniJson
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
@@ -44,7 +45,7 @@ class BackupController(private val app: QayyidApp) {
         Qyb.decrypt(ByteArrayInputStream(bytes), Secret.Password(password.copyOf())).bufferedReader(Charsets.UTF_8).useLines { lines ->
             for (l in lines) {
                 if (l.isEmpty()) continue
-                val o = app.qayyid.backup.MiniJson.parseObject(l)
+                val o = MiniJson.parseObject(l)
                 if (o["t"] == "manifest") { @Suppress("UNCHECKED_CAST") manifest = o["r"] as Map<String, Any?> }
                 else counts.merge(o["t"] as String, 1L, Long::plus)
             }

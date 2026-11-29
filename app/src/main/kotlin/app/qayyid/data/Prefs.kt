@@ -13,23 +13,39 @@ class Prefs(app: QayyidApp) {
     var theme: String get() = sp.getString("theme", "system") ?: "system"; set(v) { sp.edit().putString("theme", v).apply() }
     /** Hide the app content in the recents list and block screenshots (SR-1). On by default. */
     var secureScreen: Boolean get() = sp.getBoolean("secure_screen", true); set(v) { sp.edit().putBoolean("secure_screen", v).apply() }
-    /** Display-only exchange rates (integer scaled 10^6) and the date they were set. Never touches the ledger. */
-    fun fxRate(cur: String): Long? = sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
+    /**
+     * Display-only exchange rates (integer scaled 10^6) and the date they were set. Never touches the ledger.
+     * Rates are "1 <cur> = x <base>", so they are stored together with the base they were set against (fx_rates_base):
+     * a rate is returned only when that base is the one asked for. A mismatch reads as "no rate", never as a wrong number.
+     */
+    private fun isFxKey(k: String) = k.startsWith("fx_") && k != "fx_base" && k != "fx_rates_base"
+    fun fxRate(cur: String, base: String): Long? =
+        if (sp.getString("fx_rates_base", null).let { it != null && it != base }) null else sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
     /** The base currency the user picked, or null for the country default. */
     var chosenBase: String? get() = sp.getString("fx_base", null); set(v) { sp.edit().apply { if (v == null) remove("fx_base") else putString("fx_base", v) }.apply() }
     /** Changes the base and recomputes the stored rates (BaseCurrency.ratesAfterBaseChange). Rates that cannot be derived are removed. */
     fun changeBase(old: String, new: String, currencies: Collection<String>) {
-        val rates = currencies.mapNotNull { c -> fxRate(c)?.let { c to it } }.toMap()
-        val dates = currencies.associateWith { fxDate(it) }
-        val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(old, new, rates)
+        val rates = HashMap<String, Long>(); val dates = HashMap<String, String?>()
+        for ((k, v) in sp.all) if (isFxKey(k) && !k.startsWith("fx_date_") && v is Long && v > 0) { val c = k.removePrefix("fx_"); rates[c] = v; dates[c] = fxDate(c) }
+        val stored = sp.getString("fx_rates_base", null)
+        val after = if (stored != null && stored != old) emptyMap() // rates belong to some other base: nothing can be derived safely
+                    else app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(old, new, rates)
         val e = sp.edit()
-        for (c in (currencies + old + new).distinct()) { e.remove("fx_$c"); e.remove("fx_date_$c") }
+        sp.all.keys.filter(::isFxKey).forEach { e.remove(it) } // every stale fx_ and fx_date_ key, not only the listed currencies
         val today = java.time.LocalDate.now().toString()
-        for ((c, r) in after) { e.putLong("fx_$c", r); e.putString("fx_date_$c", dates[c] ?: dates[new] ?: today) }
-        e.putString("fx_base", new).apply()
+        for ((c, r) in after) {
+            // A derived rate is as old as the older of its two sources (the rate itself and the new base's rate).
+            val d = listOfNotNull(dates[c], dates[new]).minOrNull() ?: today
+            e.putLong("fx_$c", r); e.putString("fx_date_$c", d)
+        }
+        e.putString("fx_base", new).putString("fx_rates_base", new).apply()
     }
     fun fxDate(cur: String): String? = sp.getString("fx_date_$cur", null)
-    fun setFx(cur: String, scaled: Long, date: String) { sp.edit().putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply() }
+    fun setFx(cur: String, scaled: Long, date: String, base: String) {
+        val e = sp.edit()
+        if (sp.getString("fx_rates_base", null).let { it != null && it != base }) sp.all.keys.filter(::isFxKey).forEach { e.remove(it) }
+        e.putString("fx_rates_base", base).putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply()
+    }
     /** Collection reminders on or off. Default on (assumption); on Android 13+ the system also asks for notification permission. */
     var remindersOn: Boolean get() = sp.getBoolean("reminders_on", true); set(v) { sp.edit().putBoolean("reminders_on", v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
@@ -38,10 +54,10 @@ class Prefs(app: QayyidApp) {
     /** Stores one account's whole reminder state (interval, snooze, dismissed, last reminded); null fields are removed. */
     fun saveReminderState(key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
         val e = sp.edit()
-        if (st.lastRemindedAt != null) e.putString("rem_last_$key", st.lastRemindedAt) else e.remove("rem_last_$key")
-        if (st.snoozedUntil != null) e.putString("rem_snooze_$key", st.snoozedUntil) else e.remove("rem_snooze_$key")
+        st.lastRemindedAt.let { v -> if (v != null) e.putString("rem_last_$key", v) else e.remove("rem_last_$key") }
+        st.snoozedUntil.let { v -> if (v != null) e.putString("rem_snooze_$key", v) else e.remove("rem_snooze_$key") }
         if (st.dismissed) e.putBoolean("rem_dismiss_$key", true) else e.remove("rem_dismiss_$key")
-        if (st.intervalDays != null) e.putInt("rem_interval_$key", st.intervalDays) else e.remove("rem_interval_$key")
+        st.intervalDays.let { v -> if (v != null) e.putInt("rem_interval_$key", v) else e.remove("rem_interval_$key") }
         e.apply()
     }
     /** The settings holder over the stored state of [keys] plus the master switch. */

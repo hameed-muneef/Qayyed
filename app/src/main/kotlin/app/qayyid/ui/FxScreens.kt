@@ -50,8 +50,9 @@ fun baseCurrency(snap: Snapshot, prefs: app.qayyid.data.Prefs): String {
 fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long>>, pay: List<Pair<String, Long>>) {
     val t = LocalTokens.current
     val prefs = (LocalContext.current.applicationContext as QayyidApp).prefs
-    val base = baseCurrency(snap, prefs).takeIf { it in curs } ?: curs.first()
-    val rates = curs.filter { it != base }.mapNotNull { c -> prefs.fxRate(c)?.let { c to it } }.toMap()
+    // The real base, even when no balance is held in it (the total is then built from the others' rates). Rates set against another base read as missing.
+    val base = baseCurrency(snap, prefs)
+    val rates = curs.filter { it != base }.mapNotNull { c -> prefs.fxRate(c, base)?.let { c to it } }.toMap()
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = (r.missing + p.missing + curs.filter { it != base && it !in rates }).distinct()
@@ -94,7 +95,7 @@ fun RatesScreen(app: QayyidApp, snap: Snapshot, onBack: () -> Unit) {
 @Composable
 private fun RateRow(app: QayyidApp, cur: String, base: String, onSaved: () -> Unit) {
     val t = LocalTokens.current
-    val saved = app.prefs.fxRate(cur)
+    val saved = app.prefs.fxRate(cur, base)
     var text by remember { mutableStateOf(saved?.let { fmt(it) } ?: "") }
     var err by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -105,7 +106,7 @@ private fun RateRow(app: QayyidApp, cur: String, base: String, onSaved: () -> Un
             Text(S.rateSetOn + ": " + (app.prefs.fxDate(cur)?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("rate_date_$cur"))
             SoftButton(S.rateSave, "rate_save_$cur") {
                 val v = FxEstimate.parseRate(text.replace('٫', '.').replace(',', '.'))
-                if (v == null) err = true else { app.prefs.setFx(cur, v, java.time.LocalDate.now().toString()); onSaved() }
+                if (v == null) err = true else { app.prefs.setFx(cur, v, java.time.LocalDate.now().toString(), base); onSaved() }
             }
         }
     }
