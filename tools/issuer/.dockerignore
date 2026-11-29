@@ -1,0 +1,5 @@
+node_modules
+*.pem
+ledger.json
+.env
+qayyid-data

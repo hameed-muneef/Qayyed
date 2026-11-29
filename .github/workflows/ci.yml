@@ -97,3 +97,53 @@ jobs:
       - name: Scan for committed secrets
         run: |
           docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest detect --source /repo --no-banner --redact
+
+  issuer-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build issuer image
+        run: docker build -t qayyid-issuer tools/issuer
+      - name: Refuses to start exposed without a login
+        run: |
+          if docker run --rm -e QAYYID_HOST=0.0.0.0 qayyid-issuer; then echo "should have refused"; exit 1; fi
+      - name: Run GUI with a throwaway key and issue a token
+        run: |
+          mkdir -p "$RUNNER_TEMP/qdata" && chmod 777 "$RUNNER_TEMP/qdata"
+          docker run -d --name qi -p 127.0.0.1:8787:8787 -e QAYYID_ALLOW_NO_LOGIN=1 -v "$RUNNER_TEMP/qdata:/data" qayyid-issuer
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8787/api/state && break; sleep 1; done
+          H='-H X-Requested-With:qayyid -H Content-Type:application/json'
+          curl -sf $H -d '{"passphrase":"throwaway-ci-pass-1","confirm":"throwaway-ci-pass-1"}' http://127.0.0.1:8787/api/setup
+          curl -sf $H -d '{"device":"0123456789abcdef0123","mode":"issue","plan":"month"}' http://127.0.0.1:8787/api/issue > issue.json
+          jq -r .token issue.json > token.txt
+          curl -sf http://127.0.0.1:8787/api/public | jq -r .text | sed -n 2p > pub.txt
+          test -s token.txt && test -s pub.txt
+          curl -sf http://127.0.0.1:8787/api/report | jq -e '.total==1'
+          curl -sf http://127.0.0.1:8787/api/backup | jq -e '.devices|length==1'
+          # same GUI refuses requests with a foreign Host header and POSTs without the marker header
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' http://127.0.0.1:8787/api/state)" = 403
+          test "$(curl -s -o /dev/null -w '%{http_code}' -d '{}' http://127.0.0.1:8787/api/lock)" = 403
+          echo "QAYYID_GUI_PUB=$(cat pub.txt)" >> "$GITHUB_ENV"
+          echo "QAYYID_GUI_TOKEN=$(cat token.txt)" >> "$GITHUB_ENV"
+          echo "QAYYID_GUI_DID=0123456789abcdef0123" >> "$GITHUB_ENV"
+      - name: Private key is not in the image and is encrypted in the volume
+        run: |
+          ! docker run --rm --entrypoint sh qayyid-issuer -c 'ls /data /app | grep -i "private\|ledger"'
+          grep -q "ENCRYPTED PRIVATE KEY" "$RUNNER_TEMP/qdata/private-key.pem"
+      - name: Login mode requires the password
+        run: |
+          docker rm -f qi
+          docker run -d --name qi2 -p 127.0.0.1:8788:8787 -e QAYYID_GUI_PASSWORD=throwaway-login-ci -v "$RUNNER_TEMP/qdata:/data" qayyid-issuer
+          for i in $(seq 1 20); do curl -sf http://127.0.0.1:8788/api/state && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8788/api/report)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Requested-With: qayyid' -H 'Content-Type: application/json' -d '{"password":"wrong"}' http://127.0.0.1:8788/api/login)" = 401
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - name: App verifier accepts the token from the Docker GUI
+        run: ./gradlew :core:domain:cleanTest :core:domain:test --tests '*GuiTokenInteropTest' --stacktrace

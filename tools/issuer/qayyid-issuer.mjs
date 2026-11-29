@@ -105,10 +105,11 @@ function mint(d, planName, ledger, passphrase, forced) {
   return { token, exp, plan, rec, life: !!plan.lifetime };
 }
 function whatsapp(r) {
-  return 'السلام عليكم 🌷\nتم تفعيل اشتراك قيّد Pro: ' + r.plan.label + '\n' + (r.life ? 'الصلاحية: مدى الحياة على هذا الهاتف' : 'ينتهي في: ' + date(r.exp)) +
+  return 'السلام عليكم 🌷\nتم تفعيل اشتراك قيّد Pro: ' + r.plan.label + '\n' + (r.life ? 'الصلاحية: مدى الحياة على هذا الهاتف' : 'ينتهي في: \u2066' + date(r.exp) + '\u2069') +
     '\n\nطريقة التفعيل:\n1) افتح التطبيق ثم شاشة الاشتراك\n2) الصق المفتاح التالي في خانة التفعيل واضغط تفعيل\n\n' + r.token + '\n\nالمفتاح يشتغل على هاتفك فقط. لو غيرت الهاتف كلمنا قبل ما تمسح التطبيق.';
 }
 function show(r) {
+  if (args.includes('--json')) return console.log(JSON.stringify({ ok: true, label: r.plan.label, exp: r.exp, expDate: date(r.exp), life: !!r.life, price: r.plan.price, currency: plans().currency, currencyLabel: cur(plans().currency), token: r.token, message: whatsapp(r) }));
   console.log('\nالخطة: ' + r.plan.label + ' | ' + (r.life ? 'مدى الحياة' : 'ينتهي: ' + date(r.exp)) + ' | السعر المسجل: ' + r.plan.price + ' ' + cur(plans().currency));
   console.log('\n----- انسخ الرسالة دي وابعتها واتساب -----\n' + whatsapp(r) + '\n------------------------------------------\n');
 }
@@ -122,6 +123,15 @@ function statusOf(r, t, soonDays, grace) {
 function report(onlyDevice) {
   const led = loadLedger(); const cfg = plans(); const t = now(); const soon = Number(opt('soon', cfg.expiring_soon_days || 7));
   const rows = Object.values(led.devices).filter((r) => !onlyDevice || r.device === onlyDevice);
+  if (args.includes('--json')) {
+    const out = rows.map((r) => ({ device: r.device, status: statusOf(r, t, soon, cfg.grace_days), expDate: date(r.exp), life: isLife(r, t), daysLeft: Math.ceil((r.exp - t) / DAY), trialUsed: !!r.trialUsed, moved: r.moved || null, history: r.history }));
+    const counts = {}; const m = {}; const bp = {};
+    for (const o of out) counts[o.status] = (counts[o.status] || 0) + 1;
+    for (const r of rows) for (const h of r.history) { if (h.price) m[h.currency] = (m[h.currency] || 0) + h.price; if (h.plan !== 'move') bp[h.label || h.plan] = (bp[h.label || h.plan] || 0) + 1; }
+    const ord = { 'قرب ينتهي': 0, 'فترة سماح': 1, 'منتهي': 2, 'شغال': 3, 'مدى الحياة': 4 };
+    out.sort((a, b) => ord[a.status] - ord[b.status] || a.daysLeft - b.daysLeft);
+    return console.log(JSON.stringify({ total: rows.length, counts, byPlan: bp, money: Object.entries(m).map(([k, v]) => ({ amount: v, currency: k, label: cur(k) })), rows: out }));
+  }
   if (!rows.length) return console.log('السجل فاضي.');
   const cnt = {}; const money = {}; const byPlan = {};
   for (const r of rows) {
@@ -216,6 +226,10 @@ async function main() {
     await runMove(normDevice(opt('from')), normDevice(opt('to')), await pass(false));
   } else if (cmd === 'menu' || cmd === undefined) {
     await menu();
+  } else if (cmd === 'plans') {
+    const c = plans(); console.log(JSON.stringify({ currency: c.currency, currencyLabel: cur(c.currency), grace_days: c.grace_days, plans: c.plans }));
+  } else if (cmd === 'check') {
+    try { crypto.createPrivateKey({ key: fs.readFileSync(KEY, 'utf8'), passphrase: await pass(false) }); console.log('ok'); } catch { die('كلمة السر غلط'); }
   } else if (cmd === 'verify') {
     const spki = fs.readFileSync(PUB, 'utf8').trim(); const tok = opt('token'); if (!tok) die('--token مطلوب');
     const r = verifyToken(tok, spki, args.includes('--device') ? normDevice(opt('device')) : null, now());

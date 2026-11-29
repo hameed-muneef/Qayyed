@@ -1,0 +1,10 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;background:#f3f5f4;color:#16231f}
+header{background:#0f5d4d;color:#fff;padding:14px 20px;display:flex;justify-content:space-between;align-items:center}h1{margin:0;font-size:20px}
+main{max-width:900px;margin:18px auto;padding:0 12px}.card{background:#fff;border-radius:10px;padding:18px;margin-bottom:14px;box-shadow:0 1px 3px #0002}
+label{display:block;margin:10px 0;font-size:14px}input,select,textarea{display:block;width:100%;margin-top:4px;padding:9px;border:1px solid #b9c6c1;border-radius:6px;font:inherit}
+textarea{white-space:pre-wrap;background:#f8faf9}button,.btn{background:#0f5d4d;color:#fff;border:0;border-radius:6px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost{background:#e3ece9;color:#0f5d4d}nav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tab{background:#e3ece9;color:#0f5d4d}.tab.on{background:#0f5d4d;color:#fff}
+.hidden{display:none!important}.err{color:#b3261e}.ok{color:#0f5d4d}.row{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:10px 0}th,td{border-bottom:1px solid #dbe3e0;padding:7px;text-align:right}td input{margin:0;padding:5px}
+.st-قرب-ينتهي{color:#b26a00;font-weight:600}.st-منتهي{color:#b3261e;font-weight:600}.st-فترة-سماح{color:#b3261e}.st-شغال,.st-مدى-الحياة{color:#0f5d4d}
+#sum span{display:inline-block;background:#e3ece9;border-radius:14px;padding:4px 12px;margin:3px}

@@ -1,0 +1,24 @@
+# Copy to docker-compose.yml. Starts the issuer GUI on THIS computer only: http://localhost:8787
+# The port is published on 127.0.0.1, so nothing else on the network can reach it.
+# The private key (encrypted by your passphrase), the ledger and plans.json live in the "qayyid-data" volume. Back that volume up.
+services:
+  issuer:
+    build: .
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - qayyid-data:/data
+    environment:
+      # Safe only because the port above is bound to 127.0.0.1. If you ever publish it on another address,
+      # remove this line, set QAYYID_GUI_PASSWORD, put it behind HTTPS (see docs/product/ISSUER_DOCKER_GUIDE_AR.md).
+      QAYYID_ALLOW_NO_LOGIN: "1"
+      # QAYYID_GUI_PASSWORD: "choose-a-long-password"
+      # QAYYID_ALLOWED_HOSTS: "localhost,127.0.0.1,issuer.example.com"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+volumes:
+  qayyid-data:

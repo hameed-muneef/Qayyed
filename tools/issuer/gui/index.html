@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>قيّد - إصدار التراخيص</title><link rel="stylesheet" href="/style.css"></head>
+<body>
+<header><h1>قيّد · إصدار التراخيص</h1><span id="lockbtn" class="hidden"><button id="lock" class="ghost">قفل</button></span></header>
+<main>
+<section id="login" class="card hidden"><h2>دخول</h2><label>كلمة الدخول<input id="lpw" type="password" autocomplete="current-password"></label><button id="dologin">دخول</button><p class="err" id="lerr"></p></section>
+<section id="setup" class="card hidden"><h2 id="setuptitle"></h2><p id="setuphelp"></p>
+<label>كلمة سر المفتاح الخاص<input id="spw" type="password" autocomplete="new-password"></label>
+<label id="confirmrow">أعد كتابتها<input id="spw2" type="password" autocomplete="new-password"></label>
+<button id="dosetup">متابعة</button><p class="err" id="serr"></p></section>
+<section id="app" class="hidden">
+<nav><button data-t="issue" class="tab on">إصدار</button><button data-t="move" class="tab">نقل لهاتف جديد</button><button data-t="report" class="tab">تقارير</button><button data-t="plans" class="tab">الخطط والأسعار</button><button data-t="backup" class="tab">نسخ احتياطي</button></nav>
+<div id="t-issue" class="card pane"><h2>ترخيص جديد أو تجديد</h2>
+<label>رمز الهاتف (من شاشة الاشتراك)<input id="idev" dir="ltr" maxlength="30" placeholder="مثال: 0123456789abcdef0123"></label>
+<label>العملية<select id="imode"><option value="issue">ترخيص جديد</option><option value="renew">تجديد (يضاف على الباقي)</option></select></label>
+<label>الخطة<select id="iplan"></select></label>
+<div id="customrow" class="hidden"><label>عدد الأيام (1 إلى 36500)<input id="idays" type="number" min="1" max="36500"></label><label>السعر المسجل<input id="iprice" type="number" min="0" value="0"></label></div>
+<label>ملاحظة (اسم التاجر مثلا، اختياري)<input id="inote" maxlength="100"></label>
+<button id="doissue">إنشاء المفتاح</button><p class="err" id="ierr"></p>
+<div id="result" class="hidden"><h3 id="rtitle"></h3><p>رسالة واتساب جاهزة:</p><textarea id="rmsg" readonly rows="12"></textarea><div class="row"><button id="copymsg">نسخ الرسالة</button><button id="copykey" class="ghost">نسخ المفتاح فقط</button></div><p class="ok" id="copied"></p></div></div>
+<div id="t-move" class="card pane hidden"><h2>نقل الباقي لهاتف جديد</h2><p>اتأكد إنه نفس التاجر الأول. الهاتف القديم هيفضل شغال لحد انتهاء المدة (مفيش إلغاء من غير إنترنت).</p>
+<label>رمز الهاتف القديم<input id="mfrom" dir="ltr" maxlength="30"></label><label>رمز الهاتف الجديد<input id="mto" dir="ltr" maxlength="30"></label><label>ملاحظة (اختياري)<input id="mnote" maxlength="100"></label>
+<button id="domove">نقل وإنشاء المفتاح</button><p class="err" id="merr"></p><div id="mresult" class="hidden"><textarea id="mmsg" readonly rows="12"></textarea><button id="copymove">نسخ الرسالة</button></div></div>
+<div id="t-report" class="card pane hidden"><h2>التقارير</h2><div class="row"><label>"قرب ينتهي" خلال (أيام)<input id="soon" type="number" min="1" max="365" value="7"></label><button id="reload" class="ghost">تحديث</button></div><div id="sum"></div><table id="tbl"><thead><tr><th>رمز الهاتف</th><th>الحالة</th><th>ينتهي</th><th>باقي</th><th>تجربة</th><th>آخر عملية</th></tr></thead><tbody></tbody></table></div>
+<div id="t-plans" class="card pane hidden"><h2>الخطط والأسعار</h2><p>القيم مؤقتة ولم يعتمدها المالك. الأسعار تتسجل في السجل فقط والتطبيق ما بيقراهاش.</p>
+<div class="row"><label>العملة<select id="pcur"><option value="YER">ريال يمني</option><option value="EGP">جنيه مصري</option><option value="SAR">ريال سعودي</option><option value="USD">دولار</option></select></label><label>أيام السماح<input id="pgrace" type="number" min="0" max="30"></label></div>
+<table id="ptbl"><thead><tr><th>الاسم الداخلي</th><th>الاسم الظاهر</th><th>الأيام</th><th>السعر</th><th>نوع</th><th></th></tr></thead><tbody></tbody></table>
+<div class="row"><button id="addplan" class="ghost">إضافة خطة</button><button id="saveplans">حفظ</button></div><p class="err" id="perr"></p><p class="ok" id="pok"></p></div>
+<div id="t-backup" class="card pane hidden"><h2>نسخ احتياطي</h2><p><a id="dl" href="/api/backup" class="btn">تحميل نسخة السجل (ledger.json)</a></p>
+<p>المفتاح الخاص مش بيتحمل من هنا. انسخ مجلد البيانات كله (الـvolume) على فلاشتين في مكانين مختلفين. لو ضاع المفتاح الخاص مش هنقدر نفعل لأي حد بعد كده.</p>
+<h3>المفتاح العام (ده اللي يتبعت للمبرمج)</h3><textarea id="pub" readonly rows="3" dir="ltr"></textarea></div>
+</section>
+</main><script src="/app.js"></script></body></html>
