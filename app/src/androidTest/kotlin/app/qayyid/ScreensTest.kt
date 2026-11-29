@@ -44,6 +44,12 @@ class ScreensTest {
     private val dir = File(ctx.getExternalFilesDir(null), "screens").also { it.mkdirs() }
     private var n = 0
 
+    /** Android 13+ asks for the notification permission when the first person is added; the dialog would cover the flow under test, so it is granted here. */
+    @org.junit.Before fun grantNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+    }
+
     /** Test-only Pro switch: puts a Pro state on Entitlement (no token, no key, no production code path); false goes back to Free. */
     private fun setPro(on: Boolean) {
         Entitlement.state = if (on) app.qayyid.domain.LicenseState(app.qayyid.domain.LicenseStatus.ACTIVE, plan = "PRO") else app.qayyid.domain.LicenseState.FREE

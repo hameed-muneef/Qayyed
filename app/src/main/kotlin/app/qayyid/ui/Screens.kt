@@ -129,6 +129,18 @@ fun MainScaffold(
     onNewTx: () -> Unit = {},
 ) {
     val t = LocalTokens.current
+    // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
+    val mctx = androidx.compose.ui.platform.LocalContext.current
+    val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    val hasPeople = snap.partiesOf(Side.RECEIVABLE).isNotEmpty()
+    androidx.compose.runtime.LaunchedEffect(hasPeople) {
+        val q = mctx.applicationContext as app.qayyid.QayyidApp
+        if (hasPeople && android.os.Build.VERSION.SDK_INT >= 33 && q.prefs.remindersOn && !q.prefs.sp.getBoolean("notif_asked", false) &&
+            androidx.core.content.ContextCompat.checkSelfPermission(mctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            q.prefs.sp.edit().putBoolean("notif_asked", true).apply()
+            notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         Box(Modifier.weight(1f)) {
             when (tab) {

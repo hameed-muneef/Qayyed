@@ -11,8 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -86,10 +86,21 @@ class MainActivity : FragmentActivity() {
         val app = application as QayyidApp
         themeMode.value = app.prefs.theme
         applySecure()
+        // Same look on every Android version: content under the bars, bars transparent (Android 15+ does this anyway, and Android 16 no longer allows opting out).
+        androidx.activity.enableEdgeToEdge()
         setContent {
             val dark = when (themeMode.value) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            // The in-app theme can differ from the phone's theme: bar icons must follow the app's theme, not the phone's.
+            val view = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect {
+                val c = androidx.core.view.WindowCompat.getInsetsController(window, view)
+                c.isAppearanceLightStatusBars = !dark
+                c.isAppearanceLightNavigationBars = !dark
+            }
             QayyidTheme(dark) {
-                Box(Modifier.systemBarsPadding().imePadding().fillMaxSize().background(LocalTokens.current.bg)) {
+                // Background first, then the padding: the strip behind the status and navigation bars gets the app's own background (not the phone theme's),
+                // and the keyboard never covers the field being typed in.
+                Box(Modifier.background(LocalTokens.current.bg).systemBarsPadding().imePadding().fillMaxSize()) {
                     QayyidRoot(app, lockRequested, themeMode.value, { themeMode.value = it; app.prefs.theme = it }, ::applySecure)
                 }
             }

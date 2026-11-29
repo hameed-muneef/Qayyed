@@ -38,6 +38,12 @@ jobs:
         run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
       - name: Permission check on the release APK (no network, location, contacts, camera, storage)
         run: bash ci/check_permissions.sh
+      - name: 16 KB page-size alignment check on the release APK
+        run: |
+          ZA=$(ls $ANDROID_HOME/build-tools/*/zipalign | sort -V | tail -1)
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "$ZA $APK"
+          "$ZA" -c -P 16 -v 4 "$APK" | tail -5
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4

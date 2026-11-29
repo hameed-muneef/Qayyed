@@ -293,12 +293,17 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             val rctx = androidx.compose.ui.platform.LocalContext.current
             val qapp = rctx.applicationContext as app.qayyid.QayyidApp
             var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
+            // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
+            val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
             Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
                 }
-                Switch(checked = remOn, onCheckedChange = { remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp) },
+                Switch(checked = remOn, onCheckedChange = {
+                    remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp)
+                    if (it && android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(rctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
                     modifier = Modifier.semantics { contentDescription = S.reminderSwitch }.testTag("reminders_switch"))
             } }
