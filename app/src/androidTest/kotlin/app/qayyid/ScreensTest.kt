@@ -219,7 +219,7 @@ class ScreensTest {
         click("tab_4"); click("menu_settings"); waitTag("theme_dark")
         // base currency chips: the heading shows, a tap asks first, cancel changes nothing
         run {
-            val chip = listOf("EGP", "USD", "SAR").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
+            val chip = listOf("YER", "USD", "EGP").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
             check(chip != null || true)
             if (chip != null) {
                 rule.onNodeWithTag("base_$chip").performScrollTo(); shot("settings_base_chips")
