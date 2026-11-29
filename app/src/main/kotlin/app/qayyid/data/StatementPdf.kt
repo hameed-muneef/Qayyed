@@ -141,7 +141,7 @@ object StatementPdf {
             var ry = y + 10
             ry += block(partyName, rx, 270, tp(15f, ink, true), atY = ry) + 2
             if (!partyPhone.isNullOrBlank()) ry += block(partyPhone, rx, 270, tp(10.5f, grey), ltr = true, atY = ry) + 1
-            ry += block((if (cust) "عميل" else "مورد") + " · " + S.currencyName(currency), rx, 270, tp(10.5f, grey), atY = ry) + 1
+            ry += block((if (cust) "عميل" else "مورد") + " · العملة: " + S.currencyName(currency), rx, 270, tp(10.5f, grey), atY = ry) + 1
             if (period != null) block(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", rx, 270, tp(10f, grey), atY = ry)
             val bx = M + 14f
             block(remW, bx, 200, tp(10f, grey), right = false, atY = y + 12)

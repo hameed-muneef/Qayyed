@@ -84,8 +84,11 @@ object XlsxStatement {
         val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
         // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
         row(24) {
-            str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) +
-                formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) +
+            str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel | إجمالي $debtLabel", 9) +
+                formula("D", "SUM(D$firstData:D$lastData)", pays, 4) + formula("E", "SUM(E$firstData:E$lastData)", debts, 4) + str("F", "", 9)
+        }
+        row(24) {
+            str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) +
                 formula("F", "F$firstData+E$totalRow-D$totalRow", openingMinor + debts - pays, 4)
         }
         sheet.append("</sheetData>")
