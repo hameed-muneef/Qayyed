@@ -41,6 +41,10 @@ class ScreensTest {
     private fun shot(name: String) {
         rule.waitForIdle(); Thread.sleep(700)
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        saveBitmap(name, bmp)
+    }
+
+    private fun saveBitmap(name: String, bmp: Bitmap) {
         val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val fname = "%02d_%s.png".format(++n, name)
         File(dir, fname).writeBytes(bytes)
@@ -205,6 +209,28 @@ class ScreensTest {
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
         reminders(app, st)
         freeLimitAndLicense(st)
+        statements(st)
+    }
+
+    /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
+    private fun statements(st: Store) {
+        val snap = st.snapshot()
+        val today = LocalClock.today().toString()
+        val cust = snap.parties.first { p -> p.isCustomer && snap.balances(p.id, Side.RECEIVABLE).isNotEmpty() }
+        val cur = snap.balances(cust.id, Side.RECEIVABLE).first().first
+        val pdf = app.qayyid.data.StatementPdf.file(snap, cust.id, Side.RECEIVABLE, cur, today)
+        check(pdf != null && pdf.bytes.size > 1000 && pdf.fileName.endsWith(".pdf")) { "no pdf" }
+        val f = File(ctx.cacheDir, "stmt.pdf").also { it.writeBytes(pdf.bytes) }
+        android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+            for (i in 0 until minOf(r.pageCount, 2)) r.openPage(i).use { pg ->
+                val b = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888); b.eraseColor(android.graphics.Color.WHITE)
+                pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap("pdf_statement_p${i + 1}", b)
+            }
+        }
+        val csv = app.qayyid.data.StatementExport.csv(snap, cust.id, Side.RECEIVABLE, cur, today)
+        check(csv != null && csv.fileName.startsWith("كشف-") && csv.fileName.endsWith(".csv")) { "no csv" }
+        val text = String(csv.bytes, Charsets.UTF_8)
+        check(text.startsWith("\uFEFF") && text.contains("دين عنده") && !text.contains(cur + ",")) { "csv wording or currency name wrong: " + text.take(200) }
     }
 
     /** Collection reminders: the 75-day customer is due, the notification is really posted, and a second run the same day stays quiet. */

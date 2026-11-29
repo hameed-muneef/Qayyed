@@ -534,11 +534,21 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (cur in snap.balances(p.id, side).map { it.first }) {
+                val pdfSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri: android.net.Uri? ->
+                    val f = pending; pending = null
+                    if (uri != null && f != null) {
+                        msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
+                    }
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (cur in snap.balances(p.id, side).map { it.first }) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementWord + " · " + S.currencyName(cur), "profile_statement_" + cur, Modifier.weight(1f)) {
                             val f = app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
                             if (f != null) { pending = f; saver.launch(f.fileName) }
+                        }
+                        SoftButton("PDF · " + S.currencyName(cur), "profile_pdf_" + cur, Modifier.weight(1f)) {
+                            val f = app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                            if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
                         }
                     }
                 }

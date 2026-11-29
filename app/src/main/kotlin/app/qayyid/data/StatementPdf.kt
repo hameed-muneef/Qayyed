@@ -1,0 +1,113 @@
+package app.qayyid.data
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import app.qayyid.S
+import app.qayyid.domain.Side
+import app.qayyid.export.StatementCsv
+import java.io.OutputStream
+
+/**
+ * Statement PDF (كشف حساب) drawn with the platform PdfDocument: no extra library, Arabic shaped by the
+ * system text engine. One party, one side, one currency; the table header repeats on every page.
+ * Digits stay Western (the Arabic-Indic question is still open with the owner).
+ * Wording mirrors the owner-set wording D-23 used by the CSV export.
+ */
+object StatementPdf {
+    private const val W = 595; private const val H = 842; private const val M = 40
+    private val colW = intArrayOf(80, 50, 200, 90, 95) // date, number, description, amount, balance (right to left)
+
+    fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }
+        if (rows.isEmpty()) return null
+        val out = java.io.ByteArrayOutputStream()
+        write(out, rows, party.name, side, currency, today)
+        return StatementFile(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", out.toByteArray())
+    }
+
+    fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String) {
+        val cust = side == Side.RECEIVABLE
+        val debtW = if (cust) "دين عنده" else "دين له عندي"
+        val payW = if (cust) "دفع لي" else "ما دفعته له"
+        val remW = if (cust) "الدين باقي عنده" else "الدين باقي له عندي"
+        val tone = if (cust) Color.rgb(0x1F, 0x6B, 0x5C) else Color.rgb(0xA6, 0x45, 0x1E)
+        val tint = if (cust) Color.rgb(0xE3, 0xF2, 0xEE) else Color.rgb(0xFA, 0xE8, 0xE2)
+        val doc = PdfDocument()
+        var pageNo = 0
+        var page: PdfDocument.Page? = null
+        var c: Canvas? = null
+        var y = 0f
+        val ink = Color.rgb(0x10, 0x25, 0x3A); val grey = Color.rgb(0x5B, 0x67, 0x75)
+        fun tp(size: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size; this.color = color; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        /** Draws RTL text right-aligned inside [right-width, right]; returns its height. */
+        fun text(s: String, right: Float, width: Int, p: TextPaint, ltrNumber: Boolean = false): Float {
+            val layout = StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setTextDirection(if (ltrNumber) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).build()
+            c!!.save(); c!!.translate(right - width, y); layout.draw(c); c!!.restore()
+            return layout.height.toFloat()
+        }
+        fun header(first: Boolean) {
+            y = M.toFloat()
+            if (first) {
+                val t = tp(24f, ink, true); val lay = StaticLayout.Builder.obtain(S.statementWord, 0, S.statementWord.length, t, W - 2 * M).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+                c!!.save(); c!!.translate(M.toFloat(), y); lay.draw(c); c!!.restore(); y += lay.height + 12
+                val half = (W - 2 * M) / 2
+                val nameH = text(partyName, (W - M).toFloat(), half, tp(17f, ink, true))
+                text("العملة: " + S.currencyName(currency), (W - M - half).toFloat() - 0f, half, tp(11f, grey))
+                y += nameH + 2
+                text(if (cust) "عميل" else "مورد", (W - M).toFloat(), half, tp(11f, grey))
+                text("تاريخ الإنشاء: $today", (W - M - half).toFloat(), half, tp(11f, grey))
+                y += 22
+                val pl = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 1f }
+                c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, pl); y += 12
+            }
+            val hp = Paint().apply { color = tint }
+            c!!.drawRect(M.toFloat(), y, (W - M).toFloat(), y + 22, hp)
+            var x = (W - M).toFloat()
+            val names = arrayOf("التاريخ", "الرقم", "البيان", "المبلغ", remW)
+            for (i in names.indices) { y += 0f; val yy = y; y = yy + 4; text(names[i], x - 6, colW[i] - 12, tp(10.5f, ink, true)); y = yy; x -= colW[i] }
+            y += 24
+        }
+        fun newPage() {
+            page?.let { doc.finishPage(it) }
+            pageNo++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            c = page!!.canvas
+            header(pageNo == 1)
+        }
+        newPage()
+        var running = 0L
+        val reversed = rows.mapNotNull { it.reversesEntryId }.toSet()
+        val line = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }
+        for (e in rows) {
+            if (y > H - M - 60) newPage()
+            running += e.effectMinor
+            val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "تصحيح" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+            val amt = (if (e.effectMinor >= 0) "+" else "") + StatementCsv.amount(e.effectMinor)
+            val cells = arrayOf(e.entryDate, e.reference, label, amt, StatementCsv.amount(running))
+            var x = (W - M).toFloat(); var h = 0f
+            for (i in cells.indices) {
+                val p = tp(10.5f, if (i == 4) tone else if (i == 3 && e.effectMinor >= 0) tone else ink)
+                h = maxOf(h, text(cells[i], x - 6, colW[i] - 12, p, ltrNumber = i != 2)); x -= colW[i]
+            }
+            y += h + 6
+            c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, line); y += 5
+        }
+        if (y > H - M - 40) newPage()
+        y += 8
+        text(remW + ": " + StatementCsv.amount(running) + " " + S.currencyName(currency), (W - M).toFloat(), W - 2 * M, tp(14f, tone, true))
+        page?.let { doc.finishPage(it) }
+        doc.writeTo(out)
+        doc.close()
+    }
+}
