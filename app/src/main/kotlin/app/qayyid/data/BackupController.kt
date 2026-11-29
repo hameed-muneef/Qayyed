@@ -49,9 +49,10 @@ class BackupController(private val app: QayyidApp) {
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
     /** Loads and fully checks the backup in a staging database. Throws on any problem; nothing else is touched. */
-    fun stage(bytes: ByteArray, secret: Secret): RestoreSummary {
+    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false): RestoreSummary {
         app.deleteDatabase(QayyidApp.STAGING_NAME)
-        val key = DatabaseKeyStore(app).getOrCreate() // this phone's own key, never one from the backup
+        // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
+        val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, QayyidApp.STAGING_NAME, key)
         try {
             return BackupService.restoreInto(staging, bytes, secret)
@@ -69,23 +70,25 @@ class BackupController(private val app: QayyidApp) {
     fun commit(backupCreatedAt: Long = 0L) {
         app.closeForSwap()
         val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
-        DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME)
+        DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME, companion = keyCompanion())
         try {
             app.store().snapshot()
         } catch (e: Throwable) {
-            app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME); throw e
+            app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME, companion = keyCompanion()); throw e
         }
-        DatabaseSwap.finish(dir) // finished restore: the next start must not roll it back
+        DatabaseSwap.finish(dir, keyCompanion()) // finished restore: the next start must not roll it back
         runCatching { (app as QayyidApp).prefs.clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
         runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
-        DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME)
+        DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
     }
 
-    fun discardStaged() { app.deleteDatabase(QayyidApp.STAGING_NAME) }
+    fun discardStaged() { app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+
+    private fun keyCompanion() = app.noBackupFilesDir.let { DatabaseSwap.Companion(java.io.File(it, "db_key.bin"), java.io.File(it, "db_key.new"), java.io.File(it, "previous-db_key.bin")) }
 
     private fun appVersion() = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 }

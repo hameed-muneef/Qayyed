@@ -17,12 +17,16 @@ class QayyidApp : Application() {
     @Synchronized fun store(): Store {
         store?.let { return it }
         // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6).
-        if (!recovered) { recovered = true; app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME) }
+        if (!recovered) { recovered = true; app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME, companion = keyCompanion()) }
         val key = DatabaseKeyStore(this).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
         db = d
         return Store(d).also { store = it }
     }
+
+    /** The database key file and its restore companions, all in no-backup storage. */
+    fun keyCompanion() = app.qayyid.database.DatabaseSwap.Companion(
+        java.io.File(noBackupFilesDir, "db_key.bin"), java.io.File(noBackupFilesDir, "db_key.new"), java.io.File(noBackupFilesDir, "previous-db_key.bin"))
 
     val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
     val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }

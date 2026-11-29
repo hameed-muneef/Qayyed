@@ -20,6 +20,17 @@ object DatabaseSwap {
     private const val GRACE = ".grace"
 
     /**
+     * The database key file that goes with the database, kept in another directory (no-backup storage). Only a recovery restore
+     * (the old key is lost) brings a [staged] key; then the swap moves [active] to [previous] and [staged] to [active] together with the
+     * database files, and the marker says "key" so an interrupted swap puts the key back too. A normal restore never touches [active].
+     * [older] is where an earlier undo key is set aside, as for the database files.
+     */
+    class Companion(val active: File, val staged: File, val previous: File) {
+        val older: File get() = File(previous.parentFile, "older-" + previous.name)
+    }
+    private const val KEY_FLAG = "key"
+
+    /**
      * How long the replaced files stay on disk after a restore that succeeded (BACKUP_AND_RESTORE_DESIGN section 6:
      * keep previous-* for a grace period, proposed 7 days). Until it runs out the old data can still be put back by
      * hand; the next start or the next restore deletes it once it is older than this.
@@ -50,7 +61,7 @@ object DatabaseSwap {
     }
 
     /** Undo a [swap]: drop the active files and put the previous ones back. Throws if a file could not be put back. */
-    fun rollback(dir: File, active: String, previous: String = "previous-$active") {
+    fun rollback(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null) {
         suffixes.forEach { File(dir, active + it).delete() }
         val failed = suffixes.filter { s ->
             val p = File(dir, previous + s)
@@ -62,23 +73,44 @@ object DatabaseSwap {
             val o = File(dir, "older-$previous" + s)
             o.exists() && !move(o, File(dir, previous + s))
         }
+        val keyOk = rollbackKey(companion, withKey = markerHasKey(dir))
         syncDir(dir)
-        check(failed.isEmpty() && olderFailed.isEmpty()) { "rollback could not restore: $failed $olderFailed" }
+        check(failed.isEmpty() && olderFailed.isEmpty() && keyOk) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
+    }
+
+    /** True when the swap marker says the swap moved the database key too. Read before the marker is deleted. */
+    private fun markerHasKey(dir: File): Boolean = try { File(dir, MARKER).readText().trim() == KEY_FLAG } catch (_: Exception) { false }
+
+    /**
+     * Key part of a rollback. The active key is deleted only when an undo key exists to take its place, so a swap that died before
+     * it touched the key leaves the working key alone. [withKey] false (a swap that never moved the key) only puts the older undo key back.
+     */
+    private fun rollbackKey(c: Companion?, withKey: Boolean): Boolean {
+        if (c == null) return true
+        var ok = true
+        if (withKey && c.previous.exists()) {
+            c.active.delete()
+            ok = move(c.previous, c.active)
+        }
+        if (c.older.exists() && !c.previous.exists()) ok = move(c.older, c.previous) && ok
+        return ok
     }
 
     /**
      * Call once the restored database was opened and checked. Removes the "swap pending" marker so the next start does not
      * treat a finished restore as an interrupted one and roll it back. The previous-* files stay for the grace period.
      */
-    fun finish(dir: File) {
+    fun finish(dir: File, companion: Companion? = null) {
         File(dir, MARKER).delete()
+        companion?.older?.delete()
         // The new restore is verified, so the undo copy of the restore before it can go; the newest undo copy (previous-*) stays.
         dir.listFiles { f -> f.name.startsWith("older-previous-") }?.forEach { it.delete() }
         syncDir(dir)
     }
 
     /** Drop the replaced files now, without waiting for the grace period. */
-    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") {
+    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null) {
+        companion?.let { it.previous.delete(); it.older.delete() }
         (suffixes + GRACE).forEach { File(dir, previous + it).delete(); File(dir, "older-$previous" + it).delete() }
         File(dir, MARKER).delete()
         syncDir(dir)
@@ -93,10 +125,10 @@ object DatabaseSwap {
      */
     fun expirePrevious(
         dir: File, active: String, previous: String = "previous-$active",
-        now: Long = System.currentTimeMillis(), graceMillis: Long = PREVIOUS_GRACE_MILLIS,
+        now: Long = System.currentTimeMillis(), graceMillis: Long = PREVIOUS_GRACE_MILLIS, companion: Companion? = null,
     ): Boolean {
         val present = suffixes.filter { File(dir, previous + it).exists() }
-        if (present.isEmpty()) { File(dir, previous + GRACE).delete(); File(dir, previous + GRACE + ".tmp").delete(); return false }
+        if (present.isEmpty() && companion?.previous?.exists() != true) { File(dir, previous + GRACE).delete(); File(dir, previous + GRACE + ".tmp").delete(); return false }
         val start = graceStart(dir, previous) ?: return false
         if (now < start || now - start < graceMillis) return false
         var deleted = false
@@ -104,6 +136,7 @@ object DatabaseSwap {
             val f = File(dir, previous + s)
             if (f.exists()) deleted = f.delete() || deleted
         }
+        if (companion?.previous?.exists() == true) deleted = companion.previous.delete() || deleted // the old key goes with the old data, before the marker
         File(dir, previous + GRACE).delete()
         if (deleted) syncDir(dir)
         return deleted
@@ -118,25 +151,31 @@ object DatabaseSwap {
      */
     fun recover(
         dir: File, active: String, staged: String, previous: String = "previous-$active",
-        now: Long = System.currentTimeMillis(),
+        now: Long = System.currentTimeMillis(), companion: Companion? = null,
     ): Boolean {
         var rolledBack = false
         if (File(dir, MARKER).exists()) {
-            if (File(dir, previous).exists()) { rollback(dir, active, previous); rolledBack = true }
-            else (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
-                val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
+            val withKey = companion != null && markerHasKey(dir)
+            if (File(dir, previous).exists()) { rollback(dir, active, previous, companion); rolledBack = true }
+            else {
+                (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
+                    val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
+                }
+                if (companion != null) { rollbackKey(companion, withKey); rolledBack = rolledBack || withKey }
             }
             File(dir, MARKER).delete()
         } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
             rollback(dir, active, previous); rolledBack = true
         }
         suffixes.forEach { File(dir, staged + it).delete() }
-        expirePrevious(dir, active, previous, now)
+        companion?.staged?.delete()
+        expirePrevious(dir, active, previous, now, companion = companion)
         return rolledBack
     }
 
-    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active") {
+    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active", companion: Companion? = null) {
         check(File(dir, staged).exists()) { "staged database missing" }
+        val withKey = companion != null && companion.staged.exists()
         val older = "older-$previous"
         (suffixes + GRACE).forEach { File(dir, older + it).delete() }
         check(File(dir, MARKER).createNewFile() || File(dir, MARKER).exists()) { "cannot write swap marker" }
@@ -149,6 +188,11 @@ object DatabaseSwap {
                 val p = File(dir, previous + s)
                 if (p.exists()) { val o = File(dir, older + s); check(move(p, o)) { "cannot move $p" }; moved += o to p }
             }
+            if (companion != null && companion.previous.exists()) { // the undo key of an earlier restore moves aside with its database files
+                check(move(companion.previous, companion.older)) { "cannot move ${companion.previous}" }; moved += companion.older to companion.previous
+            }
+            // The marker says "key" only now, after any earlier undo key is aside: from here on previous-key can only be the one this swap makes.
+            if (withKey) java.io.FileOutputStream(File(dir, MARKER)).use { it.write(KEY_FLAG.toByteArray()); it.fd.sync() }
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
                 if (a.exists()) {
@@ -163,6 +207,10 @@ object DatabaseSwap {
                 val st = File(dir, staged + s)
                 if (st.exists()) { val a = File(dir, active + s); check(move(st, a)) { "cannot move $st" }; moved += a to st }
             }
+            if (withKey) {
+                if (companion!!.active.exists()) { check(move(companion.active, companion.previous)) { "cannot move key" }; moved += companion.previous to companion.active }
+                check(move(companion.staged, companion.active)) { "cannot move staged key" }; moved += companion.active to companion.staged
+            }
             syncDir(dir)
         } catch (e: Throwable) {
             // Put every moved file back, newest first, and say so loudly if one cannot be put back.
@@ -170,5 +218,27 @@ object DatabaseSwap {
             if (stuck.isEmpty()) File(dir, MARKER).delete()
             throw if (stuck.isEmpty()) e else IllegalStateException("swap failed and ${stuck.size} files could not be put back; recovery runs at next start", e)
         }
+    }
+
+    /**
+     * "Start over" when the key is lost: moves the database files and the key file aside as unreadable-<time>-*, so the app starts
+     * with a new key and an empty book. NOTHING is deleted, and no clean-up here or in [expirePrevious] ever matches these names.
+     * If a move fails, the files already moved are put back and the error is thrown. Returns the prefix used.
+     */
+    fun setAside(dir: File, active: String, key: File?, now: Long = System.currentTimeMillis()): String {
+        val prefix = "unreadable-$now-"
+        val moved = mutableListOf<Pair<File, File>>()
+        try {
+            suffixes.forEach { s ->
+                val a = File(dir, active + s)
+                if (a.exists()) { val to = File(dir, prefix + active + s); check(move(a, to)) { "cannot move $a" }; moved += to to a }
+            }
+            if (key != null && key.exists()) { val to = File(key.parentFile, prefix + key.name); check(move(key, to)) { "cannot move $key" }; moved += to to key }
+        } catch (e: Throwable) {
+            moved.asReversed().forEach { (from, to) -> if (from.exists()) move(from, to) }
+            throw e
+        }
+        syncDir(dir)
+        return prefix
     }
 }

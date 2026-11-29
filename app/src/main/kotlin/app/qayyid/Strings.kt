@@ -214,6 +214,18 @@ object S {
     const val restoredDone = "تم الاسترجاع"
     const val security = "الأمان"
     // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).
+    // NEW (key recovery, pending approval): wording is a draft until the owner approves it.
+    const val keyProblemTitle = "تعذر فتح بياناتك"
+    const val keyProblemBody = "المفتاح الذي يفتح قاعدة البيانات في هذا الهاتف غير صالح أو مفقود. البيانات مشفرة ولا يمكن قراءتها بدونه. إن كانت لديك نسخة احتياطية يمكنك الاسترجاع منها بكلمة المرور أو مفتاح الاسترداد."
+    const val keyProblemTemp = "قد تكون مشكلة مؤقتة في الهاتف. جرّب مرة أخرى."
+    const val keyRetry = "حاول مرة أخرى"
+    const val keyRestore = "الاسترجاع من نسخة احتياطية"
+    const val keyStartOver = "ابدأ من جديد"
+    const val keyStartOverWarn = "سيبدأ التطبيق بدفتر فارغ. لن تظهر بياناتك الحالية، لكنها تبقى محفوظة في ملفات جانبية على الهاتف ولا تُحذف، ولا يمكن قراءتها بدون المفتاح."
+    const val keyStartOverType = "اكتب كلمة «ابدأ» للتأكيد"
+    const val keyStartOverWord = "ابدأ"
+    const val keyStartOverConfirm = "ابدأ بدفتر فارغ"
+    const val keyActionFailed = "تعذر تنفيذ ذلك. لم يتغير شيء."
     const val errDbOpen = "تعذر فتح قاعدة البيانات. بياناتك لم تتغير."
     const val aboutTitle = "حول التطبيق"
     const val versionLabel = "الإصدار"

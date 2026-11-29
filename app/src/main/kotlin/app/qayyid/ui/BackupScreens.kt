@@ -160,7 +160,7 @@ private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
 @Composable
-fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestored: () -> Unit) {
+fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
     val t = LocalTokens.current
     val ctl = remember { BackupController(app) }
     val scope = rememberCoroutineScope()
@@ -185,7 +185,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
         scope.launch {
             try {
-                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec) }
+                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec, recovery) }
                 step = RStep.CONFIRM
             } catch (e: Exception) {
                 err = when (e) {

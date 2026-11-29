@@ -29,6 +29,8 @@ import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
+import app.qayyid.database.DbKeyProblem
+import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
 import app.qayyid.domain.LedgerError
@@ -125,6 +127,8 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var failed by remember { mutableStateOf(false) }
+    var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
+    var attempt by remember { mutableStateOf(0) }
     var tab by remember { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
@@ -133,7 +137,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         return
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(attempt) {
         try {
             // A licence or alarm failure must not stop the books from opening.
             try { withContext(Dispatchers.IO) { app.license.refresh() } } catch (e: Exception) { }
@@ -142,11 +146,16 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
             if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
-        } catch (e: Exception) { failed = true }
+        } catch (e: Exception) { keyProblem = DbKeyProblem.classify(e); failed = true }
     }
 
     val s = store
     val sn = snap
+    val kp = keyProblem
+    if (failed && kp != null) {
+        KeyRecoveryScreen(app, kp, attempt) { failed = false; keyProblem = null; attempt++ }
+        return
+    }
     if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.errDbOpen) }; return }
     if (s == null || sn == null || stack.isEmpty()) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.appName) }; return }
 

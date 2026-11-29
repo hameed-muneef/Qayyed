@@ -20,15 +20,45 @@ import javax.crypto.spec.GCMParameterSpec
  * Android Keystore AES-GCM key (not exportable) and stored in no-backup storage. The PIN is not
  * involved. Backups use their own password-based wrap (BACKUP_AND_RESTORE_DESIGN), never this key.
  */
-/** The wrapped database key file is damaged or cannot be opened with this phone's key. The data cannot be read without it. */
-class DatabaseKeyUnreadableException(cause: Throwable? = null) : Exception("database key file is unreadable", cause)
+/**
+ * The wrapped database key file is damaged or cannot be opened. The data cannot be read without it.
+ * [temporary] is true when the failure looks like a passing Keystore problem (provider busy, device locked): the key may
+ * work again on a retry, so nothing must be deleted or replaced because of it.
+ */
+class DatabaseKeyUnreadableException(cause: Throwable? = null, val temporary: Boolean = false) : Exception("database key file is unreadable", cause)
 
-class DatabaseKeyStore(private val context: Context, private val alias: String = "qayyid_db_wrap") {
-    private val file = File(context.noBackupFilesDir, "db_key.bin")
+/** A database file exists but the key file for it does not. A new key would never open it, so none is created. */
+class DatabaseKeyMissingException : Exception("database exists but its key file is missing")
 
-    private fun wrapKey(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+/** Which kind of key trouble an error is, for the screen that explains it. Anything else (for example a database that will not open with a good key) is not a key problem. */
+enum class DbKeyProblem {
+    TEMPORARY, UNREADABLE, MISSING;
+    companion object {
+        fun classify(t: Throwable?): DbKeyProblem? {
+            var e = t; var depth = 0
+            while (e != null && depth++ < 6) {
+                when (e) {
+                    is DatabaseKeyMissingException -> return MISSING
+                    is DatabaseKeyUnreadableException -> return if (e.temporary) TEMPORARY else UNREADABLE
+                }
+                e = e.cause
+            }
+            return null
+        }
+    }
+}
+
+/** Wraps and unwraps the database key with a key that never leaves the secure hardware. Unwrap throws [DatabaseKeyUnreadableException]. */
+interface KeyWrapper {
+    fun wrap(plain: ByteArray): ByteArray
+    fun unwrap(blob: ByteArray): ByteArray
+}
+
+/** Android Keystore AES-GCM wrapper. A missing or permanently invalid wrap key is "unreadable"; a provider or keystore fault is "temporary" and the alias is left alone. */
+class AndroidKeyWrapper(private val alias: String) : KeyWrapper {
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    private fun createKey(): SecretKey {
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -40,27 +70,75 @@ class DatabaseKeyStore(private val context: Context, private val alias: String =
         return gen.generateKey()
     }
 
-    /** Returns the 32-byte database key, creating and storing it on first use. */
-    fun getOrCreate(): ByteArray {
-        if (file.exists()) {
-            val blob = file.readBytes()
-            if (blob.size < 12 + 16) throw DatabaseKeyUnreadableException()
-            try {
-                val c = Cipher.getInstance("AES/GCM/NoPadding")
-                c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
-                return c.doFinal(blob, 12, blob.size - 12)
-            } catch (e: java.security.GeneralSecurityException) { throw DatabaseKeyUnreadableException(e) }
-        }
-        val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
+    private fun encrypt(k: SecretKey, plain: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.ENCRYPT_MODE, wrapKey())
-        val tmp = File(file.parentFile, "db_key.tmp")
-        // Write, flush to disk, then rename, so a power cut never leaves a half-written key file in place.
-        java.io.FileOutputStream(tmp).use { it.write(c.iv + c.doFinal(key)); it.fd.sync() }
-        check(tmp.renameTo(file)) { "could not store wrapped key" }
-        try { java.io.FileInputStream(file.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
-        return key
+        c.init(Cipher.ENCRYPT_MODE, k)
+        return c.iv + c.doFinal(plain)
     }
+
+    override fun wrap(plain: ByteArray): ByteArray {
+        val ks = store()
+        val existing = ks.getKey(alias, null) as? SecretKey
+        if (existing == null) return encrypt(createKey(), plain)
+        try { return encrypt(existing, plain) }
+        catch (e: android.security.keystore.KeyPermanentlyInvalidatedException) {
+            // The wrap key can never be used again: replace it. (Only a permanent error does this; temporary ones propagate.)
+            ks.deleteEntry(alias); return encrypt(createKey(), plain)
+        }
+    }
+
+    override fun unwrap(blob: ByteArray): ByteArray {
+        if (blob.size < 12 + 16) throw DatabaseKeyUnreadableException()
+        try {
+            val k = store().getKey(alias, null) as? SecretKey ?: throw DatabaseKeyUnreadableException() // the wrap key is gone: permanent
+            val c = Cipher.getInstance("AES/GCM/NoPadding")
+            c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, blob.copyOfRange(0, 12)))
+            return c.doFinal(blob, 12, blob.size - 12)
+        } catch (e: DatabaseKeyUnreadableException) { throw e
+        } catch (e: java.security.KeyStoreException) { throw DatabaseKeyUnreadableException(e, temporary = true)
+        } catch (e: java.security.ProviderException) { throw DatabaseKeyUnreadableException(e, temporary = true)
+        } catch (e: java.security.GeneralSecurityException) { throw DatabaseKeyUnreadableException(e)
+        }
+    }
+}
+
+/**
+ * The key file logic, free of Android so it runs in JVM tests. A key is created only when no database file exists:
+ * if a database exists and the key file does not, [DatabaseKeyMissingException] is thrown instead of making a key that cannot open it.
+ */
+class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private val databaseExists: () -> Boolean) {
+    /** The staged key for a recovery restore, next to the key file. It becomes the key file only through the restore swap. */
+    val stagedFile: File get() = File(file.parentFile, "db_key.new")
+
+    private fun store(target: File, key: ByteArray) {
+        val tmp = File(file.parentFile, target.name + ".tmp")
+        // Write, flush to disk, then rename, so a power cut never leaves a half-written key file in place.
+        java.io.FileOutputStream(tmp).use { it.write(wrapper.wrap(key)); it.fd.sync() }
+        check(tmp.renameTo(target)) { "could not store wrapped key" }
+        try { java.io.FileInputStream(file.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
+    }
+
+    private fun random() = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+
+    /** Returns the 32-byte database key, creating and storing it on first use (only when there is no database yet). */
+    fun getOrCreate(): ByteArray {
+        if (file.exists()) return wrapper.unwrap(file.readBytes())
+        if (databaseExists()) throw DatabaseKeyMissingException()
+        return random().also { store(file, it) }
+    }
+
+    /** A new key written to [stagedFile] only; the current key file is not touched. For a recovery restore. */
+    fun stageNew(): ByteArray = random().also { store(stagedFile, it) }
+}
+
+class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_wrap", dbName: String = "qayyid.db") {
+    private val keys = DatabaseKeyFile(File(context.noBackupFilesDir, "db_key.bin"), AndroidKeyWrapper(alias)) {
+        context.getDatabasePath(dbName).let { it.exists() && it.length() > 0L }
+    }
+    val keyFile: File get() = keys.file
+    val stagedKeyFile: File get() = keys.stagedFile
+    fun getOrCreate(): ByteArray = keys.getOrCreate()
+    fun stageNew(): ByteArray = keys.stageNew()
 }
 
 object QayyidDatabaseFactory {
