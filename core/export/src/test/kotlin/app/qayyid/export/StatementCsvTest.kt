@@ -222,8 +222,8 @@ class StatementCsvTest {
         val l = ledger()
         l.recordDebt(customerYer, Minor(Ledger.MAX_UNITS), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals("100,000,000,000.00", rows[1][3])
-        assertEquals("100,000,000,000.00", rows[1][4])
+        assertEquals("100000000000.00", rows[1][3])
+        assertEquals("100000000000.00", rows[1][4])
     }
 
     @Test fun paymentAboveTheDebtLeavesANegativeRunningBalance() {
@@ -253,7 +253,7 @@ class StatementCsvTest {
         val ms = (System.nanoTime() - start) / 1_000_000
         val rows = csv.rows()
         assertEquals(n + 1, rows.size)
-        assertEquals("30,000.00", rows.last()[4])
+        assertEquals("30000.00", rows.last()[4])
         // A per-row scan of the ledger takes seconds here; a bound that catches that regression
         // without being flaky on a slow machine.
         assertTrue(ms < 5_000, "$n rows took ${ms}ms")
@@ -283,13 +283,17 @@ class StatementCsvTest {
         assertEquals(1, rows.size)
     }
 
-    @Test fun thousandsSeparatorsAndFormulaGuard() {
+    @Test fun amountsArePlainTwoDecimalsAndFormulaGuardHolds() {
         assertEquals("1234567.89", StatementCsv.amount(123_456_789))
         assertEquals("-1000.05", StatementCsv.amount(-100_005))
         assertEquals("0.05", StatementCsv.amount(5))
+        assertEquals("0.00", StatementCsv.amount(0))
         val l = ledger()
         l.recordDebt(customerYer, Minor(123_456_789), "2026-01-01")
-        assertTrue(StatementCsv.exportAccount(l, customerYer).text().contains(",1234567.89,"))
+        val csv = StatementCsv.exportAccount(l, customerYer).text()
+        assertTrue(csv.contains("1234567.89")) // not quoted: the cell stays a number in Excel
+        assertFalse(csv.contains("\"1234567.89\""))
+        assertFalse(csv.contains("1,234,567.89"))
         val labelled = StatementCsv.exportAccount(l, customerYer, currencyLabel = { "ريال يمني" }).text()
         assertTrue(labelled.contains("ريال يمني"))
         assertFalse(labelled.contains("YER"))

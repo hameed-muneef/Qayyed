@@ -86,11 +86,13 @@ object StatementCsv {
     /** A number cell: written as is (a leading minus is a real sign, not a formula). */
     private class Num(val text: String)
 
-    /** 1250 minor units -> "12.50"; always two decimals, no thousands separator (the column stays summable in Excel), "-" for negative. Never rounds: minor units are integers. */
+    /** 1250 minor units -> "12.50"; always two decimals, no grouping, "-" for negative. Never rounds: minor units are integers. */
     internal fun amount(units: Long): String {
         val neg = units < 0
         val whole = if (neg) -(units / 100) else units / 100
         val frac = if (neg) -(units % 100) else units % 100
+        // No thousands separator: a comma would force the cell to be quoted and Excel would read
+        // it as text, so the merchant could not sum the column. Excel applies its own grouping.
         return (if (neg) "-" else "") + whole + "." + frac.toString().padStart(2, '0')
     }
 
