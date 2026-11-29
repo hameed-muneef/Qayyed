@@ -173,7 +173,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null } }
+            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { app.qayyid.backup.BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
             if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
         }
     }
