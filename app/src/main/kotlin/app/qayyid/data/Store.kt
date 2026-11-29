@@ -72,6 +72,31 @@ class Snapshot(
         return b.toList()
     }
 
+    /** One customer's open debt in one currency, with the age in days of the oldest unpaid debt. */
+    class CollectionItem(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
+
+    /**
+     * Customers who still owe money, oldest unpaid debt first (owner: collection by debt age, Telegram 33059627; no due dates).
+     * Same estimate as [aging]: payments are taken off the oldest debts first.
+     */
+    fun collection(today: java.time.LocalDate): List<CollectionItem> {
+        val out = ArrayList<CollectionItem>()
+        for (p in partiesOf(Side.RECEIVABLE)) for (c in currencies) {
+            val es = entries.filter { live(it) && it.partyId == p.id && it.side == Side.RECEIVABLE.name && it.currency == c }
+            if (es.isEmpty()) continue
+            var paid = es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor }
+            var open = 0L; var oldest = -1L
+            for (d in es.filter { it.type == "DEBT" }.sortedBy { it.entryDate }) {
+                val o = d.amountMinor - minOf(paid, d.amountMinor); paid -= minOf(paid, d.amountMinor)
+                if (o <= 0) continue
+                open += o
+                if (oldest < 0) oldest = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(d.entryDate), today)
+            }
+            if (open > 0) out += CollectionItem(p.id, p.name, p.phone, c, open, oldest)
+        }
+        return out.sortedByDescending { it.oldestDays }
+    }
+
     fun recent(limit: Int): List<LedgerEntryEntity> = entries.asReversed().take(limit)
     fun entry(id: String) = entries.firstOrNull { it.id == id }
     fun reversalOf(id: String) = entries.firstOrNull { it.reversesEntryId == id }

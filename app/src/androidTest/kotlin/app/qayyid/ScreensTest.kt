@@ -179,6 +179,7 @@ class ScreensTest {
         click("tab_4"); click("menu_rates"); waitTag("rate_YER"); shot("rates_empty")
         type("rate_YER", "0.007"); click("rate_save_YER"); Thread.sleep(400); shot("rates_saved")
         click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
+        click("tab_3"); waitTag("collection_list"); Thread.sleep(500); shot("collection"); click("tab_0")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")

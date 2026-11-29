@@ -124,7 +124,7 @@ fun MainScaffold(
                 0 -> HomeScreen(snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry) { onMore("backup") }
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
-                3 -> SoonScreen(S.collection)
+                3 -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 else -> MoreScreen(onMore)
             }
             if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
@@ -698,5 +698,36 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(S.back) } },
         )
+    }
+}
+
+/** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
+@Composable
+fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
+    val t = LocalTokens.current
+    val items = remember(snap) { snap.collection(java.time.LocalDate.now()) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.collection, null)
+        if (items.isEmpty()) { EmptyState(S.collectionEmpty, null, "none") {}; return@Column }
+        LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 4.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp)) }
+            items(items, key = { it.partyId + it.currency }) { it0 ->
+                val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
+                val tint = listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
+                val fg = listOf(t.amber, t.amber, Color(0xFF9A5A1E), t.rust)[bucket]
+                Row(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).clickable { onParty(it0.partyId) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("collect_${it0.name}"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
+                    Column(Modifier.weight(1f)) {
+                        Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(formatMinor(it0.openMinor), color = t.teal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp)
+                    }
+                }
+            }
+        }
     }
 }
