@@ -103,4 +103,32 @@ class DatabaseSwapTest {
         assertFalse(DatabaseSwap.expirePrevious(tmp.root, "a.db"))
         assertTrue(File(tmp.root, "previous-a.db").exists())
     }
+
+    @Test fun secondRestoreKeepsTheFirstUndoCopyUntilItIsVerified() {
+        f("a.db", "v1"); f("s.db", "v2")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root) // first restore done: previous = v1
+        f("s.db", "v3")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db") // second restore, not verified yet
+        assertEquals("v3", read("a.db")); assertEquals("v2", read("previous-a.db")); assertEquals("v1", read("older-previous-a.db"))
+        DatabaseSwap.finish(tmp.root) // verified: the first undo copy goes, the newest stays
+        assertFalse(File(tmp.root, "older-previous-a.db").exists()); assertEquals("v2", read("previous-a.db"))
+    }
+
+    @Test fun failedSecondRestoreBringsTheFirstUndoCopyBack() {
+        f("a.db", "v1"); f("s.db", "v2")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        f("s.db", "v3")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.rollback(tmp.root, "a.db") // the new database would not open
+        assertEquals("v2", read("a.db")); assertEquals("v1", read("previous-a.db")); assertFalse(File(tmp.root, "older-previous-a.db").exists())
+    }
+
+    @Test fun interruptedSecondRestoreIsRolledBackAtStartupWithTheOldUndoCopy() {
+        f("a.db", "v1"); f("s.db", "v2")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        f("s.db", "v3")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db") // process dies here
+        assertTrue(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
+        assertEquals("v2", read("a.db")); assertEquals("v1", read("previous-a.db"))
+    }
 }

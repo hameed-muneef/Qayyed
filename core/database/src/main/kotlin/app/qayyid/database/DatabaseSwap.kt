@@ -33,19 +33,29 @@ object DatabaseSwap {
             val p = File(dir, previous + s)
             p.exists() && !move(p, File(dir, active + s))
         }
+        // the undo copy of an earlier restore, set aside by swap(), becomes the undo copy again
+        val olderFailed = suffixes.filter { s ->
+            val o = File(dir, "older-$previous" + s)
+            o.exists() && !move(o, File(dir, previous + s))
+        }
         syncDir(dir)
-        check(failed.isEmpty()) { "rollback could not restore: $failed" }
+        check(failed.isEmpty() && olderFailed.isEmpty()) { "rollback could not restore: $failed $olderFailed" }
     }
 
     /**
      * Call once the restored database was opened and checked. Removes the "swap pending" marker so the next start does not
      * treat a finished restore as an interrupted one and roll it back. The previous-* files stay for the grace period.
      */
-    fun finish(dir: File) { File(dir, MARKER).delete(); syncDir(dir) }
+    fun finish(dir: File) {
+        File(dir, MARKER).delete()
+        // The new restore is verified, so the undo copy of the restore before it can go; the newest undo copy (previous-*) stays.
+        dir.listFiles { f -> f.name.startsWith("older-previous-") }?.forEach { it.delete() }
+        syncDir(dir)
+    }
 
     /** Drop the replaced files now, without waiting for the grace period. */
     fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") {
-        suffixes.forEach { File(dir, previous + it).delete() }
+        suffixes.forEach { File(dir, previous + it).delete(); File(dir, "older-$previous" + it).delete() }
         File(dir, MARKER).delete()
         syncDir(dir)
     }
@@ -93,11 +103,17 @@ object DatabaseSwap {
 
     fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active") {
         check(File(dir, staged).exists()) { "staged database missing" }
-        suffixes.forEach { File(dir, previous + it).delete() }
+        val older = "older-$previous"
+        suffixes.forEach { File(dir, older + it).delete() }
         check(File(dir, MARKER).createNewFile() || File(dir, MARKER).exists()) { "cannot write swap marker" }
         syncDir(dir)
         val moved = mutableListOf<Pair<File, File>>()
         try {
+            // An undo copy from an earlier restore is NOT deleted yet: it moves aside and is dropped only by finish(), after this restore opened and checked.
+            suffixes.forEach { s ->
+                val p = File(dir, previous + s)
+                if (p.exists()) { val o = File(dir, older + s); check(move(p, o)) { "cannot move $p" }; moved += o to p }
+            }
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
                 if (a.exists()) {
