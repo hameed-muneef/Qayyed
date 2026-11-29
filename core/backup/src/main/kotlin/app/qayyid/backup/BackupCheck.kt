@@ -27,15 +27,15 @@ object BackupCheck {
         val counts = HashMap<String, Long>()
         var manifest: Map<String, Any?>? = null
         val md = MessageDigest.getInstance("SHA-256")
-        val plain = Qyb.decrypt(ByteArrayInputStream(bytes), secret)
-        val buf = ByteArray(8192)
-        val all = java.io.ByteArrayOutputStream()
-        while (true) { val n = plain.read(buf); if (n < 0) break; md.update(buf, 0, n); all.write(buf, 0, n) }
-        String(all.toByteArray(), Charsets.UTF_8).split('\n').forEach { l ->
-            if (l.isEmpty()) return@forEach
-            val o = MiniJson.parseObject(l)
-            if (o["t"] == "manifest") { @Suppress("UNCHECKED_CAST") manifest = o["r"] as Map<String, Any?> }
-            else counts.merge(o["t"] as String, 1L, Long::plus)
+        // Streamed: one line at a time, hash updated as the bytes pass, so memory stays flat for a large backup.
+        val plain = java.security.DigestInputStream(Qyb.decrypt(ByteArrayInputStream(bytes), secret), md)
+        plain.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            for (l in lines) {
+                if (l.isEmpty()) continue
+                val o = MiniJson.parseObject(l)
+                if (o["t"] == "manifest") { @Suppress("UNCHECKED_CAST") manifest = o["r"] as Map<String, Any?> }
+                else counts.merge(o["t"] as String, 1L, Long::plus)
+            }
         }
         @Suppress("UNCHECKED_CAST") val mc = (manifest?.get("counts") as? Map<String, Any?>)?.mapValues { it.value as Long } ?: return null
         val ok = expected.all { (k, v) -> (counts[k] ?: 0L) == v && (mc[k] ?: 0L) == v } && counts.keys.all { it in expected }
