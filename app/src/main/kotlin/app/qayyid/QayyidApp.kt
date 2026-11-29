@@ -19,5 +19,10 @@ class QayyidApp : Application() {
         return Store(d).also { store = it }
     }
 
-    companion object { const val DB_NAME = "qayyid.db" }
+    @Synchronized fun db(): QayyidDatabase { store(); return db!! }
+
+    /** Closes the database so its files can be replaced. The next [store] call reopens whatever is on disk. */
+    @Synchronized fun closeForSwap() { db?.close(); db = null; store = null }
+
+    companion object { const val DB_NAME = "qayyid.db"; const val STAGING_NAME = "qayyid-staging.db" }
 }

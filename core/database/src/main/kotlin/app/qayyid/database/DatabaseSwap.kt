@@ -9,6 +9,15 @@ import java.io.File
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
 
+    /** Undo a [swap]: drop the active files and put the previous ones back. */
+    fun rollback(dir: File, active: String, previous: String = "previous-$active") {
+        suffixes.forEach { File(dir, active + it).delete() }
+        suffixes.forEach { s -> val p = File(dir, previous + s); if (p.exists()) p.renameTo(File(dir, active + s)) }
+    }
+
+    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") =
+        suffixes.forEach { File(dir, previous + it).delete() }
+
     fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active") {
         suffixes.forEach { File(dir, previous + it).delete() }
         val moved = mutableListOf<Pair<File, File>>()

@@ -24,6 +24,9 @@ import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.ui.AddEntryScreen
+import app.qayyid.ui.BackupScreen
+import app.qayyid.ui.RestoreScreen
+import app.qayyid.ui.SoonScreen
 import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
 import app.qayyid.ui.LocalTokens
@@ -40,6 +43,10 @@ sealed interface Route {
     data object Welcome : Route
     data object Profile : Route
     data object Main : Route
+    data class Restore(val hasData: Boolean) : Route
+    data object Backup : Route
+    data object Security : Route
+    data object Settings : Route
     data class AddParty(val side: Side) : Route
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
@@ -87,7 +94,7 @@ fun QayyidRoot(app: QayyidApp) {
     BackHandler(enabled = stack.size > 1) { pop() }
 
     when (val r = stack.last()) {
-        Route.Welcome -> WelcomeScreen { push(Route.Profile) }
+        Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur ->
                 io({ s.setup(name, country, listOf(cur)) }) { _, _ -> stack.clear(); stack.add(Route.Main) }
@@ -100,7 +107,17 @@ fun QayyidRoot(app: QayyidApp) {
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
+            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); else -> push(Route.Settings) } },
         )
+        Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
+        is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) {
+            scope.launch {
+                val ns = withContext(Dispatchers.IO) { app.store() }
+                val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
+                store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+            }
+        }
+        Route.Security, Route.Settings -> SoonScreen(S.more) // next increment
         is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->
             io({ s.addParty(name, phone, c, sp) }) { res, _ ->
                 pop()

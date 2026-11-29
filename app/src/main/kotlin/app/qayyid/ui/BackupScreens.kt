@@ -1,0 +1,232 @@
+package app.qayyid.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.QayyidApp
+import app.qayyid.S
+import app.qayyid.backup.CorruptBackupException
+import app.qayyid.backup.NewerFormatException
+import app.qayyid.backup.RecoveryKey
+import app.qayyid.backup.Secret
+import app.qayyid.backup.WrongSecretException
+import app.qayyid.data.BackupController
+import app.qayyid.database.RestoreFailedException
+import app.qayyid.database.RestoreSummary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class Step { HOME, PASSWORD, KEY, WORKING, DONE, FAILED }
+
+/** Backup: password, recovery key to write down, then pick a place to save. */
+@Composable
+fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    val ctl = remember { BackupController(app) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var step by remember { mutableStateOf(Step.HOME) }
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var key by remember { mutableStateOf<ByteArray?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<RestoreSummary, Boolean>?>(null) }
+    var last by remember { mutableStateOf(ctl.lastBackupAt) }
+    val fileName = remember { "qayyid-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".qyb" }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        step = Step.WORKING
+        scope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) {
+                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
+                        { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } })
+                }
+                result = r; last = ctl.lastBackupAt; step = Step.DONE
+            } catch (e: Exception) { step = Step.FAILED }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.backupTitle) { if (step == Step.HOME || step == Step.DONE || step == Step.FAILED) onBack() else step = Step.HOME }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (step) {
+                Step.HOME -> {
+                    Card { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(S.lastBackup, color = t.textSecondary, fontSize = 14.sp)
+                        Text(if (last == 0L) S.neverBackedUp else isolate(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(last))),
+                            color = if (last == 0L) t.amber else t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("last_backup"))
+                    } }
+                    Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
+                    BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
+                    SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onRestore)
+                }
+                Step.PASSWORD -> {
+                    OutlinedTextField(pw, { pw = it; err = null }, label = { Text(S.password) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("bk_pw"))
+                    OutlinedTextField(pw2, { pw2 = it; err = null }, label = { Text(S.passwordAgain) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth().testTag("bk_pw2"))
+                    Text(S.passwordHint, color = t.textSecondary, fontSize = 14.sp)
+                    err?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
+                    BigButton(S.next, "bk_next") {
+                        when {
+                            pw.length < 8 -> err = S.errShortPassword
+                            pw != pw2 -> err = S.errMismatch
+                            else -> { key = ctl.newRecoveryKey(); step = Step.KEY }
+                        }
+                    }
+                }
+                Step.KEY -> {
+                    Text(S.recoveryKeyTitle, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Card { Text(isolate(RecoveryKey.format(key!!)), color = t.navy, fontSize = 18.sp, fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.testTag("recovery_key")) }
+                    Text(S.recoveryKeyExplain, color = t.textSecondary, fontSize = 14.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(saved, { saved = it }, modifier = Modifier.testTag("key_saved"))
+                        Text(S.keySaved, color = t.text)
+                    }
+                    BigButton(S.chooseLocation, "choose_location", enabled = saved) { picker.launch(fileName) }
+                }
+                Step.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp, modifier = Modifier.testTag("working")) }
+                Step.DONE -> {
+                    val (sum, ok) = result!!
+                    Text("✓", color = if (ok) t.teal else t.amber, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    Text(S.backupDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("backup_done"))
+                    Text(if (ok) S.verifiedBadge else S.notVerified, color = if (ok) t.teal else t.amber)
+                    Text("${sum.counts["ledger_entry"] ?: 0} ${S.entriesWord}", color = t.textSecondary)
+                    BigButton(S.done, "bk_done") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
+                }
+                Step.FAILED -> {
+                    Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
+                    BigButton(S.back, "bk_back") { step = Step.HOME }
+                }
+            }
+        }
+    }
+}
+
+private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
+
+/** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
+@Composable
+fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestored: () -> Unit) {
+    val t = LocalTokens.current
+    val ctl = remember { BackupController(app) }
+    val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var step by remember { mutableStateOf(RStep.PICK) }
+    var bytes by remember { mutableStateOf<ByteArray?>(null) }
+    var useKey by remember { mutableStateOf(false) }
+    var secret by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var summary by remember { mutableStateOf<RestoreSummary?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } } catch (e: Exception) { null } }
+            if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+        }
+    }
+
+    fun run() {
+        step = RStep.WORKING
+        val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
+        scope.launch {
+            try {
+                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec) }
+                step = RStep.CONFIRM
+            } catch (e: Exception) {
+                err = when (e) {
+                    is WrongSecretException -> S.errWrongSecret
+                    is NewerFormatException -> S.errNewer
+                    is CorruptBackupException -> S.errCorrupt
+                    is RestoreFailedException -> S.errCheckFailed
+                    else -> S.errCheckFailed
+                }
+                step = RStep.SECRET
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.restoreTitle) { scope.launch { withContext(Dispatchers.IO) { ctl.discardStaged() } }; onBack() }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (step) {
+                RStep.PICK -> {
+                    Text(S.restoreIntro, color = t.textSecondary)
+                    err?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
+                    BigButton(S.chooseFile, "choose_file") { picker.launch(arrayOf("*/*")) }
+                }
+                RStep.SECRET -> {
+                    OutlinedTextField(secret, { secret = it; err = null }, singleLine = true,
+                        label = { Text(if (useKey) S.recoveryKeyTitle else S.password) },
+                        visualTransformation = if (useKey) androidx.compose.ui.text.input.VisualTransformation.None else PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("rs_secret"))
+                    SoftButton(if (useKey) S.usePassword else S.useRecovery, "toggle_key", Modifier.fillMaxWidth()) { useKey = !useKey; secret = ""; err = null }
+                    err?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
+                    BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
+                }
+                RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
+                RStep.CONFIRM -> {
+                    val s = summary!!
+                    Card { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(S.restoreSummary, color = t.textSecondary, fontSize = 14.sp)
+                        Text("${s.counts["party"] ?: 0} ${S.partiesWord} · ${s.counts["ledger_entry"] ?: 0} ${S.entriesWord}", color = t.text, fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
+                        Text(S.verifiedBadge, color = t.teal)
+                    } }
+                    if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
+                    BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
+                        step = RStep.WORKING
+                        scope.launch {
+                            try { withContext(Dispatchers.IO) { ctl.commit() }; step = RStep.DONE }
+                            catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
+                        }
+                    }
+                }
+                RStep.DONE -> {
+                    Text("✓", color = t.teal, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                    Text(S.restoredDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
+                    BigButton(S.done, "rs_done", onClick = onRestored)
+                }
+            }
+        }
+    }
+}

@@ -13,6 +13,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import app.qayyid.backup.RecoveryKey
+import app.qayyid.backup.Secret
+import app.qayyid.data.BackupController
+import app.qayyid.domain.Side
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -88,5 +92,42 @@ class ScreensTest {
         click("back"); waitTag("card_receivable"); shot("home")
         click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
         click("tab_2"); waitTag("add_party"); shot("supplier_list_empty")
+
+        // ---- backup screens (the system file picker cannot be driven here, so the file step is tested below) ----
+        click("tab_4"); waitTag("menu_backup"); shot("more_menu"); click("menu_backup")
+        waitTag("backup_now"); shot("backup_home"); click("backup_now")
+        type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shot("backup_password"); click("bk_next")
+        waitTag("recovery_key"); shot("backup_recovery_key"); click("key_saved"); shot("backup_ready_to_save")
+        click("back"); click("back")
+
+        backupAndRestoreRoundTrip()
+    }
+
+    /** Same code the screens call: back up, change data, restore on top, and compare. */
+    private fun backupAndRestoreRoundTrip() {
+        val app = ctx as QayyidApp
+        val ctl = BackupController(app)
+        val store = app.store()
+        val before = store.snapshot()
+        val pw = "كلمة-سر-قوية-1".toCharArray()
+        val rk = ctl.newRecoveryKey()
+        val buf = java.io.ByteArrayOutputStream()
+        val (sum, ok) = ctl.export({ buf }, pw, rk, { buf.toByteArray() })
+        check(ok) { "backup did not verify" }
+        check(sum.counts["ledger_entry"] == before.entries.size.toLong())
+        // damage after the backup: one more debt
+        val p = before.parties.first()
+        store.addDebt(p.id, Side.RECEIVABLE, "YER", 99_900, null)
+        check(app.store().snapshot().entries.size == before.entries.size + 1)
+        // wrong secret is refused and changes nothing
+        try { ctl.stage(buf.toByteArray(), Secret.Password("wrong-password".toCharArray())); error("accepted a wrong password") } catch (_: app.qayyid.backup.WrongSecretException) {}
+        check(app.store().snapshot().entries.size == before.entries.size + 1)
+        // restore with the recovery key
+        val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
+        check(s.counts["ledger_entry"] == before.entries.size.toLong())
+        ctl.commit()
+        val after = app.store().snapshot()
+        check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
+        check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))
     }
 }

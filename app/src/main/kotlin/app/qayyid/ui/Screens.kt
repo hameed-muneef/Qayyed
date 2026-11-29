@@ -49,7 +49,7 @@ import app.qayyid.domain.Side
 // ---------- first run ----------
 
 @Composable
-fun WelcomeScreen(onStart: () -> Unit) {
+fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.navy).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
@@ -62,6 +62,7 @@ fun WelcomeScreen(onStart: () -> Unit) {
         }
         Spacer(Modifier.weight(1f))
         BigButton(S.start, "start", color = t.onNavy, onColor = t.navy, onClick = onStart)
+        TextButton(onClick = onRestore, modifier = Modifier.testTag("welcome_restore")) { Text(S.restoreFromBackup, color = t.onNavy, fontSize = 16.sp) }
     }
 }
 
@@ -108,7 +109,7 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String) -> U
 @Composable
 fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
-    onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit,
+    onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
 ) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -118,7 +119,7 @@ fun MainScaffold(
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
                 3 -> SoonScreen(S.collection)
-                else -> SoonScreen(S.more)
+                else -> MoreScreen(onMore)
             }
         }
         NavigationBar(containerColor = t.surface) {
@@ -128,6 +129,23 @@ fun MainScaffold(
                     icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp) },
                     modifier = Modifier.testTag("tab_$i"),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun MoreScreen(onOpen: (String) -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.more, null)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("backup" to S.backupTitle, "security" to S.security, "settings" to S.settings).forEach { (id, label) ->
+                Row(
+                    Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
+                        .clickable { onOpen(id) }.padding(16.dp).testTag("menu_$id"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) { Text(label, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold); Text("‹", color = t.textSecondary, fontSize = 20.sp) }
             }
         }
     }
