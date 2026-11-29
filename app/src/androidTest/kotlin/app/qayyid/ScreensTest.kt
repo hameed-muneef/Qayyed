@@ -160,7 +160,7 @@ class ScreensTest {
         val c1 = st.snapshot().parties.first().id
         val c2 = id(st.addParty("سالم أحمد", "770000111", true, false))
         val c3 = id(st.addParty("مريم علي", null, true, false))
-        val s1 = id(st.addParty("مورد الجملة", "771111222", false, true))
+        val s1 = id(st.addParty("مورد الدفعة", "771111222", false, true))
         st.addDebt(c2, Side.RECEIVABLE, "YER", 8_000_000, null, day(6))
         st.addDebt(c3, Side.RECEIVABLE, "YER", 3_500_000, null, day(5))
         st.addPayment(c2, Side.RECEIVABLE, "YER", 2_000_000, null, day(3))
@@ -180,7 +180,7 @@ class ScreensTest {
         type("rate_YER", "0.007"); click("rate_save_YER"); Thread.sleep(400); shot("rates_saved")
         click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); Thread.sleep(500); shot("collection"); click("tab_0")
-        click("tab_2"); waitTag("party_مورد الجملة"); shot("suppliers_list"); click("party_مورد الجملة"); waitTag("profile_balance"); Thread.sleep(400); shot("supplier_profile"); click("back")
+        click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); Thread.sleep(400); shot("supplier_profile"); click("back")
         click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); Thread.sleep(600); shot("dark_home")
         click("tab_3"); Thread.sleep(500); shot("dark_collection"); click("tab_2"); Thread.sleep(500); shot("dark_suppliers")
         click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")

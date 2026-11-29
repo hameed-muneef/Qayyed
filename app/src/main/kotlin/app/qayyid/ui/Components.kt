@@ -139,3 +139,32 @@ fun NumberPad(dot: Boolean = true, onKey: (String) -> Unit) {
     }
     }
 }
+
+/** One consistent line-icon set for the bottom bar (owner: cleaner, modern, no emoji). 24x24 grid, round caps. */
+@Composable
+fun NavGlyph(kind: String, color: Color, selected: Boolean) {
+    val paths = when (kind) {
+        "home" -> listOf("M3 11 L12 3 L21 11", "M5 10 V20 H10 V14 H14 V20 H19 V10")
+        "users" -> listOf("M2.5 20 C2.5 16.4 5.4 14 9 14 C12.6 14 15.5 16.4 15.5 20", "M16 5 A3.3 3.3 0 0 1 16 11.2", "M18 14.5 C20 15.2 21.5 17 21.5 20")
+        "truck" -> listOf("M2 6 H14 V16 H2 Z", "M14 9 H18 L21 12 V16 H14")
+        "bell" -> listOf("M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z", "M10 21 H14")
+        else -> emptyList()
+    }
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+        val k = size.width / 24f
+        val st = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (selected) 2f else 1.7f) * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+        fun circle(cx: Float, cy: Float, r: Float, fill: Boolean = false) =
+            drawCircle(color, r * k, androidx.compose.ui.geometry.Offset(cx * k, cy * k), style = if (fill) androidx.compose.ui.graphics.drawscope.Fill else st)
+        val parser = androidx.compose.ui.graphics.vector.PathParser()
+        paths.forEach { d ->
+            val p = parser.parsePathString(d).toPath()
+            p.transform(androidx.compose.ui.graphics.Matrix().apply { scale(k, k) })
+            drawPath(p, color, style = st)
+        }
+        when (kind) {
+            "users" -> circle(9f, 8f, 3.5f)
+            "truck" -> { circle(6.5f, 17.5f, 1.8f); circle(17f, 17.5f, 1.8f) }
+            "more" -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
+        }
+    }
+}

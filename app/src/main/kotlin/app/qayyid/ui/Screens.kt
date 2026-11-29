@@ -143,10 +143,11 @@ fun MainScaffold(
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
         NavigationBar(containerColor = t.surface, modifier = Modifier.height(64.dp)) {
-            listOf(S.home to "🏠", S.customers to "👥", S.suppliers to "🚚", S.collection to "🔔", S.more to "⋯").forEachIndexed { i, (label, glyph) ->
+            listOf(S.home to "home", S.customers to "users", S.suppliers to "truck", S.collection to "bell", S.more to "more").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
-                    icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp, maxLines = 1) },
+                    icon = { NavGlyph(glyph, if (tab == i) t.navy else t.textSecondary, tab == i) }, label = { Text(label, fontSize = 11.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
+                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navy, unselectedTextColor = t.textSecondary, indicatorColor = t.tealTint),
                     modifier = Modifier.testTag("tab_$i"),
                 )
             }
