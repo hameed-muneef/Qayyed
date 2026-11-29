@@ -653,6 +653,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
                                     val f = withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) }
                                     val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
+                                    if (f == null) msg = S.whatsappShareFailed else
                                     try { ctx.startActivity(app.qayyid.data.ShareStatement.intent(ctx, f, S.shareStatementWhatsapp, text)) }
                                     catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
                                     catch (_: Exception) { msg = S.whatsappShareFailed }
