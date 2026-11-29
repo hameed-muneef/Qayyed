@@ -24,3 +24,12 @@ class PhoneTest {
         assertEquals("+967771234567", Phone.dialable("+967 771-234-567")); assertEquals("771234567", Phone.dialable("771234567")); assertNull(Phone.dialable("12"))
     }
 }
+
+class PhoneWhatsappLinkTest {
+    @kotlin.test.Test fun linkWithoutAndWithText() {
+        assertEquals("https://wa.me/967771234567", Phone.whatsappLink("967771234567"))
+        val l = Phone.whatsappLink("967771234567", "a b؟")
+        kotlin.test.assertTrue(l.startsWith("https://wa.me/967771234567?text=a%20b%D8%9F"), l)
+        kotlin.test.assertFalse(l.contains("+"))
+    }
+}

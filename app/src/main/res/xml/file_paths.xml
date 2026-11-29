@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the temporary copy of a statement that the user chose to send is ever exposed, from the cache folder. -->
+<paths>
+    <cache-path name="shared_statements" path="shared/" />
+</paths>

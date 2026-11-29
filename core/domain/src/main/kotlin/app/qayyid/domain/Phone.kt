@@ -24,6 +24,14 @@ object Phone {
         return out.takeIf { it.length in 8..15 }
     }
 
+    /** A wa.me link for [international] digits with a prefilled text. Only opens the chat: the user presses send. */
+    fun whatsappLink(international: String, text: String? = null): String {
+        val base = "https://wa.me/" + international
+        if (text.isNullOrEmpty()) return base
+        val enc = java.net.URLEncoder.encode(text, "UTF-8").replace("+", "%20")
+        return "$base?text=$enc"
+    }
+
     /** What to dial: as typed (digits and a leading +), so the phone's own dialer handles local rules. */
     fun dialable(raw: String): String? {
         val t = raw.trim(); val d = digits(t)
