@@ -193,6 +193,17 @@ class Ledger(private val enabledCurrencies: Set<String>) {
     }
 
     companion object {
+        /**
+         * A read-only view over entries that already live in storage, for statements and exports.
+         * Nothing is re-validated or re-recorded: the stored rows are the truth, this only lets the
+         * statement code read them. Do not record new entries on the result.
+         */
+        fun ofStoredEntries(currencies: Set<String>, stored: List<Entry>): Ledger {
+            val l = Ledger(currencies)
+            for (e in stored) l.entriesById[e.id] = e
+            return l
+        }
+
         /** Documented cap: 10^13 minor units. */
         const val MAX_UNITS = 10_000_000_000_000L
     }

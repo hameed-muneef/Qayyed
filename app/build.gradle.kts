@@ -34,6 +34,7 @@ android {
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:database"))
+    implementation(project(":core:export"))
     // the database module hides Room, but its types appear in our signatures
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.compose.foundation:foundation")

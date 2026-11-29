@@ -526,6 +526,22 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$n"))) }.onFailure { msg = S.noWhatsapp }
                     }
                 }
+                val side = if (customers) Side.RECEIVABLE else Side.PAYABLE
+                var pending by remember { mutableStateOf<app.qayyid.data.StatementFile?>(null) }
+                val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri: android.net.Uri? ->
+                    val f = pending; pending = null
+                    if (uri != null && f != null) {
+                        msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (cur in snap.balances(p.id, side).map { it.first }) {
+                        SoftButton(S.statementWord + " · " + S.currencyName(cur), "profile_statement_" + cur, Modifier.weight(1f)) {
+                            val f = app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                            if (f != null) { pending = f; saver.launch(f.fileName) }
+                        }
+                    }
+                }
                 msg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp).testTag("profile_msg")) }
             }
             item { Text(S.log, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold) }

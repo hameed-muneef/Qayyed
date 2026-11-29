@@ -299,3 +299,14 @@ class StatementCsvTest {
         assertFalse(labelled.contains("YER"))
     }
 }
+
+class StoredLedgerExportTest {
+    @Test fun storedRowsExportLikeTheLiveLedger() {
+        val acc = AccountKey("p1", Side.RECEIVABLE, "YER")
+        val live = Ledger(setOf("YER"))
+        live.recordDebt(acc, Minor(123_456), "2026-01-01")
+        val view = Ledger.ofStoredEntries(setOf("YER"), live.entries)
+        assertEquals(String(StatementCsv.exportAccount(live, acc), Charsets.UTF_8), String(StatementCsv.exportAccount(view, acc), Charsets.UTF_8))
+        assertEquals("1234.56", StatementCsv.amount(123_456))
+    }
+}
