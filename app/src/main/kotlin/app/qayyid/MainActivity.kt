@@ -133,12 +133,19 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
 
     fun push(r: Route) { stack.add(r) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    /** A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags). */
+    /**
+     * A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags).
+     * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
+     * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
+     */
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
         scope.launch {
-            val out = try { withContext(Dispatchers.IO) { val r = work(); r to s.snapshot() } } catch (e: Exception) { null }
-            if (out == null) { android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch }
-            snap = out.second; then(out.first, out.second)
+            val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
+            }
+            val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            if (fresh != null) snap = fresh
+            then(written, fresh ?: snap ?: sn)
         }
     }
     BackHandler(enabled = stack.size > 1) { pop() }

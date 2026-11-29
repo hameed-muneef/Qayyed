@@ -125,7 +125,8 @@ object CollectionReminders {
         state: ReminderState,
         today: String,
     ): Assessment {
-        val items = openItems.filter { it.outstandingMinor > 0 }
+        // An item whose date is not a real ISO date (e.g. from a damaged backup) is left out instead of crashing LocalDate.parse.
+        val items = openItems.filter { it.outstandingMinor > 0 && IsoDate.isValid(it.date) }
         val wording = remainingWording(side)
         val outstanding = items.sumOf { it.outstandingMinor }
         if (items.isEmpty()) {

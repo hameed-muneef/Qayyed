@@ -97,7 +97,11 @@ class BackupService(private val db: QayyidDatabase) {
                             "business" -> d.insertBusiness(Rows.business(row))
                             "currency" -> d.insertCurrency(Rows.currency(row))
                             "party" -> d.insertParty(Rows.party(row))
-                            "ledger_entry" -> d.insertEntry(Rows.entry(row))
+                            "ledger_entry" -> {
+                                val e = Rows.entry(row)
+                                if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail("entry date is not a valid date")
+                                d.insertEntry(e)
+                            }
                             "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))

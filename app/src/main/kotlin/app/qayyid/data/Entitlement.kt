@@ -11,11 +11,7 @@ import app.qayyid.domain.LicenseStatus
 object Entitlement {
     const val FREE_CUSTOMER_LIMIT = 30
     @Volatile var state: LicenseState = LicenseState.FREE
-    /** Used by instrumented tests only, to see the Pro screens without a real signed licence. */
-    @Volatile var forcedPro: Boolean = false
-    var pro: Boolean
-        get() = forcedPro || state.pro
-        set(v) { forcedPro = v }
+    val pro: Boolean get() = state.pro
     fun canAddCustomer(currentCustomers: Int) = pro || currentCustomers < FREE_CUSTOMER_LIMIT
     val status: LicenseStatus get() = state.status
 }

@@ -195,7 +195,7 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             }
             IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 34)
         }
-        if (snap.parties.isEmpty()) {
+        if (snap.parties.isEmpty() && snap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
         }
@@ -243,8 +243,8 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                 }
             }
             item {
-                val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart) }
-                val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart) }
+                val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart, today.toString()) } // upper bound: future-dated entries are not this month
+                val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart, today.toString()) }
                 Pair2(stack) { m ->
                     SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
                     SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })

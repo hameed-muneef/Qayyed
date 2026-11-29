@@ -52,9 +52,10 @@ object StatementPdf {
             textSize = size; this.color = color; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
         /** Draws RTL text right-aligned inside [right-width, right]; returns its height. */
+        fun layoutOf(s: String, width: Int, p: TextPaint, ltrNumber: Boolean) = StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+            .setTextDirection(if (ltrNumber) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
         fun text(s: String, right: Float, width: Int, p: TextPaint, ltrNumber: Boolean = false): Float {
-            val layout = StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-                .setTextDirection(if (ltrNumber) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+            val layout = layoutOf(s, width, p, ltrNumber)
             c!!.save(); c!!.translate(right - width, y); layout.draw(c); c!!.restore()
             return layout.height.toFloat()
         }
@@ -89,10 +90,14 @@ object StatementPdf {
             header(pageNo == 1)
         }
         newPage()
+        /** Starts a new page when a block of height [h] would run past the bottom margin (the block is measured, not guessed). A block taller than an empty page is drawn anyway, never looped on. */
+        fun ensure(h: Float) { if (y + h > H - M && y > M + 24f) newPage() }
+        fun rowHeight(cells: Array<String>, ps: (Int) -> TextPaint, ltr: (Int) -> Boolean): Float =
+            cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, ps(it), ltr(it)).height }.toFloat() + 11f
         var running = openingMinor
         if (period != null) { // period statement: the balance before the first day leads
-            if (y > H - M - 60) newPage()
             val cells = arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", StatementCsv.amount(running))
+            ensure(rowHeight(cells, { tp(10.5f, ink) }, { it != 2 }))
             var x = (W - M).toFloat(); var h = 0f
             for (i in cells.indices) { h = maxOf(h, text(cells[i], x - 6, colW[i] - 12, tp(10.5f, if (i == 4) tone else ink), ltrNumber = i != 2)); x -= colW[i] }
             y += h + 6; c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }); y += 5
@@ -101,11 +106,11 @@ object StatementPdf {
         val reversed = reversedIds ?: rows.mapNotNull { it.reversesEntryId }.toSet()
         val line = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }
         for (e in rows) {
-            if (y > H - M - 60) newPage()
             running += e.effectMinor
             val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "تصحيح" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
             val amt = (if (e.effectMinor >= 0) "+" else "") + StatementCsv.amount(e.effectMinor)
             val cells = arrayOf(e.entryDate, e.reference, label, amt, StatementCsv.amount(running))
+            ensure(rowHeight(cells, { tp(10.5f, ink) }, { it != 2 }))
             var x = (W - M).toFloat(); var h = 0f
             for (i in cells.indices) {
                 val p = tp(10.5f, if (i == 4) tone else if (i == 3 && e.effectMinor >= 0) tone else ink)
@@ -114,9 +119,10 @@ object StatementPdf {
             y += h + 6
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, line); y += 5
         }
-        if (y > H - M - 40) newPage()
+        val total = remW + ": " + StatementCsv.amount(running) + " " + S.currencyName(currency)
+        ensure(8f + layoutOf(total, W - 2 * M, tp(14f, tone, true), false).height)
         y += 8
-        text(remW + ": " + StatementCsv.amount(running) + " " + S.currencyName(currency), (W - M).toFloat(), W - 2 * M, tp(14f, tone, true))
+        text(total, (W - M).toFloat(), W - 2 * M, tp(14f, tone, true))
         page?.let { doc.finishPage(it) }
         doc.writeTo(out)
         doc.close()

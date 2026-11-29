@@ -44,8 +44,37 @@ class ScreensTest {
     private val dir = File(ctx.getExternalFilesDir(null), "screens").also { it.mkdirs() }
     private var n = 0
 
+    /** Test-only Pro switch: puts a Pro state on Entitlement (no token, no key, no production code path); false goes back to Free. */
+    private fun setPro(on: Boolean) {
+        Entitlement.state = if (on) app.qayyid.domain.LicenseState(app.qayyid.domain.LicenseStatus.ACTIVE, plan = "PRO") else app.qayyid.domain.LicenseState.FREE
+    }
+
+    /** Waits until the UI is idle: Compose has no pending work and the main looper has drained. Replaces fixed sleeps. */
+    private fun settle() {
+        rule.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    private fun waitGone(tag: String, ms: Long = 10_000) =
+        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+
+    private fun waitText(tag: String, text: String, ms: Long = 10_000) = rule.waitUntil(ms) {
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /** After the HOME key: waits until another app (the launcher) is the active window. */
+    private fun waitLauncher(ms: Long = 10_000) {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val end = android.os.SystemClock.uptimeMillis() + ms
+        while (android.os.SystemClock.uptimeMillis() < end) {
+            if (ua.rootInActiveWindow?.packageName?.toString() != ctx.packageName) return
+            android.os.SystemClock.sleep(50)
+        }
+        error("launcher did not come to the front")
+    }
+
     private fun shot(name: String) {
-        rule.waitForIdle(); Thread.sleep(700)
+        settle(); Thread.sleep(250)
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         saveBitmap(name, bmp)
     }
@@ -114,7 +143,7 @@ class ScreensTest {
         rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); waitTag("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
-        Thread.sleep(1500); shot("payment_cancelled"); click("back")
+        waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250.00", substring = true)
         shot("profile_after_cancel")
 
@@ -132,17 +161,17 @@ class ScreensTest {
         // ---- settings ----
         waitTag("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
         click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
-        Thread.sleep(1500); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
-        click("theme_dark"); Thread.sleep(500); shot("settings_dark")
+        waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
+        click("theme_dark"); settle(); shot("settings_dark")
         click("theme_light")
         // reminders switch: on by default, off then on again, and the stored setting follows
         val qa = ctx as QayyidApp
         waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
         check(qa.prefs.remindersOn) { "reminders must default to on" }
-        rule.onNodeWithTag("reminders_switch").performClick(); Thread.sleep(500)
+        rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qa.prefs.remindersOn }
         check(!qa.prefs.remindersOn) { "switch off did not stick" }
         shot("settings_reminders_off")
-        rule.onNodeWithTag("reminders_switch").performClick(); Thread.sleep(500)
+        rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { qa.prefs.remindersOn }
         check(qa.prefs.remindersOn) { "switch on did not stick" }
         shot("settings_reminders_on")
         click("back")
@@ -150,7 +179,7 @@ class ScreensTest {
         // ---- security: turn the PIN on ----
         waitTag("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
         click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
-        waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); Thread.sleep(300); pad("1234")
+        waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); settle(); pad("1234")
         waitTag("pin_saved"); shot("security_on")
         click("back")
 
@@ -160,7 +189,7 @@ class ScreensTest {
         scenario.close()
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); shot("lock_screen")
-        pad("0000"); Thread.sleep(800); shot("lock_wrong")
+        pad("0000"); settle(); shot("lock_wrong")
         pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
         newTransactionFlow()
         homeWithData()
@@ -208,14 +237,14 @@ class ScreensTest {
         st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, day(2))
         st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, day(0))
         val sc = ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         shot("home_rich_top")
         // exchange-rate estimate: rates screen, then the Home card with a rate set (display only)
         click("tab_4"); click("menu_rates"); waitTag("rate_YER"); shot("rates_empty")
-        type("rate_YER", "0.007"); click("rate_save_YER"); Thread.sleep(400); shot("rates_saved")
-        click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
-        click("tab_3"); waitTag("collection_list"); Thread.sleep(500); shot("collection"); click("tab_0")
-        click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); Thread.sleep(400); shot("supplier_profile"); click("back")
+        type("rate_YER", "0.007"); click("rate_save_YER"); settle(); shot("rates_saved")
+        click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); settle(); shot("home_estimate")
+        click("tab_3"); waitTag("collection_list"); settle(); shot("collection"); click("tab_0")
+        click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); settle(); shot("supplier_profile"); click("back")
         click("tab_4"); click("menu_settings"); waitTag("theme_dark")
         // base currency chips: the heading shows, a tap asks first, cancel changes nothing
         run {
@@ -227,32 +256,32 @@ class ScreensTest {
                 rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
             }
         }
-        click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); Thread.sleep(600); shot("dark_home")
-        click("tab_3"); Thread.sleep(500); shot("dark_collection"); click("tab_2"); Thread.sleep(500); shot("dark_suppliers")
+        click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle(); shot("dark_home")
+        click("tab_3"); settle(); shot("dark_collection"); click("tab_2"); settle(); shot("dark_suppliers")
         click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
-        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
+        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         shot("home_bigfont_top")
-        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_bigfont_scroll")
+        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_bigfont_scroll")
         sh("settings put system font_scale 1.0")
         // a roomier screen
         sh("wm size 1080x2280"); sh("wm density 440")
         try {
             sc.close(); ActivityScenario.launch(MainActivity::class.java)
-            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
             shot("home_large_screen")
-        } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
+        } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
         reminders(app, st); baseCurrencyPrefs(app)
-        try { freeLimitAndLicense(st); statements(st) } finally { Entitlement.forcedPro = false } // never leave the Pro override on
-        sh("input keyevent KEYCODE_HOME"); Thread.sleep(2500); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+        try { freeLimitAndLicense(st); statements(st) } finally { setPro(false) } // never leave the Pro override on
+        sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
     private fun statements(st: Store) {
-        app.qayyid.data.Entitlement.forcedPro = true // the free cap (30 customers) was filled by the previous test
+        setPro(true) // the free cap (30 customers) was filled by the previous test
         val snap = st.snapshot()
         val today = LocalClock.today().toString()
         val cust = snap.parties.first { p -> p.isCustomer && snap.balances(p.id, Side.RECEIVABLE).isNotEmpty() }
@@ -346,7 +375,7 @@ class ScreensTest {
 
     /** Free plan cap (D-11), the licence screen, and that a junk token never turns Pro on. */
     private fun freeLimitAndLicense(st: app.qayyid.data.Store) {
-        app.qayyid.data.Entitlement.forcedPro = false
+        setPro(false)
         val have = st.snapshot().parties.count { it.isCustomer }
         for (i in have until 30) check(st.addParty("عميل $i", null, true, false) is app.qayyid.domain.Result.Ok) { "customer $i refused too early" }
         val over = st.addParty("عميل زيادة", null, true, false)
@@ -354,9 +383,9 @@ class ScreensTest {
         check(st.addParty("مورد جديد", null, false, true) is app.qayyid.domain.Result.Ok) { "supplier must not be limited" }
         val first = st.snapshot().parties.first { it.isCustomer }.id
         check(st.addPayment(first, Side.RECEIVABLE, "YER", 100, null) is app.qayyid.domain.Result.Ok) { "payment on an existing customer must work above the cap" }
-        app.qayyid.data.Entitlement.forcedPro = true
+        setPro(true)
         check(st.addParty("عميل زيادة", null, true, false) is app.qayyid.domain.Result.Ok) { "Pro must lift the cap" }
-        app.qayyid.data.Entitlement.forcedPro = false
+        setPro(false)
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
         click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")

@@ -67,11 +67,21 @@ object XlsxStatement {
     /** 1250 -> "12.5"-free plain decimal "12.50" (Excel reads it as a number; the cell format shows 2 decimals with grouping). */
     internal fun plain(units: Long): String = StatementCsv.amount(units)
 
+    /** Escapes for XML 1.0 text/attributes and drops what the spec forbids: C0 controls (except tab, LF, CR), lone surrogates, U+FFFE and U+FFFF. */
     internal fun esc(t: String): String = buildString {
-        for (c in t) when {
-            c == '&' -> append("&amp;"); c == '<' -> append("&lt;"); c == '>' -> append("&gt;"); c == '"' -> append("&quot;")
-            c.code < 0x20 && c != '\t' && c != '\n' && c != '\r' -> {} // illegal in XML 1.0: dropped
-            else -> append(c)
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            when {
+                c == '&' -> append("&amp;"); c == '<' -> append("&lt;"); c == '>' -> append("&gt;"); c == '"' -> append("&quot;")
+                Character.isHighSurrogate(c) ->
+                    if (i + 1 < t.length && Character.isLowSurrogate(t[i + 1])) { append(c).append(t[i + 1]); i++ } // a valid pair stays; a lone high surrogate is dropped
+                Character.isLowSurrogate(c) -> {} // lone low surrogate
+                c.code < 0x20 && c != '\t' && c != '\n' && c != '\r' -> {}
+                c == '\uFFFE' || c == '\uFFFF' -> {}
+                else -> append(c)
+            }
+            i++
         }
     }
 
