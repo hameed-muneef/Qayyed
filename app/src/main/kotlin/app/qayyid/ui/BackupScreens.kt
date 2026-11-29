@@ -1,5 +1,7 @@
 package app.qayyid.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.size
 import android.net.Uri
@@ -129,7 +131,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                         fontWeight = FontWeight.Bold, modifier = Modifier.testTag("recovery_key")) }
                     Text(S.recoveryKeyExplain, color = t.textSecondary, fontSize = 14.sp)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(saved, { saved = it }, modifier = Modifier.testTag("key_saved"))
+                        Checkbox(saved, { saved = it }, modifier = Modifier.semantics { contentDescription = S.keySaved }.testTag("key_saved"))
                         Text(S.keySaved, color = t.text)
                     }
                     BigButton(S.chooseLocation, "choose_location", enabled = saved) { picker.launch(fileName) }

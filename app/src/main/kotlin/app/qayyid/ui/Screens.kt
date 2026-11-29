@@ -44,6 +44,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -440,7 +442,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             return@Column
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary) }, singleLine = true,
-            leadingIcon = { Text("\uD83D\uDD0D", fontSize = 16.sp) }, shape = RoundedCornerShape(16.dp),
+            leadingIcon = { Text("\uD83D\uDD0D", fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {}) }, shape = RoundedCornerShape(16.dp),
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.textSecondary, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
@@ -499,7 +501,8 @@ fun AddPartyScreen(side: Side, onSave: (String, String?, Boolean, Boolean) -> Un
             OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
-                Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary))
+                Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                    modifier = Modifier.semantics { contentDescription = if (customers) S.alsoSupplier else S.alsoCustomer })
             }
         }
         Box(Modifier.padding(16.dp)) {

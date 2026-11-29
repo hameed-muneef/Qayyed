@@ -29,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -48,7 +50,7 @@ fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: C
 fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, LocalTokens.current.border),
-        modifier = modifier.height(48.dp).testTag(tag),
+        modifier = modifier.heightIn(min = 48.dp).testTag(tag), // grows with a large font instead of clipping
     ) { Text(text, fontSize = 14.sp, color = LocalTokens.current.text, fontWeight = FontWeight.SemiBold) }
 }
 
@@ -58,8 +60,9 @@ fun TopBar(title: String, onBack: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().background(t.bar).padding(horizontal = 8.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
             // In RTL the back arrow points right (towards the start).
-            Box(Modifier.width(48.dp).height(48.dp).clickable(onClick = onBack).testTag("back"), contentAlignment = Alignment.Center) {
-                Text("→", color = t.onBar, fontSize = 22.sp)
+            Box(Modifier.width(48.dp).height(48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
+                .semantics { contentDescription = app.qayyid.S.back }.testTag("back"), contentAlignment = Alignment.Center) {
+                Text("→", color = t.onBar, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) // the arrow glyph is not read; the box says "back"
             }
         } else Spacer(Modifier.width(16.dp))
         Text(title, color = t.onBar, fontSize = 18.sp, fontWeight = FontWeight.Bold)
@@ -82,7 +85,7 @@ fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 /** Round badge with a glyph. */
 @Composable
 fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 30, modifier: Modifier = Modifier) {
-    Box(modifier.size(size.dp).background(tint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size.dp).clearAndSetSemantics {}.background(tint, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
         Text(glyph, color = fg, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold)
     }
 }
@@ -140,8 +143,8 @@ fun NumberPad(dot: Boolean = true, onKey: (String) -> Unit) {
                 r.forEach { k ->
                     if (k.isEmpty()) { Spacer(Modifier.weight(1f)); return@forEach }
                     Box(
-                        Modifier.weight(1f).height(48.dp).background(t.surface, RoundedCornerShape(14.dp))
-                            .border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable { onKey(k) }
+                        Modifier.weight(1f).heightIn(min = 48.dp).background(t.surface, RoundedCornerShape(14.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable(role = androidx.compose.ui.semantics.Role.Button) { onKey(k) }
                             .testTag(if (k == "⌫") "key_back" else if (k == ".") "key_dot" else "key_$k"),
                         contentAlignment = Alignment.Center,
                     ) { Text(k, fontSize = 24.sp, color = t.text, fontWeight = FontWeight.SemiBold) }

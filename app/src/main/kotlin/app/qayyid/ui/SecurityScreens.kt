@@ -1,5 +1,7 @@
 package app.qayyid.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -171,7 +173,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                         Text(S.hideRecents, color = t.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         Switch(secure, { secure = it; prefs.secureScreen = it; onSecureChange() },
                             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                            modifier = Modifier.testTag("secure_switch"))
+                            modifier = Modifier.semantics { contentDescription = S.hideRecents }.testTag("secure_switch"))
                     } }
                     if (!secure) Text(S.hideRecentsOff, color = t.amber, fontSize = 14.sp)
                     GroupCard {
@@ -202,7 +204,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                                 }
                             }, enabled = (bioOn && has) || BiometricRules.canEnable(has, bioState),
                                 colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                                modifier = Modifier.testTag("bio_switch"))
+                                modifier = Modifier.semantics { contentDescription = S.biometricTitle }.testTag("bio_switch"))
                         }
                     }
                     bioMsg?.let { Text(it, color = t.amber, fontSize = 14.sp, modifier = Modifier.testTag("bio_switch_msg")) }
@@ -294,7 +296,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 }
                 Switch(checked = remOn, onCheckedChange = { remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp) },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                    modifier = Modifier.testTag("reminders_switch"))
+                    modifier = Modifier.semantics { contentDescription = S.reminderSwitch }.testTag("reminders_switch"))
             } }
             Text(S.languageRow, color = t.textSecondary)
             SectionTitle(S.privacyTitle)
