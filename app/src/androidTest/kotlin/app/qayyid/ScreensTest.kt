@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -124,6 +126,46 @@ class ScreensTest {
         waitTag("pin_title"); shot("lock_screen")
         pad("0000"); Thread.sleep(800); shot("lock_wrong")
         pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
+        homeWithData()
+    }
+
+    /** Fills the books with a week of activity (two currencies, a supplier) and photographs the redesigned Home. */
+    private fun homeWithData() {
+        val app = ctx as QayyidApp
+        val st = app.store()
+        fun day(n: Long) = java.time.LocalDate.now().minusDays(n).toString()
+        fun id(r: app.qayyid.domain.Result<String>) = (r as app.qayyid.domain.Result.Ok).value
+        val c1 = st.snapshot().parties.first().id
+        val c2 = id(st.addParty("سالم أحمد", "770000111", true, false))
+        val c3 = id(st.addParty("مريم علي", null, true, false))
+        val s1 = id(st.addParty("مورد الجملة", "771111222", false, true))
+        st.addDebt(c2, Side.RECEIVABLE, "YER", 8_000_000, null, day(6))
+        st.addDebt(c3, Side.RECEIVABLE, "YER", 3_500_000, null, day(5))
+        st.addPayment(c2, Side.RECEIVABLE, "YER", 2_000_000, null, day(3))
+        st.addDebt(c1, Side.RECEIVABLE, "YER", 1_200_000, null, day(2))
+        st.addPayment(c3, Side.RECEIVABLE, "YER", 1_500_000, null, day(1))
+        st.addDebt(s1, Side.PAYABLE, "YER", 12_000_000, null, day(4))
+        st.addPayment(s1, Side.PAYABLE, "YER", 4_000_000, null, day(0))
+        st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, day(2))
+        st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, day(0))
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
+        shot("home_rich_top")
+        repeat(2) { rule.onNodeWithTag("card_receivable").performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
+        // larger text, the way an older shopkeeper may run the phone
+        sh("settings put system font_scale 1.6")
+        sc.close(); ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(500)
+        shot("home_bigfont_top")
+        rule.onNodeWithTag("card_receivable").performTouchInput { swipeUp(startY = bottom - 20f, endY = top + 20f) }; Thread.sleep(500); shot("home_bigfont_scroll")
+        sh("settings put system font_scale 1.0")
+        // a roomier screen
+        sh("wm size 1080x2280"); sh("wm density 440")
+        try {
+            sc.close(); ActivityScenario.launch(MainActivity::class.java)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
+            shot("home_large_screen")
+        } finally { sh("wm size reset"); sh("wm density reset") }
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */

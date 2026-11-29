@@ -39,6 +39,20 @@ class Snapshot(
     fun entriesOf(partyId: String, side: Side): List<LedgerEntryEntity> =
         entries.filter { it.partyId == partyId && it.side == side.name }.asReversed()
 
+    private fun live(e: LedgerEntryEntity) = e.type != "REVERSAL" && e.id !in reversedIds
+
+    /** Sum of non-cancelled entries of a type on a side in one currency, dated from..to inclusive (ISO dates compare as text). */
+    fun flow(type: String, side: Side, currency: String, from: String, to: String = "9999-12-31"): Long =
+        entries.filter { live(it) && it.type == type && it.side == side.name && it.currency == currency && it.entryDate >= from && it.entryDate <= to }
+            .sumOf { it.amountMinor }
+
+    /** Customers whose balance is above zero in at least one currency. */
+    fun customersWithBalance(): Int = partiesOf(Side.RECEIVABLE).count { p -> currencies.any { balance(p.id, Side.RECEIVABLE, it) > 0 } }
+    fun suppliersWithBalance(): Int = partiesOf(Side.PAYABLE).count { p -> currencies.any { balance(p.id, Side.PAYABLE, it) > 0 } }
+
+    /** Currencies that have any entry, in the shop's order; falls back to the shop currencies when empty. */
+    fun activeCurrencies(): List<String> = currencies.filter { c -> entries.any { it.currency == c } }.ifEmpty { currencies }
+
     fun recent(limit: Int): List<LedgerEntryEntity> = entries.asReversed().take(limit)
     fun entry(id: String) = entries.firstOrNull { it.id == id }
     fun reversalOf(id: String) = entries.firstOrNull { it.reversesEntryId == id }
@@ -63,11 +77,11 @@ class Store(private val db: QayyidDatabase) {
     fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean) =
         repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
 
-    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?) =
-        repo.recordDebt(partyId, side, currency, Minor(amount), today(), description = note?.trim()?.ifEmpty { null })
+    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()) =
+        repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
 
     /** Payment, allocated to the oldest open debts first (spec screen 12); the rest stays unallocated. */
-    fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?): Result<LedgerEntryEntity> {
+    fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         var left = amount
         val allocs = LinkedHashMap<String, Minor>()
         for (d in dao.activeEntries(partyId, side.name, currency, "DEBT")) {
@@ -77,7 +91,7 @@ class Store(private val db: QayyidDatabase) {
             val take = minOf(open, left)
             allocs[d.id] = Minor(take); left -= take
         }
-        return repo.recordPayment(partyId, side, currency, Minor(amount), today(), allocs, note?.trim()?.ifEmpty { null })
+        return repo.recordPayment(partyId, side, currency, Minor(amount), date, allocs, note?.trim()?.ifEmpty { null })
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)

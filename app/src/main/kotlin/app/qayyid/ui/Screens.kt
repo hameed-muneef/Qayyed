@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -115,7 +118,7 @@ fun MainScaffold(
     Column(Modifier.fillMaxSize().background(t.bg)) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> HomeScreen(snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry)
+                0 -> HomeScreen(snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry) { onMore("backup") }
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
                 3 -> SoonScreen(S.collection)
@@ -160,26 +163,144 @@ fun SoonScreen(title: String) {
 }
 
 @Composable
-fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit) {
+fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit, onBackup: () -> Unit = {}) {
     val t = LocalTokens.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val lastBackup = remember(snap) { (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L }
     Column(Modifier.fillMaxSize()) {
         TopBar(snap.business?.name ?: S.appName, null)
         if (snap.parties.isEmpty()) {
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
         }
+        val today = java.time.LocalDate.now()
+        val monthStart = today.withDayOfMonth(1).toString()
+        val curs = snap.activeCurrencies()
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item { SummaryCard(S.owedToYou, snap.totals(Side.RECEIVABLE), t.teal, t.tealTint, Modifier.testTag("card_receivable")) }
-            item { SummaryCard(S.youOwe, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
+            // quick actions first: the two things a shopkeeper does all day
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BigButton(S.debtWord(true), "new_debt", Modifier.weight(1f), onClick = onNewDebt)
                     BigButton(S.paymentWord(true), "new_payment", Modifier.weight(1f), color = t.teal, onColor = t.onTeal, onClick = onNewPayment)
                 }
             }
-            item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = t.text) }
-            items(snap.recent(10), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
+            item { SummaryCard(S.totalCustomerDebt, snap.totals(Side.RECEIVABLE), t.teal, t.tealTint, Modifier.testTag("card_receivable")) }
+            item { SummaryCard(S.totalSupplierDebt, snap.totals(Side.PAYABLE), t.rust, t.rustTint, Modifier.testTag("card_payable")) }
+            if (curs.isNotEmpty()) item {
+                val net = curs.map { c -> c to (snap.totals(Side.RECEIVABLE).firstOrNull { it.first == c }?.second ?: 0L) - (snap.totals(Side.PAYABLE).firstOrNull { it.first == c }?.second ?: 0L) }
+                Card(Modifier.testTag("card_net")) {
+                    Column {
+                        Text(S.netLabel, color = t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        net.forEach { (c, v) ->
+                            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                                Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                Text(S.currencyName(c), color = t.textSecondary, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            item { Text(S.thisMonth, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
+            curs.forEach { c ->
+                item(key = "month_$c") {
+                    val collected = snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart)
+                    val bought = snap.flow("DEBT", Side.PAYABLE, c, monthStart)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (curs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatTile(S.collectedMonth, formatMinor(collected), t.teal, Modifier.weight(1f).testTag("stat_collected_$c"))
+                            StatTile(S.purchasesMonth, formatMinor(bought), t.rust, Modifier.weight(1f).testTag("stat_purchases_$c"))
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    StatTile(S.customersWithDebt, snap.customersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_customers"))
+                    StatTile(S.suppliersWithDebt, snap.suppliersWithBalance().toString(), t.navy, Modifier.weight(1f).testTag("stat_suppliers"))
+                }
+            }
+            item { WeekChart(snap, curs.first(), today, curs.size > 1) }
+            item { BackupStatus(lastBackup, onBackup) }
+            item { Text(S.recent, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = t.text) }
+            items(snap.recent(4), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
         }
+    }
+}
+
+@Composable
+fun StatTile(label: String, value: String, accent: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
+    val t = LocalTokens.current
+    Column(modifier.background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(14.dp)) {
+        Text(label, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(6.dp))
+        Text(value, color = accent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Seven days, two bars per day: money received (teal) and new debt given (navy), one currency. */
+@Composable
+fun WeekChart(snap: Snapshot, currency: String, today: java.time.LocalDate, showCurrency: Boolean) {
+    val t = LocalTokens.current
+    val days = (6 downTo 0).map { today.minusDays(it.toLong()) }
+    val got = days.map { snap.flow("PAYMENT", Side.RECEIVABLE, currency, it.toString(), it.toString()) }
+    val gave = days.map { snap.flow("DEBT", Side.RECEIVABLE, currency, it.toString(), it.toString()) }
+    val max = (got + gave).max()
+    Card(Modifier.testTag("week_chart")) {
+        Column {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(S.weekTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Legend(S.weekCollected, t.teal); Legend(S.weekNewDebt, t.navy)
+            }
+            Spacer(Modifier.height(10.dp))
+            if (max == 0L) Text(S.weekEmpty, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.padding(vertical = 16.dp))
+            else Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                days.forEachIndexed { i, d ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Bottom, modifier = Modifier.fillMaxHeight()) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                            Bar(got[i], max, t.teal); Bar(gave[i], max, t.navy)
+                        }
+                        Text(S.dayLetters[d.dayOfWeek.value - 1].toString(), color = t.textSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Legend(text: String, color: androidx.compose.ui.graphics.Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = LocalTokens.current.textSecondary, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun Bar(v: Long, max: Long, color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.width(10.dp).fillMaxHeight(if (v <= 0) 0.02f else (v.toFloat() / max).coerceIn(0.05f, 1f)).background(color, RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)))
+}
+
+@Composable
+fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
+    val t = LocalTokens.current
+    val days = if (lastAt == 0L) -1L else (System.currentTimeMillis() - lastAt) / 86_400_000L
+    val bad = lastAt == 0L || days >= 7 // 7 days is my assumption, not an owner decision
+    val text = when {
+        lastAt == 0L -> S.backupNever
+        else -> S.backupOk + ": " + isolate(java.time.Instant.ofEpochMilli(lastAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) + if (bad) " · " + S.backupStale else ""
+    }
+    Row(
+        Modifier.fillMaxWidth().background(if (bad) t.amberTint else t.surface, RoundedCornerShape(16.dp))
+            .border(1.dp, if (bad) t.amber else t.border, RoundedCornerShape(16.dp)).clickable(onClick = onBackup).padding(14.dp).testTag("home_backup"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(text, color = if (bad) t.amber else t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(S.backupAction + " ‹", color = t.navy, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 
