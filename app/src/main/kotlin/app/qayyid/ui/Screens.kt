@@ -218,7 +218,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        if (p.phone != null) Text(isolate(p.phone), color = t.textSecondary, fontSize = 14.sp)
+                        p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 14.sp) }
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         val bal = snap.balances(p.id, side).filter { it.second != 0L }
@@ -270,7 +270,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         TopBar(p?.name ?: "", onBack)
         if (p == null) return@Column
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (p.phone != null) item { Text(isolate(p.phone), color = t.textSecondary, fontSize = 16.sp) }
+            p.phone?.let { ph -> item { Text(isolate(ph), color = t.textSecondary, fontSize = 16.sp) } }
             item {
                 SummaryCard(if (customers) S.remaining else S.remaining, snap.balances(p.id, side), if (customers) t.teal else t.rust,
                     if (customers) t.tealTint else t.rustTint, Modifier.testTag("profile_balance"))
