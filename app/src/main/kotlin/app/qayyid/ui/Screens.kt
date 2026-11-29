@@ -127,12 +127,15 @@ fun MainScaffold(
                 else -> MoreScreen(onMore)
             }
             if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+                val dd = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 androidx.compose.material3.Button(
                     onClick = onNewTx, shape = RoundedCornerShape(14.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
                     elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(4.dp),
                     modifier = Modifier.height(44.dp).testTag("new_tx"),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                }
             }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
@@ -190,6 +193,8 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val today = java.time.LocalDate.now()
         val monthStart = today.withDayOfMonth(1).toString()
         val curs = snap.activeCurrencies()
+        // With a very large phone font two cards side by side would clip the amounts: stack them instead.
+        val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val rec = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -208,17 +213,17 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                 }
             }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, Modifier.weight(1f).testTag("card_receivable"))
-                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, Modifier.weight(1f).testTag("card_payable"))
+                Pair2(stack) { m ->
+                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, m.testTag("card_receivable"))
+                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, m.testTag("card_payable"))
                 }
             }
             item {
                 val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart) }
                 val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, Modifier.weight(1f), lineTag = { "stat_collected_$it" })
-                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, Modifier.weight(1f), lineTag = { "stat_purchases_$it" })
+                Pair2(stack) { m ->
+                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, lineTag = { "stat_collected_$it" })
+                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, lineTag = { "stat_purchases_$it" })
                 }
             }
             if (curs.size >= 2) item { EstimateCard(snap, curs, rec, pay) }
@@ -240,6 +245,13 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             items(snap.recent(5), key = { it.id }) { e -> EntryRow(snap, e, showParty = true) { onEntry(e.id) } }
         }
     }
+}
+
+/** Two cards side by side, or one under the other when [stack]. The content gets the modifier it must use. */
+@Composable
+private fun Pair2(stack: Boolean, content: @Composable (Modifier) -> Unit) {
+    if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier) }
+    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.weight(1f)) }
 }
 
 /** Debt age instead of "overdue" (owner, Telegram 33059627): no due dates; how long money has been owed. */

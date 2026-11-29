@@ -193,7 +193,7 @@ class ScreensTest {
             sc.close(); ActivityScenario.launch(MainActivity::class.java)
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); Thread.sleep(700)
             shot("home_large_screen")
-        } finally { sh("wm size reset"); sh("wm density reset") }
+        } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000) }
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */
