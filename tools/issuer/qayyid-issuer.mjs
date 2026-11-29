@@ -22,6 +22,8 @@ const now = () => process.env.QAYYID_NOW ? Number(process.env.QAYYID_NOW) : Math
 const b64u = (b) => Buffer.from(b).toString('base64url');
 const die = (m) => { console.error('خطأ: ' + m); process.exit(1); };
 const plans = () => JSON.parse(fs.readFileSync(opt('plans', path.join(HERE, 'plans.json')), 'utf8'));
+const CUR = { YER: 'ريال يمني', EGP: 'جنيه مصري' };
+const cur = (c) => CUR[c] || c || '';
 const date = (t) => new Date(t * 1000).toISOString().slice(0, 10);
 
 let RL = null; let muted = false; const lines = []; const waiters = []; let closed = false;
@@ -107,7 +109,7 @@ function whatsapp(r) {
     '\n\nطريقة التفعيل:\n1) افتح التطبيق ثم شاشة الاشتراك\n2) الصق المفتاح التالي في خانة التفعيل واضغط تفعيل\n\n' + r.token + '\n\nالمفتاح يشتغل على هاتفك فقط. لو غيرت الهاتف كلمنا قبل ما تمسح التطبيق.';
 }
 function show(r) {
-  console.log('\nالخطة: ' + r.plan.label + ' | ' + (r.life ? 'مدى الحياة' : 'ينتهي: ' + date(r.exp)) + ' | السعر المسجل: ' + r.plan.price);
+  console.log('\nالخطة: ' + r.plan.label + ' | ' + (r.life ? 'مدى الحياة' : 'ينتهي: ' + date(r.exp)) + ' | السعر المسجل: ' + r.plan.price + ' ' + cur(plans().currency));
   console.log('\n----- انسخ الرسالة دي وابعتها واتساب -----\n' + whatsapp(r) + '\n------------------------------------------\n');
 }
 function statusOf(r, t, soonDays, grace) {
@@ -131,11 +133,11 @@ function report(onlyDevice) {
   for (const r of rows) {
     const st = statusOf(r, t, soon, cfg.grace_days); const left = Math.ceil((r.exp - t) / DAY);
     console.log(r.device + '  [' + st + ']  ' + (isLife(r, t) ? 'بدون انتهاء' : 'ينتهي ' + date(r.exp) + (left > 0 ? ' (باقي ' + left + ' يوم)' : '')) + '  تجربة:' + (r.trialUsed ? 'اتعملت' : 'لا') + (r.moved ? '  نُقل إلى ' + r.moved : '') + (r.history.at(-1).note ? '  ملاحظة: ' + r.history.at(-1).note : ''));
-    if (onlyDevice) for (const h of r.history) console.log('   ' + h.at + '  ' + (h.label || h.plan) + '  سعر ' + (h.price ?? '-') + ' ' + (h.currency || '') + '  حتى ' + h.exp);
+    if (onlyDevice) for (const h of r.history) console.log('   ' + h.at + '  ' + (h.label || h.plan) + '  سعر ' + (h.price ?? '-') + ' ' + cur(h.currency) + '  حتى ' + h.exp);
   }
   console.log('\nالإجمالي: ' + rows.length + ' هاتف | ' + Object.entries(cnt).map(([k, v]) => k + ': ' + v).join(' | '));
   console.log('عدد العمليات حسب الخطة: ' + Object.entries(byPlan).map(([k, v]) => k + ': ' + v).join(' | '));
-  console.log('المبالغ المسجلة (تقريبية، من السجل بس): ' + (Object.entries(money).map(([k, v]) => v + ' ' + k).join(' + ') || '0'));
+  console.log('المبالغ المسجلة (تقريبية، من السجل بس): ' + (Object.entries(money).map(([k, v]) => v + ' ' + cur(k)).join(' + ') || '0'));
 }
 async function menu() {
   console.log('\n=== قيّد: إصدار التراخيص (على جهازك فقط) ===');
@@ -151,12 +153,12 @@ async function menu() {
       if (c === '1' || c === '2') {
         const d = normDevice(await ask('رمز الهاتف (من شاشة الاشتراك): '));
         const cfg = plans(); const keys = Object.keys(cfg.plans);
-        keys.forEach((k, i) => console.log((i + 1) + ') ' + cfg.plans[k].label + (cfg.plans[k].lifetime ? '' : ' - ' + cfg.plans[k].days + ' يوم') + ' - سعر ' + cfg.plans[k].price + ' ' + cfg.currency));
+        keys.forEach((k, i) => console.log((i + 1) + ') ' + cfg.plans[k].label + (cfg.plans[k].lifetime ? '' : ' - ' + cfg.plans[k].days + ' يوم') + ' - سعر ' + cfg.plans[k].price + ' ' + cur(cfg.currency)));
         console.log((keys.length + 1) + ') مدة مخصصة (عدد أيام)');
         const n = Number((await ask('اختار الخطة: ')).trim());
         let forced; let name;
         if (n === keys.length + 1) {
-          const days = Number((await ask('عدد الأيام: ')).trim()); const price = Number((await ask('السعر المسجل (0 لو مجاني): ')).trim() || 0);
+          const days = Number((await ask('عدد الأيام: ')).trim()); const price = Number((await ask('السعر المسجل بالريال اليمني (0 لو مجاني): ')).trim() || 0);
           if (!Number.isInteger(days) || days < 1 || days > LIFETIME_MAX) { console.log('عدد أيام غلط.'); continue; }
           name = 'custom'; forced = { cfg, plan: { days, price, label: days + ' يوم (مخصص)' } };
         } else if (keys[n - 1]) { name = keys[n - 1]; forced = { cfg, plan: cfg.plans[name] }; } else { console.log('اختيار غلط.'); continue; }

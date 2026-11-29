@@ -1,15 +1,45 @@
 {
-  "_note": "قيم مؤقتة (placeholders) لم يعتمدها المالك (OD-9). عدّل الأيام والأسعار والأسماء هنا. أضف خطة جديدة بنسخ سطر. الأسعار بتتسجل في السجل بس، التطبيق مش بيقرأها. lifetime=true معناها مدى الحياة (100 سنة).",
+  "_note": "قيم مؤقتة (placeholders) لم يعتمدها المالك (OD-9). العملة: ريال يمني (YER)، أرقام صحيحة بدون كسور. عدّل الأيام والأسعار والأسماء هنا. أضف خطة جديدة بنسخ سطر. الأسعار بتتسجل في السجل بس، التطبيق مش بيقرأها. lifetime=true معناها مدى الحياة (100 سنة).",
   "grace_days": 7,
-  "currency": "EGP",
+  "currency": "YER",
   "expiring_soon_days": 7,
   "plans": {
-    "trial":    { "days": 14,    "price": 0,    "label": "تجربة 14 يوم", "trial": true },
-    "week":     { "days": 7,     "price": 30,   "label": "أسبوع" },
-    "month":    { "days": 30,    "price": 100,  "label": "شهر" },
-    "quarter":  { "days": 90,    "price": 270,  "label": "3 شهور" },
-    "half":     { "days": 180,   "price": 520,  "label": "6 شهور" },
-    "year":     { "days": 365,   "price": 1000, "label": "سنة" },
-    "lifetime": { "days": 36500, "price": 3000, "label": "مدى الحياة", "lifetime": true }
+    "trial": {
+      "days": 14,
+      "price": 0,
+      "label": "تجربة 14 يوم",
+      "trial": true
+    },
+    "week": {
+      "days": 7,
+      "price": 1500,
+      "label": "أسبوع"
+    },
+    "month": {
+      "days": 30,
+      "price": 5000,
+      "label": "شهر"
+    },
+    "quarter": {
+      "days": 90,
+      "price": 13500,
+      "label": "3 شهور"
+    },
+    "half": {
+      "days": 180,
+      "price": 26000,
+      "label": "6 شهور"
+    },
+    "year": {
+      "days": 365,
+      "price": 48000,
+      "label": "سنة"
+    },
+    "lifetime": {
+      "days": 36500,
+      "price": 150000,
+      "label": "مدى الحياة",
+      "lifetime": true
+    }
   }
 }
