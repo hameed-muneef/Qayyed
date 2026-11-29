@@ -8,32 +8,72 @@ import java.io.File
  */
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
+    private const val MARKER = "swap.pending"
 
-    /** Undo a [swap]: drop the active files and put the previous ones back. */
-    fun rollback(dir: File, active: String, previous: String = "previous-$active") {
-        suffixes.forEach { File(dir, active + it).delete() }
-        suffixes.forEach { s -> val p = File(dir, previous + s); if (p.exists()) p.renameTo(File(dir, active + s)) }
+    /** Moves a file; false if it was not moved (the caller decides what that means). */
+    private fun move(from: File, to: File): Boolean = from.renameTo(to)
+
+    /** Best effort: ask the OS to write the directory entry to disk. Not every filesystem allows it. */
+    private fun syncDir(dir: File) {
+        try { java.io.FileInputStream(dir).use { it.fd.sync() } } catch (_: Exception) { }
     }
 
-    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") =
+    /** Undo a [swap]: drop the active files and put the previous ones back. Throws if a file could not be put back. */
+    fun rollback(dir: File, active: String, previous: String = "previous-$active") {
+        suffixes.forEach { File(dir, active + it).delete() }
+        val failed = suffixes.filter { s ->
+            val p = File(dir, previous + s)
+            p.exists() && !move(p, File(dir, active + s))
+        }
+        syncDir(dir)
+        check(failed.isEmpty()) { "rollback could not restore: $failed" }
+    }
+
+    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active") {
         suffixes.forEach { File(dir, previous + it).delete() }
+        File(dir, MARKER).delete()
+        syncDir(dir)
+    }
+
+    /**
+     * Startup recovery for an interrupted restore. A marker file is written before the swap and removed only when
+     * the swap was checked and the old files were deleted. If it is still there the restore did not finish, so the
+     * previous data is put back (nothing is lost: the old data was kept until then). Also removes an abandoned staging copy.
+     * Returns true when it rolled back.
+     */
+    fun recover(dir: File, active: String, staged: String, previous: String = "previous-$active"): Boolean {
+        var rolledBack = false
+        if (File(dir, MARKER).exists()) {
+            if (File(dir, previous).exists()) { rollback(dir, active, previous); rolledBack = true }
+            File(dir, MARKER).delete()
+        } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
+            rollback(dir, active, previous); rolledBack = true
+        }
+        suffixes.forEach { File(dir, staged + it).delete() }
+        return rolledBack
+    }
 
     fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active") {
+        check(File(dir, staged).exists()) { "staged database missing" }
         suffixes.forEach { File(dir, previous + it).delete() }
+        check(File(dir, MARKER).createNewFile() || File(dir, MARKER).exists()) { "cannot write swap marker" }
+        syncDir(dir)
         val moved = mutableListOf<Pair<File, File>>()
         try {
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
-                if (a.exists()) { val p = File(dir, previous + s); check(a.renameTo(p)) { "cannot move $a" }; moved += p to a }
+                if (a.exists()) { val p = File(dir, previous + s); check(move(a, p)) { "cannot move $a" }; moved += p to a }
             }
-            check(File(dir, staged).exists()) { "staged database missing" }
             suffixes.forEach { s ->
                 val st = File(dir, staged + s)
-                if (st.exists()) { val a = File(dir, active + s); check(st.renameTo(a)) { "cannot move $st" }; moved += a to st }
+                if (st.exists()) { val a = File(dir, active + s); check(move(st, a)) { "cannot move $st" }; moved += a to st }
             }
+            syncDir(dir)
         } catch (e: Throwable) {
-            moved.asReversed().forEach { (from, to) -> if (from.exists()) from.renameTo(to) }
-            throw e
+            // Put every moved file back, newest first, and say so loudly if one cannot be put back.
+            val stuck = moved.asReversed().filter { (from, to) -> from.exists() && !move(from, to) }
+            if (stuck.isEmpty()) File(dir, MARKER).delete()
+            throw if (stuck.isEmpty()) e else IllegalStateException("swap failed and ${stuck.size} files could not be put back; recovery runs at next start", e)
         }
     }
 }

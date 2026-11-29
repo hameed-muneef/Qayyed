@@ -129,4 +129,34 @@ class QybTest {
         val v = linkedMapOf("a" to "x\"y\\z\n\u0001é", "n" to -5L, "l" to listOf(1L, null, true), "o" to linkedMapOf("k" to "v"))
         assertEquals(v, MiniJson.parseObject(MiniJson.write(v)))
     }
+
+    private fun withHeader(file: ByteArray, newHeader: String): ByteArray {
+        val oldLen = java.nio.ByteBuffer.wrap(file, 8, 4).int
+        val hb = newHeader.toByteArray(Charsets.UTF_8)
+        return file.copyOfRange(0, 8) + java.nio.ByteBuffer.allocate(4).putInt(hb.size).array() + hb + file.copyOfRange(12 + oldLen, file.size)
+    }
+
+    @Test fun deeplyNestedHeaderIsCorruptNotACrash() {
+        val file = make(sample(10))
+        val deep = "[".repeat(20_000)
+        assertFailsWith<CorruptBackupException> { Qyb.readHeader(ByteArrayInputStream(withHeader(file, deep))) }
+        assertFailsWith<CorruptBackupException> { read(withHeader(file, "{\"a\":" + deep), Secret.Password(pw)) }
+    }
+
+    @Test fun miniJsonRefusesTooDeepNestingButAcceptsNormal() {
+        assertFailsWith<IllegalArgumentException> { MiniJson.parse("[".repeat(MiniJson.MAX_DEPTH + 1) + "]".repeat(MiniJson.MAX_DEPTH + 1)) }
+        MiniJson.parse("[".repeat(MiniJson.MAX_DEPTH) + "]".repeat(MiniJson.MAX_DEPTH))
+    }
+
+    @Test fun nonceTooLongIsCorruptNotAnUncaughtException() {
+        val file = make(sample(10))
+        val hdr = Qyb.readHeader(ByteArrayInputStream(file)).toMutableMap()
+        @Suppress("UNCHECKED_CAST")
+        val cipher = (hdr["cipher"] as Map<String, Any?>).toMutableMap()
+        cipher["nonce_prefix"] = java.util.Base64.getEncoder().encodeToString(ByteArray(8))
+        hdr["cipher"] = cipher
+        assertFailsWith<CorruptBackupException> { read(withHeader(file, MiniJson.write(hdr)), Secret.Password(pw)) }
+        cipher["nonce_prefix"] = java.util.Base64.getEncoder().encodeToString(ByteArray(2))
+        assertFailsWith<CorruptBackupException> { read(withHeader(file, MiniJson.write(hdr)), Secret.Password(pw)) }
+    }
 }

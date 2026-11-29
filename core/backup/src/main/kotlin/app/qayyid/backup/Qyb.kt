@@ -131,6 +131,7 @@ object Qyb {
             val wraps = header["wraps"] as List<Map<String, Any?>>
             val cipher = header["cipher"] as Map<String, Any?>
             val prefix = unb64.decode(cipher["nonce_prefix"] as String)
+            if (prefix.size != 4) throw CorruptBackupException("bad nonce prefix")
             val (type, kek) = when (secret) {
                 is Secret.Password -> {
                     val it = (kdf["iterations"] as Long).toInt()

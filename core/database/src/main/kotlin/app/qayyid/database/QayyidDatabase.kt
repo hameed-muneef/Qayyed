@@ -62,6 +62,7 @@ abstract class QayyidDatabase : RoomDatabase() {
                    (SELECT 1 FROM payment_allocation a WHERE a.payment_entry_id=NEW.reverses_entry_id AND a.voided_at IS NULL);
                END""",
             """CREATE TRIGGER alloc_rules BEFORE INSERT ON payment_allocation BEGIN
+                 SELECT RAISE(ABORT,'allocation amount must be positive') WHERE NEW.amount_minor <= 0;
                  SELECT RAISE(ABORT,'allocation needs a PAYMENT and a DEBT of the same account') WHERE NOT EXISTS
                    (SELECT 1 FROM ledger_entry p JOIN ledger_entry d ON d.id=NEW.debt_entry_id
                      WHERE p.id=NEW.payment_entry_id AND p.type='PAYMENT' AND d.type='DEBT'

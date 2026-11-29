@@ -39,11 +39,22 @@ sealed interface LedgerError {
     data object DebtHasActiveAllocations : LedgerError
     data object NotAPayment : LedgerError
     data object NotADebt : LedgerError
+    data object InvalidDate : LedgerError
+    data object InvalidCorrection : LedgerError
+    data object PartyNeedsRole : LedgerError
 }
 
 sealed interface Result<out T> {
     data class Ok<T>(val value: T) : Result<T>
     data class Err(val error: LedgerError) : Result<Nothing>
+}
+
+/** Dates are stored as ISO text (yyyy-MM-dd) and compared as text, so only exact ISO dates are allowed. */
+object IsoDate {
+    fun isValid(s: String?): Boolean {
+        if (s == null || s.length != 10) return false
+        return try { java.time.LocalDate.parse(s).toString() == s } catch (_: java.time.format.DateTimeParseException) { false }
+    }
 }
 
 class Ledger(private val enabledCurrencies: Set<String>) {
@@ -67,7 +78,9 @@ class Ledger(private val enabledCurrencies: Set<String>) {
 
     fun recordDebt(account: AccountKey, amount: Minor, date: String, correctionOf: String? = null): Result<Entry> {
         checkAmount(amount)?.let { return err(it) }
+        if (!IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
         if (account.currency !in enabledCurrencies) return err(LedgerError.CurrencyDisabled)
+        checkCorrection(correctionOf, account)?.let { return err(it) }
         val e = Entry(nextId("D"), EntryType.DEBT, account, amount, amount.units, date, correctionOfId = correctionOf)
         entriesById[e.id] = e
         return Result.Ok(e)
@@ -79,17 +92,28 @@ class Ledger(private val enabledCurrencies: Set<String>) {
         allocs: Map<String, Minor> = emptyMap(), correctionOf: String? = null,
     ): Result<Entry> {
         checkAmount(amount)?.let { return err(it) }
+        if (!IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
         if (account.currency !in enabledCurrencies) return err(LedgerError.CurrencyDisabled)
+        checkCorrection(correctionOf, account)?.let { return err(it) }
+        // Check each amount first (each is capped), so the sum below cannot overflow.
+        for ((_, a) in allocs) checkAmount(a)?.let { return err(it) }
         val total = allocs.values.sumOf { it.units }
         if (total > amount.units) return err(LedgerError.AllocationExceedsPayment)
         for ((debtId, a) in allocs) {
-            checkAmount(a)?.let { return err(it) }
             checkAllocatable(debtId, account, a)?.let { return err(it) }
         }
         val e = Entry(nextId("P"), EntryType.PAYMENT, account, amount, -amount.units, date, correctionOfId = correctionOf)
         entriesById[e.id] = e
         for ((debtId, a) in allocs) allocations += Allocation(nextId("A"), e.id, debtId, a)
         return Result.Ok(e)
+    }
+
+    /** A correction must point at an existing DEBT or PAYMENT of the same account. */
+    private fun checkCorrection(id: String?, account: AccountKey): LedgerError? {
+        if (id == null) return null
+        val o = entriesById[id] ?: return LedgerError.InvalidCorrection
+        if (o.type == EntryType.REVERSAL || o.account != account) return LedgerError.InvalidCorrection
+        return null
     }
 
     private fun checkAllocatable(debtId: String, account: AccountKey, a: Minor): LedgerError? {
@@ -120,6 +144,7 @@ class Ledger(private val enabledCurrencies: Set<String>) {
      */
     fun reverse(entryId: String, date: String): Result<Entry> {
         val orig = entriesById[entryId] ?: return err(LedgerError.UnknownEntry)
+        if (!IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
         if (orig.type == EntryType.REVERSAL) return err(LedgerError.CannotReverseReversal)
         if (isReversed(entryId)) return err(LedgerError.AlreadyReversed)
         if (orig.type == EntryType.DEBT && allocations.any { !it.voided && it.debtId == entryId }) {

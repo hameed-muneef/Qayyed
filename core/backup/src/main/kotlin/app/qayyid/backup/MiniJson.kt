@@ -46,8 +46,12 @@ object MiniJson {
     @Suppress("UNCHECKED_CAST")
     fun parseObject(text: String): Map<String, Any?> = parse(text) as Map<String, Any?>
 
+    /** Deeper nesting than any real backup has; stops a hostile file from overflowing the stack. */
+    const val MAX_DEPTH = 64
+
     private class Parser(val s: String) {
         var i = 0
+        var depth = 0
         fun ws() { while (i < s.length && s[i].isWhitespace()) i++ }
         fun value(): Any? {
             ws(); require(i < s.length) { "unexpected end" }
@@ -65,21 +69,23 @@ object MiniJson {
         fun num(): Long { val st = i; if (s[i] == '-') i++; while (i < s.length && s[i].isDigit()) i++; return s.substring(st, i).toLong() }
         fun obj(): Map<String, Any?> {
             val m = LinkedHashMap<String, Any?>(); i++; ws()
-            if (s[i] == '}') { i++; return m }
+            require(++depth <= MAX_DEPTH) { "JSON nested too deeply" }
+            if (s[i] == '}') { i++; depth--; return m }
             while (true) {
                 ws(); val k = string(); ws(); require(s[i] == ':') { "expected : at $i" }; i++
                 m[k] = value(); ws()
                 if (s[i] == ',') { i++; continue }
-                require(s[i] == '}') { "expected } at $i" }; i++; return m
+                require(s[i] == '}') { "expected } at $i" }; i++; depth--; return m
             }
         }
         fun arr(): List<Any?> {
             val l = ArrayList<Any?>(); i++; ws()
-            if (s[i] == ']') { i++; return l }
+            require(++depth <= MAX_DEPTH) { "JSON nested too deeply" }
+            if (s[i] == ']') { i++; depth--; return l }
             while (true) {
                 l += value(); ws()
                 if (s[i] == ',') { i++; continue }
-                require(s[i] == ']') { "expected ] at $i" }; i++; return l
+                require(s[i] == ']') { "expected ] at $i" }; i++; depth--; return l
             }
         }
         fun string(): String {

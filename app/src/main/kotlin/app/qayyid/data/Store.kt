@@ -10,6 +10,9 @@ import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import java.time.LocalDate
 
+/** A stored date that fails to parse must never break a whole screen: it counts as today. */
+internal fun safeDate(s: String): java.time.LocalDate = try { java.time.LocalDate.parse(s) } catch (_: java.time.format.DateTimeParseException) { java.time.LocalDate.now() }
+
 /** Everything the screens show, read in one consistent pass. Plain data, safe to hold in UI state. */
 class Snapshot(
     val business: BusinessEntity?,
@@ -65,7 +68,7 @@ class Snapshot(
             for (d in es.filter { it.type == "DEBT" }.sortedBy { it.entryDate }) {
                 val open = d.amountMinor - minOf(paid, d.amountMinor); paid -= minOf(paid, d.amountMinor)
                 if (open <= 0) continue
-                val age = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(d.entryDate), today)
+                val age = java.time.temporal.ChronoUnit.DAYS.between(safeDate(d.entryDate), today)
                 b[if (age <= 30) 0 else if (age <= 60) 1 else if (age <= 90) 2 else 3] += open
             }
         }
@@ -90,7 +93,7 @@ class Snapshot(
                 val o = d.amountMinor - minOf(paid, d.amountMinor); paid -= minOf(paid, d.amountMinor)
                 if (o <= 0) continue
                 open += o
-                if (oldest < 0) oldest = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(d.entryDate), today)
+                if (oldest < 0) oldest = java.time.temporal.ChronoUnit.DAYS.between(safeDate(d.entryDate), today)
             }
             if (open > 0) out += CollectionItem(p.id, p.name, p.phone, c, open, oldest)
         }
@@ -131,7 +134,7 @@ class Store(private val db: QayyidDatabase) {
         repo.useCurrency(currency)
         var left = amount
         val allocs = LinkedHashMap<String, Minor>()
-        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT")) {
+        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT").sortedBy { it.entryDate }) { // oldest by date, not by insert order
             if (left <= 0) break
             val open = d.amountMinor - dao.allocatedToDebt(d.id)
             if (open <= 0) continue

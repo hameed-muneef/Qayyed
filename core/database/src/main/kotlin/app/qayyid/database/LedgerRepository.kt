@@ -1,6 +1,7 @@
 package app.qayyid.database
 
 import app.qayyid.domain.EntryType
+import app.qayyid.domain.IsoDate
 import app.qayyid.domain.Ledger
 import app.qayyid.domain.LedgerError
 import app.qayyid.domain.Minor
@@ -77,7 +78,7 @@ class LedgerRepository(
     }
 
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
-        if (!isCustomer && !isSupplier) return@tx err(LedgerError.AllocationMismatch)
+        if (!isCustomer && !isSupplier) return@tx err(LedgerError.PartyNeedsRole)
         val id = newId()
         dao.insertParty(PartyEntity(id, name, phone, isCustomer, isSupplier, null, clock()))
         audit("party.create", "party", id, null, json("name" to name))
@@ -100,6 +101,13 @@ class LedgerRepository(
         return null
     }
 
+    private fun checkCorrection(id: String?, partyId: String, side: Side, currency: String): LedgerError? {
+        if (id == null) return null
+        val o = dao.entry(id) ?: return LedgerError.InvalidCorrection
+        if (o.type == EntryType.REVERSAL.name || o.partyId != partyId || o.side != side.name || o.currency != currency) return LedgerError.InvalidCorrection
+        return null
+    }
+
     private fun insertEntry(type: EntryType, partyId: String, side: Side, currency: String, amount: Minor, effect: Long,
                             date: String, due: String?, text: String?, reverses: String?, correctionOf: String?): LedgerEntryEntity {
         val kind = when (type) { EntryType.DEBT -> "D"; EntryType.PAYMENT -> "P"; EntryType.REVERSAL -> "R" }
@@ -113,7 +121,9 @@ class LedgerRepository(
     fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                    due: String? = null, description: String? = null, correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
+        if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
+        checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         Result.Ok(insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf))
     }
 
@@ -121,10 +131,13 @@ class LedgerRepository(
                       allocs: Map<String, Minor> = emptyMap(), description: String? = null,
                       correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
+        if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
+        checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
+        // Each amount is checked (and capped) before they are added, so the sum cannot overflow.
+        for ((_, a) in allocs) checkAmount(a)?.let { return@tx err(it) }
         if (allocs.values.sumOf { it.units } > amount.units) return@tx err(LedgerError.AllocationExceedsPayment)
         for ((debtId, a) in allocs) {
-            checkAmount(a)?.let { return@tx err(it) }
             checkAllocatable(debtId, partyId, side, currency, a)?.let { return@tx err(it) }
         }
         val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf)
@@ -168,10 +181,17 @@ class LedgerRepository(
 
     fun reverse(entryId: String, date: String, reason: String? = null): Result<LedgerEntryEntity> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
+        if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
         if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
         if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
-        if (o.type == EntryType.PAYMENT.name) dao.voidAllocationsOfPayment(entryId, clock())
+        if (o.type == EntryType.PAYMENT.name) {
+            // Voiding the allocations of a reversed payment is itself audited, one row per allocation.
+            dao.activeAllocationsOfPayment(entryId).forEach { a ->
+                dao.voidAllocation(a.id, clock())
+                audit("allocation.void", "payment_allocation", a.id, json("payment" to entryId, "debt" to a.debtEntryId), json("reason" to "payment reversed"))
+            }
+        }
         Result.Ok(insertEntry(EntryType.REVERSAL, o.partyId, Side.valueOf(o.side), o.currency, Minor(o.amountMinor),
             -o.effectMinor, date, null, reason, entryId, null))
     }
@@ -187,6 +207,7 @@ class LedgerRepository(
     /** Date edit (D-3): allowed, audited. Amount, currency and party can never be edited. */
     fun editEntryDate(entryId: String, newDate: String): Result<Unit> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
+        if (!IsoDate.isValid(newDate)) return@tx err(LedgerError.InvalidDate)
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)

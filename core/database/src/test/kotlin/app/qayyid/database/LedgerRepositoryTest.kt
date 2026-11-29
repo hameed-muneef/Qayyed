@@ -52,34 +52,34 @@ class LedgerRepositoryTest {
     }
 
     @Test fun referencesAreSequential() {
-        val d1 = repo.recordDebt(cust, R, "YER", Minor(1), "d").ok()
-        val d2 = repo.recordDebt(cust, R, "YER", Minor(1), "d").ok()
-        val p = repo.recordPayment(cust, R, "YER", Minor(1), "d").ok()
+        val d1 = repo.recordDebt(cust, R, "YER", Minor(1), "2026-01-01").ok()
+        val d2 = repo.recordDebt(cust, R, "YER", Minor(1), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1), "2026-01-01").ok()
         assertEquals(listOf("D-000001", "D-000002", "P-000001"), listOf(d1.reference, d2.reference, p.reference))
     }
 
     @Test fun rejectedOperationsLeaveNothingBehind() {
-        assertEquals(LedgerError.AmountNotPositive, repo.recordDebt(cust, R, "YER", Minor(0), "d").error())
-        assertEquals(LedgerError.CurrencyDisabled, repo.recordDebt(cust, R, "EUR", Minor(5), "d").error())
-        assertEquals(LedgerError.AllocationMismatch, repo.recordDebt(cust, Side.PAYABLE, "YER", Minor(5), "d").error())
-        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
+        assertEquals(LedgerError.AmountNotPositive, repo.recordDebt(cust, R, "YER", Minor(0), "2026-01-01").error())
+        assertEquals(LedgerError.CurrencyDisabled, repo.recordDebt(cust, R, "EUR", Minor(5), "2026-01-01").error())
+        assertEquals(LedgerError.AllocationMismatch, repo.recordDebt(cust, Side.PAYABLE, "YER", Minor(5), "2026-01-01").error())
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
         val before = db.ledgerDao().entryCount()
         val auditBefore = db.ledgerDao().auditAll().size
         assertEquals(LedgerError.AllocationExceedsDebt,
-            repo.recordPayment(cust, R, "YER", Minor(2000), "d", mapOf(d.id to Minor(1500))).error())
+            repo.recordPayment(cust, R, "YER", Minor(2000), "2026-01-01", mapOf(d.id to Minor(1500))).error())
         assertEquals(before, db.ledgerDao().entryCount())
         assertEquals(auditBefore, db.ledgerDao().auditAll().size)
-        assertEquals("D-000002", repo.recordDebt(cust, R, "YER", Minor(1), "d").ok().reference) // counter not burned by refusals
+        assertEquals("D-000002", repo.recordDebt(cust, R, "YER", Minor(1), "2026-01-01").ok().reference) // counter not burned by refusals
     }
 
     @Test fun reversalRules() {
-        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
-        val p = repo.recordPayment(cust, R, "YER", Minor(1000), "d", mapOf(d.id to Minor(1000))).ok()
-        assertEquals(LedgerError.DebtHasActiveAllocations, repo.reverse(d.id, "d").error())
-        repo.reverse(p.id, "d").ok()
-        assertEquals(LedgerError.AlreadyReversed, repo.reverse(p.id, "d").error())
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1000), "2026-01-01", mapOf(d.id to Minor(1000))).ok()
+        assertEquals(LedgerError.DebtHasActiveAllocations, repo.reverse(d.id, "2026-01-01").error())
+        repo.reverse(p.id, "2026-01-01").ok()
+        assertEquals(LedgerError.AlreadyReversed, repo.reverse(p.id, "2026-01-01").error())
         assertEquals(1000, repo.outstanding(d.id))
-        repo.reverse(d.id, "d").ok()
+        repo.reverse(d.id, "2026-01-01").ok()
         assertEquals(0, repo.balance(cust, R, "YER"))
         assertTrue(repo.verifyAll().isEmpty())
     }
@@ -104,13 +104,13 @@ class LedgerRepositoryTest {
 
     @Test fun triggersRejectBadDirectInserts() {
         val sql = db.openHelper.writableDatabase
-        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "d").ok()
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
         mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x1','Z-1','DEBT','$cust','RECEIVABLE','YER',0,0,'d',NULL,NULL,1,NULL,NULL,'a')") }
         mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x2','Z-2','DEBT','$cust','RECEIVABLE','YER',5,-5,'d',NULL,NULL,1,NULL,NULL,'a')") }
         mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x3','Z-3','REVERSAL','$cust','RECEIVABLE','YER',7,-7,'d',NULL,NULL,1,'${d.id}',NULL,'a')") }
         mustFail { sql.execSQL("INSERT INTO ledger_entry VALUES('x4','Z-4','DEBT','$cust','RECEIVABLE','EUR',5,5,'d',NULL,NULL,1,NULL,NULL,'a')") }
         // allocation larger than the debt
-        val p = repo.recordPayment(cust, R, "YER", Minor(5000), "d").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(5000), "2026-01-01").ok()
         mustFail { sql.execSQL("INSERT INTO payment_allocation VALUES('a1','${p.id}','${d.id}',2000,1,NULL)") }
         // audit rows cannot be changed or deleted, allocations cannot be deleted
         mustFail { sql.execSQL("UPDATE audit_log SET actor = 'evil'") }
@@ -134,7 +134,7 @@ class LedgerRepositoryTest {
     }
 
     @Test fun auditChainDetectsAlteredAndRemovedRecords() {
-        repeat(5) { repo.recordDebt(cust, R, "YER", Minor(10), "d").ok() }
+        repeat(5) { repo.recordDebt(cust, R, "YER", Minor(10), "2026-01-01").ok() }
         val rows = db.ledgerDao().auditAll()
         assertNull(AuditChain.firstBroken(rows))
         val altered = rows.toMutableList().also { it[3] = it[3].copy(actor = "evil") }
@@ -196,8 +196,8 @@ class LedgerRepositoryTest {
                             val x = minOf(model.unallocated(p), model.outstanding(d))
                             if (x > 0) { model.allocate(p, d, Minor(x)).ok(); repo.allocate(dbId.getValue(p), dbId.getValue(d), Minor(x)).ok() } } }
                     else -> { // an invalid payment amount is refused by both
-                        assertTrue(model.recordPayment(ak, Minor(0), "d") is Result.Err)
-                        assertTrue(repo.recordPayment(pid, k.second, k.third, Minor(0), "d") is Result.Err) }
+                        assertTrue(model.recordPayment(ak, Minor(0), "2026-01-01") is Result.Err)
+                        assertTrue(repo.recordPayment(pid, k.second, k.third, Minor(0), "2026-01-01") is Result.Err) }
                 }
                 for (kk in keys) {
                     assertEquals("seed $seed balance", model.balance(mk(kk)), repo.balance(parties.getValue(kk.first), kk.second, kk.third))
@@ -209,5 +209,47 @@ class LedgerRepositoryTest {
             assertNull(repo.auditBroken())
             assertTrue(repo.verifyAll().isEmpty())
         }
+    }
+
+    @Test fun badDatesAreRefusedOnEveryWritePath() {
+        for (bad in listOf("", "d", "2026-02-30", "=1+1", "2026-1-1")) {
+            assertEquals(LedgerError.InvalidDate, repo.recordDebt(cust, R, "YER", Minor(5), bad).error(), bad)
+            assertEquals(LedgerError.InvalidDate, repo.recordPayment(cust, R, "YER", Minor(5), bad).error(), bad)
+        }
+        val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
+        assertEquals(LedgerError.InvalidDate, repo.reverse(d.id, "x").error())
+        assertEquals(LedgerError.InvalidDate, repo.editEntryDate(d.id, "tomorrow").error())
+        assertEquals(LedgerError.InvalidDate, repo.recordDebt(cust, R, "YER", Minor(5), "2026-01-01", due = "soon").error())
+        assertEquals(1, db.ledgerDao().entryCount())
+    }
+
+    @Test fun reversingAPaymentAuditsEachVoidedAllocation() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(600), "2026-01-02", mapOf(d.id to Minor(600))).ok()
+        val before = db.ledgerDao().auditAll().count { it.action == "allocation.void" }
+        repo.reverse(p.id, "2026-01-03").ok()
+        assertEquals(before + 1, db.ledgerDao().auditAll().count { it.action == "allocation.void" })
+        assertEquals(0, db.ledgerDao().activeAllocationsOfDebt(d.id))
+        assertNull(repo.auditBroken())
+    }
+
+    @Test fun partyWithoutARoleGetsTheRightError() {
+        assertEquals(LedgerError.PartyNeedsRole, repo.addParty("X", null, isCustomer = false, isSupplier = false).error())
+    }
+
+    @Test fun correctionOfMustBeValid() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
+        val rev = repo.reverse(d.id, "2026-01-02").ok()
+        assertEquals(LedgerError.InvalidCorrection, repo.recordDebt(cust, R, "YER", Minor(5), "2026-01-03", correctionOf = "nope").error())
+        assertEquals(LedgerError.InvalidCorrection, repo.recordDebt(cust, R, "YER", Minor(5), "2026-01-03", correctionOf = rev.id).error())
+        repo.recordDebt(cust, R, "YER", Minor(5), "2026-01-03", correctionOf = d.id).ok()
+    }
+
+    @Test fun allocationTriggerRefusesZeroAmounts() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(50), "2026-01-02").ok()
+        try {
+            db.ledgerDao().insertAllocation(AllocationEntity("a0", p.id, d.id, 0, 1L, null)); fail("zero allocation accepted")
+        } catch (_: SQLiteException) { }
     }
 }

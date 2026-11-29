@@ -56,6 +56,7 @@ interface LedgerDao {
     fun activeAllocationsOfDebt(id: String): Int
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE payment_entry_id = :paymentId AND voided_at IS NULL")
     fun voidAllocationsOfPayment(paymentId: String, at: Long)
+    @Query("SELECT * FROM payment_allocation WHERE payment_entry_id = :id AND voided_at IS NULL ORDER BY created_at, id") fun activeAllocationsOfPayment(id: String): List<AllocationEntity>
     @Query("SELECT * FROM payment_allocation WHERE id = :id") fun allocation(id: String): AllocationEntity?
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE id = :id AND voided_at IS NULL") fun voidAllocation(id: String, at: Long): Int
 

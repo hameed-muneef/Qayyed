@@ -10,9 +10,12 @@ import app.qayyid.database.QayyidDatabaseFactory
 class QayyidApp : Application() {
     @Volatile private var store: Store? = null
     @Volatile private var db: QayyidDatabase? = null
+    private var recovered = false
 
     @Synchronized fun store(): Store {
         store?.let { return it }
+        // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6).
+        if (!recovered) { recovered = true; app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME) }
         val key = DatabaseKeyStore(this).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
         db = d

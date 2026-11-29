@@ -20,6 +20,9 @@ import javax.crypto.spec.GCMParameterSpec
  * Android Keystore AES-GCM key (not exportable) and stored in no-backup storage. The PIN is not
  * involved. Backups use their own password-based wrap (BACKUP_AND_RESTORE_DESIGN), never this key.
  */
+/** The wrapped database key file is damaged or cannot be opened with this phone's key. The data cannot be read without it. */
+class DatabaseKeyUnreadableException(cause: Throwable? = null) : Exception("database key file is unreadable", cause)
+
 class DatabaseKeyStore(private val context: Context, private val alias: String = "qayyid_db_wrap") {
     private val file = File(context.noBackupFilesDir, "db_key.bin")
 
@@ -41,17 +44,21 @@ class DatabaseKeyStore(private val context: Context, private val alias: String =
     fun getOrCreate(): ByteArray {
         if (file.exists()) {
             val blob = file.readBytes()
-            val iv = blob.copyOfRange(0, 12)
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, iv))
-            return c.doFinal(blob, 12, blob.size - 12)
+            if (blob.size < 12 + 16) throw DatabaseKeyUnreadableException()
+            try {
+                val c = Cipher.getInstance("AES/GCM/NoPadding")
+                c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, blob.copyOfRange(0, 12)))
+                return c.doFinal(blob, 12, blob.size - 12)
+            } catch (e: java.security.GeneralSecurityException) { throw DatabaseKeyUnreadableException(e) }
         }
         val key = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.ENCRYPT_MODE, wrapKey())
         val tmp = File(file.parentFile, "db_key.tmp")
-        tmp.writeBytes(c.iv + c.doFinal(key))
+        // Write, flush to disk, then rename, so a power cut never leaves a half-written key file in place.
+        java.io.FileOutputStream(tmp).use { it.write(c.iv + c.doFinal(key)); it.fd.sync() }
         check(tmp.renameTo(file)) { "could not store wrapped key" }
+        try { java.io.FileInputStream(file.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
         return key
     }
 }

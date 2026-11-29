@@ -22,22 +22,22 @@ class LedgerTest {
 
     @Test fun rejectsBadAmountsAndCurrency() {
         val l = ledger()
-        assertEquals(LedgerError.AmountNotPositive, l.recordDebt(acc, Minor(0), "d").error())
-        assertEquals(LedgerError.AmountNotPositive, l.recordPayment(acc, Minor(-5), "d").error())
-        assertEquals(LedgerError.AmountTooLarge, l.recordDebt(acc, Minor(Ledger.MAX_UNITS + 1), "d").error())
-        assertEquals(LedgerError.CurrencyDisabled, l.recordDebt(acc.copy(currency = "EUR"), Minor(1), "d").error())
+        assertEquals(LedgerError.AmountNotPositive, l.recordDebt(acc, Minor(0), "2026-01-01").error())
+        assertEquals(LedgerError.AmountNotPositive, l.recordPayment(acc, Minor(-5), "2026-01-01").error())
+        assertEquals(LedgerError.AmountTooLarge, l.recordDebt(acc, Minor(Ledger.MAX_UNITS + 1), "2026-01-01").error())
+        assertEquals(LedgerError.CurrencyDisabled, l.recordDebt(acc.copy(currency = "EUR"), Minor(1), "2026-01-01").error())
         assertEquals(0, l.entries.size)
     }
 
     @Test fun allocationRulesAndAtomicity() {
         val l = ledger()
-        val d = l.recordDebt(acc, Minor(1000), "d").ok()
-        assertEquals(LedgerError.AllocationExceedsPayment, l.recordPayment(acc, Minor(500), "d", mapOf(d.id to Minor(600))).error())
-        assertEquals(LedgerError.AllocationExceedsDebt, l.recordPayment(acc, Minor(2000), "d", mapOf(d.id to Minor(1500))).error())
+        val d = l.recordDebt(acc, Minor(1000), "2026-01-01").ok()
+        assertEquals(LedgerError.AllocationExceedsPayment, l.recordPayment(acc, Minor(500), "2026-01-01", mapOf(d.id to Minor(600))).error())
+        assertEquals(LedgerError.AllocationExceedsDebt, l.recordPayment(acc, Minor(2000), "2026-01-01", mapOf(d.id to Minor(1500))).error())
         assertEquals(LedgerError.AllocationMismatch,
-            l.recordPayment(acc.copy(currency = "SAR"), Minor(100), "d", mapOf(d.id to Minor(100))).error())
+            l.recordPayment(acc.copy(currency = "SAR"), Minor(100), "2026-01-01", mapOf(d.id to Minor(100))).error())
         assertEquals(1, l.entries.size) // failed payments left nothing behind
-        val p = l.recordPayment(acc, Minor(1500), "d", mapOf(d.id to Minor(1000))).ok()
+        val p = l.recordPayment(acc, Minor(1500), "2026-01-01", mapOf(d.id to Minor(1000))).ok()
         assertEquals(0, l.outstanding(d.id))
         assertEquals(500, l.unallocated(p.id))
         assertEquals(-500, l.balance(acc)) // credit in the customer's favour, never auto-converted
@@ -46,27 +46,27 @@ class LedgerTest {
 
     @Test fun reversalOnceOnlyAndVoidsAllocations() {
         val l = ledger()
-        val d = l.recordDebt(acc, Minor(1000), "d").ok()
-        val p = l.recordPayment(acc, Minor(1000), "d", mapOf(d.id to Minor(1000))).ok()
-        assertEquals(LedgerError.DebtHasActiveAllocations, l.reverse(d.id, "d").error())
-        l.reverse(p.id, "d").ok()
-        assertEquals(LedgerError.AlreadyReversed, l.reverse(p.id, "d").error())
+        val d = l.recordDebt(acc, Minor(1000), "2026-01-01").ok()
+        val p = l.recordPayment(acc, Minor(1000), "2026-01-01", mapOf(d.id to Minor(1000))).ok()
+        assertEquals(LedgerError.DebtHasActiveAllocations, l.reverse(d.id, "2026-01-01").error())
+        l.reverse(p.id, "2026-01-01").ok()
+        assertEquals(LedgerError.AlreadyReversed, l.reverse(p.id, "2026-01-01").error())
         assertEquals(1000, l.outstanding(d.id)) // allocation voided with the payment
-        l.reverse(d.id, "d").ok()
+        l.reverse(d.id, "2026-01-01").ok()
         assertEquals(0, l.balance(acc))
         assertTrue(l.identityHolds(acc))
         val r = l.entries.last()
-        assertEquals(LedgerError.CannotReverseReversal, l.reverse(r.id, "d").error())
-        assertEquals(LedgerError.UnknownEntry, l.reverse("nope", "d").error())
+        assertEquals(LedgerError.CannotReverseReversal, l.reverse(r.id, "2026-01-01").error())
+        assertEquals(LedgerError.UnknownEntry, l.reverse("nope", "2026-01-01").error())
     }
 
     @Test fun cannotAllocateToReversedDebtOrNonDebt() {
         val l = ledger()
-        val d = l.recordDebt(acc, Minor(1000), "d").ok()
-        val p = l.recordPayment(acc, Minor(1000), "d").ok()
+        val d = l.recordDebt(acc, Minor(1000), "2026-01-01").ok()
+        val p = l.recordPayment(acc, Minor(1000), "2026-01-01").ok()
         assertEquals(LedgerError.NotADebt, l.allocate(p.id, p.id, Minor(1)).error())
         assertEquals(LedgerError.NotAPayment, l.allocate(d.id, d.id, Minor(1)).error())
-        l.reverse(d.id, "d").ok()
+        l.reverse(d.id, "2026-01-01").ok()
         assertEquals(LedgerError.EntryReversed, l.allocate(p.id, d.id, Minor(1)).error())
     }
 
@@ -82,8 +82,8 @@ class LedgerTest {
         val l = ledger()
         val rec = AccountKey("p1", Side.RECEIVABLE, "YER")
         val pay = AccountKey("p1", Side.PAYABLE, "YER")
-        l.recordDebt(rec, Minor(1000), "d").ok()
-        l.recordDebt(pay, Minor(400), "d").ok()
+        l.recordDebt(rec, Minor(1000), "2026-01-01").ok()
+        l.recordDebt(pay, Minor(400), "2026-01-01").ok()
         assertEquals(1000, l.balance(rec))
         assertEquals(400, l.balance(pay))
     }
@@ -135,7 +135,7 @@ class LedgerTest {
                     }
                     else -> { // an invalid operation must be refused and change nothing
                         val before = l.entries.size
-                        assertIs<Result.Err>(l.recordPayment(a, Minor(rnd.nextLong(-100, 1)), "d"))
+                        assertIs<Result.Err>(l.recordPayment(a, Minor(rnd.nextLong(-100, 1)), "2026-01-01"))
                         assertEquals(before, l.entries.size)
                     }
                 }
@@ -149,5 +149,33 @@ class LedgerTest {
                     assertEquals(amt - alloc.filter { it.second == id }.sumOf { it.third }, l.outstanding(id))
             }
         }
+    }
+
+    @Test fun badDatesAreRefused() {
+        val l = Ledger(setOf("YER")); val a = AccountKey("p", Side.RECEIVABLE, "YER")
+        for (bad in listOf("", "d", "2026-1-1", "2026-02-30", "2026-13-01", "=1+1", "2026-01-01 ", "26-01-01"))
+            assertEquals(LedgerError.InvalidDate, (l.recordDebt(a, Minor(100), bad) as Result.Err).error, bad)
+        assertEquals(LedgerError.InvalidDate, (l.recordPayment(a, Minor(100), "x") as Result.Err).error)
+        val d = (l.recordDebt(a, Minor(100), "2026-01-01") as Result.Ok).value
+        assertEquals(LedgerError.InvalidDate, (l.reverse(d.id, "x") as Result.Err).error)
+        assertEquals(1, l.entries.size)
+    }
+
+    @Test fun correctionMustPointAtAnEntryOfTheSameAccount() {
+        val l = Ledger(setOf("YER", "SAR")); val a = AccountKey("p", Side.RECEIVABLE, "YER"); val b = AccountKey("p", Side.RECEIVABLE, "SAR")
+        val d = (l.recordDebt(a, Minor(100), "2026-01-01") as Result.Ok).value
+        val r = (l.reverse(d.id, "2026-01-02") as Result.Ok).value
+        assertEquals(LedgerError.InvalidCorrection, (l.recordDebt(a, Minor(100), "2026-01-03", correctionOf = "nope") as Result.Err).error)
+        assertEquals(LedgerError.InvalidCorrection, (l.recordDebt(a, Minor(100), "2026-01-03", correctionOf = r.id) as Result.Err).error)
+        assertEquals(LedgerError.InvalidCorrection, (l.recordDebt(b, Minor(100), "2026-01-03", correctionOf = d.id) as Result.Err).error)
+        assertIs<Result.Ok<Entry>>(l.recordDebt(a, Minor(100), "2026-01-03", correctionOf = d.id))
+    }
+
+    @Test fun hugeAllocationAmountsCannotOverflowTheSum() {
+        val l = Ledger(setOf("YER")); val a = AccountKey("p", Side.RECEIVABLE, "YER")
+        val d = (l.recordDebt(a, Minor(100), "2026-01-01") as Result.Ok).value
+        val r = l.recordPayment(a, Minor(100), "2026-01-02", mapOf(d.id to Minor(Long.MAX_VALUE), "x" to Minor(Long.MAX_VALUE)))
+        assertIs<Result.Err>(r)
+        assertEquals(1, l.entries.size)
     }
 }
