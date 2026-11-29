@@ -1,6 +1,9 @@
 package app.qayyid
 
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -26,7 +29,9 @@ import app.qayyid.domain.Side
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
-import app.qayyid.ui.SoonScreen
+import app.qayyid.ui.LockScreen
+import app.qayyid.ui.SecurityScreen
+import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
 import app.qayyid.ui.LocalTokens
@@ -54,20 +59,52 @@ sealed interface Route {
 }
 
 class MainActivity : ComponentActivity() {
+    private var stoppedAt = 0L
+    private val lockRequested = mutableStateOf(false)
+    private val themeMode = mutableStateOf("system")
+
+    private fun applySecure() {
+        if ((application as QayyidApp).prefs.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { QayyidTheme { Box(Modifier.systemBarsPadding().fillMaxSize().background(LocalTokens.current.bg)) { QayyidRoot(application as QayyidApp) } } }
+        val app = application as QayyidApp
+        themeMode.value = app.prefs.theme
+        applySecure()
+        setContent {
+            val dark = when (themeMode.value) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            QayyidTheme(dark) {
+                Box(Modifier.systemBarsPadding().fillMaxSize().background(LocalTokens.current.bg)) {
+                    QayyidRoot(app, lockRequested, themeMode.value, { themeMode.value = it; app.prefs.theme = it }, ::applySecure)
+                }
+            }
+        }
+    }
+
+    override fun onStop() { super.onStop(); stoppedAt = SystemClock.elapsedRealtime() }
+
+    override fun onStart() {
+        super.onStart()
+        val app = application as QayyidApp
+        if (stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L) lockRequested.value = true
     }
 }
 
 @Composable
-fun QayyidRoot(app: QayyidApp) {
+fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableState<Boolean>, theme: String, onTheme: (String) -> Unit, onSecureChange: () -> Unit) {
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var failed by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
+    var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
+    if (lockedAtStart || lockRequested.value) {
+        LockScreen(app) { lockedAtStart = false; lockRequested.value = false }
+        return
+    }
 
     LaunchedEffect(Unit) {
         try {
@@ -117,7 +154,8 @@ fun QayyidRoot(app: QayyidApp) {
                 store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
             }
         }
-        Route.Security, Route.Settings -> SoonScreen(S.more) // next increment
+        Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
+        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, { name, phone, c, sp ->
             io({ s.addParty(name, phone, c, sp) }) { res, _ ->
                 pop()

@@ -80,6 +80,8 @@ class Store(private val db: QayyidDatabase) {
         return repo.recordPayment(partyId, side, currency, Minor(amount), today(), allocs, note?.trim()?.ifEmpty { null })
     }
 
+    fun changeCountry(code: String) = repo.changeCountry(code)
+
     fun cancel(entryId: String) = repo.reverse(entryId, today())
 
     private fun today() = LocalDate.now().toString()

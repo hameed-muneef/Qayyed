@@ -67,7 +67,9 @@ class ScreensTest {
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
         ctx.deleteDatabase(QayyidApp.DB_NAME)
-        ActivityScenario.launch(MainActivity::class.java)
+        // clean settings; screenshots must be allowed or the emulator returns a blank picture
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
 
         waitTag("start"); shot("welcome"); click("start")
         waitTag("shop_name"); type("shop_name", "بقالة الأمل"); shot("business_profile"); click("continue")
@@ -100,7 +102,28 @@ class ScreensTest {
         waitTag("recovery_key"); shot("backup_recovery_key"); click("key_saved"); shot("backup_ready_to_save")
         click("back"); click("back")
 
+        // ---- settings ----
+        waitTag("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
+        click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
+        Thread.sleep(1500); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
+        click("theme_dark"); Thread.sleep(500); shot("settings_dark")
+        click("theme_light"); click("back")
+
+        // ---- security: turn the PIN on ----
+        waitTag("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
+        click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
+        waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); Thread.sleep(300); pad("1234")
+        waitTag("pin_saved"); shot("security_on")
+        click("back")
+
         backupAndRestoreRoundTrip()
+
+        // ---- lock screen: a fresh start asks for the PIN ----
+        scenario.close()
+        ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); shot("lock_screen")
+        pad("0000"); Thread.sleep(800); shot("lock_wrong")
+        pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */

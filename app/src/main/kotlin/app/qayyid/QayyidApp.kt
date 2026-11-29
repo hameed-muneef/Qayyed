@@ -19,6 +19,9 @@ class QayyidApp : Application() {
         return Store(d).also { store = it }
     }
 
+    val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
+    val pin: app.qayyid.data.PinManager by lazy { app.qayyid.data.PinManager(prefs) }
+
     @Synchronized fun db(): QayyidDatabase { store(); return db!! }
 
     /** Closes the database so its files can be replaced. The next [store] call reopens whatever is on disk. */

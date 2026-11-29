@@ -1,0 +1,212 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.QayyidApp
+import app.qayyid.S
+import app.qayyid.data.PinResult
+import app.qayyid.data.Snapshot
+import kotlinx.coroutines.delay
+
+/** Dots plus number pad. Calls [onComplete] as soon as [length] digits are typed, then clears. */
+@Composable
+fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true, onComplete: (String) -> Unit) {
+    val t = LocalTokens.current
+    var pin by remember(length, title) { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("pin_title"))
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.testTag("pin_dots")) {
+            repeat(length) { i ->
+                Box(Modifier.size(16.dp).background(if (i < pin.length) t.navy else t.border, CircleShape))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(message ?: " ", color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("pin_message"))
+        Spacer(Modifier.height(8.dp))
+        NumberPad(dot = false) { k ->
+            if (!enabled) return@NumberPad
+            if (k == "⌫") pin = pin.dropLast(1)
+            else if (pin.length < length) {
+                pin += k
+                if (pin.length == length) { val done = pin; pin = ""; onComplete(done) }
+            }
+        }
+    }
+}
+
+@Composable
+fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
+    val t = LocalTokens.current
+    val pm = app.pin
+    var msg by remember { mutableStateOf<String?>(null) }
+    var until by remember { mutableStateOf(pm.lockedUntil()) }
+    var left by remember { mutableStateOf(0L) }
+    LaunchedEffect(until) {
+        while (until > System.currentTimeMillis()) { left = (until - System.currentTimeMillis() + 999) / 1000; delay(500) }
+        left = 0
+        if (until != 0L) { until = 0; msg = null }
+    }
+    Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.weight(1f))
+        Text("🔒", fontSize = 40.sp)
+        PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${isolate(left.toString())} ${S.pinSeconds}" else msg, enabled = left == 0L) { pin ->
+            when (val r = pm.verify(pin)) {
+                PinResult.Ok -> onUnlocked()
+                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                is PinResult.Locked -> { until = r.untilMs; msg = S.pinWrong }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+private enum class SMode { MENU, LEN, NEW1, NEW2, OLD_CHANGE, OLD_DISABLE }
+
+@Composable
+fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    val pm = app.pin
+    val prefs = app.prefs
+    var mode by remember { mutableStateOf(SMode.MENU) }
+    var has by remember { mutableStateOf(pm.hasPin) }
+    var len by remember { mutableStateOf(6) }
+    var first by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var autoLock by remember { mutableStateOf(prefs.autoLockSeconds) }
+    var secure by remember { mutableStateOf(prefs.secureScreen) }
+    var savedNote by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.security) { if (mode == SMode.MENU) onBack() else { mode = SMode.MENU; msg = null } }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when (mode) {
+                SMode.MENU -> {
+                    Text(if (has) "🔒 " + S.pinOn else S.pinOff,
+                        color = if (has) t.teal else t.amber, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.testTag("pin_state"))
+                    if (savedNote) Text(S.pinSaved, color = t.teal, modifier = Modifier.testTag("pin_saved"))
+                    Text(S.pinExplain, color = t.textSecondary, fontSize = 14.sp)
+                    if (!has) BigButton(S.pinEnable, "pin_enable") { mode = SMode.LEN }
+                    else {
+                        SoftButton(S.pinChange, "pin_change", Modifier.fillMaxWidth()) { mode = SMode.OLD_CHANGE; msg = null }
+                        SoftButton(S.pinDisable, "pin_disable", Modifier.fillMaxWidth()) { mode = SMode.OLD_DISABLE; msg = null }
+                        Text(S.autoLock, color = t.text, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0 to S.lockNow, 60 to S.lockMinute, 300 to S.lockFive).forEach { (sec, label) ->
+                                FilterChip(autoLock == sec, { autoLock = sec; prefs.autoLockSeconds = sec }, label = { Text(label) }, modifier = Modifier.testTag("autolock_$sec"))
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(S.hideRecents, color = t.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Switch(secure, { secure = it; prefs.secureScreen = it; onSecureChange() }, modifier = Modifier.testTag("secure_switch"))
+                    }
+                    if (!secure) Text(S.hideRecentsOff, color = t.amber, fontSize = 14.sp)
+                    Text(S.biometricSoon, color = t.textSecondary, fontSize = 14.sp)
+                }
+                SMode.LEN -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(len == 6, { len = 6 }, label = { Text(S.pinSix) }, modifier = Modifier.testTag("len_6"))
+                        FilterChip(len == 4, { len = 4 }, label = { Text(S.pinFour) }, modifier = Modifier.testTag("len_4"))
+                    }
+                    BigButton(S.next, "len_next") { mode = SMode.NEW1 }
+                }
+                SMode.NEW1 -> PinPad(len, S.pinNew, msg) { first = it; msg = null; mode = SMode.NEW2 }
+                SMode.NEW2 -> PinPad(len, S.pinConfirm, msg) {
+                    if (it == first) { pm.set(it); has = true; savedNote = true; mode = SMode.MENU; msg = null }
+                    else { msg = S.pinMismatch; mode = SMode.NEW1 }
+                }
+                SMode.OLD_CHANGE, SMode.OLD_DISABLE -> PinPad(pm.length, S.pinOld, msg) { pin ->
+                    when (val r = pm.verify(pin)) {
+                        PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); has = false; savedNote = false; mode = SMode.MENU }
+                        is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                        is PinResult.Locked -> msg = S.pinWait
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    var pick by remember { mutableStateOf(false) }
+    var chosen by remember { mutableStateOf<String?>(null) }
+    val country = snap.business?.country
+    val cLabel = S.countries.firstOrNull { it.first == country }
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.settings, onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Card { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(S.shop, color = t.textSecondary, fontSize = 14.sp)
+                Text(snap.business?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = t.textSecondary, modifier = Modifier.testTag("country_now"))
+            } }
+            SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
+            Text(S.appearance, color = t.text, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("system" to S.themeSystem, "light" to S.themeLight, "dark" to S.themeDark).forEach { (id, label) ->
+                    FilterChip(theme == id, { onTheme(id) }, label = { Text(label) }, modifier = Modifier.testTag("theme_$id"))
+                }
+            }
+            Text(S.languageRow, color = t.textSecondary)
+            Text(S.privacyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
+            Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }
+        }
+    }
+    if (pick) {
+        AlertDialog(
+            onDismissRequest = { pick = false; chosen = null },
+            title = { Text(S.countryChange) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(S.countryWarn, fontSize = 14.sp)
+                    S.countries.forEach { (code, label, _) ->
+                        Row(Modifier.fillMaxWidth().background(if (chosen == code) t.tealTint else t.surface, RoundedCornerShape(10.dp))
+                            .border(1.dp, t.border, RoundedCornerShape(10.dp)).clickable { chosen = code }.padding(12.dp).testTag("pick_country_$code")) {
+                            Text(label, fontWeight = if (chosen == code) FontWeight.Bold else FontWeight.Normal)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = chosen != null && chosen != country, onClick = { onCountry(chosen!!); pick = false; chosen = null },
+                    modifier = Modifier.testTag("country_confirm")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { pick = false; chosen = null }) { Text(S.back) } },
+        )
+    }
+}
