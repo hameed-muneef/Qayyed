@@ -26,6 +26,7 @@ import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
+import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
