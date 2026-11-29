@@ -19,6 +19,9 @@ object StatementCsv {
 
     private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
+    /** Owner-approved label for the opening row of a period statement. */
+    private const val OPENING_LABEL = "الرصيد السابق"
+
     private data class Wording(val debt: String, val payment: String, val remaining: String)
 
     private fun wording(side: Side) = when (side) {
@@ -29,29 +32,41 @@ object StatementCsv {
     /**
      * One account's statement as CSV bytes. An account is one party, one side and one
      * currency, so every file is single-currency by construction. [from]/[to] (ISO dates)
-     * bound the period; when given, an opening-balance row leads, using the remaining wording.
+     * bound the period; when given, an opening-balance row labelled "الرصيد السابق" leads.
      */
-    fun exportAccount(ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null, currencyLabel: (String) -> String = { it }): ByteArray {
+    fun exportAccount(
+        ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null,
+        currencyLabel: (String) -> String = CurrencyNames::of,
+    ): ByteArray {
         val w = wording(account.side)
+        val currencyName = currencyLabel(account.currency)
+        val all = ledger.entries
+        // Collected once: asking "is this entry reversed?" per row would make a large statement
+        // quadratic (a 30k-row file would compare 900M times).
+        val reversedIds = HashSet<String>()
+        for (e in all) e.reversesId?.let { reversedIds.add(it) }
+        val periodStart = from
+        val periodEnd = to
+        val opening =
+            if (periodStart != null && periodEnd != null) ledger.statement(account, periodStart, periodEnd).first else 0L
+
         val rows = StringBuilder()
         rows.appendRow("التاريخ", "البيان", "العملة", "المبلغ", w.remaining)
-
-        var entries = ledger.entries.filter { it.account == account }
-        if (from != null && to != null) {
-            val (opening, _) = ledger.statement(account, from, to)
-            rows.appendRow(from, w.remaining, currencyLabel(account.currency), "", Num(amount(opening)))
-            entries = entries.filter { it.entryDate >= from && it.entryDate <= to }
+        var entries = all.filter { it.account == account }
+        if (periodStart != null && periodEnd != null) {
+            rows.appendRow(periodStart, OPENING_LABEL, currencyName, "", Num(amount(opening)))
+            entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
-        var running = if (from != null && to != null) ledger.statement(account, from, to).first else 0L
+        var running = opening
         for (e in entries) {
             val label = when (e.type) {
                 EntryType.DEBT -> w.debt
                 EntryType.PAYMENT -> w.payment
                 EntryType.REVERSAL -> "تصحيح"
-            } + if (e.type != EntryType.REVERSAL && ledger.isReversed(e.id)) " - ملغى" else ""
+            } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
-            rows.appendRow(e.entryDate, label, currencyLabel(account.currency), Num(amount(e.effect)), Num(amount(running)))
+            rows.appendRow(e.entryDate, label, currencyName, Num(amount(e.effect)), Num(amount(running)))
         }
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
@@ -60,7 +75,10 @@ object StatementCsv {
      * All of one party's statements on one side, keyed by currency: one CSV per currency,
      * never a mixed file. Currencies with no entries do not appear.
      */
-    fun exportParty(ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null, currencyLabel: (String) -> String = { it }): Map<String, ByteArray> =
+    fun exportParty(
+        ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null,
+        currencyLabel: (String) -> String = CurrencyNames::of,
+    ): Map<String, ByteArray> =
         ledger.accounts()
             .filter { it.partyId == partyId && it.side == side }
             .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel) }
@@ -75,6 +93,34 @@ object StatementCsv {
         val frac = if (neg) -(units % 100) else units % 100
         return (if (neg) "-" else "") + whole + "." + frac.toString().padStart(2, '0')
     }
+
+    /**
+     * Suggested file name for one exported statement, the owner's approved pattern:
+     * كشف-<party name>-<currency name>-<yyyy-MM-dd>.csv
+     * Unsafe characters (/ \ : * ? " < > |) become "-", every run of whitespace or dashes becomes
+     * one "-", Arabic is kept as it is, and the whole name is capped at 80 characters (the party
+     * name is what gets shortened, so the currency and the date always stay readable).
+     */
+    fun fileName(
+        partyName: String, currencyCode: String, date: String,
+        currencyLabel: (String) -> String = CurrencyNames::of,
+    ): String {
+        val head = "كشف-"
+        val tail = "-" + sanitize(currencyLabel(currencyCode)) + "-" + sanitize(date) + ".csv"
+        val room = (MAX_FILE_NAME - head.length - tail.length).coerceAtLeast(0)
+        return head + sanitize(partyName).take(room) + tail
+    }
+
+    /** Owner-approved cap for a suggested file name, in characters. */
+    private const val MAX_FILE_NAME = 80
+
+    /** Characters no file system or share sheet accepts become "-"; whitespace and dash runs become one "-". */
+    private fun sanitize(raw: String): String =
+        raw.trim()
+            .replace(Regex("""[/\\:*?"<>|]"""), "-")
+            .replace(Regex("""\s+"""), "-")
+            .replace(Regex("-{2,}"), "-")
+            .trim('-')
 
     private fun StringBuilder.appendRow(vararg fields: Any) {
         append(fields.joinToString(",") { f -> if (f is Num) f.text.escaped() else guarded(f as String).escaped() }).append("\r\n")

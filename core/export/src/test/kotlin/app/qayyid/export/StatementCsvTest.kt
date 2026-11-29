@@ -75,10 +75,11 @@ class StatementCsvTest {
         assertEquals(setOf("YER", "SAR"), files.keys)
         val yer = files.getValue("YER").text()
         val sar = files.getValue("SAR").text()
-        assertTrue(yer.contains("YER"))
-        assertFalse(yer.contains("SAR"))
-        assertTrue(sar.contains("SAR"))
-        assertFalse(sar.contains("YER"))
+        assertTrue(yer.contains("ريال يمني"))
+        assertFalse(yer.contains("ريال سعودي"))
+        assertTrue(sar.contains("ريال سعودي"))
+        assertFalse(sar.contains("ريال يمني"))
+        assertFalse(sar.contains("SAR")) // no ISO code leaks into the file
     }
 
     @Test fun rowsCarryAgreedLabelsAndRunningBalance() {
@@ -86,8 +87,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         l.recordPayment(customerYer, Minor(2_500), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(listOf("2026-01-01", "دين عنده", "YER", "100.00", "100.00"), rows[1])
-        assertEquals(listOf("2026-01-02", "دفع لي", "YER", "-25.00", "75.00"), rows[2])
+        assertEquals(listOf("2026-01-01", "دين عنده", "ريال يمني", "100.00", "100.00"), rows[1])
+        assertEquals(listOf("2026-01-02", "دفع لي", "ريال يمني", "-25.00", "75.00"), rows[2])
         assertEquals("75", Minor(l.balance(customerYer)).display())
     }
 
@@ -96,8 +97,8 @@ class StatementCsvTest {
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
-        assertEquals(listOf("2026-01-01", "دين له عندي", "YER", "100.00", "100.00"), rows[1])
-        assertEquals(listOf("2026-01-02", "ما دفعته له", "YER", "-40.00", "60.00"), rows[2])
+        assertEquals(listOf("2026-01-01", "دين له عندي", "ريال يمني", "100.00", "100.00"), rows[1])
+        assertEquals(listOf("2026-01-02", "ما دفعته له", "ريال يمني", "-40.00", "60.00"), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {
@@ -128,12 +129,152 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-02-01")
         val csv = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31")
         val rows = csv.rows()
-        assertEquals(listOf("2026-01-01", "الدين باقي عنده", "YER", "", "0.00"), rows[1]) // opening
+        assertEquals(listOf("2026-01-01", "الرصيد السابق", "ريال يمني", "", "0.00"), rows[1]) // opening
         assertEquals(4, rows.size) // header + opening + the two entries in range
         assertEquals("75.00", rows.last()[4])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
         assertEquals(StatementCsv.amount(opening), rows[1][4])
         assertEquals(StatementCsv.amount(closing), rows.last()[4])
+    }
+
+    @Test fun currencyColumnShowsArabicNamesForEveryKnownCurrency() {
+        val l = Ledger(setOf("YER", "SAR", "EGP", "AED", "USD", "EUR"))
+        val expected = listOf(
+            "YER" to "ريال يمني",
+            "SAR" to "ريال سعودي",
+            "EGP" to "جنيه مصري",
+            "AED" to "درهم إماراتي",
+            "USD" to "دولار أمريكي",
+            "EUR" to "يورو",
+        )
+        for ((code, name) in expected) {
+            val acc = AccountKey("p1", Side.RECEIVABLE, code)
+            l.recordDebt(acc, Minor(1_000), "2026-01-01").ok()
+            val rows = StatementCsv.exportAccount(l, acc).rows()
+            assertEquals(name, rows[1][2], "currency name for $code")
+            assertFalse(rows[1][2].contains(code), "ISO code leaked into the العملة column for $code")
+        }
+    }
+
+    @Test fun unknownCurrencyFallsBackToItsCodeInsteadOfDroppingTheRow() {
+        val l = Ledger(setOf("KWD"))
+        val acc = AccountKey("p1", Side.RECEIVABLE, "KWD")
+        l.recordDebt(acc, Minor(1_000), "2026-01-01").ok()
+        val rows = StatementCsv.exportAccount(l, acc).rows()
+        assertEquals("KWD", rows[1][2])
+        assertEquals("10.00", rows[1][3]) // the row still exports with its amount
+        assertEquals("10.00", rows[1][4])
+    }
+
+    @Test fun fileHasExactlyOneBomAndCrlfEndingsAndFiveColumnsEveryRow() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
+        l.recordPayment(customerYer, Minor(2_500), "2026-01-02").ok()
+        val csv = StatementCsv.exportAccount(l, customerYer)
+        val text = csv.text()
+        assertEquals(1, text.split("\uFEFF").size - 1) // one BOM, not two
+        assertTrue(text.endsWith("\r\n"))
+        assertFalse(Regex("""(?<!\r)\n""").containsMatchIn(text)) // no bare LF anywhere
+        assertFalse(text.contains("\r\r"))
+        for (row in csv.rows()) assertEquals(5, row.size, "column count in row $row")
+    }
+
+    @Test fun labelAndCurrencyColumnsCarryNoLatinLetters() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
+        l.recordPayment(customerYer, Minor(2_500), "2026-01-02").ok()
+        for (row in StatementCsv.exportAccount(l, customerYer).rows()) {
+            assertFalse(row[1].any { it in 'A'..'Z' || it in 'a'..'z' }, "Latin letter in البيان: ${row[1]}")
+            assertFalse(row[2].any { it in 'A'..'Z' || it in 'a'..'z' }, "Latin letter in العملة: ${row[2]}")
+        }
+    }
+
+    @Test fun periodIncludesEntriesExactlyOnBothBoundaryDates() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(1_000), "2025-12-31").ok()
+        l.recordDebt(customerYer, Minor(2_000), "2026-01-01").ok()
+        l.recordDebt(customerYer, Minor(3_000), "2026-01-31").ok()
+        l.recordDebt(customerYer, Minor(4_000), "2026-02-01").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
+        assertEquals(4, rows.size) // header + opening + the two entries on the boundaries
+        assertEquals(listOf("2026-01-01", "الرصيد السابق", "ريال يمني", "", "10.00"), rows[1]) // opening
+        assertEquals("60.00", rows.last()[4])
+    }
+
+    @Test fun periodWithNoEntriesIsHeaderAndOpeningOnly() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(5_000), "2025-06-01").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
+        assertEquals(2, rows.size)
+        assertEquals("", rows[1][3]) // the opening row has no movement amount
+        assertEquals("50.00", rows[1][4])
+    }
+
+    @Test fun periodEndingBeforeItStartsShowsOnlyTheOpeningBalance() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(8_000), "2026-01-01").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-02-01", to = "2026-01-01").rows()
+        assertEquals(2, rows.size)
+        assertEquals("80.00", rows[1][4]) // everything is before "from", so it is all opening
+    }
+
+    @Test fun largestAllowedAmountExportsExactly() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(Ledger.MAX_UNITS), "2026-01-01").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer).rows()
+        assertEquals("100,000,000,000.00", rows[1][3])
+        assertEquals("100,000,000,000.00", rows[1][4])
+    }
+
+    @Test fun paymentAboveTheDebtLeavesANegativeRunningBalance() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(1_000), "2026-01-01").ok()
+        l.recordPayment(customerYer, Minor(3_000), "2026-01-02").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer).rows()
+        assertEquals("-20.00", rows[2][4])
+    }
+
+    @Test fun reversedDebtIsMarkedAndItsReversalRowIsNot() {
+        val l = ledger()
+        val d = l.recordDebt(customerYer, Minor(1_000), "2026-01-01").ok()
+        l.reverse(d.id, "2026-01-02").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer).rows()
+        assertEquals("دين عنده - ملغى", rows[1][1])
+        assertEquals("تصحيح", rows[2][1]) // the reversal row itself is never marked
+        assertEquals("0.00", rows[2][4])
+    }
+
+    @Test fun largeStatementExportsFastAndCorrect() {
+        val l = ledger()
+        val n = 30_000
+        repeat(n) { l.recordDebt(customerYer, Minor(100), "2026-01-01").ok() }
+        val start = System.nanoTime()
+        val csv = StatementCsv.exportAccount(l, customerYer)
+        val ms = (System.nanoTime() - start) / 1_000_000
+        val rows = csv.rows()
+        assertEquals(n + 1, rows.size)
+        assertEquals("30,000.00", rows.last()[4])
+        // A per-row scan of the ledger takes seconds here; a bound that catches that regression
+        // without being flaky on a slow machine.
+        assertTrue(ms < 5_000, "$n rows took ${ms}ms")
+    }
+
+    @Test fun fileNameFollowsTheApprovedPattern() {
+        assertEquals("كشف-أحمد-علي-ريال-يمني-2026-01-31.csv", StatementCsv.fileName("أحمد علي", "YER", "2026-01-31"))
+        assertEquals("كشف-مؤسسة-النور-دولار-أمريكي-2026-02-28.csv", StatementCsv.fileName("مؤسسة النور", "USD", "2026-02-28"))
+    }
+
+    @Test fun fileNameReplacesUnsafeCharactersAndCollapsesWhitespace() {
+        val name = StatementCsv.fileName("  Ali/Bakr: Sons*?\"<x>|  ", "YER", "2026-01-31")
+        assertEquals("كشف-Ali-Bakr-Sons-x-ريال-يمني-2026-01-31.csv", name)
+        assertFalse(name.any { it in "/\\:*?\"<>|" }, name)
+    }
+
+    @Test fun fileNameIsCappedAtEightyCharactersAndKeepsTheTail() {
+        val name = StatementCsv.fileName("م".repeat(300), "YER", "2026-01-31")
+        assertEquals(80, name.length)
+        assertTrue(name.endsWith("-ريال-يمني-2026-01-31.csv"), name)
+        assertTrue(name.startsWith("كشف-مم"), name)
     }
 
     @Test fun emptyAccountExportsHeadersOnly() {
