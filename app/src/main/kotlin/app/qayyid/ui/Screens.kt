@@ -129,7 +129,7 @@ fun MainScaffold(
             listOf(S.home to "🏠", S.customers to "👥", S.suppliers to "🚚", S.collection to "🔔", S.more to "⋯").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
-                    icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp) },
+                    icon = { Text(glyph, fontSize = 20.sp) }, label = { Text(label, fontSize = 12.sp, maxLines = 1, softWrap = false) },
                     modifier = Modifier.testTag("tab_$i"),
                 )
             }

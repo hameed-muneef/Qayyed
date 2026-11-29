@@ -36,7 +36,7 @@ fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: C
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
         modifier = modifier.fillMaxWidth().height(56.dp).testTag(tag),
-    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
+    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false) }
 }
 
 @Composable
