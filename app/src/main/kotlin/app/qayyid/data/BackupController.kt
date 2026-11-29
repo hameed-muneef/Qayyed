@@ -3,6 +3,8 @@ package app.qayyid.data
 import android.content.Context
 import app.qayyid.QayyidApp
 import app.qayyid.backup.BackupCheck
+import app.qayyid.backup.DiskFull
+import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
@@ -54,7 +56,8 @@ class BackupController(private val app: QayyidApp) {
         try {
             return BackupService.restoreInto(staging, bytes, secret)
         } catch (e: Throwable) {
-            staging.close(); app.deleteDatabase(QayyidApp.STAGING_NAME); throw e
+            staging.close(); app.deleteDatabase(QayyidApp.STAGING_NAME)
+            throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
         } finally { staging.close() }
     }
 

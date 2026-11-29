@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.backup.BoundedRead
+import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.RecoveryKey
@@ -191,8 +192,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
                     is WrongSecretException -> S.errWrongSecret
                     is NewerFormatException -> S.errNewer
                     is CorruptBackupException -> S.errCorrupt
-                    is RestoreFailedException -> if (diskFull(e)) S.errNoSpace else S.errCheckFailed
-                    else -> if (diskFull(e)) S.errNoSpace else S.errCheckFailed
+                    is DiskFullException -> S.errNoSpace
+                    is RestoreFailedException -> S.errCheckFailed
+                    else -> S.errCheckFailed
                 }
                 step = RStep.SECRET
             }
@@ -245,9 +247,4 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, onRestor
             }
         }
     }
-}
-
-/** True when the failure (or its cause chain) is a full disk while staging the backup: "No space left on device" or SQLite "database or disk is full". */
-private fun diskFull(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(6).any {
-    it.javaClass.simpleName == "SQLiteFullException" || (it.message ?: "").let { m -> m.contains("No space left", true) || m.contains("disk is full", true) || m.contains("ENOSPC", true) }
 }
