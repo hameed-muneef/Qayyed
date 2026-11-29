@@ -66,7 +66,7 @@ object StatementPdf {
                 text("العملة: " + S.currencyName(currency), (W - M - half).toFloat() - 0f, half, tp(11f, grey))
                 y += nameH + 2
                 text(if (cust) "عميل" else "مورد", (W - M).toFloat(), half, tp(11f, grey))
-                text("تاريخ الإنشاء: $today", (W - M - half).toFloat(), half, tp(11f, grey))
+                text("تاريخ الإنشاء: \u2066$today\u2069", (W - M - half).toFloat(), half, tp(11f, grey))
                 y += 22
                 val pl = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 1f }
                 c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, pl); y += 12
