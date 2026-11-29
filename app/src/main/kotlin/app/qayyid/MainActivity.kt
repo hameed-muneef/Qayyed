@@ -130,7 +130,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
 
     val s = store
     val sn = snap
-    if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text("تعذر فتح قاعدة البيانات. بياناتك لم تتغير.") }; return }
+    if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.errDbOpen) }; return }
     if (s == null || sn == null || stack.isEmpty()) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.appName) }; return }
 
     fun push(r: Route) { stack.add(r) }

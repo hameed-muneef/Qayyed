@@ -142,7 +142,7 @@ object StatementPdf {
             val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
-            lines += Triple((if (cust) "عميل" else "مورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
+            lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })

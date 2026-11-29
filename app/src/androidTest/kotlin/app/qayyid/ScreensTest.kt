@@ -172,6 +172,7 @@ class ScreensTest {
         type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shot("backup_password"); click("bk_next")
         waitTag("recovery_key"); shot("backup_recovery_key"); click("key_saved"); shot("backup_ready_to_save")
         click("back"); click("back")
+        click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
 
         // ---- settings ----
         waitTag("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
