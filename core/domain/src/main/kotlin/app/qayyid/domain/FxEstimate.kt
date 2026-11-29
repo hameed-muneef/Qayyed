@@ -31,7 +31,8 @@ object FxEstimate {
         var q = qr[0]
         if (qr[1].shiftLeft(1) >= den) q = q.add(BigInteger.ONE)
         if (num.signum() < 0) q = q.negate()
-        return q.longValueExact()
+        if (q.bitLength() > 63) throw ArithmeticException("overflow")
+        return q.toLong()
     }
 
     class Result(val totalMinor: Long, val missing: List<String>)
