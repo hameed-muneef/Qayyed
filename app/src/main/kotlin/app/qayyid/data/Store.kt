@@ -27,7 +27,15 @@ class Snapshot(
     private val sums = HashMap<Triple<String, String, String>, Long>()
     init { for (e in entries) sums.merge(Triple(e.partyId, e.side, e.currency), e.effectMinor, Long::plus) }
 
-    fun party(id: String) = parties.firstOrNull { it.id == id }
+    // Lookup tables built once per snapshot (lazily, insertion order kept). Before, every per-person or per-day question
+    // scanned ALL entries: with 10k entries and a few hundred customers the Collection / aging / week screens did millions of
+    // comparisons on the main thread each time they were composed.
+    private val byAccount: Map<Triple<String, String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { Triple(it.partyId, it.side, it.currency) } }
+    private val byPartySide: Map<Pair<String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { it.partyId to it.side } }
+    private val byKind: Map<Triple<String, String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { Triple(it.type, it.side, it.currency) } }
+    private val partyById: Map<String, PartyEntity> by lazy { parties.associateBy { it.id } }
+
+    fun party(id: String) = partyById[id]
     fun balance(partyId: String, side: Side, currency: String) = sums[Triple(partyId, side.name, currency)] ?: 0L
 
     /** Currencies in which this party has any entry on this side, with the current balance. */
@@ -43,13 +51,13 @@ class Snapshot(
         parties.filter { it.archivedAt == null && (if (side == Side.RECEIVABLE) it.isCustomer else it.isSupplier) }
 
     fun entriesOf(partyId: String, side: Side): List<LedgerEntryEntity> =
-        entries.filter { it.partyId == partyId && it.side == side.name }.asReversed()
+        (byPartySide[partyId to side.name] ?: emptyList()).asReversed()
 
     private fun live(e: LedgerEntryEntity) = e.type != "REVERSAL" && e.id !in reversedIds
 
     /** Sum of non-cancelled entries of a type on a side in one currency, dated from..to inclusive (ISO dates compare as text). */
     fun flow(type: String, side: Side, currency: String, from: String, to: String = "9999-12-31"): Long =
-        entries.filter { live(it) && it.type == type && it.side == side.name && it.currency == currency && it.entryDate >= from && it.entryDate <= to }
+        (byKind[Triple(type, side.name, currency)] ?: emptyList()).filter { live(it) && it.entryDate >= from && it.entryDate <= to }
             .sumOf { it.amountMinor }
 
     /** Customers whose balance is above zero in at least one currency. */
@@ -73,7 +81,7 @@ class Snapshot(
 
     /** What is still open per debt (date, amount) for one account: payments taken off the oldest debts first. One rule for aging, Collection and reminders. */
     fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
-        val es = entries.filter { live(it) && it.partyId == partyId && it.side == side.name && it.currency == currency }
+        val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
         return CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
     }
 
