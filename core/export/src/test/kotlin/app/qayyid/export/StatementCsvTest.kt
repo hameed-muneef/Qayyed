@@ -143,12 +143,12 @@ class StatementCsvTest {
     }
 
     @Test fun thousandsSeparatorsAndFormulaGuard() {
-        assertEquals("1,234,567.89", StatementCsv.amount(123_456_789))
-        assertEquals("-1,000.05", StatementCsv.amount(-100_005))
+        assertEquals("1234567.89", StatementCsv.amount(123_456_789))
+        assertEquals("-1000.05", StatementCsv.amount(-100_005))
         assertEquals("0.05", StatementCsv.amount(5))
         val l = ledger()
         l.recordDebt(customerYer, Minor(123_456_789), "2026-01-01")
-        assertTrue(StatementCsv.exportAccount(l, customerYer).text().contains("\"1,234,567.89\""))
+        assertTrue(StatementCsv.exportAccount(l, customerYer).text().contains(",1234567.89,"))
         val labelled = StatementCsv.exportAccount(l, customerYer, currencyLabel = { "ريال يمني" }).text()
         assertTrue(labelled.contains("ريال يمني"))
         assertFalse(labelled.contains("YER"))

@@ -232,8 +232,8 @@ object S {
         Triple("SA", "السعودية", "SAR"), Triple("AE", "الإمارات", "AED"),
     )
     /** Short form for narrow cards. */
-    fun currencyShort(code: String) = when (code) { "YER" -> "ر.ي"; "EGP" -> "ج.م"; "SAR" -> "ر.س"; "AED" -> "د.إ"; else -> code }
+    fun currencyShort(code: String) = when (code) { "YER" -> "ر.ي"; "EGP" -> "ج.م"; "SAR" -> "ر.س"; "AED" -> "د.إ"; "USD" -> "دولار"; "EUR" -> "يورو"; else -> code }
     fun currencyName(code: String) = when (code) {
-        "YER" -> "ريال يمني"; "EGP" -> "جنيه مصري"; "SAR" -> "ريال سعودي"; "AED" -> "درهم إماراتي"; else -> code
+        "YER" -> "ريال يمني"; "EGP" -> "جنيه مصري"; "SAR" -> "ريال سعودي"; "AED" -> "درهم إماراتي"; "USD" -> "دولار أمريكي"; "EUR" -> "يورو"; else -> code
     }
 }
