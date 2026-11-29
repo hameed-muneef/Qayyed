@@ -24,16 +24,18 @@ object StatementPdf {
     private const val W = 595; private const val H = 842; private const val M = 40
     private val colW = intArrayOf(80, 75, 160, 95, 105) // date, number, description, amount, balance (right to left)
 
-    fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String): StatementFile? {
+    fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val rows = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedBy { it.entryDate }
-        if (rows.isEmpty()) return null
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedBy { it.entryDate }
+        if (all.isEmpty()) return null
+        val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
+        val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
-        write(out, rows, party.name, side, currency, today)
+        write(out, rows, party.name, side, currency, today, period, opening)
         return StatementFile(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", out.toByteArray())
     }
 
-    fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String) {
+    fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L) {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
         val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
@@ -67,6 +69,7 @@ object StatementPdf {
                 text(if (cust) "عميل" else "مورد", (W - M).toFloat(), half, tp(11f, grey))
                 text("تاريخ الإنشاء: \u2066$today\u2069", (W - M - half).toFloat(), half, tp(11f, grey))
                 y += 22
+                if (period != null) { text(S.periodFrom + " \u2066" + period.from + "\u2069 " + S.periodTo + " \u2066" + period.to + "\u2069", (W - M).toFloat(), W - 2 * M, tp(11f, grey)); y += 20 }
                 val pl = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 1f }
                 c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, pl); y += 12
             }
@@ -85,7 +88,14 @@ object StatementPdf {
             header(pageNo == 1)
         }
         newPage()
-        var running = 0L
+        var running = openingMinor
+        if (period != null) { // period statement: the balance before the first day leads
+            if (y > H - M - 60) newPage()
+            val cells = arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", StatementCsv.amount(running))
+            var x = (W - M).toFloat(); var h = 0f
+            for (i in cells.indices) { h = maxOf(h, text(cells[i], x - 6, colW[i] - 12, tp(10.5f, if (i == 4) tone else ink), ltrNumber = i != 2)); x -= colW[i] }
+            y += h + 6; c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }); y += 5
+        }
         val reversed = rows.mapNotNull { it.reversesEntryId }.toSet()
         val line = Paint().apply { color = Color.rgb(0xE2, 0xE6, 0xEA); strokeWidth = 0.7f }
         for (e in rows) {

@@ -45,4 +45,14 @@ class XlsxStatementTest {
     @Test fun illegalControlCharactersAreDropped() {
         assertEquals("ab", XlsxStatement.esc("a\u0000b"))
     }
+
+    @Test fun periodStatementShowsTheOpeningBalanceAndThePeriodLine() {
+        val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
+        val bytes = XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, 6_000,
+            openingMinor = 5_000, periodLine = "من 2026-02-01 إلى 2026-02-28")
+        val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
+        assertTrue(sheet.contains("من 2026-02-01 إلى 2026-02-28"))
+        assertTrue(sheet.contains("<v>50.00</v>"), "opening balance is a number cell")
+        assertTrue(sheet.contains("ySplit=\"7\""), "the extra period row moves the frozen header down by one (no shop row here)")
+    }
 }

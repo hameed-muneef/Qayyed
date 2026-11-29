@@ -546,24 +546,51 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         msg = if (runCatching { ctx.contentResolver.openOutputStream(uri)!!.use { it.write(f.bytes) } }.isSuccess) S.statementSaved else S.statementFailed
                     }
                 }
+                // Statement period (blank = whole history). A bad date or a reversed range turns the field red and exports do nothing.
+                var pFrom by remember { mutableStateOf("") }
+                var pTo by remember { mutableStateOf("") }
+                val todayIso = app.qayyid.data.LocalClock.today().toString()
+                fun periodOutcome(cur: String?): app.qayyid.domain.StatementPeriod.Outcome {
+                    val dates = snap.entries.filter { it.partyId == p.id && it.side == side.name && (cur == null || it.currency == cur) }.map { it.entryDate }
+                    return app.qayyid.domain.StatementPeriod.resolved(pFrom, pTo, dates, todayIso)
+                }
+                val chosen = pFrom.isNotBlank() || pTo.isNotBlank()
+                val periodBad = chosen && periodOutcome(null) is app.qayyid.domain.StatementPeriod.Outcome.Bad
+                val fromBad = periodBad && pFrom.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pFrom)
+                val toBad = periodBad && pTo.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pTo)
+                // null = whole history (files unchanged); Bad = do nothing
+                fun periodFor(cur: String): Pair<Boolean, app.qayyid.domain.StatementPeriod.Period?> {
+                    if (!chosen) return true to null
+                    val o = periodOutcome(cur)
+                    return if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(pFrom, { v -> pFrom = v.filter { it.isDigit() || it == '-' }.take(10) }, label = { Text(S.periodFrom) }, singleLine = true,
+                        isError = fromBad || (periodBad && !toBad), placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_from"))
+                    OutlinedTextField(pTo, { v -> pTo = v.filter { it.isDigit() || it == '-' }.take(10) }, label = { Text(S.periodTo) }, singleLine = true,
+                        isError = toBad || (periodBad && !fromBad), placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_to"))
+                }
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val curs = snap.balances(p.id, side).map { it.first }
                     for (cur in curs) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (curs.size > 1) Text(S.currencyName(cur), color = t.textSecondary, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementCsvWord, "profile_statement_" + cur, Modifier.weight(1f)) {
-                            val f = app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                            val (okP, per) = periodFor(cur)
+                            val f = if (okP) app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per) else null
                             if (f != null) { pending = f; saver.launch(f.fileName) }
                         }
                         SoftButton(S.statementPdfWord, "profile_pdf_" + cur, Modifier.weight(1f)) {
-                            val f = app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                            val (okP, per) = periodFor(cur)
+                            val f = if (okP) app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) else null
                             if (f != null) { pending = f; pdfSaver.launch(f.fileName) }
                         }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(S.statementXlsxWord, "profile_xlsx_" + cur, Modifier.weight(1f)) {
                             if (!app.qayyid.data.Entitlement.pro) msg = S.excelNeedsPro else {
-                                val f = app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, app.qayyid.data.LocalClock.today().toString())
+                                val (okP, per) = periodFor(cur)
+                                val f = if (okP) app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per) else null
                                 if (f != null) { pending = f; xlsxSaver.launch(f.fileName) }
                             }
                         }

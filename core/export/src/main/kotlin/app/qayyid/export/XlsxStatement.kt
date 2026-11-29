@@ -16,9 +16,13 @@ object XlsxStatement {
     fun build(
         shopName: String?, partyName: String, partyRole: String, currencyName: String, createdDate: String,
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
+        /** Balance before the first row of a period statement; 0 for a full-history statement. */
+        openingMinor: Long = 0L,
+        /** Optional line naming the period (the caller supplies the approved words). Adds one row under the header block. */
+        periodLine: String? = null,
     ): ByteArray {
         val sheet = StringBuilder()
-        val headerRow = 6 + (if (shopName.isNullOrBlank()) 0 else 1)
+        val headerRow = 6 + (if (shopName.isNullOrBlank()) 0 else 1) + (if (periodLine == null) 0 else 1)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
@@ -35,10 +39,11 @@ object XlsxStatement {
         row(str("A", partyRole) + str("B", partyName))
         row(str("A", "العملة") + str("B", currencyName))
         row(str("A", "تاريخ الإنشاء") + str("B", createdDate))
+        if (periodLine != null) row(str("A", periodLine))
         r++ // blank line
         row(str("A", "التاريخ", 2) + str("B", "المرجع", 2) + str("C", "البيان", 2) + str("D", "المبلغ", 2) + str("E", remainingLabel, 2))
-        // Opening line: nothing was owed before the first entry of this statement.
-        row(str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", 0))
+        // Opening line: the balance before the first entry of this statement (0 for a full history).
+        row(str("B", StatementCsv.OPENING_LABEL) + str("C", currencyName) + num("E", openingMinor))
         for (x in rows) row(str("A", x.date) + str("B", x.reference) + str("C", x.label) + num("D", x.amountMinor) + num("E", x.balanceMinor))
         row(str("A", remainingLabel, 1) + num("E", closingMinor, 4))
         sheet.append("</sheetData>")

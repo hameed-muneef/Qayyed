@@ -136,6 +136,9 @@ object S {
     const val reminderSwitch = "تذكير التحصيل"
     const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
+    /** Period picker field labels (owner-approved: "من" / "إلى"). */
+    const val periodFrom = "من"
+    const val periodTo = "إلى"
     const val statementPdfWord = "كشف (PDF)"
     const val noWhatsapp = "لا يوجد تطبيق واتساب على هذا الهاتف"
     const val noPhone = "لا يوجد رقم هاتف لهذا الشخص"
