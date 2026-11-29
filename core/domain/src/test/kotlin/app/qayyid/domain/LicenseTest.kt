@@ -74,8 +74,17 @@ class LicenseTest {
         val back = ev(t, after - 20 * DAY, last = r.highWater)
         assertEquals(LicenseStatus.GRACE, back.state.status)
         assertEquals(after, back.highWater)
-        // a small backwards step (under a day) is tolerated and uses the system time
-        assertEquals(LicenseStatus.ACTIVE, ev(t, T0 + 30 * DAY - 10, last = T0 + 30 * DAY + 100).state.status)
+        // no tolerance: even a small backwards step is judged by the later time seen (design 6.2)
+        assertEquals(LicenseStatus.GRACE, ev(t, T0 + 30 * DAY - 10, last = T0 + 30 * DAY + 100).state.status)
+        assertEquals(T0 + 30 * DAY + 100, ev(t, T0 + 30 * DAY - 10, last = T0 + 30 * DAY + 100).highWater)
+    }
+    /** M3, a known consequence of the owner's decision: one forward clock jump past the end of the plan locks it until real time catches up, even after the clock is set right. */
+    @Test fun forwardClockJumpKeepsThePlanLockedUntilRealTimeCatchesUp() {
+        val t = token() // expires at T0+30d, grace follows
+        val jumped = ev(t, T0 + 200 * DAY); assertEquals(LicenseStatus.EXPIRED, jumped.state.status)
+        val corrected = ev(t, T0 + 10 * DAY, last = jumped.highWater)
+        assertEquals(LicenseStatus.EXPIRED, corrected.state.status)
+        assertEquals(T0 + 200 * DAY, corrected.highWater)
     }
     @Test fun renewalReplacesTheOldTokenOnTheSameDevice() {
         val old = token(); val renewed = token(exp = T0 + 60 * DAY)

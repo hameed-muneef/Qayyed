@@ -23,9 +23,6 @@ data class LicenseState(val status: LicenseStatus, val plan: String? = null, val
 object LicenseVerifier {
     /** Longest period a token may claim, so a hostile or buggy token cannot run for centuries (100 years: the longest preset is "lifetime" = 36500 days, always bound to one phone and signed). */
     const val MAX_PERIOD_S = 100L * 366 * 86400
-    /** A clock that jumps back by more than this is not trusted. */
-    const val ROLLBACK_TOLERANCE_S = 24L * 3600
-
     class Result(val state: LicenseState, /** Persist this as the new "latest time seen". */ val highWater: Long)
 
     /**
@@ -53,8 +50,9 @@ object LicenseVerifier {
             val exp = payload["exp"] as? Long ?: return bad
             val grace = payload["grace_s"] as? Long ?: return bad
             if (nbf < 0 || exp <= nbf || exp - nbf > MAX_PERIOD_S || grace < 0 || grace > 30L * 86400) return bad
-            // Clock rollback: if the system time is far behind the latest time seen, use the later one (no free extension).
-            val t = if (lastSeen - now > ROLLBACK_TOLERANCE_S) lastSeen else now
+            // Clock rollback (LICENSING_DESIGN section 6.2, owner decision): time is never allowed to go back. now' = max(system time, latest time seen), no tolerance.
+            // Known consequence (M3): a clock that once jumped far FORWARD keeps the phone at that later time, so an active plan can read as expired until the real time catches up.
+            val t = hw
             val st = when {
                 t < nbf -> LicenseState(LicenseStatus.INVALID)
                 t < exp -> LicenseState(LicenseStatus.ACTIVE, plan, exp, exp + grace, lid)

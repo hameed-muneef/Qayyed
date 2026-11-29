@@ -48,7 +48,7 @@ A renewal key is a new key bound to the **same** device, extending the license. 
 
 ## 6. Local verification (pure function in `core:domain`, JVM-testable)
 1. Parse and reject unknown `alg`, `typ`, `v`. Select public key by `kid`. Verify signature. Check `did` equals this device.
-2. Clock-rollback guard: `now' = max(system time, last_seen_time)` with a persisted high-water mark; a backwards jump beyond tolerance does not extend entitlement.
+2. Clock-rollback guard: `now' = max(system time, last_seen_time)` with a persisted high-water mark; there is no backwards tolerance (owner decision): a backwards clock never extends entitlement, and a one-off forward jump keeps the later time (known lockout case M3).
 3. State: `FREE` (no token) | `ACTIVE` (`nbf <= now' < exp`) | `GRACE` (`exp <= now' < exp + grace_s`) | `EXPIRED` | `INVALID` (treated as FREE).
 No network needed. Grace is 7 days (D-12), applied after expiry or when the license cannot be verified (for example a clock rollback), then Pro features stop and data is untouched. `grace_s` = 604800 in issued tokens. In `GRACE` ACTIVE rules apply plus a visible banner and an easy "enter new key" action.
 
