@@ -24,6 +24,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.NavigationBar
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -131,24 +133,27 @@ fun MainScaffold(
             if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
+                val fabShape = RoundedCornerShape(24.dp)
                 androidx.compose.material3.Button(
-                    onClick = onNewTx, shape = RoundedCornerShape(22.dp),
-                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
-                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(4.dp),
-                    modifier = Modifier.height(38.dp).testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-                ) { Text(S.newTx, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    onClick = onNewTx, shape = fabShape,
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = t.onNavy),
+                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+                    modifier = Modifier.height(44.dp).shadow(8.dp, fabShape, ambientColor = Color(0x556B17CD), spotColor = Color(0x666B17CD))
+                        .background(androidx.compose.ui.graphics.Brush.horizontalGradient(if (t.isDark) listOf(Color(0xFFC3A8FF), Color(0xFF9DB6FF)) else listOf(Color(0xFF7A2BE0), Color(0xFF4F25CF))), fabShape)
+                        .testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
                 }
             }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
-        NavigationBar(containerColor = t.surface, modifier = Modifier.height(64.dp)) {
+        NavigationBar(containerColor = t.surface.copy(alpha = 0.94f), tonalElevation = 0.dp, modifier = Modifier.height(68.dp).drawBehind { drawLine(t.border, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }) {
             listOf(S.home to "home", S.customers to "users", S.suppliers to "truck", S.collection to "bell", S.more to "more").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
                     icon = { NavGlyph(glyph, if (tab == i) t.navy else t.textSecondary, tab == i) }, label = { Text(label, fontSize = 11.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
-                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navy, unselectedTextColor = t.textSecondary, indicatorColor = t.tealTint),
+                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navy, unselectedTextColor = t.textSecondary, indicatorColor = t.lavTint),
                     modifier = Modifier.testTag("tab_$i"),
                 )
             }
@@ -188,12 +193,12 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(S.hello, color = t.textSecondary, fontSize = 11.sp)
-                Text(snap.business?.name ?: S.appName, color = t.text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(S.hello, color = t.textSecondary, fontSize = 12.sp)
+                Text(snap.business?.name ?: S.appName, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
             }
-            IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 34)
+            IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 38)
         }
         if (snap.parties.isEmpty() && snap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
@@ -206,32 +211,34 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val rec = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 8.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (curs.isNotEmpty()) item {
                 val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
                 val c0 = curs.first()
                 val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                 val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                 Column(Modifier.fillMaxWidth().testTag("card_net")
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(t.tealTint, t.blueTint)), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 16.dp, vertical = 14.dp)) {
-                    Text(S.netLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (t.isDark) listOf(Color(0xFF0C2B66), Color(0xFF0E5A66)) else listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))), RoundedCornerShape(16.dp))
+                    .border(1.dp, if (t.isDark) Color(0x332DD4BF) else Color(0xFFE2DAF6), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 20.dp, vertical = 18.dp)) {
+                    Text(S.netLabel, color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     net.forEachIndexed { i, (c, v) ->
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (i == 0) 26.sp else 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            Text(formatMinor(v), color = if (v < 0) t.rust else t.teal, fontSize = if (i == 0) 34.sp else 15.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
+                            Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
                         }
                     }
                     if (r0 + p0 > 0) {
                         val share = r0.toFloat() / (r0 + p0)
-                        Spacer(Modifier.height(10.dp))
-                        Row(Modifier.fillMaxWidth().height(7.dp).background(t.rust.copy(alpha = 0.55f), RoundedCornerShape(4.dp)).testTag("split_bar")) {
-                            Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(t.teal.copy(alpha = 0.6f), RoundedCornerShape(4.dp)))
+                        Spacer(Modifier.height(14.dp))
+                        Row(Modifier.fillMaxWidth().height(6.dp).background(if (t.isDark) Color(0xFFF4A28C) else Color(0xFFF0B3A2), RoundedCornerShape(3.dp)).testTag("split_bar")) {
+                            Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(if (t.isDark) Color(0xFF4FD1BF) else Color(0xFF8FCFB4), RoundedCornerShape(3.dp)))
                             Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
                         }
                         Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = t.textSecondary, fontSize = 10.sp)
-                            Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = t.textSecondary, fontSize = 10.sp)
+                            Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp)
+                            Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp)
                         }
                     }
                 }
@@ -253,8 +260,8 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
             if (curs.size >= 2) item { EstimateCard(snap, curs, rec, pay) }
             curs.forEach { c -> item(key = "aging_$c") { AgingCard(snap, c, today, curs.size > 1) } }
             item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(0.8f).background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp).testTag("stat_customers")) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(0.8f).softCard(t).padding(14.dp).testTag("stat_customers")) {
                         Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                         Text(snap.customersWithBalance().toString(), color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(4.dp))
@@ -272,8 +279,8 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
 /** Two cards side by side, or one under the other when [stack]. The content gets the modifier it must use. */
 @Composable
 private fun Pair2(stack: Boolean, content: @Composable (Modifier) -> Unit) {
-    if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier) }
-    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content(Modifier.weight(1f)) }
+    if (stack) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) { content(Modifier) }
+    else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content(Modifier.weight(1f)) }
 }
 
 /** Debt age instead of "overdue" (owner, Telegram 33059627): no due dates; how long money has been owed. */
@@ -284,7 +291,7 @@ fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, show
     val labels = listOf(S.age0, S.age1, S.age2, S.age3)
     val shades = listOf(Color(0xFFF3D98A), Color(0xFFEBBF64), Color(0xFFE0A04A), Color(0xFFC9783E))
     val total = b.sum()
-    Column(Modifier.fillMaxWidth().testTag("aging_card").background(t.amberTint, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("aging_card").softCard(t).padding(horizontal = 14.dp, vertical = 12.dp)) {
         Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         if (total == 0L) Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)

@@ -56,7 +56,7 @@ fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = (r.missing + p.missing + curs.filter { it != base && it !in rates }).distinct()
-    Column(Modifier.fillMaxWidth().testTag("card_estimate").background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().testTag("card_estimate").softCard(t).padding(14.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(S.estTotal, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(S.currencyName(base), color = t.textSecondary, fontSize = 11.sp)

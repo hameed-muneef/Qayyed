@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.shadow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
@@ -65,10 +66,17 @@ fun TopBar(title: String, onBack: (() -> Unit)?) {
     }
 }
 
+/** Calm card surface: 16dp corners, a hairline border, and in light mode a very soft violet shadow (dark mode: a lighter "glass" surface with a thin border). */
+fun Modifier.softCard(t: Tokens, radius: Int = 16): Modifier {
+    val shape = RoundedCornerShape(radius.dp)
+    val shadowed = if (t.isDark) this else this.shadow(3.dp, shape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD))
+    return shadowed.background(t.surface, shape).border(1.dp, t.border, shape)
+}
+
 @Composable
 fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val t = LocalTokens.current
-    Box(modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(12.dp)) { content() }
+    Box(modifier.fillMaxWidth().softCard(t).padding(14.dp)) { content() }
 }
 
 /** Round badge with a glyph. */
@@ -84,19 +92,19 @@ fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 30, modifier: M
 fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier, big: Boolean = false,
                 glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
-    Column(modifier.fillMaxWidth().background(tint, RoundedCornerShape(20.dp)).padding(horizontal = 12.dp, vertical = 10.dp).semantics(mergeDescendants = true) {}) {
-        if (glyph != null) { IconBadge(glyph, t.surface.copy(alpha = 0.85f), accent, 26); Spacer(Modifier.height(6.dp)) }
-        Text(title, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+    Column(modifier.fillMaxWidth().softCard(t).padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
+        if (glyph != null) { IconBadge(glyph, tint, accent, 28); Spacer(Modifier.height(8.dp)) }
+        Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2)
         Spacer(Modifier.height(2.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
             val txt = formatMinor(v)
             // Long amounts get a smaller size instead of being cut off.
-            val base = if (big) 24f else if (txt.length <= 9) 15f else if (txt.length <= 11) 13f else 11f
+            val base = if (big) 26f else if (txt.length <= 9) 18f else if (txt.length <= 11) 15f else 12f
             // Shrinks until the amount fits its card, whatever the screen or font size (fixes clipped amounts).
             var sz by androidx.compose.runtime.remember(txt, base) { androidx.compose.runtime.mutableStateOf(base) }
             Row(Modifier.fillMaxWidth().let { m -> if (lineTag != null) m.testTag(lineTag(cur)) else m }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(txt, color = accent, fontSize = sz.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false),
+                Text(txt, color = accent, fontSize = sz.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false),
                     onTextLayout = { r -> if (r.hasVisualOverflow && sz > 8f) sz -= 1f })
                 Spacer(Modifier.width(6.dp))
                 Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
