@@ -19,7 +19,20 @@ class StatementCsvTest {
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
     private fun ByteArray.text(): String = String(this, Charsets.UTF_8)
     private fun ByteArray.rows(): List<List<String>> =
-        text().removePrefix("\uFEFF").trimEnd().split("\r\n").map { it.split(",") }
+        text().removePrefix("\uFEFF").trimEnd().split("\r\n").map { line ->
+            val out = mutableListOf<String>(); val cur = StringBuilder(); var q = false; var i = 0
+            while (i < line.length) {
+                val c = line[i]
+                when {
+                    q && c == '"' && i + 1 < line.length && line[i + 1] == '"' -> { cur.append('"'); i++ }
+                    c == '"' -> q = !q
+                    c == ',' && !q -> { out += cur.toString(); cur.clear() }
+                    else -> cur.append(c)
+                }
+                i++
+            }
+            out += cur.toString(); out
+        }
 
     @Test fun startsWithUtf8BomSoExcelReadsArabic() {
         val l = ledger()
@@ -73,8 +86,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         l.recordPayment(customerYer, Minor(2_500), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(listOf("2026-01-01", "دين عنده", "YER", "100", "100"), rows[1])
-        assertEquals(listOf("2026-01-02", "دفع لي", "YER", "-25", "75"), rows[2])
+        assertEquals(listOf("2026-01-01", "دين عنده", "YER", "100.00", "100.00"), rows[1])
+        assertEquals(listOf("2026-01-02", "دفع لي", "YER", "-25.00", "75.00"), rows[2])
         assertEquals("75", Minor(l.balance(customerYer)).display())
     }
 
@@ -83,8 +96,8 @@ class StatementCsvTest {
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
-        assertEquals(listOf("2026-01-01", "دين له عندي", "YER", "100", "100"), rows[1])
-        assertEquals(listOf("2026-01-02", "ما دفعته له", "YER", "-40", "60"), rows[2])
+        assertEquals(listOf("2026-01-01", "دين له عندي", "YER", "100.00", "100.00"), rows[1])
+        assertEquals(listOf("2026-01-02", "ما دفعته له", "YER", "-40.00", "60.00"), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {
@@ -95,8 +108,8 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دفع لي - ملغى", rows[2][1])
         assertEquals("تصحيح", rows[3][1])
-        assertEquals("25", rows[3][3]) // the reversal puts the payment's effect back
-        assertEquals("100", rows[3][4])
+        assertEquals("25.00", rows[3][3]) // the reversal puts the payment's effect back
+        assertEquals("100.00", rows[3][4])
     }
 
     @Test fun escapesCommasQuotesAndNewlines() {
@@ -115,15 +128,27 @@ class StatementCsvTest {
         val rows = csv.rows()
         assertEquals(listOf("2026-01-01", "الدين باقي عنده", "YER", "", "0"), rows[1]) // opening
         assertEquals(4, rows.size) // header + opening + the two entries in range
-        assertEquals("75", rows.last()[4])
+        assertEquals("75.00", rows.last()[4])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
-        assertEquals(Minor(opening).display(), rows[1][4])
-        assertEquals(Minor(closing).display(), rows.last()[4])
+        assertEquals(StatementCsv.amount(opening), rows[1][4])
+        assertEquals(StatementCsv.amount(closing), rows.last()[4])
     }
 
     @Test fun emptyAccountExportsHeadersOnly() {
         val l = ledger()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals(1, rows.size)
+    }
+
+    @Test fun thousandsSeparatorsAndFormulaGuard() {
+        assertEquals("1,234,567.89", StatementCsv.amount(123_456_789))
+        assertEquals("-1,000.05", StatementCsv.amount(-100_005))
+        assertEquals("0.05", StatementCsv.amount(5))
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(123_456_789), "2026-01-01")
+        assertTrue(StatementCsv.exportAccount(l, customerYer).text().contains("\"1,234,567.89\""))
+        val labelled = StatementCsv.exportAccount(l, customerYer, currencyLabel = { "ريال يمني" }).text()
+        assertTrue(labelled.contains("ريال يمني"))
+        assertFalse(labelled.contains("YER"))
     }
 }

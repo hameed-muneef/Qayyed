@@ -3,7 +3,6 @@ package app.qayyid.export
 import app.qayyid.domain.AccountKey
 import app.qayyid.domain.EntryType
 import app.qayyid.domain.Ledger
-import app.qayyid.domain.Minor
 import app.qayyid.domain.Side
 
 /**
@@ -32,7 +31,7 @@ object StatementCsv {
      * currency, so every file is single-currency by construction. [from]/[to] (ISO dates)
      * bound the period; when given, an opening-balance row leads, using the remaining wording.
      */
-    fun exportAccount(ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null): ByteArray {
+    fun exportAccount(ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null, currencyLabel: (String) -> String = { it }): ByteArray {
         val w = wording(account.side)
         val rows = StringBuilder()
         rows.appendRow("التاريخ", "البيان", "العملة", "المبلغ", w.remaining)
@@ -40,7 +39,7 @@ object StatementCsv {
         var entries = ledger.entries.filter { it.account == account }
         if (from != null && to != null) {
             val (opening, _) = ledger.statement(account, from, to)
-            rows.appendRow(from, w.remaining, account.currency, "", Minor(opening).display())
+            rows.appendRow(from, w.remaining, currencyLabel(account.currency), "", Num(amount(opening)))
             entries = entries.filter { it.entryDate >= from && it.entryDate <= to }
         }
 
@@ -52,7 +51,7 @@ object StatementCsv {
                 EntryType.REVERSAL -> "تصحيح"
             } + if (e.type != EntryType.REVERSAL && ledger.isReversed(e.id)) " - ملغى" else ""
             running += e.effect
-            rows.appendRow(e.entryDate, label, account.currency, Minor(e.effect).display(), Minor(running).display())
+            rows.appendRow(e.entryDate, label, currencyLabel(account.currency), Num(amount(e.effect)), Num(amount(running)))
         }
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
@@ -61,14 +60,29 @@ object StatementCsv {
      * All of one party's statements on one side, keyed by currency: one CSV per currency,
      * never a mixed file. Currencies with no entries do not appear.
      */
-    fun exportParty(ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null): Map<String, ByteArray> =
+    fun exportParty(ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null, currencyLabel: (String) -> String = { it }): Map<String, ByteArray> =
         ledger.accounts()
             .filter { it.partyId == partyId && it.side == side }
-            .associate { it.currency to exportAccount(ledger, it, from, to) }
+            .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel) }
 
-    private fun StringBuilder.appendRow(vararg fields: String) {
-        append(fields.joinToString(",") { it.escaped() }).append("\r\n")
+    /** A number cell: written as is (a leading minus is a real sign, not a formula). */
+    private class Num(val text: String)
+
+    /** 1250 minor units -> "12.50"; always two decimals, thousands separators, "-" for negative. Never rounds: minor units are integers. */
+    internal fun amount(units: Long): String {
+        val neg = units < 0
+        val whole = if (neg) -(units / 100) else units / 100
+        val frac = if (neg) -(units % 100) else units % 100
+        val g = whole.toString().reversed().chunked(3).joinToString(",").reversed()
+        return (if (neg) "-" else "") + g + "." + frac.toString().padStart(2, '0')
     }
+
+    private fun StringBuilder.appendRow(vararg fields: Any) {
+        append(fields.joinToString(",") { f -> if (f is Num) f.text.escaped() else guarded(f as String).escaped() }).append("\r\n")
+    }
+
+    /** CSV injection guard: a text cell that Excel could read as a formula gets a leading apostrophe. */
+    private fun guarded(t: String): String = if (t.isNotEmpty() && t[0] in "=+-@\t\r") "'" + t else t
 
     private fun String.escaped(): String =
         if (any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + replace("\"", "\"\"") + "\"" else this
