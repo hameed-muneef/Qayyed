@@ -31,13 +31,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
+import app.qayyid.data.BiometricUnlock
 import app.qayyid.data.PinResult
+import app.qayyid.domain.BiometricRules
 import app.qayyid.data.Snapshot
 import kotlinx.coroutines.delay
 
@@ -79,6 +82,29 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         while (true) { val r = pm.lockRemainingMs(); left = (r + 999) / 1000; if (r <= 0L) break; delay(500) }
         if (locked) { locked = false; msg = null }
     }
+    // Fingerprint: only on top of the PIN. Every failure leaves the PIN pad as it is.
+    val ctx = LocalContext.current
+    val activity = remember(ctx) { BiometricUnlock.activityOf(ctx) }
+    val offerBio = activity != null && BiometricRules.shouldOffer(app.prefs.biometricOn, pm.hasPin, remember { BiometricUnlock.state(ctx) })
+    var bioMsg by remember { mutableStateOf<String?>(null) }
+    var bioBlocked by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    fun askBio() {
+        val a = activity ?: return
+        if (asking) return
+        asking = true; bioMsg = null
+        BiometricUnlock.prompt(a, S.biometricPrompt, S.biometricUsePin) { r ->
+            asking = false
+            when (r) {
+                BiometricRules.Result.Success -> onUnlocked()
+                BiometricRules.Result.Dismissed -> {}
+                BiometricRules.Result.Locked -> { bioMsg = S.biometricLocked; bioBlocked = true }
+                BiometricRules.Result.Unavailable -> { bioMsg = S.biometricError; bioBlocked = true }
+                BiometricRules.Result.SensorError -> bioMsg = S.biometricError
+            }
+        }
+    }
+    LaunchedEffect(offerBio) { if (offerBio) askBio() } // once when the lock screen appears
     Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.weight(1f))
         Text("🔒", fontSize = 40.sp)
@@ -89,6 +115,8 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
                 is PinResult.Locked -> { locked = true; msg = S.pinWrong }
             }
         }
+        if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
+        bioMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("bio_msg")) }
         Spacer(Modifier.weight(1f))
     }
 }
@@ -108,6 +136,10 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
     var autoLock by remember { mutableStateOf(prefs.autoLockSeconds) }
     var secure by remember { mutableStateOf(prefs.secureScreen) }
     var savedNote by remember { mutableStateOf(false) }
+    val bctx = LocalContext.current
+    val bioState = remember { BiometricUnlock.state(bctx) }
+    var bioOn by remember { mutableStateOf(prefs.biometricOn) }
+    var bioMsg by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.security) { if (mode == SMode.MENU) onBack() else { mode = SMode.MENU; msg = null } }
@@ -142,7 +174,38 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                             modifier = Modifier.testTag("secure_switch"))
                     } }
                     if (!secure) Text(S.hideRecentsOff, color = t.amber, fontSize = 14.sp)
-                    Text(S.biometricSoon, color = t.textSecondary, fontSize = 14.sp)
+                    GroupCard {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(S.biometricTitle, color = t.text, fontSize = 16.sp)
+                                Text(
+                                    when {
+                                        !has -> S.biometricNeedPin
+                                        bioState == BiometricRules.State.NONE_ENROLLED -> S.biometricNone
+                                        bioState == BiometricRules.State.UNAVAILABLE -> S.biometricUnsupported
+                                        else -> S.biometricNote
+                                    }, color = t.textSecondary, fontSize = 13.sp)
+                            }
+                            Switch(bioOn && has, { want ->
+                                if (!want) { bioOn = false; prefs.biometricOn = false; bioMsg = null }
+                                else if (BiometricRules.canEnable(has, bioState)) {
+                                    // Turning it on needs one good fingerprint, so a switch that cannot work is never left on.
+                                    val a = BiometricUnlock.activityOf(bctx)
+                                    if (a != null) BiometricUnlock.prompt(a, S.biometricPrompt, S.biometricUsePin) { r ->
+                                        when (r) {
+                                            BiometricRules.Result.Success -> { bioOn = true; prefs.biometricOn = true; bioMsg = null }
+                                            BiometricRules.Result.Dismissed -> {}
+                                            BiometricRules.Result.Locked -> bioMsg = S.biometricLocked
+                                            else -> bioMsg = S.biometricError
+                                        }
+                                    }
+                                }
+                            }, enabled = (bioOn && has) || BiometricRules.canEnable(has, bioState),
+                                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                                modifier = Modifier.testTag("bio_switch"))
+                        }
+                    }
+                    bioMsg?.let { Text(it, color = t.amber, fontSize = 14.sp, modifier = Modifier.testTag("bio_switch_msg")) }
                 }
                 SMode.LEN -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -158,7 +221,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                 }
                 SMode.OLD_CHANGE, SMode.OLD_DISABLE -> PinPad(pm.length, S.pinOld, msg) { pin ->
                     when (val r = pm.verify(pin)) {
-                        PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); has = false; savedNote = false; mode = SMode.MENU }
+                        PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
                         is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
                         is PinResult.Locked -> msg = S.pinWait
                     }

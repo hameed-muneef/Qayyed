@@ -4,7 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -68,7 +68,8 @@ sealed interface Route {
     data class License(val note: String? = null) : Route
 }
 
-class MainActivity : ComponentActivity() {
+// FragmentActivity (still a ComponentActivity) is what BiometricPrompt needs.
+class MainActivity : FragmentActivity() {
     private var stoppedAt = 0L
     private val lockRequested = mutableStateOf(false)
     private val themeMode = mutableStateOf("system")

@@ -67,6 +67,8 @@ class Prefs(app: QayyidApp) {
     /** Forgets every per-account reminder state (snooze, dismissed, interval, last reminded). Used after a restore: the keys belong to the old data. */
     fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("rem_") }.forEach { e.remove(it) }; e.apply() }
     fun setLastReminded(key: String, date: String) { sp.edit().putString("rem_last_$key", date).remove("rem_snooze_$key").apply() }
+    /** Fingerprint unlock on top of the PIN. Off by default; only the user's own switch turns it on. Not a key and not a secret. */
+    var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }
 }
