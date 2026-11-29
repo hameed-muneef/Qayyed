@@ -180,7 +180,7 @@ object StatementPdf {
         if (period != null) tableRow(arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", "", money(running)), -1)
         for (e in rows) {
             running += e.effectMinor
-            val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "تصحيح" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+            val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
             // A negative effect (payment) goes in the payment column; zero or positive in the debt column.
             val pay = if (e.effectMinor < 0) money(-e.effectMinor) else ""
             val debt = if (e.effectMinor >= 0) money(e.effectMinor) else ""

@@ -26,8 +26,8 @@ More -> النسخ الاحتياطي -> first time: set backup password and see
 ## J8. Restore on a new phone
 Install -> welcome has "استرجاع من نسخة" -> pick file -> enter password/recovery key -> app validates **entirely** (header, authentication, schema version, integrity, ledger verification) and shows a summary (business name, counts, date) -> confirm -> restore into a new database; only after success is it swapped in. Failure at any point leaves the previous data untouched and explains why.
 
-## J9. Subscription
-More -> الاشتراك -> current plan and expiry -> choose plan -> "how to get a key" (merchant pays outside the app, receives a one-time key by WhatsApp) -> enter or paste key -> app contacts the license server once, key is bound to this phone, app works offline afterwards. Renewal: enter the new key; if the server is unreachable the current activation stays and the merchant retries later. Expired: banner, premium features locked per D-11, data and export untouched.
+## J9. Licence status and activation key
+More -> حالة النسخة -> current status and expiry -> this phone's code (copy button) and the key field. The app shows no plan cards, no prices, no "how to get a key" text and no link or contact button on this screen (Google Play Payments policy, rule 4). Any key is obtained outside the app, in a support chat -> enter or paste key -> app contacts the license server once, key is bound to this phone, app works offline afterwards. Renewal: enter the new key; if the server is unreachable the current activation stays and the merchant retries later. Expired: banner, premium features locked per D-11, data and export untouched.
 
 ## J10. Security
 PIN setup/change, biometric opt-in, auto-lock timing, hide amounts in notifications. Wrong PIN: visible attempts left, then increasing delay. Forgot PIN: only path is restore from backup (data cannot be unlocked without the PIN **if** the PIN guards data; see ADR-005 for what the PIN does and does not protect) [OPEN: forgot-PIN policy].

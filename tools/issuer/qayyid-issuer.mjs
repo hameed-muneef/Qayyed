@@ -54,7 +54,7 @@ function saveLedger(l) {
 }
 function normDevice(c) {
   const d = String(c || '').toLowerCase().replace(/[\s-]/g, '');
-  if (!/^[0-9a-f]{20}$/.test(d)) die('كود الهاتف لازم يكون 20 حرف وأرقام (0-9 و a-f) زي ما هو ظاهر في شاشة الاشتراك.');
+  if (!/^[0-9a-f]{20}$/.test(d)) die('كود الهاتف لازم يكون 20 حرف وأرقام (0-9 و a-f) زي ما هو ظاهر في شاشة حالة النسخة.');
   return d;
 }
 
@@ -139,7 +139,7 @@ function mint(d, planName, ledger, passphrase, forced) {
 }
 function whatsapp(r) {
   return 'السلام عليكم 🌷\nتم تفعيل اشتراك قيّد Pro: ' + r.plan.label + '\n' + (r.life ? 'الصلاحية: مدى الحياة على هذا الهاتف' : 'ينتهي في: \u2066' + date(r.exp) + '\u2069') +
-    '\n\nطريقة التفعيل:\n1) افتح التطبيق ثم شاشة الاشتراك\n2) الصق المفتاح التالي في خانة التفعيل واضغط تفعيل\n\n' + r.token + '\n\nالمفتاح يشتغل على هاتفك فقط. لو غيرت الهاتف كلمنا قبل ما تمسح التطبيق.';
+    '\n\nطريقة التفعيل:\n1) افتح التطبيق ثم شاشة حالة النسخة\n2) الصق المفتاح التالي في خانة التفعيل واضغط تفعيل\n\n' + r.token + '\n\nالمفتاح يشتغل على هاتفك فقط. لو غيرت الهاتف كلمنا قبل ما تمسح التطبيق.';
 }
 function show(r) {
   if (args.includes('--json')) return console.log(JSON.stringify({ ok: true, label: r.plan.label, exp: r.exp, expDate: date(r.exp), life: !!r.life, price: r.plan.price, currency: plans().currency, currencyLabel: cur(plans().currency), token: r.token, message: whatsapp(r) }));
@@ -194,7 +194,7 @@ async function menu() {
     if (c === '0') return;
     try {
       if (c === '1' || c === '2') {
-        const d = normDevice(await ask('رمز الهاتف (من شاشة الاشتراك): '));
+        const d = normDevice(await ask('رمز الهاتف (من شاشة حالة النسخة): '));
         const cfg = plans(); const keys = Object.keys(cfg.plans);
         keys.forEach((k, i) => console.log((i + 1) + ') ' + cfg.plans[k].label + (cfg.plans[k].lifetime ? '' : ' - ' + cfg.plans[k].days + ' يوم') + ' - سعر ' + cfg.plans[k].price + ' ' + cur(cfg.currency)));
         console.log((keys.length + 1) + ') مدة مخصصة (عدد أيام)');

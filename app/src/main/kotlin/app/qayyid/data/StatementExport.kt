@@ -61,7 +61,7 @@ object StatementExport {
         var running = opening
         val xr = rows.map { e ->
             running += e.effectMinor
-            val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "تصحيح" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+            val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
             app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running)
         }
         val bytes = app.qayyid.export.XlsxStatement.build(

@@ -74,3 +74,13 @@ Trial (D-18): a trial key is issued like any key (single use, manual delivery, 1
 Free currency after expiry or without a license: the merchant's country currency (D-15, country setting OD-36). Other currencies already used stay visible and settleable.
 
 License period: monthly or yearly, set by the server when a key is issued (the key carries the plan and period server-side). Trial: 14 days of Pro for a new installation (D-12); how it starts and how repeats are limited is D-18. Tests to add: trial start, trial end into grace, grace end, yearly and monthly renewals extending from `max(old exp, now)`.
+
+## 12. ما بعد الإصدار: what changes if Play Billing is added later
+First Play release: free-only, with a neutral "رمز التفعيل" field and no mention of plans, prices, payment or contacting anyone to unlock (Google Play Payments policy, rule 4: https://support.google.com/googleplay/android-developer/answer/9858738?hl=en-GB). Details of the later option are in PLAY_BILLING_DESIGN.md (delivered separately). If Billing is added, these change:
+- App: a Play purchase button with the price from Google; entitlement becomes "valid Play purchase OR valid token"; cached result with a grace window. The app stops being consumption-only, so no wording about outside purchases is allowed anywhere in it.
+- Strings: new neutral purchase strings, to be approved as a list first. planGrace and planExpired wording needs re-review.
+- Manifest and CI: the Billing permission appears (CI permission check p32 allowlist must be edited on purpose); whether INTERNET stays absent is UNVERIFIED until a real build is checked.
+- Play listing: Play product and price shown by Google; the listing still must not mention codes or outside sale.
+- Privacy policy and Data safety: re-answer both (purchases are handled by Google; a backend would change them a lot). The privacy text "حاليًا لا يغادر الهاتف أي شيء" must be reviewed.
+- Support: the token chat procedure stays outside the app; double-payment handling and Play refunds need a written rule.
+- Tests: fake purchase source on the JVM; real purchase on a Play test track with a Yemeni phone first (payment methods for Yemen are UNVERIFIED).

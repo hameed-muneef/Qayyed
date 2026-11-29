@@ -108,7 +108,7 @@ class StatementCsvTest {
         l.reverse(p.id, "2026-01-03")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دفع لي - ملغى", rows[2][1])
-        assertEquals("تصحيح", rows[3][1])
+        assertEquals("إلغاء قيد", rows[3][1])
         assertEquals("25.00", rows[3][3]) // the reversal puts the payment's effect back
         assertEquals("100.00", rows[3][4])
     }
@@ -240,7 +240,7 @@ class StatementCsvTest {
         l.reverse(d.id, "2026-01-02").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دين عنده - ملغى", rows[1][1])
-        assertEquals("تصحيح", rows[2][1]) // the reversal row itself is never marked
+        assertEquals("إلغاء قيد", rows[2][1]) // the reversal row itself is never marked
         assertEquals("0.00", rows[2][4])
     }
 

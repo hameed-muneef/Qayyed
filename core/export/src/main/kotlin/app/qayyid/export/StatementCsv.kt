@@ -13,7 +13,7 @@ import app.qayyid.domain.Side
  * Wording is the owner-agreed wording (D-23), never reworded:
  * customer debt "دين عنده", customer payment "دفع لي", customer remaining "الدين باقي عنده";
  * supplier debt "دين له عندي", supplier payment "ما دفعته له", supplier remaining "الدين باقي له عندي".
- * A reversal row reads "تصحيح" and an entry that was reversed is marked "ملغى" (design-system terms).
+ * A reversal row reads "إلغاء قيد" and an entry that was reversed is marked "ملغى" (design-system terms).
  */
 object StatementCsv {
 
@@ -64,7 +64,7 @@ object StatementCsv {
             val label = when (e.type) {
                 EntryType.DEBT -> w.debt
                 EntryType.PAYMENT -> w.payment
-                EntryType.REVERSAL -> "تصحيح"
+                EntryType.REVERSAL -> "إلغاء قيد"
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
             rows.appendRow(e.entryDate, label, currencyName, Num(amount(e.effect)), Num(amount(running)))
