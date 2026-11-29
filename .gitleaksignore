@@ -1,0 +1,3 @@
+ea81406df6e3f55d07e1963963f5afd2c8c9e3e3:core/domain/src/test/kotlin/app/qayyid/domain/IssuerToolInteropTest.kt:jwt:13
+ea81406df6e3f55d07e1963963f5afd2c8c9e3e3:core/domain/src/test/kotlin/app/qayyid/domain/IssuerToolInteropTest.kt:jwt:14
+# Above: public interop-test tokens signed with a throwaway key (private key discarded). Not secrets.
