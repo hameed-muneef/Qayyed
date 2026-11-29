@@ -1,5 +1,7 @@
 package app.qayyid
 
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollToNode
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertTextContains
@@ -109,7 +111,7 @@ class ScreensTest {
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
-        waitTag("entry_P-000001"); rule.onNodeWithTag("entry_P-000001").performScrollTo()
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); waitTag("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         Thread.sleep(1500); shot("payment_cancelled"); click("back")
