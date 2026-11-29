@@ -31,8 +31,13 @@ class ScreensTest {
         val f = File(dir, "%02d_%s.png".format(++n, name))
         f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         // The app is uninstalled when the run ends, so copy to a shell-owned folder that CI pulls from.
+        sh("mkdir -p /data/local/tmp/qscreens")
+        sh("cp ${f.absolutePath} /data/local/tmp/qscreens/")
+    }
+
+    private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-        java.io.FileInputStream(ua.executeShellCommand("sh -c 'mkdir -p /data/local/tmp/qscreens; cp ${f.absolutePath} /data/local/tmp/qscreens/'").fileDescriptor).use { it.readBytes() }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) =
