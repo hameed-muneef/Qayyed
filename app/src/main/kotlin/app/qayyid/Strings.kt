@@ -282,4 +282,17 @@ object S {
     fun currencyName(code: String) = when (code) {
         "YER" -> "ريال يمني"; "EGP" -> "جنيه مصري"; "SAR" -> "ريال سعودي"; "AED" -> "درهم إماراتي"; "USD" -> "دولار أمريكي"; "EUR" -> "يورو"; else -> code
     }
+
+    // WhatsApp: share a statement file and customer reminder. Wording approved by the owner (via Main); the app only opens WhatsApp, the user presses send.
+    const val shareStatementWhatsapp = "إرسال الكشف عبر واتساب"
+    /** [number] must already be LTR-isolated by the caller. */
+    fun shareHint(name: String, number: String) = "سيُرسل الكشف إلى $name ($number). تأكد من الاسم والرقم قبل الإرسال."
+    const val shareWarnTitle = "سيغادر الملف هاتفك"
+    const val shareWarnText = "سيُرسل كشف الحساب إلى هذا الشخص عبر واتساب. بعد الإرسال تصبح نسخة الملف خارج قيّد. واتساب تطبيق مستقل له سياسة خصوصية خاصة به."
+    const val reminderWhatsapp = "إرسال تذكير عبر واتساب"
+    fun customerReminderText(name: String, amount: String, currency: String) = "السلام عليكم $name، تذكير ودّي بأن المبلغ المستحق $amount $currency. شكرًا لك."
+    fun supplierShareText(name: String) = "السلام عليكم $name، مرفق كشف الحساب بيننا. شكرًا لك."
+    fun customerShareText(name: String) = "السلام عليكم $name، مرفق كشف حسابك. شكرًا لك."
+    const val noWhatsappShare = "لا يوجد تطبيق واتساب على هذا الهاتف. يمكنك حفظ الكشف وإرساله بطريقة أخرى."
+    const val whatsappShareFailed = "تعذر فتح واتساب. حاول مرة أخرى."
 }

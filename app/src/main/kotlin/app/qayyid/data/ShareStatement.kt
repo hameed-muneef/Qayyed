@@ -20,7 +20,7 @@ object ShareStatement {
     }
 
     /** Writes [f] to cache/shared and returns the share intent (chooser). Throws on a write error: the caller shows the failure message. */
-    fun intent(ctx: Context, f: StatementFile, title: String): Intent {
+    fun intent(ctx: Context, f: StatementFile, title: String, text: String? = null): Intent {
         val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val name = f.fileName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_")
@@ -29,6 +29,7 @@ object ShareStatement {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mimeOf(name)
             putExtra(Intent.EXTRA_STREAM, uri)
+            if (text != null) putExtra(Intent.EXTRA_TEXT, text)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         return Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

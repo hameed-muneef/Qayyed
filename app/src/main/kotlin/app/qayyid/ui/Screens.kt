@@ -638,6 +638,34 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg")) },
                         placeholder = { Text("yyyy-mm-dd", fontSize = 12.sp) }, modifier = Modifier.weight(1f).testTag("period_to"))
                 }
+                // Share a statement by WhatsApp (explicit tap; the user picks the chat in the share sheet and presses send). A hint names the person.
+                var shareCur by remember { mutableStateOf<String?>(null) }
+                val waNumber = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                val warnedKey = "share_warned"
+                val sharePrefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs.sp
+                shareCur?.let { cur ->
+                    val first = !sharePrefs.getBoolean(warnedKey, false)
+                    QayyidDialog(onDismiss = { shareCur = null }, title = if (first) S.shareWarnTitle else S.shareStatementWhatsapp,
+                        confirmButton = {
+                            TextButton(onClick = {
+                                shareCur = null; sharePrefs.edit().putBoolean(warnedKey, true).apply()
+                                val (okP, per) = periodFor(cur)
+                                if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
+                                    val f = withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) }
+                                    val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
+                                    try { ctx.startActivity(app.qayyid.data.ShareStatement.intent(ctx, f, S.shareStatementWhatsapp, text)) }
+                                    catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
+                                    catch (_: Exception) { msg = S.whatsappShareFailed }
+                                } finally { stmtBusy = false } }
+                            }, modifier = Modifier.testTag("share_confirm")) { Text(S.shareStatementWhatsapp) }
+                        },
+                        dismissButton = { TextButton(onClick = { shareCur = null }) { Text(S.baseChangeCancel) } }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (first) Text(S.shareWarnText)
+                            Text(S.shareHint(p.name, waNumber?.let { isolate("+$it") } ?: S.noPhone), modifier = Modifier.testTag("share_hint"))
+                        }
+                    }
+                }
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val curs = snap.balances(p.id, side).map { it.first }
                     for (cur in curs) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -663,6 +691,17 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             }
                         }
                         Spacer(Modifier.weight(1f))
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SoftButton(S.shareStatementWhatsapp, "profile_share_wa_" + cur, Modifier.weight(1f)) { if (waNumber == null) msg = S.noPhone else shareCur = cur }
+                            val bal = snap.balances(p.id, side).firstOrNull { it.first == cur }?.second ?: 0L
+                            if (customers && bal > 0L) SoftButton(S.reminderWhatsapp, "profile_remind_wa_" + cur, Modifier.weight(1f)) {
+                                if (waNumber == null) msg = S.noPhone else {
+                                    val amount = formatMinor(bal).filter { it != '\u2066' && it != '\u2069' }
+                                    val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, amount, S.currencyShort(cur)))
+                                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.onFailure { msg = S.noWhatsapp }
+                                }
+                            }
                         }
                     }
                 }
