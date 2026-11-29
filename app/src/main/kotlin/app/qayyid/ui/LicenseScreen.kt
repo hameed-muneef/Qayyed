@@ -15,6 +15,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +45,8 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
     var token by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
     val did = remember { app.license.deviceId() }
+    val ctx = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
     fun date(sec: Long?) = sec?.let { Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).toLocalDate().toString() } ?: ""
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.licenseTitle, onBack)
@@ -70,6 +74,13 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
                 Text(isolate(did), color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("device_code"))
                 Spacer(Modifier.height(4.dp))
                 Text(S.deviceCodeHelp, color = t.textSecondary, fontSize = 12.sp)
+                // User-initiated copy of the device code only (not a financial value, SR-5 does not apply). Nothing is sent anywhere.
+                TextButton(onClick = {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("device_code", did))
+                    copied = true
+                }, modifier = Modifier.testTag("device_code_copy")) { Text(S.copyCode) }
+                if (copied) Text(S.codeCopied, color = t.teal, fontSize = 12.sp, modifier = Modifier.testTag("device_code_copied"))
             }
             OutlinedTextField(token, { token = it; msg = null }, label = { Text(S.tokenField) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("license_token"))
             msg?.let { Text(it, color = if (it == S.activated) t.teal else t.rust, fontSize = 13.sp, modifier = Modifier.testTag("license_msg")) }
