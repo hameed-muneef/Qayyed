@@ -36,6 +36,8 @@ jobs:
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Release build without signing variables (unsigned, R8 + resource shrinking)
         run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+      - name: Permission check on the release APK (no network, location, contacts, camera, storage)
+        run: bash ci/check_permissions.sh
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
