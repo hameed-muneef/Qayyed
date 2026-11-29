@@ -142,7 +142,7 @@ class ScreensTest {
         pad("100"); waitTag("cur_EGP"); shot("newtx_4_amount")
         click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
         click("save"); waitTag("saved_title"); shot("newtx_saved")
-        rule.onNodeWithTag("saved_balance").assertTextContains("SAR", substring = true)
+        rule.onNodeWithTag("saved_balance").assertTextContains("ر.س", substring = true)
         click("done")
         // inline add of a new supplier
         waitTag("new_tx"); click("new_tx"); click("kind_supplier"); click("act_debt")
@@ -180,6 +180,10 @@ class ScreensTest {
         type("rate_YER", "0.007"); click("rate_save_YER"); Thread.sleep(400); shot("rates_saved")
         click("back"); waitTag("tab_0"); click("tab_0"); waitTag("card_estimate"); Thread.sleep(500); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); Thread.sleep(500); shot("collection"); click("tab_0")
+        click("tab_2"); waitTag("party_مورد الجملة"); shot("suppliers_list"); click("party_مورد الجملة"); waitTag("profile_balance"); Thread.sleep(400); shot("supplier_profile"); click("back")
+        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); Thread.sleep(600); shot("dark_home")
+        click("tab_3"); Thread.sleep(500); shot("dark_collection"); click("tab_2"); Thread.sleep(500); shot("dark_suppliers")
+        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
         repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; Thread.sleep(500); shot("home_rich_scroll${it + 1}") }
         // larger text, the way an older shopkeeper may run the phone
         sh("settings put system font_scale 1.6")

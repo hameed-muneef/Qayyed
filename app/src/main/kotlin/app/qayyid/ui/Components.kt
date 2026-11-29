@@ -21,6 +21,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,9 +92,12 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
         rows.forEach { (cur, v) ->
             val txt = formatMinor(v)
             // Long amounts get a smaller size instead of being cut off.
-            val size = if (big) 24.sp else if (txt.length <= 9) 15.sp else if (txt.length <= 11) 13.sp else 11.sp
+            val base = if (big) 24f else if (txt.length <= 9) 15f else if (txt.length <= 11) 13f else 11f
+            // Shrinks until the amount fits its card, whatever the screen or font size (fixes clipped amounts).
+            var sz by androidx.compose.runtime.remember(txt, base) { androidx.compose.runtime.mutableStateOf(base) }
             Row(Modifier.fillMaxWidth().let { m -> if (lineTag != null) m.testTag(lineTag(cur)) else m }, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                Text(txt, color = accent, fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false))
+                Text(txt, color = accent, fontSize = sz.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f, fill = false),
+                    onTextLayout = { r -> if (r.hasVisualOverflow && sz > 8f) sz -= 1f })
                 Spacer(Modifier.width(6.dp))
                 Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
             }

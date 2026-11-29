@@ -134,8 +134,8 @@ fun MainScaffold(
                     onClick = onNewTx, shape = RoundedCornerShape(22.dp),
                     colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = t.navy, contentColor = t.onNavy),
                     elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(4.dp),
-                    modifier = Modifier.height(42.dp).testTag("new_tx"),
-                ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.height(38.dp).testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                ) { Text(S.newTx, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
                 }
             }
         }

@@ -16,7 +16,7 @@ fun formatMinor(minor: Long): String {
 fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String {
     val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
     val sign = if (!signed) (if (minor < 0) "-" else "") else if (minor < 0) "-" else "+"
-    return LRI + sign + plain + " " + currency + PDI
+    return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
