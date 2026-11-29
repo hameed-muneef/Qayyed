@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
@@ -337,6 +338,9 @@ class ScreensTest {
         rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_dark_home_scroll")
         click("tab_3"); settle(); shot("font2_dark_collection")
         click("tab_1"); settle(); shot("font2_dark_customers")
+        // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
+        waitTagScroll("party_علي محمد"); rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
+        waitTagScroll("add_party"); rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
         sh("settings put system font_scale 1.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()

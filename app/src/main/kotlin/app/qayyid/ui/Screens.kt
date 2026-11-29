@@ -246,6 +246,13 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
                     .padding(horizontal = 20.dp, vertical = 18.dp)) {
                     Text(S.netLabel, color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     net.forEachIndexed { i, (c, v) ->
+                        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                            // Very large system text: the amount gets the whole line and the currency name goes under it, so a 14-digit amount is not squeezed.
+                            Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                                FitAmountText(formatMinor(v), if (v < 0) t.rust else t.teal, if (i == 0) 34f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                                Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                            }
+                        } else
                         Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                             FitAmountText(formatMinor(v), if (v < 0) t.rust else t.teal, if (i == 0) 34f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
                             Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
@@ -465,11 +472,12 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             EmptyState(if (customers) S.emptyCustomers else S.emptySuppliers, if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
             return@Column
         }
-        OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary) }, singleLine = true,
+        OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, singleLine = true,
             leadingIcon = { Text("\uD83D\uDD0D", fontSize = 16.sp, modifier = Modifier.clearAndSetSemantics {}) }, shape = RoundedCornerShape(16.dp),
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.textSecondary, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
+        val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             items(shown, key = { it.id }) { p ->
                 val accent = if (customers) t.teal else t.rust
@@ -491,8 +499,10 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     }
                 }
             }
+            // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
+            if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
         }
-        Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
+        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
             BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
         }
     }
