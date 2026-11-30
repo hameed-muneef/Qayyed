@@ -346,6 +346,7 @@ fun HomeScreen(
                         expanded = openNet,
                         onToggle = { openNet = !openNet },
                         modifier = mod.testTag("card_net"),
+                        pageTag = "page_card_net",
                     ) {
                         net.forEachIndexed { i, (c, v) ->
                             val amtCol = onCardColor(if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5))
@@ -396,6 +397,7 @@ fun HomeScreen(
                     expanded = openRec,
                     onToggle = { openRec = !openRec },
                     modifier = mod.testTag("card_receivable"),
+                    pageTag = "page_card_receivable",
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
@@ -425,6 +427,7 @@ fun HomeScreen(
                     expanded = openPay,
                     onToggle = { openPay = !openPay },
                     modifier = mod.testTag("card_payable"),
+                    pageTag = "page_card_payable",
                 ) {
                     val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->

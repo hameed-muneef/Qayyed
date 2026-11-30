@@ -489,6 +489,8 @@ class ScreensTest {
                 }
             }
             settle(); Thread.sleep(500)
+            val want = "page_$tag"
+            if (rule.onAllNodesWithTag(want).fetchSemanticsNodes().isEmpty()) { try { shot("cardlook_${label}_WRONG_PAGE_for_$tag") } catch (_: Throwable) {}; throw IllegalStateException("$label: tapping $tag opened a different page (no $want)") }
         }
         // Close with Back and prove it closed (and that the app is still in front) before anything else is touched.
         fun closePage(label: String, why: String) {

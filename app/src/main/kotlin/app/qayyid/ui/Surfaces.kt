@@ -250,6 +250,7 @@ fun CollapsibleCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    pageTag: String? = null,
     subtitle: String? = null,
     glyph: String? = null,
     glyphBg: Color? = null,
@@ -411,7 +412,7 @@ fun CollapsibleCard(
                     ?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             }
             val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-            Column(containerMod.statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Column((if (pageTag != null) containerMod.testTag(pageTag) else containerMod).statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier

@@ -1111,6 +1111,7 @@ fun CashbookScreen(
                 expanded = openBalance,
                 onToggle = { openBalance = !openBalance },
                 modifier = mod.testTag("cash_card_balance"),
+                pageTag = "page_cash_card_balance",
             ) {
                 CashSummaryHeroCard(
                     c = c,
@@ -1197,6 +1198,7 @@ fun CashbookScreen(
                 expanded = openIncomes,
                 onToggle = { openIncomes = !openIncomes },
                 modifier = mod.testTag("cash_card_incomes"),
+                pageTag = "page_cash_card_incomes",
             ) {
                 CashCard(c) {
                     // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
@@ -1259,6 +1261,7 @@ fun CashbookScreen(
                 expanded = openExpenses,
                 onToggle = { openExpenses = !openExpenses },
                 modifier = mod.testTag("cash_card_expenses"),
+                pageTag = "page_cash_card_expenses",
             ) {
                 CashCard(c) {
                     // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
@@ -1321,6 +1324,7 @@ fun CashbookScreen(
                 expanded = openLedger,
                 onToggle = { openLedger = !openLedger },
                 modifier = mod.testTag("cash_card_ledger"),
+                pageTag = "page_cash_card_ledger",
             ) {
                 FlowRow(
                     Modifier.fillMaxWidth(),
@@ -1429,6 +1433,7 @@ fun CashbookScreen(
                 expanded = openAnalytics,
                 onToggle = { openAnalytics = !openAnalytics },
                 modifier = mod.testTag("cash_card_analytics"),
+                pageTag = "page_cash_card_analytics",
             ) {
                 if (summary.expenseBreakdown.isEmpty() && summary.incomeBreakdown.isEmpty()) {
                     CashCard(c) {
