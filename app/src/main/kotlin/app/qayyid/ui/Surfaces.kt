@@ -193,12 +193,12 @@ fun SquareActionTile(
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (!valueText.isNullOrBlank()) {
-                Text(valueText, color = valueColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(valueText, color = valueColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
             }
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -331,7 +331,7 @@ fun CollapsibleCard(
                 color = titleColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!summaryText.isNullOrBlank()) {
@@ -340,7 +340,7 @@ fun CollapsibleCard(
                     color = summaryColor ?: titleColor,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -350,7 +350,7 @@ fun CollapsibleCard(
                     color = subColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -418,7 +418,7 @@ fun CollapsibleCard(
                             color = if (useHeroSheet) Color.White else t.text,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (!subtitle.isNullOrBlank()) {

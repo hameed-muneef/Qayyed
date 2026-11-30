@@ -481,6 +481,12 @@ class ScreensTest {
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
                     click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_sheet_$nm"); back()
                 }
+                // keyboard on a full page: the search field must stay visible above the keyboard
+                click("cash_card_ledger"); settle(); Thread.sleep(500)
+                waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("x")
+                settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
+                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
+                back(); back()
             } finally { sc.close() }
         }
         fun theme(t: String) {
