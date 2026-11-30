@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
@@ -58,6 +60,9 @@ class ScreensTest {
     }
 
     /** Waits until the UI is idle: Compose has no pending work and the main looper has drained. Replaces fixed sleeps. */
+    /** The party profile is a grid of collapsed tiles: tap a tile by its title to open it. */
+    private fun openTile(title: String) { rule.onNodeWithText(title).performClick(); settle() }
+
     private fun settle() {
         rule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -159,15 +164,17 @@ class ScreensTest {
         click("add_first")
         type("party_name", "علي محمد"); type("party_phone", "771234567"); shot("add_customer"); click("save")
 
-        waitTag("profile_debt"); shot("customer_profile_new")
+        waitTag("profile_balance"); shot("customer_profile_new")
+        openTile("تسجيل حركة"); waitTag("profile_debt")
         click("profile_debt"); pad("1250"); shot("add_debt"); click("save")
         waitTag("saved_title"); shot("debt_saved"); click("done")
-        waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
+        waitTag("profile_balance"); openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
         waitTag("saved_title"); shot("payment_saved"); click("done")
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
+        openTile(S.log)
         rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); waitTag("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
@@ -175,6 +182,7 @@ class ScreensTest {
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
+        openTile(S.log)
         rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
