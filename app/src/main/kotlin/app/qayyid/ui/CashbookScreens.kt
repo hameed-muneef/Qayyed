@@ -1853,6 +1853,11 @@ fun AddCashEntryScreen(
     var renamingCat by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var catHint by remember { mutableStateOf<String?>(null) }
+    // Back first closes the category editor (rename box, add box, edit mode), then leaves the screen.
+    androidx.activity.compose.BackHandler(enabled = renamingCat != null || addingCat || editingCats) {
+        if (renamingCat != null) renamingCat = null else if (addingCat) { addingCat = false; newCatName = "" } else editingCats = false
+        catHint = null
+    }
     var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
     val semanticColor = if (kind == CashKind.INCOME) c.inc else c.exp
     val amountFocus = remember { FocusRequester() }
