@@ -83,11 +83,11 @@ data class CashSummary(
 )
 
 /**
- * Which ledger payments move the cashbox. PROVISIONAL rule A: only payments paid in cash. Hameed has not confirmed it.
- * One-line switch: set [ONLY_CASH_PAYMENTS] to false and every customer and supplier payment counts again (the old behaviour).
+ * Which ledger payments move the cashbox. Decided by Hameed: ALL customer and supplier payments count, whatever the payment method.
+ * [ONLY_CASH_PAYMENTS] stays false. Old non-cash flags already stored in a cashbook are still read and written back (so backups stay compatible) but have no effect.
  */
 object CashPolicy {
-    const val ONLY_CASH_PAYMENTS = true
+    const val ONLY_CASH_PAYMENTS = false
     fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
 }
 

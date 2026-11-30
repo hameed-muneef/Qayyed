@@ -1830,11 +1830,9 @@ fun AddEntryScreen(
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
     cashbookEnabled: Boolean = false,
-    onPaymentSaved: (entryId: String, cash: Boolean) -> Unit = { _, _ -> },
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var cashPayment by remember { mutableStateOf(true) }
     var side by remember { mutableStateOf(presetSide) }
     var partyId by remember { mutableStateOf(presetParty) }
     val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
@@ -2021,13 +2019,6 @@ fun AddEntryScreen(
                 if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
             }
             QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
-            if (!isDebt && cashbookEnabled) {
-                Text(S.payMethodNote, color = t.textSecondary, fontSize = 13.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(cashPayment, { cashPayment = true }, label = { Text(S.payMethodCash) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(cashPayment), modifier = Modifier.testTag("pay_cash"))
-                    FilterChip(!cashPayment, { cashPayment = false }, label = { Text(S.payMethodOther) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!cashPayment), modifier = Modifier.testTag("pay_noncash"))
-                }
-            }
             OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
             error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
         }
@@ -2042,7 +2033,7 @@ fun AddEntryScreen(
                 save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
                     busy = false
                     when (r) {
-                        is Result.Ok -> { saved = r.value; if (!isDebt && cashbookEnabled && !cashPayment) onPaymentSaved(r.value.id, false) }
+                        is Result.Ok -> { saved = r.value }
                         is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
                     }
                 }

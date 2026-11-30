@@ -433,11 +433,12 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
         openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
-        waitTag("pay_noncash"); waitTag("pay_cash"); shot("payment_chips_cash")
-        click("pay_noncash"); settle(); shot("payment_chips_noncash")
-        pad("10"); click("save"); waitTag("saved_title"); shot("payment_noncash_saved"); click("done")
+        // No cash / non-cash choice any more: every payment enters the cashbox.
+        waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
+        shot("payment_screen")
+        pad("10"); click("save"); waitTag("saved_title"); shot("payment_saved_cashbook"); click("done")
         waitTag("profile_balance")
-        check(app.cashbook.snapshot().nonCashPaymentIds.size == 1) { "the non-cash payment must be flagged in the cashbook" }
+        check(app.cashbook.snapshot().nonCashPaymentIds.isEmpty()) { "no payment may be flagged non-cash" }
         sc.close()
         // damage the cashbook file: the app must say so, show nothing as empty, and write nothing
         val f = File(app.noBackupFilesDir, "cashbook.enc")

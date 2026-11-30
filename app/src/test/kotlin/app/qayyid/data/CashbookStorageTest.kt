@@ -131,13 +131,11 @@ class CashbookStorageTest {
         fun pay(id: String, amt: Long) = LedgerEntryEntity(id, "R-$id", "PAYMENT", "p", "RECEIVABLE", "YER", amt, -amt, "2026-01-02", null, null, 2L, null, null, "t")
         val ledger = Snapshot(null, listOf("YER"), listOf(party), listOf(pay("pay1", 100), pay("pay2", 300)))
         val d = dir(); val s = store(d)
+        // Decided by Hameed: every payment counts. A non-cash flag left in an older cashbook is kept but has no effect.
         s.setPaymentCash("pay2", false)
-        var items = CashbookAggregator.unifiedItems(ledger, s.snapshot())
-        assertEquals(listOf("auto_pay1"), items.map { it.id })
-        s.setPaymentCash("pay2", true) // switching back to cash puts it in again
-        items = CashbookAggregator.unifiedItems(ledger, s.snapshot())
+        val items = CashbookAggregator.unifiedItems(ledger, s.snapshot())
         assertEquals(setOf("auto_pay1", "auto_pay2"), items.map { it.id }.toSet())
-        assertNotNull(CashPolicy.ONLY_CASH_PAYMENTS)
+        assertFalse(CashPolicy.ONLY_CASH_PAYMENTS)
         assertTrue(CashPolicy.moves("anything", CashbookSnapshot.EMPTY))
     }
 }

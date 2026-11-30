@@ -380,8 +380,7 @@ fun QayyidRoot(
             },
             undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             snapshotNow = { snap ?: sn }, onClose = { pop() },
-            cashbookEnabled = cashbookEnabled,
-            onPaymentSaved = { id, cash -> cashRun({ app.cashbook.setPaymentCash(id, cash) }) })
+            cashbookEnabled = cashbookEnabled)
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
             onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } }, onBack = { pop() })
     }
