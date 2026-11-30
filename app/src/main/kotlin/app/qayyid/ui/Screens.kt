@@ -1158,6 +1158,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                             nameBlock(Modifier.weight(1f))
+                            Text("‹", color = t.textSecondary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                         amounts()
                     }
@@ -1169,6 +1170,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                     nameBlock(Modifier.weight(1f))
                     amounts()
+                    Text("‹", color = t.textSecondary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
             }
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.

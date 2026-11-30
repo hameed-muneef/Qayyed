@@ -510,6 +510,12 @@ private fun CashSummaryHeroCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    Modifier.size(22.dp).background(c.incTint, RoundedCornerShape(7.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("↓", color = c.inc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
                                 Text(
                                     S.cashIncomesPlural,
                                     color = c.text2,
@@ -557,6 +563,12 @@ private fun CashSummaryHeroCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    Modifier.size(22.dp).background(c.expTint, RoundedCornerShape(7.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("↑", color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
                                 Text(
                                     S.cashExpensesPlural,
                                     color = c.text2,
@@ -840,6 +852,12 @@ private fun CashDateGroupedLedger(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                Box(
+                                    Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (isInc) "↓" else "↑", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,

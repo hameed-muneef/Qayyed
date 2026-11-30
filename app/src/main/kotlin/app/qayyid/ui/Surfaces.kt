@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -137,7 +138,7 @@ fun SquareActionTile(
     iconContent: @Composable () -> Unit,
 ) {
     val t = LocalTokens.current
-    val isHero = heroGradient != null
+    val isHero = false
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = borderColor ?: if (isHero) Color(0x3DFFFFFF) else t.border
     val cardMod = modifier
@@ -154,8 +155,8 @@ fun SquareActionTile(
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
                     .then(
-                        if (tint != null) Modifier.background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
-                        else Modifier.background(t.surface, shape)
+                        if (tint != null) Modifier.background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
+                        else Modifier.background(quietCardColor(), shape)
                     )
                     .border(1.dp, resolvedBorder, shape)
             }
@@ -169,7 +170,21 @@ fun SquareActionTile(
     val indFg = if (isHero) Color(0xE6FFFFFF) else t.navy
 
     Column(cardMod, verticalArrangement = Arrangement.SpaceBetween) {
-        Spacer(Modifier.size(1.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(42.dp).background(iconBg ?: if (isHero) Color(0x29FFFFFF) else t.lavTint, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) { iconContent() }
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(indBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("‹", color = indFg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!valueText.isNullOrBlank()) {
@@ -187,6 +202,10 @@ fun SquareActionTile(
  * its detailed content inside a smooth native Material3 ModalBottomSheet when opened.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/** One calm, light card colour for every card (replaces the per-card tints and hero gradients). */
+@Composable
+internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F2738) else Color(0xFFEEF2F7)
+
 @Composable
 fun CollapsibleCard(
     title: String,
@@ -210,8 +229,8 @@ fun CollapsibleCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalTokens.current
-    val isHero = heroGradient != null
-    val useHeroSheet = isHero && heroSheet
+    val isHero = false
+    val useHeroSheet = false
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = when {
         expanded && !isHero -> t.navy
@@ -232,13 +251,13 @@ fun CollapsibleCard(
                 Modifier
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
-                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
+                    .background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
             } else {
                 Modifier
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
-                    .background(t.surface, shape)
+                    .background(quietCardColor(), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
             }
         )
@@ -254,7 +273,29 @@ fun CollapsibleCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Spacer(Modifier.size(1.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            if (glyph != null) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .background(glyphBg ?: t.lavTint, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(glyph, color = glyphColor ?: t.navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Spacer(Modifier.size(1.dp))
+            }
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(indBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↗", color = subColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 title,
@@ -288,7 +329,6 @@ fun CollapsibleCard(
     }
 
     if (expanded) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         val dividerColor = if (useHeroSheet) Color(0x28FFFFFF) else t.border
         val closeBg = if (useHeroSheet) Color(0x24FFFFFF) else t.bg
@@ -297,28 +337,21 @@ fun CollapsibleCard(
         val handleColor = if (useHeroSheet) Color(0x4DFFFFFF) else t.border
         val sheetSubColor = if (useHeroSheet) Color(0xCCE8EEFF) else t.textSecondary
 
-        ModalBottomSheet(
+        androidx.compose.ui.window.Dialog(
             onDismissRequest = onToggle,
-            sheetState = sheetState,
-            shape = sheetShape,
-            containerColor = if (useHeroSheet) Color.Transparent else t.surface,
-            scrimColor = Color(0x7A0B1020),
-            dragHandle = null,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
         ) {
             val containerMod = if (useHeroSheet) {
                 Modifier
-                    .fillMaxWidth()
-                    .clip(sheetShape)
-                    .background(Brush.linearGradient(heroGradient!!), sheetShape)
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(heroGradient!!))
             } else {
                 Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .background(t.surface)
             }
-            Column(containerMod.navigationBarsPadding()) {
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(40.dp).height(4.dp).background(handleColor, RoundedCornerShape(99.dp)))
-                }
+            Column(containerMod.statusBarsPadding().navigationBarsPadding()) {
+                Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -372,6 +405,7 @@ fun CollapsibleCard(
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

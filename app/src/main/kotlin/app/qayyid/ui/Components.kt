@@ -195,16 +195,16 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
                 glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
     val shape = RoundedCornerShape(22.dp)
-    val washBottom = if (t.isDark) tint.copy(alpha = 0.55f) else tint.copy(alpha = 0.42f)
+    val washBottom = if (t.isDark) Color(0xFF1F2738) else Color(0xFFEEF2F7)
     val frameColor = accent.copy(alpha = if (t.isDark) 0.28f else 0.22f)
     val cardMod = modifier.fillMaxWidth()
         .then(if (t.isDark) Modifier else Modifier.shadow(6.dp, shape, ambientColor = Color(0x14121833), spotColor = Color(0x1A1E1B4B)))
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.surface, washBottom)), shape)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(washBottom, washBottom)), shape)
         .border(1.dp, frameColor, shape)
         .padding(horizontal = 15.dp, vertical = 14.dp)
         .semantics(mergeDescendants = true) {}
     Column(cardMod) {
-        
+        if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
         Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Spacer(Modifier.height(3.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
