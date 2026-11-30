@@ -204,7 +204,7 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
         .padding(horizontal = 15.dp, vertical = 14.dp)
         .semantics(mergeDescendants = true) {}
     Column(cardMod) {
-        if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
+        
         Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Spacer(Modifier.height(3.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)

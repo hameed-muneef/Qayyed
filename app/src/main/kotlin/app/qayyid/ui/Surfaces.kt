@@ -169,21 +169,7 @@ fun SquareActionTile(
     val indFg = if (isHero) Color(0xE6FFFFFF) else t.navy
 
     Column(cardMod, verticalArrangement = Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(42.dp).background(iconBg ?: if (isHero) Color(0x29FFFFFF) else t.lavTint, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-            ) { iconContent() }
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .background(indBg, RoundedCornerShape(10.dp))
-                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("‹", color = indFg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-        }
+        Spacer(Modifier.size(1.dp))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!valueText.isNullOrBlank()) {
@@ -268,29 +254,7 @@ fun CollapsibleCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            if (glyph != null) {
-                Box(
-                    Modifier
-                        .size(42.dp)
-                        .background(glyphBg ?: t.lavTint, RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(glyph, color = glyphColor ?: t.navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Spacer(Modifier.size(1.dp))
-            }
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .background(indBg, RoundedCornerShape(10.dp))
-                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↗", color = subColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            }
-        }
+        Spacer(Modifier.size(1.dp))
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 title,

@@ -253,6 +253,8 @@ fun QayyidRoot(
         }
     }
     BackHandler(enabled = stack.size > 1) { pop() }
+    // Back from another bottom tab goes to Home first; the app closes only from Home.
+    BackHandler(enabled = stack.size == 1 && stack.last() is Route.Main && tab != 0) { tab = 0 }
 
     val currentRoute = stack.last()
     LaunchedEffect(currentRoute) {

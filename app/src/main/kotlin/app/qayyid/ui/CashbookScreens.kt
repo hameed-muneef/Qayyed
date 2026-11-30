@@ -135,28 +135,28 @@ private fun rememberCashTokens(): CashTokens {
             )
         } else {
             CashTokens(
-                bg = Color(0xFFECF0F7),
-                bgEnd = Color(0xFFDFE6F1),
-                surface = Color(0xFFFCFDFE),
-                surface2 = Color(0xFFF4F7FC),
-                recessed = Color(0xFFDDE4F0),
+                bg = Color(0xFFF6F8F3),
+                bgEnd = Color(0xFFEDF2EA),
+                surface = Color(0xFFFFFFFF),
+                surface2 = Color(0xFFF2F6EF),
+                recessed = Color(0xFFE5ECE1),
                 border = Color(0x1F16223E),
                 text = Color(0xFF141D33),
                 text2 = Color(0xFF46536E),
                 text3 = Color(0xFF5C6A85),
-                accent = Color(0xFF4338CA),
-                accentFill = Color(0xFF4338CA),
+                accent = Color(0xFF3A7684),
+                accentFill = Color(0xFF3A7684),
                 accentOn = Color(0xFFF8FAFC),
-                accentTint = Color(0xFFEEF2FF),
-                accentBorder = Color(0x3D4338CA),
-                inc = Color(0xFF147A5E),
-                incTint = Color(0xFFE8F6F1),
-                incBorder = Color(0x38147A5E),
-                incBar = Color(0xFF1D8A6B),
-                exp = Color(0xFFB85049),
-                expTint = Color(0xFFFBF0EF),
-                expBorder = Color(0x38B85049),
-                expBar = Color(0xFFC25F58),
+                accentTint = Color(0xFFE6F1F3),
+                accentBorder = Color(0x3D3A7684),
+                inc = Color(0xFF2F7A5F),
+                incTint = Color(0xFFEAF5EF),
+                incBorder = Color(0x382F7A5F),
+                incBar = Color(0xFF8CC7AE),
+                exp = Color(0xFFA85A4E),
+                expTint = Color(0xFFFCF1EC),
+                expBorder = Color(0x38A85A4E),
+                expBar = Color(0xFFE0A89B),
             )
         }
     }
@@ -510,12 +510,6 @@ private fun CashSummaryHeroCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    Modifier.size(22.dp).background(c.incTint, RoundedCornerShape(7.dp)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("↓", color = c.inc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                }
                                 Text(
                                     S.cashIncomesPlural,
                                     color = c.text2,
@@ -563,12 +557,6 @@ private fun CashSummaryHeroCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(
-                                    Modifier.size(22.dp).background(c.expTint, RoundedCornerShape(7.dp)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text("↑", color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                                }
                                 Text(
                                     S.cashExpensesPlural,
                                     color = c.text2,
@@ -852,12 +840,6 @@ private fun CashDateGroupedLedger(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Box(
-                                    Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(if (isInc) "↓" else "↑", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                                }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,
@@ -925,6 +907,7 @@ fun CashbookScreen(
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler(enabled = searchQuery.isNotEmpty()) { searchQuery = "" }
     var confirmDelete by remember { mutableStateOf<CashItem?>(null) }
     var inspectItem by remember { mutableStateOf<CashItem?>(null) }
 
