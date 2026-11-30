@@ -42,14 +42,19 @@ data class CashbookSnapshot(
 ) {
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
-        return if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        val base = if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        // Existing cashbooks keep a saved list without the opening-balance category: it is always offered, never stored twice.
+        return if (kind == CashKind.INCOME && OPENING_BALANCE_CAT !in base) base + OPENING_BALANCE_CAT else base
     }
 
     companion object {
+        /** The opening balance is a normal income entry in this category, one per currency. It cannot be renamed or removed. */
+        const val OPENING_BALANCE_CAT = "رصيد افتتاحي"
         val DEFAULT_INCOME_CATS = listOf(
             "مبيعات نقدية",
             "إيرادات خدمات",
             "رأس مال / إيداع",
+            OPENING_BALANCE_CAT,
             "مدخول آخر",
         )
         val DEFAULT_EXPENSE_CATS = listOf(
@@ -91,6 +96,13 @@ object CashPolicy {
     fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
 }
 
+/** Category names the app uses for payments taken from the ledger. A manual category with the same name would merge with them in the totals, so these names cannot be added or renamed to. */
+object ReservedCategories {
+    const val CUSTOMER_PAYMENTS = "تحصيل عملاء"
+    const val SUPPLIER_PAYMENTS = "سداد موردين"
+    fun isReserved(name: String): Boolean = name.trim().let { it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS }
+}
+
 /** Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments. */
 object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
@@ -117,7 +129,7 @@ object CashbookAggregator {
                 id = "auto_${e.id}",
                 kind = if (isCustomer) CashKind.INCOME else CashKind.EXPENSE,
                 source = if (isCustomer) CashSource.AUTO_CUSTOMER else CashSource.AUTO_SUPPLIER,
-                category = if (isCustomer) "تحصيل عملاء" else "سداد موردين",
+                category = if (isCustomer) ReservedCategories.CUSTOMER_PAYMENTS else ReservedCategories.SUPPLIER_PAYMENTS,
                 currency = e.currency,
                 amountMinor = e.amountMinor,
                 dateIso = e.entryDate,
@@ -294,6 +306,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
         require(amountMinor > 0L) { "cash entry amount must be positive" }
         require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
+        require(dateIso <= LocalClock.today().toString()) { "cash entry date is in the future" }
         require(currency.isNotBlank()) { "cash entry currency is empty" }
         return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
     }
@@ -320,14 +333,14 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     fun addCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) cur
+        if (trimmed.isEmpty() || ReservedCategories.isReserved(trimmed)) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = (cur.categoriesFor(kind) + trimmed).distinct())
         else cur.copy(expenseCats = (cur.categoriesFor(kind) + trimmed).distinct())
     }
 
     fun renameCategory(kind: CashKind, oldName: String, newName: String): CashbookSnapshot = mutate { cur ->
         val trimmed = newName.trim()
-        if (trimmed.isEmpty() || trimmed == oldName) cur
+        if (trimmed.isEmpty() || trimmed == oldName || ReservedCategories.isReserved(trimmed) || oldName == CashbookSnapshot.OPENING_BALANCE_CAT || trimmed == CashbookSnapshot.OPENING_BALANCE_CAT) cur
         else {
             val updatedList = cur.categoriesFor(kind).map { if (it == oldName) trimmed else it }.distinct()
             val updatedEntries = cur.entries.map { e -> if (e.kind == kind && e.category == oldName) e.copy(category = trimmed) else e }
@@ -338,7 +351,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun removeCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val list = cur.categoriesFor(kind)
         val filtered = list.filterNot { it == name }
-        if (list.size <= 1 || filtered.isEmpty()) cur
+        if (list.size <= 1 || filtered.isEmpty() || name == CashbookSnapshot.OPENING_BALANCE_CAT) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = filtered) else cur.copy(expenseCats = filtered)
     }
 

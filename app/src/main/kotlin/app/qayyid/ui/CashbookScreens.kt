@@ -215,7 +215,8 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
         "today" -> today.toString() to today.toString()
         "7d" -> today.minusDays(6).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
-        else -> null to null
+        // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
+        else -> null to today.toString()
     }
 }
 
@@ -442,6 +443,7 @@ private fun CashSummaryHeroCard(
     netMinor: Long,
     count: Int,
     compact: Boolean = false,
+    allPeriod: Boolean = false,
 ) {
     val totalVol = incomeMinor + expenseMinor
     val incPct = if (totalVol > 0L) ((incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
@@ -458,7 +460,7 @@ private fun CashSummaryHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${S.cashBalanceTitle} · $periodTitle · ${S.currencyName(currency)}",
+                    "${if (allPeriod) S.cashBalanceTitle else S.cashNetTitle} · $periodTitle · ${S.currencyName(currency)}",
                     color = c.text2,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -729,6 +731,7 @@ fun CashbookHomeCardBody(
             netMinor = summary.netMinor,
             count = summary.items.size,
             compact = true,
+            allPeriod = period == "all",
         )
 
         if (summary.expenseBreakdown.isNotEmpty()) {
@@ -1106,6 +1109,7 @@ fun CashbookScreen(
                     expenseMinor = summary.expenseMinor,
                     netMinor = summary.netMinor,
                     count = summary.items.size,
+                    allPeriod = period == "all",
                 )
                 if (curs.size > 1) {
                     CashCard(c) {
@@ -2031,7 +2035,9 @@ fun AddCashEntryScreen(
                                 testTag = "add_custom_cat_confirm",
                             ) {
                                 val cleaned = newCatName.trim()
-                                if (cleaned.isNotEmpty()) {
+                                if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
+                                    catHint = S.cashReservedCatHint
+                                } else if (cleaned.isNotEmpty()) {
                                     onAddCategory(kind, cleaned)
                                     selectedCat = cleaned
                                     newCatName = ""
@@ -2067,7 +2073,9 @@ fun AddCashEntryScreen(
                                 testTag = "save_rename_cat",
                             ) {
                                 val cleaned = renameText.trim()
-                                if (cleaned.isNotEmpty()) {
+                                if (cleaned.isNotEmpty() && (app.qayyid.data.ReservedCategories.isReserved(cleaned) || cleaned == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT)) {
+                                    catHint = S.cashReservedCatHint
+                                } else if (cleaned.isNotEmpty()) {
                                     onRenameCategory(kind, targetCat, cleaned)
                                     if (selectedCat == targetCat) selectedCat = cleaned
                                     renamingCat = null
@@ -2089,9 +2097,11 @@ fun AddCashEntryScreen(
                                 border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
                                 modifier = Modifier.clickable {
                                     if (editingCats) {
+                                        if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
                                         renamingCat = cat
                                         renameText = cat
                                         catHint = null
+                                        }
                                     } else {
                                         selectedCat = cat
                                     }
@@ -2108,7 +2118,7 @@ fun AddCashEntryScreen(
                                         fontSize = 12.5.sp,
                                         fontWeight = if ((!editingCats && sel) || isRenaming) FontWeight.Bold else FontWeight.Medium,
                                     )
-                                    if (editingCats) {
+                                    if (editingCats && cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) { // the opening balance category is fixed: no rename, no delete
                                         Text(
                                             "✎",
                                             color = c.accent,
@@ -2166,7 +2176,7 @@ fun AddCashEntryScreen(
                 }
             }
 
-            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it })
+            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it }, maxIso = LocalClock.today().toString()) // no future dates in the cashbook
 
             OutlinedTextField(
                 value = note,
