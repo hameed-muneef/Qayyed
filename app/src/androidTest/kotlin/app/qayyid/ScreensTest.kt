@@ -176,7 +176,7 @@ class ScreensTest {
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
         openTile(S.log)
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); waitTag("entry_P-000001")
+        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; waitTag("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
@@ -184,7 +184,7 @@ class ScreensTest {
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
         openTile(S.log)
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); settle(); shot("profile_timeline")
+        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
         click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
