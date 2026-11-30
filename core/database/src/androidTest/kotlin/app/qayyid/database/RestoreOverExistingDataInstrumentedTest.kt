@@ -126,4 +126,38 @@ class RestoreOverExistingDataInstrumentedTest {
         assertEquals("previous-* is now the first restore's data", 999, balanceOf(previous, b))
         assertEquals("the original data (a) is gone from the undo copy", 0, balanceOf(previous, a))
     }
+
+    private fun sha(f: File) = java.security.MessageDigest.getInstance("SHA-256").digest(f.readBytes()).toList()
+
+    /** A malformed backup (over-allocated payment) is refused in staging and the populated live database is byte-for-byte untouched. */
+    @Test fun refusedMalformedBackupLeavesPopulatedLiveDatabaseUntouched() {
+        val a = seed(active, 100)
+        val activeFile = ctx.getDatabasePath(active)
+        val before = sha(activeFile)
+        // source: one customer, debt 1000, payment 400, allocations 300 + 300 (the app's own trigger would refuse the second)
+        val sdb = QayyidDatabaseFactory.openEncrypted(ctx, source, key)
+        val srepo = LedgerRepository(sdb)
+        srepo.setupBusiness("Shop", "YE", listOf("YER"))
+        val p = (srepo.addParty("Bob", null, true, false) as Result.Ok).value
+        val d = (srepo.recordDebt(p, Side.RECEIVABLE, "YER", Minor(1000), "2026-01-01") as Result.Ok).value
+        val pay = (srepo.recordPayment(p, Side.RECEIVABLE, "YER", Minor(400), "2026-01-02") as Result.Ok).value
+        srepo.allocate(pay.id, d.id, Minor(300))
+        sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
+        sdb.ledgerDao().insertAllocation(AllocationEntity("A2", pay.id, d.id, 300, 9_999L, null))
+        val out = ByteArrayOutputStream()
+        BackupService(sdb).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000)
+        sdb.close()
+        val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
+        try {
+            BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()))
+            org.junit.Assert.fail("malformed backup was restored")
+        } catch (_: RestoreFailedException) { }
+        st.close()
+        assertEquals("live database file is unchanged", before, sha(activeFile))
+        assertEquals("live data still reads and balances", 100, balanceOf(active, a))
+        val live = QayyidDatabaseFactory.openEncrypted(ctx, active, key)
+        try { assertTrue(LedgerRepository(live).verifyAll().isEmpty()); assertEquals(1, live.ledgerDao().allEntries().size) } finally { live.close() }
+        assertFalse("no swap was started", File(dir, "swap.pending").exists())
+        assertFalse("no undo copy was created", File(dir, previous).exists())
+    }
 }

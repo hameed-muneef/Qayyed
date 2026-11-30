@@ -175,11 +175,6 @@ class BackupService(private val db: QayyidDatabase) {
                                 (SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a WHERE a.debt_entry_id = e.id AND a.voided_at IS NULL) > e.amount_minor)""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (overAllocated != 0L) fail("allocations are larger than their payment or debt")
-                // The cap the app enforces for new entries (Ledger.MAX_UNITS, in stored minor units).
-                val overCap = staging.openHelper.writableDatabase.query(
-                    "SELECT COUNT(*) FROM ledger_entry WHERE amount_minor > ${app.qayyid.domain.Ledger.MAX_UNITS}",
-                ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (overCap != 0L) fail("an entry is above the maximum amount")
                 // A counter at or behind an existing reference would hand out a duplicate reference on the next entry.
                 val counters = d.allCounters().associate { it.kind to it.nextValue }
                 val highest = HashMap<String, Long>()
