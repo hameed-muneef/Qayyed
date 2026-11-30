@@ -111,17 +111,29 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
         val right = tiles.getOrNull(i + 1)
         if (right != null) {
             item(key = "pair_${left.key}_${right.key}") {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    left.content(Modifier.weight(1f))
-                    right.content(Modifier.weight(1f))
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                    // Big phone font: one tile per row, so an amount gets the full width.
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.fillMaxWidth())
+                        right.content(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        right.content(Modifier.weight(1f))
+                    }
                 }
             }
             i += 2
         } else {
             item(key = "single_${left.key}") {
-                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    left.content(Modifier.weight(1f))
-                    Spacer(Modifier.weight(1f))
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                    left.content(Modifier.fillMaxWidth())
+                } else {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
             i++
@@ -338,14 +350,20 @@ fun CollapsibleCard(
                 overflow = TextOverflow.Ellipsis,
             )
             if (!summaryText.isNullOrBlank()) {
-                Text(
-                    summaryText,
-                    color = summaryColor ?: titleColor,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.
+                val amountLike = summaryText.firstOrNull { it !in "+-\u2212\u2066\u2068" }?.isDigit() == true
+                if (amountLike) {
+                    FitAmountText(summaryText, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                } else {
+                    Text(
+                        summaryText,
+                        color = summaryColor ?: titleColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(

@@ -20,6 +20,12 @@ fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String 
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
+/** Amount with its sign inside the same left-to-right unit as the number and code, e.g. "+5.00 YER" (the sign must not float to the far side in a right-to-left line). */
+fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
+    val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
+    return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
+}
+
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
 fun groupTyped(text: String): String {
     if (text.isEmpty()) return "0"
