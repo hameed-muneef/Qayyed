@@ -2,21 +2,42 @@ package app.qayyid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -28,16 +49,16 @@ fun HeroCard(modifier: Modifier = Modifier, positive: Boolean = false, content: 
     val t = LocalTokens.current
     val shape = RoundedCornerShape(20.dp)
     val colors = when {
-        positive && t.isDark -> listOf(Color(0xFF0E3B47), Color(0xFF0F5A52))
+        positive && t.isDark -> listOf(Color(0xFF214A59), Color(0xFF20615D))
         positive -> listOf(Color(0xFFE3F4EA), Color(0xFFDDEFF6))
-        t.isDark -> listOf(Color(0xFF0C2B66), Color(0xFF0E5A66))
+        t.isDark -> listOf(Color(0xFF293B6B), Color(0xFF235869))
         else -> listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))
     }
     Column(
         modifier.fillMaxWidth()
             .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
             .background(Brush.linearGradient(colors), shape)
-            .border(1.dp, if (t.isDark) Color(0x332DD4BF) else Color(0xFFE2DAF6), shape)
+            .border(1.dp, if (t.isDark) Color(0x475EEAD4) else Color(0xFFE2DAF6), shape)
             .padding(horizontal = 20.dp, vertical = 18.dp),
         content = content,
     )
@@ -65,6 +86,338 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) {
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val t = LocalTokens.current
     Column(modifier.fillMaxWidth().softCard(t).padding(14.dp), content = content)
+}
+
+/** Item descriptor for an intact 2-column square tile grid; details open cleanly in a modal bottom sheet. */
+class SquareTileItem(
+    val key: String,
+    val expanded: Boolean,
+    val content: @Composable (Modifier) -> Unit,
+)
+
+/** Always keeps square tiles symmetrically paired in 2-column rows so opening details never breaks grid alignment. */
+fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
+    var i = 0
+    while (i < tiles.size) {
+        val left = tiles[i]
+        val right = tiles.getOrNull(i + 1)
+        if (right != null) {
+            item(key = "pair_${left.key}_${right.key}") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    left.content(Modifier.weight(1f))
+                    right.content(Modifier.weight(1f))
+                }
+            }
+            i += 2
+        } else {
+            item(key = "single_${left.key}") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    left.content(Modifier.weight(1f))
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+            i++
+        }
+    }
+}
+
+/** Direct-action square tile (e.g. Backup card or More menu item) matching CollapsibleCard square styling. */
+@Composable
+fun SquareActionTile(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    valueText: String? = null,
+    valueColor: Color? = null,
+    tint: Color? = null,
+    borderColor: Color? = null,
+    iconBg: Color? = null,
+    heroGradient: List<Color>? = null,
+    iconContent: @Composable () -> Unit,
+) {
+    val t = LocalTokens.current
+    val isHero = heroGradient != null
+    val shape = RoundedCornerShape(22.dp)
+    val resolvedBorder = borderColor ?: if (isHero) Color(0x3DFFFFFF) else t.border
+    val cardMod = modifier
+        .aspectRatio(1f)
+        .then(
+            if (isHero) {
+                Modifier
+                    .shadow(if (t.isDark) 8.dp else 10.dp, shape, ambientColor = Color(0x33141E30), spotColor = Color(0x44141E30))
+                    .clip(shape)
+                    .background(Brush.linearGradient(heroGradient!!), shape)
+                    .border(1.dp, resolvedBorder, shape)
+            } else {
+                Modifier
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .clip(shape)
+                    .then(
+                        if (tint != null) Modifier.background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
+                        else Modifier.background(t.surface, shape)
+                    )
+                    .border(1.dp, resolvedBorder, shape)
+            }
+        )
+        .clickable(onClick = onClick)
+        .padding(16.dp)
+    val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
+    val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
+    val indFg = if (isHero) Color(0xE6FFFFFF) else t.navy
+
+    Column(cardMod, verticalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(42.dp).background(iconBg ?: if (isHero) Color(0x29FFFFFF) else t.lavTint, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) { iconContent() }
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(indBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("‹", color = indFg, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!valueText.isNullOrBlank()) {
+                Text(valueText, color = valueColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/**
+ * Tap-to-open square tile card: stays a clean 1:1 square inside the grid and presents
+ * its detailed content inside a smooth native Material3 ModalBottomSheet when opened.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CollapsibleCard(
+    title: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    glyph: String? = null,
+    glyphBg: Color? = null,
+    glyphColor: Color? = null,
+    summaryText: String? = null,
+    summaryColor: Color? = null,
+    tint: Color? = null,
+    borderColor: Color? = null,
+    heroGradient: List<Color>? = null,
+    heroSheet: Boolean = false,
+    sheetGlyphBg: Color? = null,
+    sheetGlyphColor: Color? = null,
+    headerTag: String? = null,
+    @Suppress("UNUSED_PARAMETER") squareWhenCollapsed: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val t = LocalTokens.current
+    val isHero = heroGradient != null
+    val useHeroSheet = isHero && heroSheet
+    val shape = RoundedCornerShape(22.dp)
+    val resolvedBorder = when {
+        expanded && !isHero -> t.navy
+        borderColor != null -> borderColor
+        isHero -> if (t.isDark) Color(0x4793F0CE) else Color(0x30FFFFFF)
+        else -> t.border
+    }
+    val cardMod = modifier
+        .aspectRatio(1f)
+        .then(
+            if (isHero) {
+                Modifier
+                    .shadow(if (t.isDark) 8.dp else 10.dp, shape, ambientColor = Color(0x33271562), spotColor = Color(0x44271562))
+                    .clip(shape)
+                    .background(Brush.linearGradient(heroGradient!!), shape)
+                    .border(1.dp, resolvedBorder, shape)
+            } else if (tint != null) {
+                Modifier
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .clip(shape)
+                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
+                    .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
+            } else {
+                Modifier
+                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
+                    .clip(shape)
+                    .background(t.surface, shape)
+                    .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
+            }
+        )
+    val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
+    val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
+
+    Column(
+        cardMod
+            .clickable(onClick = onToggle)
+            .then(if (headerTag != null) Modifier.testTag(headerTag) else Modifier)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            if (glyph != null) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .background(glyphBg ?: t.lavTint, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(glyph, color = glyphColor ?: t.navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Spacer(Modifier.size(1.dp))
+            }
+            Box(
+                Modifier
+                    .size(28.dp)
+                    .background(indBg, RoundedCornerShape(10.dp))
+                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("↗", color = subColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                title,
+                color = titleColor,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!summaryText.isNullOrBlank()) {
+                Text(
+                    summaryText,
+                    color = summaryColor ?: titleColor,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    color = subColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    if (expanded) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        val dividerColor = if (useHeroSheet) Color(0x28FFFFFF) else t.border
+        val closeBg = if (useHeroSheet) Color(0x24FFFFFF) else t.bg
+        val closeBorder = if (useHeroSheet) Color(0x38FFFFFF) else t.border
+        val closeFg = if (useHeroSheet) Color.White else t.text
+        val handleColor = if (useHeroSheet) Color(0x4DFFFFFF) else t.border
+        val sheetSubColor = if (useHeroSheet) Color(0xCCE8EEFF) else t.textSecondary
+
+        ModalBottomSheet(
+            onDismissRequest = onToggle,
+            sheetState = sheetState,
+            shape = sheetShape,
+            containerColor = if (useHeroSheet) Color.Transparent else t.surface,
+            scrimColor = Color(0x7A0B1020),
+            dragHandle = null,
+        ) {
+            val containerMod = if (useHeroSheet) {
+                Modifier
+                    .fillMaxWidth()
+                    .clip(sheetShape)
+                    .background(Brush.linearGradient(heroGradient!!), sheetShape)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .background(t.surface)
+            }
+            Column(containerMod.navigationBarsPadding()) {
+                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.width(40.dp).height(4.dp).background(handleColor, RoundedCornerShape(99.dp)))
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (glyph != null) {
+                        Box(
+                            Modifier
+                                .size(40.dp)
+                                .background(sheetGlyphBg ?: glyphBg ?: t.lavTint, RoundedCornerShape(13.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(glyph, color = sheetGlyphColor ?: glyphColor ?: t.navy, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            title,
+                            color = if (useHeroSheet) Color.White else t.text,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(
+                                subtitle,
+                                color = sheetSubColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(closeBg, RoundedCornerShape(12.dp))
+                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
+                            .clickable(onClick = onToggle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("✕", color = closeFg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    content()
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
+    }
 }
 
 /** Rounded filter chips in the brand violet. */

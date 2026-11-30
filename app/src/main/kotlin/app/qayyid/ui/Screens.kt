@@ -1,8 +1,10 @@
 package app.qayyid.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -33,6 +36,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,16 +50,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.R
@@ -138,6 +155,9 @@ fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
     onNewTx: () -> Unit = {},
+    cashbookEnabled: Boolean = true,
+    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
+    onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -152,14 +172,21 @@ fun MainScaffold(
             notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    Column(Modifier.fillMaxSize().background(t.bg)) {
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.bg, t.bgEnd)))) {
         Box(Modifier.weight(1f)) {
             when (tab) {
-                0 -> HomeScreen(snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry) { onMore("backup") }
+                0 -> HomeScreen(
+                    snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry,
+                    onBackup = { onMore("backup") },
+                    cashbookEnabled = cashbookEnabled,
+                    cashSnap = cashSnap,
+                    onAddCash = onAddCash,
+                    onOpenCashbook = { onMore("cashbook") },
+                )
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
                 3 -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
-                else -> MoreScreen(onMore)
+                else -> MoreScreen(onMore, cashbookEnabled)
             }
             if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
@@ -179,12 +206,12 @@ fun MainScaffold(
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
-        NavigationBar(containerColor = t.surface.copy(alpha = 0.94f), tonalElevation = 0.dp, modifier = Modifier.height(68.dp).drawBehind { drawLine(t.border, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }) {
+        NavigationBar(containerColor = t.navBg, tonalElevation = 0.dp, modifier = Modifier.height(68.dp).drawBehind { drawLine(t.navBorder, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }) {
             listOf(S.home to "home", S.customers to "users", S.suppliers to "truck", S.collection to "bell", S.more to "more").forEachIndexed { i, (label, glyph) ->
                 NavigationBarItem(
                     selected = tab == i, onClick = { onTab(i) },
-                    icon = { NavGlyph(glyph, if (tab == i) t.navy else t.textSecondary, tab == i) }, label = { Text(label, fontSize = 11.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
-                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navy, unselectedTextColor = t.textSecondary, indicatorColor = t.lavTint),
+                    icon = { NavGlyph(glyph, if (tab == i) t.navActive else t.navInactive, tab == i) }, label = { Text(label, fontSize = 11.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
+                    colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
                     modifier = Modifier.testTag("tab_$i"),
                 )
             }
@@ -194,23 +221,39 @@ fun MainScaffold(
 }
 
 @Composable
-fun MoreScreen(onOpen: (String) -> Unit) {
+fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true) {
     val t = LocalTokens.current
+    val itemsList = buildList {
+        if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
+        add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
+        add(Triple("rates", S.ratesTitle, "تحويل العملات"))
+        add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))
+        add(Triple("security", S.security, "حماية التطبيق"))
+        add(Triple("settings", S.settings, "العملة والمظهر"))
+        add(Triple("about", S.aboutTitle, "معلومات النسخة"))
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(S.more, null)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("backup" to S.backupTitle, "rates" to S.ratesTitle, "license" to S.licenseTitle, "security" to S.security, "settings" to S.settings, "about" to S.aboutTitle).forEach { (id, label) ->
-                Row(
-                    Modifier.fillMaxWidth().softCard(t).clickable { onOpen(id) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("menu_$id"),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(38.dp).background(t.lavTint, androidx.compose.foundation.shape.CircleShape).border(1.dp, t.navy.copy(alpha = 0.14f), androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-                        NavGlyph(id, t.navy, false)
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            squareTileGrid(
+                itemsList.map { (id, label, sub) ->
+                    SquareTileItem(key = "more_$id", expanded = false) { mod ->
+                        SquareActionTile(
+                            title = label,
+                            subtitle = sub,
+                            onClick = { onOpen(id) },
+                            modifier = mod.testTag("menu_$id"),
+                            iconBg = t.lavTint,
+                        ) {
+                            NavGlyph(id, t.navy, false)
+                        }
                     }
-                    Text(label, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("‹", color = t.textSecondary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
-            }
+            )
         }
     }
 }
@@ -224,19 +267,27 @@ fun SoonScreen(title: String) {
 }
 
 @Composable
-fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit, onBackup: () -> Unit = {}) {
+fun HomeScreen(
+    snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit,
+    onBackup: () -> Unit = {},
+    cashbookEnabled: Boolean = true,
+    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
+    onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
+    onOpenCashbook: () -> Unit = {},
+) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(S.hello, color = t.textSecondary, fontSize = 12.sp)
-                Text(snap.business?.name ?: S.appName, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-            }
-            IconBadge((snap.business?.name ?: S.appName).take(1), t.blueTint, t.blue, 38)
-        }
-        if (snap.isEmptyShop) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
+        TopBar(
+            title = S.appName,
+            onBack = null,
+            subtitle = snap.business?.name,
+            trailing = snap.business?.name?.takeIf { it.isNotBlank() }?.let { shop ->
+                { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
+            },
+        )
+        if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
         }
@@ -250,74 +301,279 @@ fun HomeScreen(snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, 
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val rec = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (curs.isNotEmpty()) item {
-                val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
-                val c0 = curs.first()
-                val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
-                val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
-                Column(Modifier.fillMaxWidth().testTag("card_net")
-                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, RoundedCornerShape(16.dp), ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (t.isDark) listOf(Color(0xFF0C2B66), Color(0xFF0E5A66)) else listOf(Color(0xFFEBE3FC), Color(0xFFDDE8FE))), RoundedCornerShape(16.dp))
-                    .border(1.dp, if (t.isDark) Color(0x332DD4BF) else Color(0xFFE2DAF6), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 20.dp, vertical = 18.dp)) {
-                    Text(S.netLabel, color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    net.forEachIndexed { i, (c, v) ->
-                        if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
-                            // Very large system text: the amount gets the whole line and the currency name goes under it, so a 14-digit amount is not squeezed.
-                            Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                                FitAmountText(formatMinor(v), if (v < 0) t.rust else t.teal, if (i == 0) 34f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+        var openNet by remember { mutableStateOf(false) }
+        var openRec by remember { mutableStateOf(false) }
+        var openPay by remember { mutableStateOf(false) }
+        var openMonth by remember { mutableStateOf(false) }
+        var openCash by remember { mutableStateOf(false) }
+        var openEst by remember { mutableStateOf(false) }
+        var openAging by remember { mutableStateOf(false) }
+        var openWeek by remember { mutableStateOf(false) }
+        val c0 = curs.firstOrNull().orEmpty()
+        val c0Short = if (c0.isNotEmpty()) S.currencyShort(c0) else ""
+        val custDebtCount = snap.customersWithBalance()
+        val supDebtCount = snap.suppliersWithBalance()
+        val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart, today.toString()) }
+        val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart, today.toString()) }
+
+        val homeTiles = buildList<SquareTileItem> {
+            if (curs.isNotEmpty()) {
+                add(SquareTileItem("home_net", openNet) { mod ->
+                    val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
+                    val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
+                    val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
+                    val net0 = net.firstOrNull()?.second ?: 0L
+                    val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
+                    val netGrad = if (t.isDark) {
+                        listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
+                    } else {
+                        listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
+                    }
+                    val netMuted = Color(0xCCE8EEFF)
+                    CollapsibleCard(
+                        title = S.netLabel,
+                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
+                        glyph = "◈",
+                        glyphBg = Color(0x24FFFFFF),
+                        glyphColor = Color.White,
+                        summaryText = formatMinor(net0) + " " + c0Short,
+                        summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
+                        heroGradient = netGrad,
+                        heroSheet = true,
+                        expanded = openNet,
+                        onToggle = { openNet = !openNet },
+                        modifier = mod.testTag("card_net"),
+                    ) {
+                        net.forEachIndexed { i, (c, v) ->
+                            val amtCol = if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5)
+                            if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                                Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                                    FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                                    Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                }
+                            } else
+                            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                                FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                                Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
-                        } else
-                        Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                            FitAmountText(formatMinor(v), if (v < 0) t.rust else t.teal, if (i == 0) 34f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                        }
+                        if (r0 + p0 > 0) {
+                            val share = r0.toFloat() / (r0 + p0)
+                            Row(Modifier.fillMaxWidth().height(7.dp).background(Color(0x80FCA5A5), RoundedCornerShape(99.dp)).testTag("split_bar")) {
+                                Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(Color(0xFF6EE7B7), RoundedCornerShape(99.dp)))
+                                Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
-                    if (r0 + p0 > 0) {
-                        val share = r0.toFloat() / (r0 + p0)
-                        Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth().height(6.dp).background(if (t.isDark) Color(0xFFF4A28C) else Color(0xFFF0B3A2), RoundedCornerShape(3.dp)).testTag("split_bar")) {
-                            Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(if (t.isDark) Color(0xFF4FD1BF) else Color(0xFF8FCFB4), RoundedCornerShape(3.dp)))
-                            Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
-                        }
-                        Row(Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp)
-                            Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = if (t.isDark) Color(0xFFC9D6F2) else t.textSecondary, fontSize = 11.sp)
+                })
+            }
+            add(SquareTileItem("home_rec", openRec) { mod ->
+                val recPrimary = rec.firstOrNull { it.first == c0 }?.second ?: rec.firstOrNull()?.second ?: 0L
+                val pineGrad = if (t.isDark) {
+                    listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254))
+                } else {
+                    listOf(Color(0xFF144D46), Color(0xFF1B655C), Color(0xFF1E5266))
+                }
+                CollapsibleCard(
+                    title = S.totalCustomerDebt,
+                    subtitle = "$custDebtCount ${S.customersWithDebt}",
+                    glyph = "↓",
+                    glyphBg = Color(0x29FFFFFF),
+                    glyphColor = Color.White,
+                    sheetGlyphBg = t.tealTint,
+                    sheetGlyphColor = t.teal,
+                    summaryText = formatMinor(recPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryColor = Color(0xFF8CE6CE),
+                    heroGradient = pineGrad,
+                    borderColor = Color(0x428CE6CE),
+                    expanded = openRec,
+                    onToggle = { openRec = !openRec },
+                    modifier = mod.testTag("card_receivable"),
+                ) {
+                    val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
+                    rows.forEach { (c, v) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            FitAmountText(formatMinor(v), t.teal, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-            }
-            item {
-                Pair2(stack) { m ->
-                    SummaryCard(S.totalCustomerDebt, rec, t.teal, t.tealTint, m.testTag("card_receivable"), glyph = "↓")
-                    SummaryCard(S.totalSupplierDebt, pay, t.rust, t.rustTint, m.testTag("card_payable"), glyph = "↑")
+            })
+            add(SquareTileItem("home_pay", openPay) { mod ->
+                val payPrimary = pay.firstOrNull { it.first == c0 }?.second ?: pay.firstOrNull()?.second ?: 0L
+                val plumGrad = if (t.isDark) {
+                    listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
+                } else {
+                    listOf(Color(0xFF5E2938), Color(0xFF753847), Color(0xFF5A344C))
                 }
-            }
-            item {
-                val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart, today.toString()) } // upper bound: future-dated entries are not this month
-                val buy = curs.map { c -> c to snap.flow("DEBT", Side.PAYABLE, c, monthStart, today.toString()) }
-                Pair2(stack) { m ->
-                    SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
-                    SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
-                }
-            }
-            if (curs.size >= 2) item { EstimateCard(snap, curs, rec, pay) }
-            curs.forEach { c -> item(key = "aging_$c") { AgingCard(snap, c, today, curs.size > 1) } }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Column(Modifier.weight(0.8f).softCard(t).padding(14.dp).testTag("stat_customers")) {
-                        Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
-                        Text(snap.customersWithBalance().toString(), color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
-                        Text(snap.suppliersWithBalance().toString(), color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("stat_suppliers"))
+                CollapsibleCard(
+                    title = S.totalSupplierDebt,
+                    subtitle = "$supDebtCount ${S.suppliersWithDebt}",
+                    glyph = "↑",
+                    glyphBg = Color(0x29FFFFFF),
+                    glyphColor = Color.White,
+                    sheetGlyphBg = t.rustTint,
+                    sheetGlyphColor = t.rust,
+                    summaryText = formatMinor(payPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryColor = Color(0xFFF3B3AD),
+                    heroGradient = plumGrad,
+                    borderColor = Color(0x42F3B3AD),
+                    expanded = openPay,
+                    onToggle = { openPay = !openPay },
+                    modifier = mod.testTag("card_payable"),
+                ) {
+                    val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
+                    rows.forEach { (c, v) ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            FitAmountText(formatMinor(v), t.rust, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
-                    Box(Modifier.weight(1.2f)) { WeekChart(snap, curs.first(), today, curs.size > 1) }
                 }
+            })
+            add(SquareTileItem("home_month", openMonth) { mod ->
+                val collPrimary = coll.firstOrNull { it.first == c0 }?.second ?: 0L
+                val sapphireGrad = if (t.isDark) {
+                    listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C))
+                } else {
+                    listOf(Color(0xFF1B396B), Color(0xFF27518E), Color(0xFF2B457D))
+                }
+                CollapsibleCard(
+                    title = "ملخص هذا الشهر",
+                    subtitle = "${S.collectedMonth} · ${S.purchasesMonth}",
+                    glyph = "✓",
+                    glyphBg = Color(0x29FFFFFF),
+                    glyphColor = Color.White,
+                    sheetGlyphBg = t.blueTint,
+                    sheetGlyphColor = t.blue,
+                    summaryText = formatMinor(collPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryColor = Color(0xFFA8CCFF),
+                    heroGradient = sapphireGrad,
+                    borderColor = Color(0x42A8CCFF),
+                    expanded = openMonth,
+                    onToggle = { openMonth = !openMonth },
+                    modifier = mod,
+                ) {
+                    Pair2(stack) { m ->
+                        SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
+                        SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
+                    }
+                }
+            })
+            if (cashbookEnabled) {
+                add(SquareTileItem("home_cashbook", openCash) { mod ->
+                    val cashItems = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.unifiedItems(snap, cashSnap) }
+                    val cashCur = curs.firstOrNull() ?: app.qayyid.data.CashbookAggregator.currencies(snap, cashSnap).firstOrNull() ?: "YER"
+                    val monthCash = remember(cashItems, cashCur, monthStart) {
+                        app.qayyid.data.CashbookAggregator.summarize(cashItems, cashCur, monthStart, today.toString())
+                    }
+                    val posNet = monthCash.netMinor >= 0L
+                    val lagoonGrad = if (t.isDark) {
+                        listOf(Color(0xFF143342), Color(0xFF1C4654), Color(0xFF193E48))
+                    } else {
+                        listOf(Color(0xFF153E4E), Color(0xFF1F5A67), Color(0xFF1B4B53))
+                    }
+                    CollapsibleCard(
+                        title = S.cashbookTitle,
+                        subtitle = "${S.periodThisMonth} · ${monthCash.items.size} حركة",
+                        glyph = "₪",
+                        glyphBg = Color(0x29FFFFFF),
+                        glyphColor = Color.White,
+                        sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
+                        sheetGlyphColor = if (posNet) t.teal else t.rust,
+                        summaryText = formatMoney(monthCash.netMinor, cashCur, signed = true),
+                        summaryColor = if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
+                        heroGradient = lagoonGrad,
+                        borderColor = Color(0x428BE0D2),
+                        expanded = openCash,
+                        onToggle = { openCash = !openCash },
+                        modifier = mod.testTag("home_cashbook"),
+                    ) {
+                        CashbookHomeCardBody(
+                            ledger = snap,
+                            cash = cashSnap,
+                            onAddCash = { kind -> openCash = false; onAddCash(kind) },
+                            onOpenFull = { openCash = false; onOpenCashbook() },
+                        )
+                    }
+                })
             }
-            item { BackupStatus(lastBackup, onBackup) }
+            if (curs.size >= 2) {
+                add(SquareTileItem("home_est", openEst) { mod ->
+                    EstimateCard(snap, curs, rec, pay, expanded = openEst, onToggle = { openEst = !openEst }, modifier = mod)
+                })
+            }
+            add(SquareTileItem("home_aging", openAging) { mod ->
+                AgingCard(snap, curs, today, expanded = openAging, onToggle = { openAging = !openAging }, modifier = mod)
+            })
+            if (curs.isNotEmpty()) {
+                add(SquareTileItem("home_week", openWeek) { mod ->
+                    val cyanGrad = if (t.isDark) {
+                        listOf(Color(0xFF1A344B), Color(0xFF22445E), Color(0xFF213754))
+                    } else {
+                        listOf(Color(0xFF1E415E), Color(0xFF295978), Color(0xFF29466B))
+                    }
+                    CollapsibleCard(
+                        title = S.weekTitle + if (curs.size > 1) " · " + S.currencyName(c0) else "",
+                        subtitle = "$custDebtCount ${S.customers} · $supDebtCount ${S.suppliers}",
+                        glyph = "▤",
+                        glyphBg = Color(0x29FFFFFF),
+                        glyphColor = Color.White,
+                        sheetGlyphBg = t.lavTint,
+                        sheetGlyphColor = t.navy,
+                        heroGradient = cyanGrad,
+                        borderColor = Color(0x42A3DCF5),
+                        expanded = openWeek,
+                        onToggle = { openWeek = !openWeek },
+                        modifier = mod,
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Column(Modifier.weight(1f).background(t.tealTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_customers")) {
+                                Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(custDebtCount.toString(), color = t.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f).background(t.rustTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_suppliers")) {
+                                Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(supDebtCount.toString(), color = t.rust, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        WeekChart(snap, c0, today, curs.size > 1)
+                    }
+                })
+            }
+            add(SquareTileItem("home_backup", false) { mod ->
+                val days = if (lastBackup == 0L) -1L else (System.currentTimeMillis() - lastBackup) / 86_400_000L
+                val bad = lastBackup == 0L || days >= 7
+                val subText = if (lastBackup == 0L) S.backupNever else isolate(java.time.Instant.ofEpochMilli(lastBackup).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())
+                val backupGrad = if (bad) {
+                    if (t.isDark) listOf(Color(0xFF423122), Color(0xFF523D28), Color(0xFF3C2F2D))
+                    else listOf(Color(0xFF573C22), Color(0xFF704D2B), Color(0xFF523B32))
+                } else {
+                    if (t.isDark) listOf(Color(0xFF222C40), Color(0xFF2C3852), Color(0xFF25334A))
+                    else listOf(Color(0xFF29344A), Color(0xFF364561), Color(0xFF2C3D59))
+                }
+                SquareActionTile(
+                    title = S.backupTitle,
+                    subtitle = subText,
+                    valueText = S.backupAction,
+                    valueColor = if (bad) Color(0xFFF5D491) else Color(0xFFCBD8F0),
+                    borderColor = if (bad) Color(0x42F5D491) else Color(0x3DCBD8F0),
+                    iconBg = Color(0x29FFFFFF),
+                    heroGradient = backupGrad,
+                    onClick = onBackup,
+                    modifier = mod.testTag("home_backup"),
+                ) {
+                    NavGlyph("backup", Color.White, false)
+                }
+            })
+        }
+
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            squareTileGrid(homeTiles)
         }
     }
 }
@@ -331,44 +587,312 @@ private fun Pair2(stack: Boolean, content: @Composable (Modifier) -> Unit) {
 
 /** Debt age instead of "overdue" (owner, Telegram 33059627): no due dates; how long money has been owed. */
 @Composable
-fun AgingCard(snap: Snapshot, currency: String, today: java.time.LocalDate, showCurrency: Boolean) {
+fun AgingCard(
+    snap: Snapshot,
+    currencies: List<String>,
+    today: java.time.LocalDate,
+    expanded: Boolean? = null,
+    onToggle: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val t = LocalTokens.current
-    val b = androidx.compose.runtime.remember(snap, currency, today) { snap.aging(Side.RECEIVABLE, currency, today) }
+    var selectedCurrency by remember(currencies) { mutableStateOf(currencies.firstOrNull().orEmpty()) }
+    val currency = if (selectedCurrency in currencies) selectedCurrency else currencies.firstOrNull().orEmpty()
+    val report = androidx.compose.runtime.remember(snap, currency, today) { snap.agingReport(Side.RECEIVABLE, currency, today) }
     val labels = listOf(S.age0, S.age1, S.age2, S.age3)
-    val shades = listOf(Color(0xFFF3D98A), Color(0xFFEBBF64), Color(0xFFE0A04A), Color(0xFFC9783E))
-    val total = b.sum()
-    Column(Modifier.fillMaxWidth().testTag("aging_card").softCard(t).padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(S.agingTitle + if (showCurrency) " · " + S.currencyName(currency) else "", color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        if (total == 0L) Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)
-        else {
-            Row(Modifier.fillMaxWidth().height(9.dp).background(t.border.copy(alpha = 0.45f), RoundedCornerShape(99.dp)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                b.forEachIndexed { i, v -> if (v > 0) Box(Modifier.weight(v.toFloat() / total).fillMaxHeight().background(shades[i], RoundedCornerShape(99.dp))) }
-            }
-            Spacer(Modifier.height(8.dp))
-            // With a large phone font four narrow columns would cut the labels and amounts: list the four ages one under the other instead.
-            val stackAges = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
-            if (stackAges) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                b.forEachIndexed { i, v ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.size(7.dp).background(shades[i], androidx.compose.foundation.shape.CircleShape))
-                            Text(labels[i], color = t.textSecondary, fontSize = 11.sp)
-                        }
-                        FitAmountText(formatMinor(v), if (i == 3 && v > 0) t.rust else t.text, 12f, FontWeight.Bold, Modifier.testTag("aging_$i"))
+    val dayRanges = listOf(S.ageDays0, S.ageDays1, S.ageDays2, S.ageDays3)
+    val shades = if (t.isDark) {
+        listOf(Color(0xFF4FD1BF), Color(0xFFF2C66D), Color(0xFFF2995A), Color(0xFFF48A7A))
+    } else {
+        listOf(Color(0xFF1F8A68), Color(0xFFD4951F), Color(0xFFD46522), Color(0xFFC93A2B))
+    }
+    val rowBgs = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.09f),
+            Color(0xFFF2C66D).copy(alpha = 0.09f),
+            Color(0xFFF2995A).copy(alpha = 0.10f),
+            Color(0xFFF48A7A).copy(alpha = 0.11f)
+        )
+    } else {
+        listOf(Color(0xFFEFFAF5), Color(0xFFFFF9EB), Color(0xFFFFF4EB), Color(0xFFFEF2F2))
+    }
+    val rowOpenBgs = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.15f),
+            Color(0xFFF2C66D).copy(alpha = 0.15f),
+            Color(0xFFF2995A).copy(alpha = 0.16f),
+            Color(0xFFF48A7A).copy(alpha = 0.17f)
+        )
+    } else {
+        listOf(Color(0xFFE3F5EC), Color(0xFFFDF1D4), Color(0xFFFDE7D5), Color(0xFFFCE3E2))
+    }
+    val rowBorders = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.22f),
+            Color(0xFFF2C66D).copy(alpha = 0.23f),
+            Color(0xFFF2995A).copy(alpha = 0.24f),
+            Color(0xFFF48A7A).copy(alpha = 0.25f)
+        )
+    } else {
+        listOf(
+            Color(0xFF1F8A68).copy(alpha = 0.22f),
+            Color(0xFFD4951F).copy(alpha = 0.24f),
+            Color(0xFFD46522).copy(alpha = 0.24f),
+            Color(0xFFC1382A).copy(alpha = 0.23f)
+        )
+    }
+    val trackColors = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.17f),
+            Color(0xFFF2C66D).copy(alpha = 0.17f),
+            Color(0xFFF2995A).copy(alpha = 0.18f),
+            Color(0xFFF48A7A).copy(alpha = 0.18f)
+        )
+    } else {
+        listOf(
+            Color(0xFF1F8A68).copy(alpha = 0.15f),
+            Color(0xFFD4951F).copy(alpha = 0.16f),
+            Color(0xFFD46522).copy(alpha = 0.16f),
+            Color(0xFFC1382A).copy(alpha = 0.15f)
+        )
+    }
+    val accentTexts = if (t.isDark) {
+        listOf(Color(0xFF6EE7B7), Color(0xFFFCD34D), Color(0xFFFDBA74), Color(0xFFFCA5A5))
+    } else {
+        listOf(Color(0xFF136B50), Color(0xFF9A690D), Color(0xFFB34C10), Color(0xFFB5382A))
+    }
+    val total = report.totalMinor
+    val recentTotal = report.buckets[0].amountMinor + report.buckets[1].amountMinor
+    val lateTotal = report.buckets[2].amountMinor + report.buckets[3].amountMinor
+    val shortCur = S.currencyShort(currency)
+    var expandedBucket by remember(currency) { mutableStateOf<Int?>(null) }
+    var localExpanded by remember { mutableStateOf(false) }
+    val cardExpanded = expanded ?: localExpanded
+    val toggleCard = onToggle ?: { localExpanded = !localExpanded }
+
+    val bronzeGrad = if (t.isDark) {
+        listOf(Color(0xFF423122), Color(0xFF523D28), Color(0xFF3C2F2D))
+    } else {
+        listOf(Color(0xFF573C22), Color(0xFF704D2B), Color(0xFF523B32))
+    }
+    CollapsibleCard(
+        title = S.agingTitle,
+        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyName(currency)}" else S.allSettled,
+        glyph = "◷",
+        glyphBg = Color(0x29FFFFFF),
+        glyphColor = Color.White,
+        sheetGlyphBg = if (lateTotal > 0L) t.amberTint else t.tealTint,
+        sheetGlyphColor = if (lateTotal > 0L) t.amber else t.teal,
+        summaryText = if (total > 0L) formatMinor(total) + " " + shortCur else null,
+        summaryColor = Color(0xFFF5D491),
+        heroGradient = bronzeGrad,
+        borderColor = Color(0x42F5D491),
+        expanded = cardExpanded,
+        onToggle = toggleCard,
+        modifier = modifier.testTag("aging_card"),
+    ) {
+        Text(S.agingNote, color = t.textSecondary, fontSize = 11.sp)
+
+        if (currencies.size > 1) {
+            LazyRow(
+                Modifier.fillMaxWidth()
+                    .background(t.bg, RoundedCornerShape(12.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                items(currencies) { c ->
+                    val active = c == currency
+                    Box(
+                        Modifier
+                            .background(if (active) t.surface else Color.Transparent, RoundedCornerShape(9.dp))
+                            .border(if (active) 1.dp else 0.dp, if (active) t.border else Color.Transparent, RoundedCornerShape(9.dp))
+                            .clickable {
+                                selectedCurrency = c
+                                expandedBucket = null
+                            }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                            .testTag("aging_cur_$c")
+                    ) {
+                        Text(
+                            S.currencyName(c),
+                            color = if (active) t.navy else t.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
-            } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                b.forEachIndexed { i, v ->
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(6.dp).background(shades[i], androidx.compose.foundation.shape.CircleShape))
-                            Text(labels[i], color = t.textSecondary, fontSize = 9.sp, maxLines = 1)
-                        }
-                        FitAmountText(formatMinor(v), if (i == 3 && v > 0) t.rust else t.text, 11f, FontWeight.Bold, Modifier.testTag("aging_$i"))
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        if (total == 0L) {
+            Text(S.allSettled, color = t.textSecondary, fontSize = 12.sp)
+        } else {
+            val compact = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+
+            // Soft-tinted 2-part merchant summary: recent vs. late
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    Modifier.weight(1f)
+                        .background(rowBgs[0], RoundedCornerShape(13.dp))
+                        .border(1.dp, rowBorders[0], RoundedCornerShape(13.dp))
+                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                ) {
+                    Text(S.agingRecentLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    FitAmountText(formatMinor(recentTotal) + " " + shortCur, t.teal, 14f, FontWeight.Bold)
+                }
+                val lateBg = if (lateTotal > 0L) rowBgs[3] else rowBgs[0]
+                val lateBorder = if (lateTotal > 0L) rowBorders[3] else rowBorders[0]
+                Column(
+                    Modifier.weight(1f)
+                        .background(lateBg, RoundedCornerShape(13.dp))
+                        .border(1.dp, lateBorder, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 11.dp, vertical = 9.dp)
+                ) {
+                    Text(S.agingLateLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(2.dp))
+                    if (lateTotal > 0L) {
+                        FitAmountText(formatMinor(lateTotal) + " " + shortCur, t.rust, 14f, FontWeight.Bold)
+                    } else {
+                        Text(S.agingNoLate, color = t.teal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+
+            // Simple 3-column table header
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(S.agingColPeriod, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.75f))
+                if (!compact) {
+                    Text(S.agingColCustomers, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.6f))
+                }
+                Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
+                    Text(S.agingColAmount, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+
+            // Distinct softly tinted bucket rows with inline progress bar per row
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                report.buckets.forEachIndexed { i, bk ->
+                    val v = bk.amountMinor
+                    val count = bk.customers.size
+                    val pct = ((v * 100L + total / 2L) / total).toInt().coerceIn(0, 100)
+                    val isOpen = expandedBucket == i && count > 0
+                    val amtColor = if (v == 0L) t.textSecondary else accentTexts[i]
+                    val bucketShape = RoundedCornerShape(13.dp)
+                    val rowMod = if (count > 0) {
+                        Modifier.fillMaxWidth()
+                            .background(if (isOpen) rowOpenBgs[i] else Color.Transparent)
+                            .clickable { expandedBucket = if (isOpen) null else i }
+                            .padding(horizontal = 11.dp, vertical = 10.dp)
+                    } else {
+                        Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp)
+                    }
+
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .background(rowBgs[i], bucketShape)
+                            .border(1.dp, rowBorders[i], bucketShape)
+                    ) {
+                        Row(rowMod, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1.75f).padding(end = 8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(Modifier.size(8.dp).background(shades[i], CircleShape))
+                                    Text(labels[i], color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    if (count > 0) {
+                                        Text(if (isOpen) "▴" else "▾", color = t.textSecondary, fontSize = 10.sp)
+                                    }
+                                }
+                                Text(
+                                    if (compact) "${dayRanges[i]} · $count" else dayRanges[i],
+                                    color = t.textSecondary,
+                                    fontSize = 10.sp
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Box(Modifier.weight(1f).height(6.dp).background(trackColors[i], RoundedCornerShape(99.dp))) {
+                                        if (pct > 0) {
+                                            Box(
+                                                Modifier.fillMaxWidth(pct / 100f)
+                                                    .fillMaxHeight()
+                                                    .background(shades[i], RoundedCornerShape(99.dp))
+                                            )
+                                        }
+                                    }
+                                    Text("$pct%", color = accentTexts[i], fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (!compact) {
+                                Text(
+                                    if (count > 0) count.toString() else "—",
+                                    color = if (count > 0) t.text else t.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(0.6f)
+                                )
+                            }
+                            Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
+                                FitAmountText(formatMinor(v), amtColor, 12f, FontWeight.Bold, Modifier.testTag("aging_$i"))
+                            }
+                        }
+
+                        if (isOpen) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(rowBorders[i]))
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                bk.customers.forEach { c ->
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .background(t.surface, RoundedCornerShape(10.dp))
+                                            .border(1.dp, rowBorders[i], RoundedCornerShape(10.dp))
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(c.name, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(S.daysAgo(c.maxDays), color = t.textSecondary, fontSize = 10.sp)
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        FitAmountText(formatMinor(c.amountMinor), accentTexts[i], 12f, FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
+
+            // Summary footer row
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(S.agingTotal, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.75f))
+                if (!compact) {
+                    Text(report.totalCustomers.toString(), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.6f))
+                }
+                Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
+                    FitAmountText(formatMinor(total), t.teal, 13f, FontWeight.Bold)
+                }
+            }
+            Text(S.agingHint, color = t.textSecondary, fontSize = 10.sp)
         }
     }
 }
@@ -495,10 +1019,51 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
 @Composable
 fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit) {
     val t = LocalTokens.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val remindAfterDays = remember(ctx) { (ctx.applicationContext as app.qayyid.QayyidApp).prefs.remindAfterDays }
+    val todayD = app.qayyid.data.LocalClock.today()
     val customers = side == Side.RECEIVABLE
     var query by remember { mutableStateOf("") }
+    var filter by remember(side) { mutableStateOf("all") } // all, debt, overdue, settled
+    var sort by remember(side) { mutableStateOf("recent") } // recent, amount, name
     val all = snap.partiesOf(side)
-    val shown = all.filter { app.qayyid.domain.PersonSearch.matches(it.name, it.phone, query) }
+    val partyMeta = remember(snap, side, todayD) {
+        all.associate { p ->
+            val bals = snap.balances(p.id, side)
+            val maxBal = bals.maxOfOrNull { it.second } ?: 0L
+            val hasDebt = bals.any { it.second > 0L }
+            val isSettled = bals.all { it.second == 0L }
+            val oldestOpenDays = snap.currencies.mapNotNull { c ->
+                val open = snap.openDebts(p.id, side, c)
+                open.firstOrNull()?.first?.let { iso ->
+                    val d = try { java.time.LocalDate.parse(iso) } catch (_: Exception) { todayD }
+                    java.time.temporal.ChronoUnit.DAYS.between(d, todayD).coerceAtLeast(0L)
+                }
+            }.maxOrNull() ?: -1L
+            val latestDate = snap.entriesOf(p.id, side).firstOrNull()?.entryDate ?: ""
+            p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, maxBal, latestDate))
+        }
+    }
+    val shown = remember(all, query, filter, sort, partyMeta, remindAfterDays) {
+        val qFiltered = all.filter { app.qayyid.domain.PersonSearch.matches(it.name, it.phone, query) }
+        val fFiltered = qFiltered.filter { p ->
+            val meta = partyMeta[p.id]
+            val hasDebt = meta?.first == true
+            val isSettled = meta?.second == true
+            val oldestDays = meta?.third?.first ?: -1L
+            when (filter) {
+                "debt" -> hasDebt
+                "overdue" -> hasDebt && oldestDays >= remindAfterDays
+                "settled" -> isSettled
+                else -> true
+            }
+        }
+        when (sort) {
+            "amount" -> fFiltered.sortedWith(compareByDescending<app.qayyid.database.PartyEntity> { partyMeta[it.id]?.third?.second ?: 0L }.thenBy { it.name })
+            "name" -> fFiltered.sortedBy { it.name }
+            else -> fFiltered.sortedWith(compareByDescending<app.qayyid.database.PartyEntity> { partyMeta[it.id]?.third?.third ?: "" }.thenBy { it.name })
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (customers) S.customers else S.suppliers, null)
         if (all.isEmpty()) {
@@ -509,9 +1074,65 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.border, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
-            modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search"))
+            modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search"))
+        LazyRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val filters = listOf(
+                "all" to S.filterAll,
+                "debt" to (if (customers) S.filterHasDebtCust else S.filterHasDebtSup),
+                "overdue" to S.filterOverdue,
+                "settled" to S.filterSettled,
+            )
+            items(filters) { (id, label) ->
+                val sel = filter == id
+                FilterChip(
+                    selected = sel,
+                    onClick = { filter = id },
+                    label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = qChipColors(),
+                    border = qChipBorder(sel),
+                )
+            }
+        }
+        LazyRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val sorts = listOf(
+                "recent" to S.sortRecent,
+                "amount" to S.sortHighestDebt,
+                "name" to S.sortAlpha,
+            )
+            items(sorts) { (id, label) ->
+                val sel = sort == id
+                Box(
+                    Modifier
+                        .background(if (sel) t.lavTint else Color.Transparent, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (sel) t.navy else t.border, RoundedCornerShape(8.dp))
+                        .clickable { sort = id }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(label, color = if (sel) t.navy else t.textSecondary, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium)
+                }
+            }
+        }
         val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (shown.isEmpty()) {
+                item {
+                    Card {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(S.noMatchingParties, color = t.textSecondary, fontSize = 14.sp)
+                            if (filter != "all" || query.isNotBlank()) {
+                                SoftButton(S.periodShowAll, "reset_party_filter") { filter = "all"; query = "" }
+                            }
+                        }
+                    }
+                }
+            }
             items(shown, key = { it.id }) { p ->
                 val accent = if (customers) t.teal else t.rust
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -607,238 +1228,563 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(p?.name ?: "", onBack)
         if (p == null) return@Column
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                val accent = if (customers) t.teal else t.rust
-                val heroShape = RoundedCornerShape(24.dp)
-                Column(Modifier.fillMaxWidth()
-                    .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, heroShape, ambientColor = Color(0x206B17CD), spotColor = Color(0x286B17CD)))
-                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(if (customers) t.tealTint else t.rustTint, t.surface)), heroShape)
-                    .border(1.dp, t.border, heroShape).padding(20.dp),
-                    horizontalAlignment = Alignment.Start) {
-                    p.phone?.let { ph -> Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp); Spacer(Modifier.height(8.dp)) }
-                    Text(S.remainingWord(customers), color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Column(Modifier.testTag("profile_balance").semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        val bal = snap.balances(p.id, side)
-                        if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+        val todayDate = app.qayyid.data.LocalClock.today()
+        val todayIso = todayDate.toString()
+        var pFrom by remember(partyId, side) { mutableStateOf("") }
+        var pTo by remember(partyId, side) { mutableStateOf("") }
+        var logFilter by remember(partyId, side) { mutableStateOf("all") }
+        var openBalance by remember(partyId, side) { mutableStateOf(false) }
+        var openTx by remember(partyId, side) { mutableStateOf(false) }
+        var openContact by remember(partyId, side) { mutableStateOf(false) }
+        var openStatement by remember(partyId, side) { mutableStateOf(false) }
+        var openLog by remember(partyId, side) { mutableStateOf(false) }
+        val presets = remember(todayIso) {
+            listOf(
+                Triple("all", S.periodAll, "" to ""),
+                Triple("this_month", S.periodThisMonth, todayDate.withDayOfMonth(1).toString() to todayIso),
+                Triple("last_3m", S.periodLast3Months, todayDate.minusMonths(3).toString() to todayIso),
+                Triple("this_year", S.periodThisYear, todayDate.withDayOfYear(1).toString() to todayIso),
+            )
+        }
+        val bal = snap.balances(p.id, side)
+        val accent = if (customers) t.teal else t.rust
+        val allLog = snap.entriesOf(p.id, side).sortedByDescending { it.entryDate }
+        val activeLogRange = presets.firstOrNull { it.first == logFilter }?.third ?: ("" to "")
+        val hasLogFilter = logFilter != "all"
+        val log = if (hasLogFilter) {
+            allLog.filter { e -> (activeLogRange.first.isBlank() || e.entryDate >= activeLogRange.first) && (activeLogRange.second.isBlank() || e.entryDate <= activeLogRange.second) }
+        } else {
+            allLog
+        }
+        val activePresetLabel = presets.firstOrNull { it.first == logFilter }?.second ?: S.periodAll
+
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        var msg by remember(partyId, side) { mutableStateOf<String?>(null) }
+        var pending by remember { mutableStateOf<app.qayyid.data.StatementFile?>(null) }
+        var stmtBusy by remember { mutableStateOf(false) }
+        val stmtScope = androidx.compose.runtime.rememberCoroutineScope()
+        fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
+            if (uri == null || f == null) return
+            stmtScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) } ?: error("no stream") }.isSuccess
+                }
+                msg = if (ok) S.statementSaved else S.statementFailed
+            }
+        }
+        val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri: android.net.Uri? ->
+            val f = pending; pending = null; saveToUri(uri, f)
+        }
+        val pdfSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri: android.net.Uri? ->
+            val f = pending; pending = null; saveToUri(uri, f)
+        }
+        val xlsxSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri: android.net.Uri? ->
+            val f = pending; pending = null; saveToUri(uri, f)
+        }
+        val txtSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")) { uri: android.net.Uri? ->
+            val f = pending; pending = null; saveToUri(uri, f)
+        }
+        fun periodOutcome(cur: String?): app.qayyid.domain.StatementPeriod.Outcome {
+            val dates = snap.entries.filter { it.partyId == p.id && it.side == side.name && (cur == null || it.currency == cur) }.map { it.entryDate }
+            return app.qayyid.domain.StatementPeriod.resolved(pFrom, pTo, dates + todayIso, todayIso)
+        }
+        val chosen = pFrom.isNotBlank() || pTo.isNotBlank()
+        val periodBad = chosen && periodOutcome(null) is app.qayyid.domain.StatementPeriod.Outcome.Bad
+        val fromBad = periodBad && pFrom.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pFrom)
+        val toBad = periodBad && pTo.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pTo)
+        fun periodFor(cur: String): Pair<Boolean, app.qayyid.domain.StatementPeriod.Period?> {
+            if (!chosen) return true to null
+            val o = periodOutcome(cur)
+            return if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
+        }
+        val curs = bal.map { it.first }
+        var stmtCur by remember(p.id, side, curs) { mutableStateOf(if (curs.size > 1) "ALL" else curs.firstOrNull().orEmpty()) }
+        val activeStmtCur = if (curs.size <= 1) curs.firstOrNull().orEmpty() else if (stmtCur == "ALL" || stmtCur in curs) stmtCur else "ALL"
+        var stmtFmt by remember(p.id, side) { mutableStateOf("pdf") }
+        val clipboard = LocalClipboardManager.current
+        var pickingPeriod by remember { mutableStateOf<String?>(null) }
+        var shareCur by remember { mutableStateOf<String?>(null) }
+        val waNumber = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+        val warnedKey = "share_warned"
+        val sharePrefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs.sp
+
+        fun fmtShortLabel(fmt: String): String = when (fmt) {
+            "xlsx" -> "Excel"
+            "csv" -> "CSV"
+            "txt" -> "نص"
+            else -> "PDF"
+        }
+
+        fun buildStatementFileFor(cur: String, fmt: String, isAll: Boolean, per: app.qayyid.domain.StatementPeriod.Period?): app.qayyid.data.StatementFile? = when (fmt) {
+            "xlsx" -> if (isAll) app.qayyid.data.StatementExport.xlsxCombined(snap, p.id, side, curs, todayIso, per)
+                else app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per)
+            "csv" -> if (isAll) app.qayyid.data.StatementExport.csvCombined(snap, p.id, side, curs, todayIso, per)
+                else app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per)
+            "txt" -> if (isAll) app.qayyid.data.StatementExport.txtCombined(snap, p.id, side, curs, todayIso, per)
+                else app.qayyid.data.StatementExport.txt(snap, p.id, side, cur, todayIso, per)
+            else -> if (isAll) app.qayyid.data.StatementPdf.fileCombined(snap, p.id, side, curs, todayIso, per)
+                else app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per)
+        }
+
+        shareCur?.let { cur ->
+            val first = !sharePrefs.getBoolean(warnedKey, false)
+            val isAllShare = cur == "ALL" && curs.size > 1
+            val fmtLabel = fmtShortLabel(stmtFmt)
+            val actionTitle = S.sendSelectedWhatsapp(isAllShare, fmtLabel)
+            QayyidDialog(onDismiss = { shareCur = null }, title = if (first) S.shareWarnTitle else actionTitle,
+                confirmButton = {
+                    TextButton(onClick = {
+                        shareCur = null
+                        val (okP, per) = if (isAllShare) {
+                            if (!chosen) true to null else {
+                                val o = periodOutcome(null)
+                                if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
+                            }
+                        } else periodFor(cur)
+                        if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                        if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
+                            val f = withContext(Dispatchers.Default) {
+                                buildStatementFileFor(cur, stmtFmt, isAllShare, per)
+                            }
+                            val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
+                            if (f == null) { msg = S.whatsappShareFailed } else {
+                                try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
+                                catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
+                                catch (_: Exception) { msg = S.whatsappShareFailed }
+                            }
+                        } finally { stmtBusy = false } }
+                    }, modifier = Modifier.testTag("share_confirm")) { Text(actionTitle) }
+                },
+                dismissButton = { TextButton(onClick = { shareCur = null }) { Text(S.baseChangeCancel) } }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (first) Text(S.shareWarnText)
+                    Text(S.shareHint(p.name, waNumber?.let { isolate("+$it") } ?: S.noPhone), modifier = Modifier.testTag("share_hint"))
+                }
+            }
+        }
+        pickingPeriod?.let { which ->
+            val currentIso = if (which == "from") pFrom else pTo
+            val minIso = if (which == "to" && app.qayyid.domain.IsoDate.isValid(pFrom)) pFrom else null
+            PeriodDatePickerDialog(
+                initialIso = currentIso,
+                minIso = minIso,
+                onSelect = { iso ->
+                    if (which == "from") {
+                        pFrom = iso
+                        if (pTo.isNotBlank() && pTo < iso) pTo = ""
+                    } else if (minIso == null || iso >= minIso) {
+                        pTo = iso
+                    }
+                    pickingPeriod = null
+                },
+                onClear = if (currentIso.isNotBlank()) ({
+                    if (which == "from") pFrom = "" else pTo = ""
+                    pickingPeriod = null
+                }) else null,
+                onDismiss = { pickingPeriod = null },
+            )
+        }
+
+        val profileTiles = buildList<SquareTileItem> {
+            add(SquareTileItem("prof_balance", openBalance) { mod ->
+                var info by remember { mutableStateOf(false) }
+                if (info) RepaymentInfoDialog { info = false }
+                val primaryBalText = if (bal.isEmpty()) formatMinor(0) else formatMinor(bal.first().second) + " " + S.currencyShort(bal.first().first)
+                CollapsibleCard(
+                    title = S.remainingWord(customers),
+                    subtitle = if (bal.size > 1) "${bal.size} عملات" else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
+                    glyph = "◈",
+                    glyphBg = if (customers) t.tealTint else t.rustTint,
+                    glyphColor = accent,
+                    summaryText = primaryBalText,
+                    summaryColor = accent,
+                    tint = if (customers) t.tealTint else t.rustTint,
+                    borderColor = accent.copy(alpha = 0.24f),
+                    expanded = openBalance,
+                    onToggle = { openBalance = !openBalance },
+                    modifier = mod.testTag("profile_balance"),
+                ) {
+                    p.phone?.let { ph -> Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp) }
+                    Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FitAmountText(formatMinor(v), accent, 34f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyName(c), color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 6.dp))
+                                FitAmountText(formatMinor(v), accent, 32f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                                Text(S.currencyName(c), color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp))
                             }
                         }
                     }
-                }
-            }
-            if (customers) {
-                val repCurs = snap.balances(p.id, side).map { it.first }
-                if (repCurs.isNotEmpty()) item {
-                    var info by remember { mutableStateOf(false) }
-                    if (info) RepaymentInfoDialog { info = false }
-                    Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (customers && curs.isNotEmpty()) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
                         val todayR = java.time.LocalDate.now()
-                        for (c in repCurs) {
-                            if (repCurs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp)
+                        for (c in curs) {
+                            if (curs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp)
                             RepaymentProfileBlock(snap.repayment(p.id, c, todayR), c) { info = true }
                         }
                     }
                 }
-            }
-            item {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), color = if (customers) t.navy else t.rust, onColor = Color.White, onClick = onDebt)
-                    BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blueTint, onColor = t.blue, onClick = onPayment)
-                }
-            }
-            item {
-                val ctx = androidx.compose.ui.platform.LocalContext.current
-                var msg by remember { mutableStateOf<String?>(null) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoftButton(S.callWord, "profile_call", Modifier.weight(1f)) {
-                        val n = p.phone?.let { app.qayyid.domain.Phone.dialable(it) }
-                        if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$n"))) }.onFailure { msg = S.noPhone }
-                    }
-                    SoftButton(S.whatsappWord, "profile_whatsapp", Modifier.weight(1f)) {
-                        val n = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
-                        if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$n"))) }.onFailure { msg = S.noWhatsapp }
+            })
+            add(SquareTileItem("prof_tx", openTx) { mod ->
+                CollapsibleCard(
+                    title = "تسجيل حركة",
+                    subtitle = "${S.debtWord(customers)} · ${S.paymentWord(customers)}",
+                    glyph = "＋",
+                    glyphBg = t.lavTint,
+                    glyphColor = t.navy,
+                    expanded = openTx,
+                    onToggle = { openTx = !openTx },
+                    modifier = mod,
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        BigButton(S.debtWord(customers), "profile_debt", Modifier.weight(1f), color = if (customers) t.navy else t.rust, onColor = if (customers) t.onNavy else t.onRust, onClick = { openTx = false; onDebt() })
+                        BigButton(S.paymentWord(customers), "profile_payment", Modifier.weight(1f), color = t.blueTint, onColor = t.blue, onClick = { openTx = false; onPayment() })
                     }
                 }
-                val side = if (customers) Side.RECEIVABLE else Side.PAYABLE
-                var pending by remember { mutableStateOf<app.qayyid.data.StatementFile?>(null) }
-                var stmtBusy by remember { mutableStateOf(false) } // a double tap must not start two builds and two save dialogs
-                val stmtScope = androidx.compose.runtime.rememberCoroutineScope() // the files are built off the main thread
-                fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
-                    if (uri == null || f == null) return
-                    stmtScope.launch {
-                        val ok = withContext(Dispatchers.IO) {
-                            runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) } ?: error("no stream") }.isSuccess
+            })
+            add(SquareTileItem("prof_contact", openContact) { mod ->
+                val positiveBals = bal.filter { it.second > 0L }
+                val showContactReminder = customers && positiveBals.isNotEmpty()
+                val contactReminderAmt = positiveBals.joinToString(" و ") { (c, v) ->
+                    formatMinor(v).filter { it != '\u2066' && it != '\u2069' } + " " + S.currencyShort(c)
+                }
+                CollapsibleCard(
+                    title = "التواصل",
+                    subtitle = p.phone?.let { isolate(it) } ?: if (showContactReminder) "${S.callWord} · ${S.whatsappWord} · تذكير" else "${S.callWord} · ${S.whatsappWord}",
+                    glyph = "☎",
+                    glyphBg = t.blueTint,
+                    glyphColor = t.blue,
+                    expanded = openContact,
+                    onToggle = { openContact = !openContact },
+                    modifier = mod,
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SoftButton(S.callWord, "profile_call", Modifier.weight(1f)) {
+                            val n = p.phone?.let { app.qayyid.domain.Phone.dialable(it) }
+                            if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:$n"))) }.onFailure { msg = S.noPhone }
                         }
-                        msg = if (ok) S.statementSaved else S.statementFailed
+                        SoftButton(S.whatsappWord, "profile_whatsapp", Modifier.weight(1f)) {
+                            val n = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                            if (n == null) msg = S.noPhone else runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/$n"))) }.onFailure { msg = S.noWhatsapp }
+                        }
                     }
-                }
-                val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri: android.net.Uri? ->
-                    val f = pending; pending = null; saveToUri(uri, f)
-                }
-                val pdfSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri: android.net.Uri? ->
-                    val f = pending; pending = null; saveToUri(uri, f)
-                }
-                val xlsxSaver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri: android.net.Uri? ->
-                    val f = pending; pending = null; saveToUri(uri, f)
-                }
-                // Statement period (blank = whole history). A bad date or a reversed range turns the field red and exports do nothing.
-                var pFrom by remember { mutableStateOf("") }
-                var pTo by remember { mutableStateOf("") }
-                val todayIso = app.qayyid.data.LocalClock.today().toString()
-                fun periodOutcome(cur: String?): app.qayyid.domain.StatementPeriod.Outcome {
-                    val dates = snap.entries.filter { it.partyId == p.id && it.side == side.name && (cur == null || it.currency == cur) }.map { it.entryDate }
-                    return app.qayyid.domain.StatementPeriod.resolved(pFrom, pTo, dates + todayIso, todayIso) // a blank end means up to today
-                }
-                val chosen = pFrom.isNotBlank() || pTo.isNotBlank()
-                val periodBad = chosen && periodOutcome(null) is app.qayyid.domain.StatementPeriod.Outcome.Bad
-                val fromBad = periodBad && pFrom.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pFrom)
-                val toBad = periodBad && pTo.isNotBlank() && !app.qayyid.domain.IsoDate.isValid(pTo)
-                // null = whole history (files unchanged); Bad = do nothing
-                fun periodFor(cur: String): Pair<Boolean, app.qayyid.domain.StatementPeriod.Period?> {
-                    if (!chosen) return true to null
-                    val o = periodOutcome(cur)
-                    return if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
-                }
-                val curs = snap.balances(p.id, side).map { it.first }
-                var pickingPeriod by remember { mutableStateOf<String?>(null) }
-                // Share a statement by WhatsApp (explicit tap; the user picks the chat in the share sheet and presses send). A hint names the person.
-                var shareCur by remember { mutableStateOf<String?>(null) }
-                val waNumber = p.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
-                val warnedKey = "share_warned"
-                val sharePrefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs.sp
-                shareCur?.let { cur ->
-                    val first = !sharePrefs.getBoolean(warnedKey, false)
-                    QayyidDialog(onDismiss = { shareCur = null }, title = if (first) S.shareWarnTitle else S.shareStatementWhatsapp,
-                        confirmButton = {
-                            TextButton(onClick = {
-                                shareCur = null
-                                val (okP, per) = periodFor(cur)
-                                if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
-                                if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
-                                    val f = withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) }
-                                    val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
-                                    if (f == null) { msg = S.whatsappShareFailed } else {
-                                        try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
-                                        catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
-                                        catch (_: Exception) { msg = S.whatsappShareFailed }
+                    if (showContactReminder) {
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(S.contactRemindLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text(isolate(contactReminderAmt), color = t.teal, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        BigButton(
+                            S.reminderWhatsapp,
+                            "profile_remind_wa_contact",
+                            Modifier.fillMaxWidth(),
+                            color = t.tealTint,
+                            onColor = t.teal,
+                        ) {
+                            if (waNumber == null) msg = S.noPhone else {
+                                val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, contactReminderAmt, ""))
+                                runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
+                                    .onSuccess {
+                                        val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
+                                        positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
                                     }
-                                } finally { stmtBusy = false } }
-                            }, modifier = Modifier.testTag("share_confirm")) { Text(S.shareStatementWhatsapp) }
-                        },
-                        dismissButton = { TextButton(onClick = { shareCur = null }) { Text(S.baseChangeCancel) } }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (first) Text(S.shareWarnText)
-                            Text(S.shareHint(p.name, waNumber?.let { isolate("+$it") } ?: S.noPhone), modifier = Modifier.testTag("share_hint"))
-                        }
-                    }
-                }
-                pickingPeriod?.let { which ->
-                    val currentIso = if (which == "from") pFrom else pTo
-                    PeriodDatePickerDialog(
-                        initialIso = currentIso,
-                        onSelect = { iso ->
-                            if (which == "from") pFrom = iso else pTo = iso
-                            pickingPeriod = null
-                        },
-                        onClear = if (currentIso.isNotBlank()) ({
-                            if (which == "from") pFrom = "" else pTo = ""
-                            pickingPeriod = null
-                        }) else null,
-                        onDismiss = { pickingPeriod = null },
-                    )
-                }
-                if (curs.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().padding(top = 10.dp).softCard(t, 20).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(S.statementWord, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                Text(S.statementPeriodHint, color = t.textSecondary, fontSize = 12.sp)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PeriodDateField(
-                        label = S.periodFromLabel,
-                        value = pFrom,
-                        isError = fromBad || (periodBad && !toBad),
-                        supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_from_msg")) },
-                        tag = "period_from",
-                        modifier = Modifier.weight(1f),
-                        onOpenPicker = { pickingPeriod = "from" },
-                        onClear = { pFrom = "" },
-                    )
-                    PeriodDateField(
-                        label = S.periodToLabel,
-                        value = pTo,
-                        isError = toBad || (periodBad && !fromBad),
-                        supportingText = {
-                            if (toBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_to_msg"))
-                            else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg"))
-                        },
-                        tag = "period_to",
-                        modifier = Modifier.weight(1f),
-                        onOpenPicker = { pickingPeriod = "to" },
-                        onClear = { pTo = "" },
-                    )
-                }
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (cur in curs) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (curs.size > 1) Text(S.currencyName(cur), color = t.textSecondary, fontSize = 12.sp)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoftButton(S.statementCsvWord, "profile_statement_" + cur, Modifier.weight(1f)) {
-                            val (okP, per) = periodFor(cur)
-                            if (!stmtBusy) stmtScope.launch { stmtBusy = true; try { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per) } else null
-                                if (f != null) { pending = f; saver.launch(f.fileName) } } finally { stmtBusy = false } }
-                        }
-                        SoftButton(S.statementPdfWord, "profile_pdf_" + cur, Modifier.weight(1f)) {
-                            val (okP, per) = periodFor(cur)
-                            if (!stmtBusy) stmtScope.launch { stmtBusy = true; try { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per) } else null
-                                if (f != null) { pending = f; pdfSaver.launch(f.fileName) } } finally { stmtBusy = false } }
-                        }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SoftButton(S.statementXlsxWord, "profile_xlsx_" + cur, Modifier.weight(1f)) {
-                            if (!app.qayyid.data.Entitlement.pro) msg = S.excelNeedsPro else {
-                                val (okP, per) = periodFor(cur)
-                                if (!stmtBusy) stmtScope.launch { stmtBusy = true; try { val f = if (okP) withContext(Dispatchers.Default) { app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per) } else null
-                                    if (f != null) { pending = f; xlsxSaver.launch(f.fileName) } } finally { stmtBusy = false } }
+                                    .onFailure { msg = S.noWhatsapp }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        }
+                    }
+                    msg?.let { Text(it, color = if (it == S.statementSaved || it == S.statementCopied) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.testTag("profile_msg")) }
+                }
+            })
+            if (curs.isNotEmpty()) {
+                add(SquareTileItem("prof_statement", openStatement) { mod ->
+                    val stmtSub = if (pFrom.isNotBlank() || pTo.isNotBlank()) {
+                        "${S.periodFrom} ${if (pFrom.isNotBlank()) isolate(pFrom) else "البداية"} ${S.periodTo} ${if (pTo.isNotBlank()) isolate(pTo) else "اليوم"}"
+                    } else {
+                        "تصدير ومشاركة الكشف"
+                    }
+                    CollapsibleCard(
+                        title = S.statementWord,
+                        subtitle = stmtSub,
+                        glyph = "▤",
+                        glyphBg = t.amberTint,
+                        glyphColor = t.amber,
+                        expanded = openStatement,
+                        onToggle = { openStatement = !openStatement },
+                        modifier = mod,
+                    ) {
+                        Text(S.statementPeriodHint, color = t.textSecondary, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SoftButton(S.shareStatementWhatsapp, "profile_share_wa_" + cur, Modifier.weight(1f)) { if (waNumber == null) msg = S.noPhone else shareCur = cur }
-                            val bal = snap.balances(p.id, side).firstOrNull { it.first == cur }?.second ?: 0L
-                            if (customers && bal > 0L) SoftButton(S.reminderWhatsapp, "profile_remind_wa_" + cur, Modifier.weight(1f)) {
-                                if (waNumber == null) msg = S.noPhone else {
-                                    val amount = formatMinor(bal).filter { it != '\u2066' && it != '\u2069' }
-                                    val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, amount, S.currencyShort(cur)))
-                                    runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
-                                        .onSuccess { (ctx.applicationContext as app.qayyid.QayyidApp).prefs.setLastWhatsappReminder(p.id + "|" + cur, todayIso) }
-                                        .onFailure { msg = S.noWhatsapp }
+                            PeriodDateField(
+                                label = S.periodFromLabel,
+                                value = pFrom,
+                                isError = fromBad || (periodBad && !toBad),
+                                supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_from_msg")) },
+                                tag = "period_from",
+                                modifier = Modifier.weight(1f),
+                                onOpenPicker = { pickingPeriod = "from" },
+                                onClear = { pFrom = "" },
+                            )
+                            PeriodDateField(
+                                label = S.periodToLabel,
+                                value = pTo,
+                                isError = toBad || (periodBad && !fromBad),
+                                supportingText = {
+                                    if (toBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_to_msg"))
+                                    else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg"))
+                                },
+                                tag = "period_to",
+                                modifier = Modifier.weight(1f),
+                                onOpenPicker = { pickingPeriod = "to" },
+                                onClear = { pTo = "" },
+                            )
+                        }
+                        val hasMultiCur = curs.size > 1
+                        val isAllCur = hasMultiCur && activeStmtCur == "ALL"
+                        val fmtLabel = fmtShortLabel(stmtFmt)
+                        fun resolveSelectedPeriod(): Pair<Boolean, app.qayyid.domain.StatementPeriod.Period?> {
+                            if (!chosen) return true to null
+                            val o = if (isAllCur) periodOutcome(null) else periodOutcome(activeStmtCur)
+                            return if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
+                        }
+                        @Composable
+                        fun FormatChoiceCard(
+                            id: String,
+                            badge: String,
+                            badgeBg: Color,
+                            badgeFg: Color,
+                            title: String,
+                            sub: String,
+                            modifier: Modifier,
+                        ) {
+                            val selected = stmtFmt == id
+                            Surface(
+                                shape = RoundedCornerShape(13.dp),
+                                color = if (selected) t.lavTint else t.surface,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) t.navy else t.border),
+                                modifier = modifier.testTag("stmt_fmt_$id").clickable { stmtFmt = id; msg = null },
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 11.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Surface(shape = RoundedCornerShape(7.dp), color = badgeBg) {
+                                            Text(
+                                                badge,
+                                                color = badgeFg,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.size(18.dp)
+                                                .background(if (selected) t.navy else Color.Transparent, CircleShape)
+                                                .border(1.5.dp, if (selected) t.navy else t.border, CircleShape),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (selected) Text("✓", color = t.onNavy, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Column {
+                                        Text(title, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text(sub, color = t.textSecondary, fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (hasMultiCur) {
+                                Text(S.statementCurrencyLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val options = listOf("ALL" to S.statementAllCurrencies) + curs.map { it to S.currencyName(it) }
+                                    for ((code, label) in options) {
+                                        val selected = activeStmtCur == code
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) t.navy else t.surface,
+                                            border = BorderStroke(1.dp, if (selected) t.navy else t.border),
+                                            modifier = Modifier.testTag("stmt_cur_$code").clickable { stmtCur = code; msg = null },
+                                        ) {
+                                            Text(
+                                                label,
+                                                color = if (selected) t.onNavy else t.textSecondary,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                if (isAllCur) S.statementChooseCombinedFormat else S.statementChooseFormat,
+                                color = t.textSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FormatChoiceCard("pdf", "PDF", t.rustTint, t.rust, "ملف PDF", "للطباعة والمشاركة", Modifier.weight(1f))
+                                FormatChoiceCard("xlsx", "XLSX", t.tealTint, t.teal, "ملف Excel", "جدول منسّق", Modifier.weight(1f))
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FormatChoiceCard("csv", "CSV", t.blueTint, t.blue, "جدول CSV", "بيانات جدولية", Modifier.weight(1f))
+                                FormatChoiceCard("txt", "TXT", t.lavTint, t.navy, "ملف نصي", "نص مباشر", Modifier.weight(1f))
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
+                            BigButton(
+                                S.sendSelectedWhatsapp(isAllCur, fmtLabel),
+                                "profile_share_wa_" + activeStmtCur,
+                                Modifier.fillMaxWidth(),
+                                color = t.teal,
+                                onColor = t.onTeal,
+                            ) { if (waNumber == null) msg = S.noPhone else shareCur = activeStmtCur }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SoftButton(S.downloadSelectedFormat(fmtLabel), "profile_download_" + activeStmtCur, Modifier.weight(1f)) {
+                                    val (okP, per) = resolveSelectedPeriod()
+                                    if (!okP) {
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
+                                        val f = withContext(Dispatchers.Default) {
+                                            buildStatementFileFor(activeStmtCur, stmtFmt, isAllCur, per)
+                                        }
+                                        if (f != null) {
+                                            pending = f
+                                            when (stmtFmt) {
+                                                "xlsx" -> xlsxSaver.launch(f.fileName)
+                                                "csv" -> saver.launch(f.fileName)
+                                                "txt" -> txtSaver.launch(f.fileName)
+                                                else -> pdfSaver.launch(f.fileName)
+                                            }
+                                        }
+                                    } finally { stmtBusy = false } }
+                                }
+                                SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
+                                    val (okP, per) = resolveSelectedPeriod()
+                                    if (!okP) {
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
+                                        val f = withContext(Dispatchers.Default) {
+                                            buildStatementFileFor(activeStmtCur, "txt", isAllCur, per)
+                                        }
+                                        if (f != null) {
+                                            clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
+                                            msg = S.statementCopied
+                                        }
+                                    } finally { stmtBusy = false } }
+                                }
+                            }
+                        }
+                        msg?.let { Text(it, color = if (it == S.statementSaved || it == S.statementCopied) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.testTag("profile_msg")) }
+                    }
+                })
+            }
+            add(SquareTileItem("prof_log", openLog) { mod ->
+                CollapsibleCard(
+                    title = S.log,
+                    subtitle = if (hasLogFilter) "الفلتر: $activePresetLabel" else "جميع الحركات المسجلة",
+                    glyph = "≡",
+                    glyphBg = t.tealTint,
+                    glyphColor = t.teal,
+                    summaryText = if (hasLogFilter) "${log.size} / ${allLog.size}" else allLog.size.toString(),
+                    summaryColor = t.textSecondary,
+                    expanded = openLog,
+                    onToggle = { openLog = !openLog },
+                    modifier = mod,
+                ) {
+                    if (allLog.isNotEmpty()) {
+                        LazyRow(
+                            Modifier.fillMaxWidth()
+                                .background(t.bg, RoundedCornerShape(13.dp))
+                                .border(1.dp, t.border, RoundedCornerShape(13.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            items(presets) { (id, label, _) ->
+                                val active = logFilter == id
+                                Box(
+                                    Modifier
+                                        .background(if (active) t.surface else Color.Transparent, RoundedCornerShape(9.dp))
+                                        .border(if (active) 1.dp else 0.dp, if (active) t.border else Color.Transparent, RoundedCornerShape(9.dp))
+                                        .clickable { logFilter = id }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                                        .testTag("period_preset_$id")
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (active) t.navy else t.textSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
                     }
+                    if (hasLogFilter) {
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(t.lavTint, RoundedCornerShape(11.dp))
+                                .border(1.dp, t.lav.copy(alpha = 0.22f), RoundedCornerShape(11.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${S.periodActivePrefix} ${S.periodFrom} ${isolate(activeLogRange.first)} ${S.periodTo} ${isolate(activeLogRange.second)}",
+                                color = t.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                S.periodShowAll,
+                                color = t.navy,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { logFilter = "all" }.testTag("period_clear_filter")
+                            )
+                        }
+                    }
+                    if (log.isEmpty() && allLog.isNotEmpty() && hasLogFilter) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(S.periodEmptyLog, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            SoftButton(S.periodShowAll, "period_empty_reset") { logFilter = "all" }
+                        }
+                    } else if (log.isEmpty()) {
+                        Text("لا توجد حركات مسجلة", color = t.textSecondary, fontSize = 13.sp)
+                    } else {
+                        var lastMonth = ""
+                        log.forEach { e ->
+                            val month = e.entryDate.take(7)
+                            if (month != lastMonth) {
+                                lastMonth = month
+                                Text(isolate(month), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, start = 4.dp))
+                            }
+                            TimelineRow(snap, e) { openLog = false; onEntry(e.id) }
+                        }
+                    }
                 }
-                }
-                }
-                msg?.let { Text(it, color = if (it == S.statementSaved) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp).testTag("profile_msg")) }
-            }
-            item { Text(S.log, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-            // One lazy item per entry (keyed), so a customer with thousands of entries composes only the visible rows.
-            // Entries come newest first by entryDate; a small month heading (yyyy-MM, Western digits) opens each month.
-            val log = snap.entriesOf(p.id, side).sortedByDescending { it.entryDate }
-            var lastMonth = ""
-            val seenMonths = HashSet<String>()
-            log.forEachIndexed { idx, e ->
-                val month = e.entryDate.take(7)
-                if (month != lastMonth) {
-                    lastMonth = month
-                    val monthKey = if (seenMonths.add(month)) "month_$month" else "month_${idx}_$month"
-                    item(key = monthKey) { Text(isolate(month), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp, start = 4.dp)) }
-                }
-                item(key = e.id) { TimelineRow(snap, e) { onEntry(e.id) } }
-            }
+            })
+        }
+
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            squareTileGrid(profileTiles)
         }
     }
 }
@@ -875,15 +1821,17 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, isDebt: Boolean, presetParty: String?, presetSide: Side,
-    save: (partyId: String, side: Side, currency: String, amount: Long, note: String?, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    save: (partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
 ) {
     val t = LocalTokens.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     var side by remember { mutableStateOf(presetSide) }
     var partyId by remember { mutableStateOf(presetParty) }
     val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
     var currency by remember { mutableStateOf(defaultCur) }
+    var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
     var proPrompt by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -892,12 +1840,16 @@ fun AddEntryScreen(
     var busy by remember { mutableStateOf(false) }
     val customers = side == Side.RECEIVABLE
     val accent = if (!isDebt) t.blue else if (customers) t.teal else t.rust
+    val btnAccent = if (!isDebt) t.btnBlue else if (customers) t.btnTeal else t.btnRust
     val onAccent = Color.White
 
     val done = saved
     if (done != null) {
         androidx.activity.compose.BackHandler { onClose() }
         val now = snapshotNow()
+        val doneParty = now.party(done.partyId)
+        val isCustDone = done.side == "RECEIVABLE"
+        val txWord = if (done.type == "DEBT") S.debtWord(isCustDone) else S.paymentWord(isCustDone)
         val bal = now.balance(done.partyId, Side.valueOf(done.side), done.currency)
         var undoing by remember(done.id) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -905,10 +1857,43 @@ fun AddEntryScreen(
             Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
-            Text("${if (done.type == "DEBT") S.debtWord(done.side == "RECEIVABLE") else S.paymentWord(done.side == "RECEIVABLE")}: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("$txWord: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
             Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
+            BigButton(
+                S.sendReceiptWhatsapp,
+                "send_receipt_wa",
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                color = Color(0xFF16804B),
+                onColor = Color.White,
+            ) {
+                val strip = { s: String -> s.filter { c -> c != '\u2066' && c != '\u2069' } }
+                val receipt = S.receiptWhatsappText(
+                    shopName = now.business?.name ?: S.appName,
+                    partyName = doneParty?.name ?: "",
+                    txWord = txWord,
+                    amountText = strip(formatMoney(done.amountMinor, done.currency)),
+                    dateIso = done.entryDate,
+                    ref = done.reference,
+                    note = done.description,
+                    remainingLabel = S.remainingWord(isCustDone),
+                    balanceText = strip(formatMoney(bal, done.currency)),
+                )
+                val intl = doneParty?.phone?.let { app.qayyid.domain.Phone.international(it, now.business?.country) }
+                val link = if (intl != null) {
+                    app.qayyid.domain.Phone.whatsappLink(intl, receipt)
+                } else {
+                    "https://wa.me/?text=" + android.net.Uri.encode(receipt)
+                }
+                try {
+                    app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link)
+                    error = null
+                } catch (_: android.content.ActivityNotFoundException) {
+                    error = S.noWhatsapp
+                }
+            }
             // 10 seconds to undo, then the button goes away (the entry can still be cancelled from its details).
             var left by remember(done.id) { mutableStateOf(10) }
             androidx.compose.runtime.LaunchedEffect(done.id) { while (left > 0) { kotlinx.coroutines.delay(1000); left-- } }
@@ -941,9 +1926,9 @@ fun AddEntryScreen(
             } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             // Currency is chosen per transaction; default is the country currency (owner, Telegram 33058559).
             // Free plan: country currency and currencies the books already use. Others show a Pro prompt.
-            val allowed = (listOf(defaultCur) + snap.activeCurrencies()).toSet()
+            val allowed = (listOf(defaultCur, "USD") + snap.activeCurrencies()).toSet()
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items((S.countries.map { it.third } + snap.activeCurrencies()).distinct()) { c ->
+                items((S.countries.map { it.third } + snap.activeCurrencies() + "USD").distinct()) { c ->
                     FilterChip(currency == c, {
                         if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
                     }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
@@ -954,43 +1939,92 @@ fun AddEntryScreen(
                 confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
                 dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
             )
-            Box(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(16.dp)).border(1.dp, t.border, RoundedCornerShape(16.dp)).padding(16.dp)) {
-                Column {
-                    Text(S.amount, color = t.textSecondary, fontSize = 14.sp)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                        FitAmountText(isolate(groupTyped(text)), if (text.isEmpty()) t.textSecondary else accent, 36f, FontWeight.Bold, Modifier.weight(1f, fill = false).testTag("amount_text"))
-                        Spacer(Modifier.width(8.dp))
-                        Text(S.currencyName(currency), color = t.textSecondary, fontSize = 14.sp, maxLines = 1, softWrap = false)
+            val amountFocus = remember { FocusRequester() }
+            val focusManager = LocalFocusManager.current
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(t.surface, RoundedCornerShape(16.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(16.dp))
+                    .clickable { amountFocus.requestFocus() }
+                    .padding(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(S.amount, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(S.currencyName(currency), color = t.textSecondary, fontSize = 13.sp, maxLines = 1, softWrap = false)
                     }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            if (text.isEmpty()) {
+                                Text("0", color = t.textSecondary.copy(alpha = 0.7f), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                            }
+                            BasicTextField(
+                                value = text,
+                                onValueChange = { raw ->
+                                    text = sanitizeAmountInput(raw)
+                                    error = null
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    fontFamily = Tajawal,
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    textDirection = TextDirection.Ltr,
+                                ),
+                                cursorBrush = SolidColor(t.navy),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(amountFocus)
+                                    .testTag("amount_text"),
+                            )
+                        }
+                        if (text.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .background(t.bg, CircleShape)
+                                    .clickable {
+                                        text = ""
+                                        error = null
+                                        amountFocus.requestFocus()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("×", color = t.textSecondary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = t.textSecondary.copy(alpha = 0.75f), fontSize = 11.5.sp)
                 }
             }
             if (!isDebt && partyId != null) {
                 val due = snap.balance(partyId!!, side, currency)
                 if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
             }
+            QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
             OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
             error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
         }
-        NumberPad { k ->
-                error = null
-                text = when {
-                    k == "⌫" -> text.dropLast(1)
-                    k == "." -> if (text.contains('.')) text else (if (text.isEmpty()) "0." else "$text.")
-                    text.contains('.') && text.substringAfter('.').length >= 2 -> text
-                    text == "0" -> k
-                    !text.contains('.') && text.length >= 11 -> text // 11 integer digits is the ledger cap (10^13 minor units); decimals still allowed
-                    else -> text + k
-                }
-            }
         Box(Modifier.padding(16.dp)) {
-            BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = accent, onColor = onAccent,
+            BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = btnAccent, onColor = onAccent,
                 enabled = !busy && partyId != null && currency.isNotEmpty()) {
                 val a = amount
                 val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
                 if (a == null) { error = if (wholeDigits.length > 11) S.errTooBig else S.errAmount; return@BigButton }
                 if (a <= 0) { error = S.errAmount; return@BigButton }
                 busy = true
-                save(partyId!!, side, currency, a, note.ifBlank { null }) { r ->
+                save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
                     busy = false
                     when (r) {
                         is Result.Ok -> saved = r.value
@@ -1082,71 +2116,110 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
             dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
             content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
     }
-    Column(Modifier.fillMaxSize()) {
-        TopBar(S.collection, null)
-        LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp, 4.dp, 12.dp, 80.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { Text(S.remindTodayTitle, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("remind_title")) }
-            if (remindGroups.isEmpty()) item { Text(S.remindTodayEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("remind_empty")) }
-            else {
-                item { Text(S.remindTodayNote, color = t.textSecondary, fontSize = 11.sp) }
-                remindMsg?.let { m -> item { Text(m, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("remind_msg")) } }
-                for (g in remindGroups) {
-                    item(key = "rg_" + g.currency) { Text(S.currencyName(g.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                    items(g.rows, key = { "rr_" + it.partyId + "|" + it.currency }) { r ->
-                        val ci = items.first { x -> x.partyId == r.partyId && x.currency == r.currency }
-                        val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
-                        val key = r.partyId + "|" + r.currency
-                        val last = qapp.prefs.lastWhatsappReminder(key)
-                        val recent = app.qayyid.domain.RemindToday.remindedRecently(last, todayD)
-                        val lastDays = app.qayyid.domain.RemindToday.daysSince(last, todayD)
-                        Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).clickable { onParty(r.partyId) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp).testTag("remind_row_" + r.name + "_" + r.currency).let { if (recent) it.alpha(0.6f) else it },
-                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(S.daysAgo(r.oldestDays), color = t.textSecondary, fontSize = 11.sp)
-                                    reps[r.partyId + "|" + r.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_remind_" + r.name + "_" + r.currency, Modifier.padding(top = 3.dp)) }
+    var openRemind by remember { mutableStateOf(false) }
+    var openAllDebtors by remember { mutableStateOf(false) }
+    val remindCount = remindGroups.sumOf { it.rows.size }
+    val collectionTiles = listOf(
+        SquareTileItem("col_remind", openRemind) { mod ->
+            CollapsibleCard(
+                title = S.remindTodayTitle,
+                subtitle = "الحد الحالي: $remindAfterDays يومًا",
+                glyph = "◔",
+                glyphBg = t.amberTint,
+                glyphColor = t.amber,
+                summaryText = remindCount.toString(),
+                summaryColor = if (remindCount > 0) t.amber else t.textSecondary,
+                expanded = openRemind,
+                onToggle = { openRemind = !openRemind },
+                headerTag = "remind_title",
+                modifier = mod,
+            ) {
+                if (remindGroups.isEmpty()) {
+                    Text(S.remindTodayEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("remind_empty"))
+                } else {
+                    Text(S.remindTodayNote, color = t.textSecondary, fontSize = 11.sp)
+                    remindMsg?.let { m -> Text(m, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("remind_msg")) }
+                    for (g in remindGroups) {
+                        Text(S.currencyName(g.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        for (r in g.rows) {
+                            val ci = items.first { x -> x.partyId == r.partyId && x.currency == r.currency }
+                            val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                            val key = r.partyId + "|" + r.currency
+                            val last = qapp.prefs.lastWhatsappReminder(key)
+                            val recent = app.qayyid.domain.RemindToday.remindedRecently(last, todayD)
+                            val lastDays = app.qayyid.domain.RemindToday.daysSince(last, todayD)
+                            Column(Modifier.fillMaxWidth().background(t.bg, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable { openRemind = false; onParty(r.partyId) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp).testTag("remind_row_" + r.name + "_" + r.currency).let { if (recent) it.alpha(0.6f) else it },
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(r.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(S.daysAgo(r.oldestDays), color = t.textSecondary, fontSize = 11.sp)
+                                        reps[r.partyId + "|" + r.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_remind_" + r.name + "_" + r.currency, Modifier.padding(top = 3.dp)) }
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
+                                        Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                    }
                                 }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
-                                    Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
+                                if (number == null) {
+                                    Text(S.remindNoPhone, color = t.rust, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("remind_nophone_" + r.name + "_" + r.currency))
+                                } else SoftButton(S.remindTodayButton, "remind_btn_" + r.name + "_" + r.currency, Modifier.fillMaxWidth().semantics { contentDescription = S.remindTodayButtonDesc(r.name) }) {
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastTapMs < 2000L) return@SoftButton
+                                    lastTapMs = now
+                                    if (recent) again = ci to number else openReminder(ci, number)
                                 }
-                            }
-                            if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
-                            if (number == null) {
-                                Text(S.remindNoPhone, color = t.rust, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("remind_nophone_" + r.name + "_" + r.currency))
-                            } else SoftButton(S.remindTodayButton, "remind_btn_" + r.name + "_" + r.currency, Modifier.fillMaxWidth().semantics { contentDescription = S.remindTodayButtonDesc(r.name) }) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTapMs < 2000L) return@SoftButton
-                                lastTapMs = now
-                                if (recent) again = ci to number else openReminder(ci, number)
                             }
                         }
                     }
                 }
             }
-            if (items.isEmpty()) item { Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty")) }
-            else item { Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(bottom = 4.dp)) }
-            items(items, key = { it.partyId + it.currency }) { it0 ->
-                val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
-                // Both themes: every pill text passes 4.5:1 on its tint (the old light tints with light-theme text were unreadable in dark mode).
-                val tint = if (t.isDark) listOf(t.amberTint, Color(0xFF4A3510), Color(0xFF4A2A14), t.rustTint)[bucket] else listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
-                val fg = if (t.isDark) listOf(t.amber, t.amber, Color(0xFFF2B27A), t.rust)[bucket] else listOf(t.amber, t.amber, Color(0xFF8A4E14), t.rust)[bucket]
-                Row(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(18.dp)).clickable { onParty(it0.partyId) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("collect_${it0.name}"),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
-                    Column(Modifier.weight(1f)) {
-                        Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
-                        reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
-                        Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+        },
+        SquareTileItem("col_all", openAllDebtors) { mod ->
+            CollapsibleCard(
+                title = "جميع العملاء المدينين",
+                subtitle = "مرتّبون من الأقدم دينًا",
+                glyph = "◉",
+                glyphBg = t.tealTint,
+                glyphColor = t.teal,
+                summaryText = items.size.toString(),
+                summaryColor = t.teal,
+                expanded = openAllDebtors,
+                onToggle = { openAllDebtors = !openAllDebtors },
+                modifier = mod,
+            ) {
+                if (items.isEmpty()) {
+                    Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
+                } else {
+                    Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp)
+                    for (it0 in items) {
+                        val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
+                        val tint = if (t.isDark) listOf(t.amberTint, Color(0xFF4A3510), Color(0xFF4A2A14), t.rustTint)[bucket] else listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
+                        val fg = if (t.isDark) listOf(t.amber, t.amber, Color(0xFFF2B27A), t.rust)[bucket] else listOf(t.amber, t.amber, Color(0xFF8A4E14), t.rust)[bucket]
+                        Row(Modifier.fillMaxWidth().background(t.bg, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp)).clickable { openAllDebtors = false; onParty(it0.partyId) }.padding(horizontal = 12.dp, vertical = 10.dp).testTag("collect_${it0.name}"),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
+                            Column(Modifier.weight(1f)) {
+                                Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
+                                Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                            }
+                        }
                     }
                 }
             }
+        },
+    )
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.collection, null)
+        LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            squareTileGrid(collectionTiles)
         }
     }
 }
@@ -1196,20 +2269,104 @@ private fun PeriodDateField(
     )
 }
 
+@Composable
+internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Unit) {
+    val t = LocalTokens.current
+    val today = app.qayyid.data.LocalClock.today()
+    val todayIso = today.toString()
+    val yesterdayIso = today.minusDays(1).toString()
+    val isCustom = dateIso != todayIso && dateIso != yesterdayIso
+    var showCal by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(S.entryDateLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                isolate(dateIso),
+                color = t.navy,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .background(t.lavTint, RoundedCornerShape(8.dp))
+                    .clickable { showCal = true }
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val todaySel = dateIso == todayIso
+            val yestSel = dateIso == yesterdayIso
+            FilterChip(
+                selected = todaySel,
+                onClick = { onDateChange(todayIso) },
+                label = { Text(S.dateToday, fontSize = 12.sp, fontWeight = if (todaySel) FontWeight.Bold else FontWeight.Medium) },
+                shape = RoundedCornerShape(10.dp),
+                colors = qChipColors(),
+                border = qChipBorder(todaySel),
+            )
+            FilterChip(
+                selected = yestSel,
+                onClick = { onDateChange(yesterdayIso) },
+                label = { Text(S.dateYesterday, fontSize = 12.sp, fontWeight = if (yestSel) FontWeight.Bold else FontWeight.Medium) },
+                shape = RoundedCornerShape(10.dp),
+                colors = qChipColors(),
+                border = qChipBorder(yestSel),
+            )
+            FilterChip(
+                selected = isCustom,
+                onClick = { showCal = true },
+                leadingIcon = {
+                    CalendarGlyph(if (isCustom) t.onNavy else t.textSecondary)
+                },
+                label = { Text(if (isCustom) isolate(dateIso) else S.dateOther, fontSize = 12.sp, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) },
+                shape = RoundedCornerShape(10.dp),
+                colors = qChipColors(),
+                border = qChipBorder(isCustom),
+            )
+        }
+    }
+    if (showCal) {
+        PeriodDatePickerDialog(
+            initialIso = dateIso,
+            minIso = null,
+            onSelect = { onDateChange(it); showCal = false },
+            onClear = null,
+            onDismiss = { showCal = false },
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodDatePickerDialog(
+internal fun PeriodDatePickerDialog(
     initialIso: String,
+    minIso: String? = null,
     onSelect: (String) -> Unit,
     onClear: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val initDate = remember(initialIso) {
-        if (app.qayyid.domain.IsoDate.isValid(initialIso)) java.time.LocalDate.parse(initialIso)
+    val minDate = remember(minIso) {
+        if (minIso != null && app.qayyid.domain.IsoDate.isValid(minIso)) java.time.LocalDate.parse(minIso) else null
+    }
+    val initDate = remember(initialIso, minDate) {
+        val base = if (app.qayyid.domain.IsoDate.isValid(initialIso)) java.time.LocalDate.parse(initialIso)
         else app.qayyid.data.LocalClock.today()
+        if (minDate != null && base.isBefore(minDate)) minDate else base
+    }
+    val minMillis = remember(minDate) {
+        minDate?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
     }
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+        selectableDates = object : androidx.compose.material3.SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                minMillis == null || utcTimeMillis >= minMillis
+            override fun isSelectableYear(year: Int): Boolean =
+                minDate == null || year >= minDate.year
+        },
     )
     DatePickerDialog(
         onDismissRequest = onDismiss,

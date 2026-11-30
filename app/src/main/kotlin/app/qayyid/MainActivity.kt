@@ -11,11 +11,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
+import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -25,11 +32,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.qayyid.data.CashKind
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
+import app.qayyid.ui.AddCashEntryScreen
+import app.qayyid.ui.CashbookScreen
 import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
@@ -41,6 +51,7 @@ import app.qayyid.ui.RestoreScreen
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
+import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
@@ -71,6 +82,8 @@ sealed interface Route {
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
     data class Details(val entryId: String) : Route
     data class License(val note: String? = null) : Route
+    data object Cashbook : Route
+    data class AddCash(val kind: CashKind) : Route
 }
 
 // FragmentActivity (still a ComponentActivity) is what BiometricPrompt needs.
@@ -93,18 +106,46 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark = when (themeMode.value) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
-            // The in-app theme can differ from the phone's theme: bar icons must follow the app's theme, not the phone's.
+            var topBarShown by remember { mutableStateOf(true) }
+            var bottomBarShown by remember { mutableStateOf(true) }
+            // The in-app theme can differ from the phone's theme: bar icons must follow the app's bar chrome, not the phone's theme.
             val view = androidx.compose.ui.platform.LocalView.current
             androidx.compose.runtime.SideEffect {
                 val c = androidx.core.view.WindowCompat.getInsetsController(window, view)
-                c.isAppearanceLightStatusBars = !dark
-                c.isAppearanceLightNavigationBars = !dark
+                c.isAppearanceLightStatusBars = !dark && !topBarShown
+                c.isAppearanceLightNavigationBars = !dark && !bottomBarShown
             }
             QayyidTheme(dark) {
-                // Background first, then the padding: the strip behind the status and navigation bars gets the app's own background (not the phone theme's),
-                // and the keyboard never covers the field being typed in.
-                Box(Modifier.background(LocalTokens.current.bg).systemBarsPadding().imePadding().fillMaxSize()) {
-                    QayyidRoot(app, lockRequested, themeMode.value, { themeMode.value = it; app.prefs.theme = it }, ::applySecure)
+                val t = LocalTokens.current
+                // Background first, then system-bar strips matching the top & bottom bars, then padded content so edge-to-edge bars blend seamlessly.
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.bg, t.bgEnd)))) {
+                    if (topBarShown) {
+                        Box(
+                            Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars)
+                                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(t.bar, t.barEnd)))
+                                .align(Alignment.TopCenter),
+                        )
+                    }
+                    if (bottomBarShown) {
+                        Box(
+                            Modifier.fillMaxWidth().windowInsetsBottomHeight(WindowInsets.navigationBars)
+                                .background(t.navBg)
+                                .align(Alignment.BottomCenter),
+                        )
+                    }
+                    Box(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+                        QayyidRoot(
+                            app,
+                            lockRequested,
+                            themeMode.value,
+                            { themeMode.value = it; app.prefs.theme = it },
+                            ::applySecure,
+                            onBarsChanged = { hasTop, hasBottom ->
+                                topBarShown = hasTop
+                                bottomBarShown = hasBottom
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -123,10 +164,19 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
-fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableState<Boolean>, theme: String, onTheme: (String) -> Unit, onSecureChange: () -> Unit) {
+fun QayyidRoot(
+    app: QayyidApp,
+    lockRequested: androidx.compose.runtime.MutableState<Boolean>,
+    theme: String,
+    onTheme: (String) -> Unit,
+    onSecureChange: () -> Unit,
+    onBarsChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
+) {
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
+    var cashSnap by remember { mutableStateOf(app.cashbook.snapshot()) }
+    var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
     var attempt by remember { mutableStateOf(0) }
@@ -134,6 +184,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     val stack = remember { mutableStateListOf<Route>() }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
     if (lockedAtStart || lockRequested.value) {
+        LaunchedEffect(Unit) { onBarsChanged(false, false) }
         LockScreen(app) { lockedAtStart = false; lockRequested.value = false }
         return
     }
@@ -179,7 +230,21 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
     }
     BackHandler(enabled = stack.size > 1) { pop() }
 
-    when (val r = stack.last()) {
+    val currentRoute = stack.last()
+    LaunchedEffect(currentRoute) {
+        val hasTop = currentRoute !is Route.Welcome
+        val hasBottom = currentRoute is Route.Main
+        onBarsChanged(hasTop, hasBottom)
+    }
+    val canOpenSettings = sn.business != null &&
+        currentRoute !is Route.Welcome &&
+        currentRoute !is Route.Profile &&
+        currentRoute !is Route.Restore &&
+        currentRoute !is Route.Settings
+    CompositionLocalProvider(
+        LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null)
+    ) {
+    when (val r = currentRoute) {
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur, onFail ->
@@ -194,7 +259,64 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
-            onMore = { when (it) { "backup" -> push(Route.Backup); "security" -> push(Route.Security); "rates" -> push(Route.Rates); "about" -> push(Route.About); "license" -> push(Route.License()); else -> push(Route.Settings) } },
+            onMore = {
+                when (it) {
+                    "cashbook" -> push(Route.Cashbook)
+                    "backup" -> push(Route.Backup)
+                    "security" -> push(Route.Security)
+                    "rates" -> push(Route.Rates)
+                    "about" -> push(Route.About)
+                    "license" -> push(Route.License())
+                    else -> push(Route.Settings)
+                }
+            },
+            cashbookEnabled = cashbookEnabled,
+            cashSnap = cashSnap,
+            onAddCash = { kind -> push(Route.AddCash(kind)) },
+        )
+        Route.Cashbook -> CashbookScreen(
+            ledger = sn,
+            cash = cashSnap,
+            onAddCash = { kind -> push(Route.AddCash(kind)) },
+            onDeleteManual = { id ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.deleteEntry(id) }
+                }
+            },
+            onOpenLinkedEntry = { id -> push(Route.Details(id)) },
+            onBack = { pop() },
+        )
+        is Route.AddCash -> AddCashEntryScreen(
+            initialKind = r.kind,
+            ledger = sn,
+            cash = cashSnap,
+            onSave = { kind, cat, cur, minor, dateIso, note ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }
+                    pop()
+                }
+            },
+            onAddCategory = { kind, name ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.addCategory(kind, name) }
+                }
+            },
+            onRenameCategory = { kind, oldName, newName ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.renameCategory(kind, oldName, newName) }
+                }
+            },
+            onRemoveCategory = { kind, name ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.removeCategory(kind, name) }
+                }
+            },
+            onResetCategories = { kind ->
+                scope.launch {
+                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.resetCategories(kind) }
+                }
+            },
+            onBack = { pop() },
         )
         Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
@@ -206,7 +328,10 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
                 }
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
-            onBack = { pop() })
+            onBack = { pop() },
+            cashbookEnabled = cashbookEnabled,
+            onCashKind = { kind -> pop(); push(Route.AddCash(kind)) },
+        )
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) {
             scope.launch {
@@ -225,7 +350,7 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
         is Route.License -> LicenseScreen(app, r.note) { pop() }
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
-        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }) { pop() }
+        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }, onCashbookToggle = { cashbookEnabled = it }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
@@ -238,12 +363,13 @@ fun QayyidRoot(app: QayyidApp, lockRequested: androidx.compose.runtime.MutableSt
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
-            save = { pid, side, cur, amt, note, done ->
-                io({ if (r.debt) s.addDebt(pid, side, cur, amt, note) else s.addPayment(pid, side, cur, amt, note) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
+            save = { pid, side, cur, amt, note, dateIso, done ->
+                io({ if (r.debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },
             undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             snapshotNow = { snap ?: sn }, onClose = { pop() })
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
             onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } }, onBack = { pop() })
+    }
     }
 }

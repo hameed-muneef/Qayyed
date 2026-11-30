@@ -12,23 +12,25 @@ class FormatTest {
     private fun bare(s: String) = s.replace(lri, "").replace(pdi, "")
 
     @Test fun twoDecimalsAndThousandsSeparators() {
-        assertEquals("0.00", bare(formatMinor(0)))
+        assertEquals("0", bare(formatMinor(0)))
         assertEquals("0.05", bare(formatMinor(5)))
-        assertEquals("1.00", bare(formatMinor(100)))
+        assertEquals("1", bare(formatMinor(100)))
+        assertEquals("12.50", bare(formatMinor(1_250)))
         assertEquals("999.99", bare(formatMinor(99_999)))
-        assertEquals("1,000.00", bare(formatMinor(100_000)))
+        assertEquals("1,000", bare(formatMinor(100_000)))
         assertEquals("1,234,567.89", bare(formatMinor(123_456_789)))
     }
 
     @Test fun bigYerAmountsKeepGrouping() {
-        assertEquals("100,000,000,000.00", bare(formatMinor(10_000_000_000_000L)))
-        assertEquals("85,000.00", bare(formatMinor(8_500_000)))
+        assertEquals("100,000,000,000", bare(formatMinor(10_000_000_000_000L)))
+        assertEquals("85,000", bare(formatMinor(8_500_000)))
     }
 
     @Test fun negativeAmountsKeepTheMinusInsideTheUnit() {
         val s = formatMinor(-250_00)
         assertTrue(s.startsWith(lri) && s.endsWith(pdi))
-        assertEquals("-250.00", bare(s))
+        assertEquals("-250", bare(s))
+        assertEquals("-250.25", bare(formatMinor(-250_25)))
     }
 
     @Test fun digitsAreAlwaysWestern() {
@@ -42,10 +44,11 @@ class FormatTest {
     @Test fun moneyWithCurrencyIsOneIsolatedUnitAndSignedOnRequest() {
         val plain = formatMoney(1_250_00, "YER")
         assertTrue(plain.startsWith(lri) && plain.endsWith(pdi))
-        assertEquals("1,250.00 ر.ي", bare(plain))
-        assertEquals("+1,250.00 ر.ي", bare(formatMoney(1_250_00, "YER", signed = true)))
-        assertEquals("-1,250.00 ر.ي", bare(formatMoney(-1_250_00, "YER", signed = true)))
-        assertEquals("-5.00 ر.س", bare(formatMoney(-500, "SAR")))
+        assertEquals("1,250 ر.ي", bare(plain))
+        assertEquals("+1,250 ر.ي", bare(formatMoney(1_250_00, "YER", signed = true)))
+        assertEquals("-1,250 ر.ي", bare(formatMoney(-1_250_00, "YER", signed = true)))
+        assertEquals("-5 ر.س", bare(formatMoney(-500, "SAR")))
+        assertEquals("1,250.50 ر.ي", bare(formatMoney(1_250_50, "YER")))
     }
 
     @Test fun typedAmountsGroupAsTheUserTypes() {

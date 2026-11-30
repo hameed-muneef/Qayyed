@@ -3,12 +3,13 @@ package app.qayyid.ui
 private const val LRI = "\u2066"
 private const val PDI = "\u2069"
 
-/** Two decimals everywhere (D-1), Latin digits (OD-19), isolated so Arabic text cannot reorder it. */
+/** Omit trailing .00 for whole amounts; show two decimals when non-zero fractions exist. Latin digits (OD-19), isolated for RTL. */
 fun formatMinor(minor: Long): String {
     val neg = minor < 0
     val a = if (neg) -minor else minor
     val whole = (a / 100).toString().reversed().chunked(3).joinToString(",").reversed()
-    val s = "$whole.${(a % 100).toString().padStart(2, '0')}"
+    val rem = a % 100
+    val s = if (rem == 0L) whole else "$whole.${rem.toString().padStart(2, '0')}"
     return LRI + (if (neg) "-" else "") + s + PDI
 }
 

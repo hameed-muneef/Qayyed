@@ -76,6 +76,8 @@ class Prefs(app: QayyidApp) {
     var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }
+    /** Income & Expenses Cashbook module. Enabled by default and toggleable in Settings. */
+    var cashbookEnabled: Boolean get() = sp.getBoolean("cashbook_enabled", true); set(v) { sp.edit().putBoolean("cashbook_enabled", v).apply() }
 }
 
 sealed interface PinResult {

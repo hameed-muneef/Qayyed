@@ -71,4 +71,185 @@ object StatementExport {
         )
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
     }
+
+    fun txt(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
+        if (all.isEmpty()) return null
+        val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
+        val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
+        val w = StatementCsv.wording(side)
+        val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+        val curName = S.currencyName(currency)
+        val curShort = S.currencyShort(currency)
+        fun fmt(minor: Long, signed: Boolean = false): String {
+            val neg = minor < 0L
+            val a = kotlin.math.abs(minor)
+            val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
+            val rem = (a % 100L).toInt()
+            val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
+            val sign = when {
+                neg -> "-"
+                signed -> "+"
+                else -> ""
+            }
+            return "$sign$num $curShort"
+        }
+        val sb = StringBuilder()
+        sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
+        sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("العملة: $curName")
+        sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
+        sb.appendLine("التاريخ: $today")
+        sb.appendLine("────────────────────────")
+        if (period != null) {
+            sb.appendLine("رصيد سابق: ${fmt(opening)}")
+        }
+        var running = opening
+        if (rows.isEmpty()) {
+            sb.appendLine(S.periodEmptyLog)
+        } else {
+            for (e in rows) {
+                running += e.effectMinor
+                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                val notePart = e.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                sb.appendLine("${e.entryDate} | $label | ${fmt(e.effectMinor, true)} | الرصيد: ${fmt(running)}$notePart")
+            }
+        }
+        sb.appendLine("────────────────────────")
+        sb.appendLine("${w.remaining}: ${fmt(running)}")
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".txt", period),
+            sb.toString().toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    private fun csvCell(v: String): String =
+        if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+
+    fun csvCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val w = StatementCsv.wording(side)
+        val lines = ArrayList<String>()
+        lines += listOf("العملة", "التاريخ", "المرجع", "البيان", "المبلغ", "الرصيد", "ملاحظة").joinToString(",") { csvCell(it) }
+        var any = false
+        for (cur in currencies) {
+            val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
+                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+            if (all.isEmpty()) continue
+            any = true
+            val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
+            val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
+            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            var running = opening
+            if (period != null) {
+                lines += listOf(cur, "", "", StatementCsv.OPENING_LABEL, "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
+            }
+            for (e in rows) {
+                running += e.effectMinor
+                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                lines += listOf(cur, e.entryDate, e.reference, label, StatementCsv.amount(e.effectMinor), StatementCsv.amount(running), e.description.orEmpty()).joinToString(",") { csvCell(it) }
+            }
+            lines += listOf(cur, "", "", "${w.remaining} (${S.currencyName(cur)})", "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
+        }
+        if (!any) return null
+        val text = "\uFEFF" + lines.joinToString("\r\n")
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today), period),
+            text.toByteArray(Charsets.UTF_8),
+        )
+    }
+
+    fun xlsxCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val w = StatementCsv.wording(side)
+        val sections = currencies.mapNotNull { cur ->
+            val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
+                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+            if (all.isEmpty()) return@mapNotNull null
+            val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
+            val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
+            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            var running = opening
+            val xr = rows.map { e ->
+                running += e.effectMinor
+                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running)
+            }
+            app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running)
+        }
+        if (sections.isEmpty()) return null
+        val bytes = app.qayyid.export.XlsxStatement.buildCombined(
+            shopName = snap.business?.name,
+            partyName = party.name,
+            partyRole = if (side == Side.RECEIVABLE) "العميل" else "المورد",
+            createdDate = today,
+            remainingLabel = w.remaining,
+            sections = sections,
+            periodLine = period?.let { periodLine(it) },
+            partyPhone = party.phone,
+            debtLabel = w.debt,
+            paymentLabel = w.payment,
+        )
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".xlsx", period),
+            bytes,
+        )
+    }
+
+    fun txtCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val w = StatementCsv.wording(side)
+        fun fmt(minor: Long, cur: String, signed: Boolean = false): String {
+            val neg = minor < 0L
+            val a = kotlin.math.abs(minor)
+            val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
+            val rem = (a % 100L).toInt()
+            val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
+            val sign = when { neg -> "-"; signed -> "+"; else -> "" }
+            return "$sign$num ${S.currencyShort(cur)}"
+        }
+        val active = currencies.filter { cur -> snap.entries.any { it.partyId == partyId && it.side == side.name && it.currency == cur } }
+        if (active.isEmpty()) return null
+        val sb = StringBuilder()
+        sb.appendLine("${S.statementCombinedTitle} — ${snap.business?.name ?: S.appName}")
+        sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("العملات: ${active.joinToString(" · ") { S.currencyName(it) }}")
+        sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
+        sb.appendLine("التاريخ: $today")
+        sb.appendLine("────────────────────────")
+        val closings = ArrayList<Pair<String, Long>>()
+        active.forEachIndexed { idx, cur ->
+            if (idx > 0) sb.appendLine("────────────────────────")
+            val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
+                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+            val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
+            val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
+            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            sb.appendLine("【 ${S.currencyName(cur)} 】")
+            if (period != null) sb.appendLine("رصيد سابق: ${fmt(opening, cur)}")
+            var running = opening
+            if (rows.isEmpty()) {
+                sb.appendLine(S.periodEmptyLog)
+            } else {
+                for (e in rows) {
+                    running += e.effectMinor
+                    val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                    val notePart = e.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+                    sb.appendLine("${e.entryDate} | $label | ${fmt(e.effectMinor, cur, true)} | الرصيد: ${fmt(running, cur)}$notePart")
+                }
+            }
+            sb.appendLine("${w.remaining} (${S.currencyName(cur)}): ${fmt(running, cur)}")
+            closings += cur to running
+        }
+        sb.appendLine("────────────────────────")
+        sb.appendLine("ملخص ${w.remaining}:")
+        for ((cur, v) in closings) {
+            sb.appendLine("• ${S.currencyName(cur)}: ${fmt(v, cur)}")
+        }
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".txt", period),
+            sb.toString().toByteArray(Charsets.UTF_8),
+        )
+    }
 }

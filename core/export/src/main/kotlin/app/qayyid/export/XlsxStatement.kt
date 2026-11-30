@@ -121,6 +121,107 @@ object XlsxStatement {
         return out.toByteArray()
     }
 
+    class CurrencySection(
+        val currencyCode: String,
+        val currencyName: String,
+        val openingMinor: Long,
+        val rows: List<Row>,
+        val closingMinor: Long,
+    )
+
+    fun buildCombined(
+        shopName: String?,
+        partyName: String,
+        partyRole: String,
+        createdDate: String,
+        remainingLabel: String,
+        sections: List<CurrencySection>,
+        periodLine: String? = null,
+        partyPhone: String? = null,
+        debtLabel: String = "دين",
+        paymentLabel: String = "دفع",
+    ): ByteArray {
+        val sheet = StringBuilder()
+        val hasOpening = periodLine != null
+        var wide = 17
+        for (sec in sections) {
+            wide = maxOf(wide, shown(sec.openingMinor).length + 4, shown(sec.closingMinor).length + 4)
+            for (x in sec.rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
+        }
+        sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+        sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
+        sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
+        sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"/></sheetViews>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/></cols>""")
+        sheet.append("<sheetData>")
+        var r = 0
+        fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
+        fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
+        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
+        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
+
+        row(26) { str("A", "كشف حساب كلي", 1) }
+        row(22) { str("A", shopName ?: "", 5) }
+        row(22) { str("A", "تاريخ الإنشاء", 5) + str("B", createdDate, 10) }
+        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 10) else "") }
+        row { str("A", "العملات", 5) + str("B", sections.joinToString(" · ") { it.currencyName }, 0) }
+        if (periodLine != null) row { str("A", periodLine) }
+
+        r++ // blank line
+        row(24) { str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", "الرصيد النهائي", 2) }
+        for (sec in sections) {
+            row { str("A", sec.currencyCode, 9) + str("B", sec.currencyName, 9) + num("C", sec.closingMinor, 4) }
+        }
+
+        for (sec in sections) {
+            r++ // blank separator
+            row(24) { str("A", "العملة: ${sec.currencyName}", 1) }
+            val openRowNum = if (hasOpening) {
+                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", sec.openingMinor, 3) }
+                r
+            } else 0
+            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
+            val secHeaderRow = r
+            val secFirst = r + 1
+            sec.rows.forEachIndexed { i, x ->
+                val z = i % 2 == 1
+                val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
+                row {
+                    str("A", x.date, tx) + str("B", x.reference, tx) + str("C", x.label, tx) +
+                        (if (x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
+                        (if (x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", x.balanceMinor, nm)
+                }
+            }
+            val secLast = r
+            val debts = sec.rows.sumOf { maxOf(it.amountMinor, 0L) }
+            val pays = sec.rows.sumOf { maxOf(-it.amountMinor, 0L) }
+            val openRef = if (hasOpening) "B$openRowNum" else "0"
+            val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }
+            val debtTotRow = r
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+            val payTotRow = r
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$debtTotRow-D$payTotRow", sec.openingMinor + debts - pays, 4) }
+        }
+
+        sheet.append("</sheetData>")
+        sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
+        sheet.append("</worksheet>")
+
+        val sheetName = "كشف حساب كلي"
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            fun put(name: String, text: String) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray(Charsets.UTF_8)); z.closeEntry() }
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""")
+            put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>""")
+            put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
+            put("xl/styles.xml", STYLES)
+            put("xl/worksheets/sheet1.xml", sheet.toString())
+        }
+        return out.toByteArray()
+    }
+
     /** 1250 -> "12.5"-free plain decimal "12.50" (Excel reads it as a number; the cell format shows 2 decimals with grouping). */
     internal fun plain(units: Long): String = StatementCsv.amount(units)
 

@@ -30,6 +30,7 @@ class QayyidApp : Application() {
 
     val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
     val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
+    val cashbook: app.qayyid.data.CashbookStore by lazy { app.qayyid.data.CashbookStore(this) }
     val pin: app.qayyid.data.PinManager by lazy { app.qayyid.data.PinManager(prefs, bootId = { android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1).toLong() }) }
 
     @Synchronized fun db(): QayyidDatabase { store(); return db!! }

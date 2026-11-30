@@ -16,6 +16,7 @@ object ShareStatement {
         "pdf" -> "application/pdf"
         "csv" -> "text/csv"
         "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        "txt" -> "text/plain"
         else -> "application/octet-stream"
     }
 

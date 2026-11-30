@@ -44,6 +44,8 @@ fun NewTxScreen(
     onAddNamed: (name: String, side: Side, debt: Boolean, onFail: () -> Unit) -> Unit,
     onAddByPhone: (side: Side, phone: String) -> Unit,
     onBack: () -> Unit,
+    cashbookEnabled: Boolean = false,
+    onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     var side by remember { mutableStateOf<Side?>(null) }
@@ -58,13 +60,27 @@ fun NewTxScreen(
         val d = debt
         when {
             sd == null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Choice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
-                Choice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
+                if (cashbookEnabled && onCashKind != null) {
+                    Text(S.newTxDebtsSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CompactChoice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint, Modifier.weight(1f)) { side = Side.RECEIVABLE }
+                        CompactChoice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint, Modifier.weight(1f)) { side = Side.PAYABLE }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CompactChoice(S.cashIncomeWord, "↓", "kind_cash_income", t.teal, t.tealTint, Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
+                        CompactChoice(S.cashExpenseWord, "↑", "kind_cash_expense", t.rust, t.rustTint, Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
+                    }
+                } else {
+                    Choice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
+                    Choice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
+                }
             }
             d == null -> {
                 val cust = sd == Side.RECEIVABLE
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Choice(S.debtWord(cust), "＋", "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
+                    Choice(S.debtWord(cust), "＋", "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
                     Choice(S.paymentWord(cust), "↓", "act_payment", t.blue, t.blueTint) { debt = false }
                 }
             }
@@ -138,5 +154,19 @@ private fun Choice(title: String, glyph: String, tag: String, accent: androidx.c
         IconBadge(glyph, t.surface.copy(alpha = 0.92f), accent, 56)
         Spacer(Modifier.height(10.dp))
         Text(title, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CompactChoice(title: String, glyph: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val t = LocalTokens.current
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier.height(126.dp).background(tint, shape).border(1.dp, accent.copy(alpha = 0.2f), shape).clickable(onClick = onClick).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        IconBadge(glyph, t.surface.copy(alpha = 0.92f), accent, 46)
+        Spacer(Modifier.height(8.dp))
+        Text(title, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }

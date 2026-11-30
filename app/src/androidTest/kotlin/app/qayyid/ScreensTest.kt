@@ -164,7 +164,7 @@ class ScreensTest {
         waitTag("saved_title"); shot("debt_saved"); click("done")
         waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
         waitTag("saved_title"); shot("payment_saved"); click("done")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750.00", substring = true)
+        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
@@ -172,7 +172,7 @@ class ScreensTest {
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250.00", substring = true)
+        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
         rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); settle(); shot("profile_timeline")

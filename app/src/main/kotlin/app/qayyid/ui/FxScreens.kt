@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
+import app.qayyid.data.LocalClock
 import app.qayyid.data.Snapshot
 import app.qayyid.domain.FxEstimate
 import app.qayyid.domain.Side
@@ -48,7 +53,15 @@ fun baseCurrency(snap: Snapshot, prefs: app.qayyid.data.Prefs): String {
 
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
-fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long>>, pay: List<Pair<String, Long>>) {
+fun EstimateCard(
+    snap: Snapshot,
+    curs: List<String>,
+    rec: List<Pair<String, Long>>,
+    pay: List<Pair<String, Long>>,
+    expanded: Boolean? = null,
+    onToggle: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
     val t = LocalTokens.current
     val prefs = (LocalContext.current.applicationContext as QayyidApp).prefs
     // The real base, even when no balance is held in it (the total is then built from the others' rates). Rates set against another base read as missing.
@@ -57,22 +70,102 @@ fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = (r.missing + p.missing + curs.filter { it != base && it !in rates }).distinct()
-    Column(Modifier.fillMaxWidth().testTag("card_estimate").softCard(t).padding(14.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(S.estTotal, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-            Text(S.currencyName(base), color = t.textSecondary, fontSize = 11.sp)
-        }
-        Text(S.estNote, color = t.textSecondary, fontSize = 10.sp)
-        Spacer(Modifier.height(6.dp))
-        listOf(Triple(S.totalCustomerDebt, r.totalMinor, t.teal), Triple(S.totalSupplierDebt, p.totalMinor, t.rust), Triple(S.netLabel, r.totalMinor - p.totalMinor, t.text)).forEachIndexed { i, (l, v, c) ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(l, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Spacer(Modifier.width(8.dp))
-                FitAmountText(formatMinor(v), c, 14f, FontWeight.Bold, modifier = Modifier.testTag("est_$i"))
+    val rowBgs = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.09f),
+            Color(0xFFF48A7A).copy(alpha = 0.11f),
+            Color(0xFFA78BFA).copy(alpha = 0.12f)
+        )
+    } else {
+        listOf(Color(0xFFEFFAF5), Color(0xFFFEF2F2), Color(0xFFF4F0FE))
+    }
+    val rowBorders = if (t.isDark) {
+        listOf(
+            Color(0xFF34D399).copy(alpha = 0.22f),
+            Color(0xFFF48A7A).copy(alpha = 0.24f),
+            Color(0xFFA78BFA).copy(alpha = 0.26f)
+        )
+    } else {
+        listOf(
+            Color(0xFF1F8A68).copy(alpha = 0.22f),
+            Color(0xFFC1382A).copy(alpha = 0.22f),
+            Color(0xFF6B17CD).copy(alpha = 0.20f)
+        )
+    }
+    val dotColors = if (t.isDark) {
+        listOf(Color(0xFF4FD1BF), Color(0xFFF48A7A), Color(0xFFB692FF))
+    } else {
+        listOf(Color(0xFF1F8A68), Color(0xFFC93A2B), Color(0xFF6B17CD))
+    }
+    val valColors = if (t.isDark) {
+        listOf(Color(0xFF6EE7B7), Color(0xFFFCA5A5), Color(0xFFD8C7FF))
+    } else {
+        listOf(Color(0xFF136B50), Color(0xFFB5382A), Color(0xFF4914A3))
+    }
+    var localExpanded by remember { mutableStateOf(false) }
+    val isExpanded = expanded ?: localExpanded
+    val toggleFn = onToggle ?: { localExpanded = !localExpanded }
+    val netEst = r.totalMinor - p.totalMinor
+    val amethystGrad = if (t.isDark) {
+        listOf(Color(0xFF2F2654), Color(0xFF3D316B), Color(0xFF2D2C5A))
+    } else {
+        listOf(Color(0xFF3E296E), Color(0xFF53388A), Color(0xFF3B3578))
+    }
+    CollapsibleCard(
+        title = S.estTotal,
+        subtitle = S.currencyName(base),
+        glyph = "⇄",
+        glyphBg = Color(0x29FFFFFF),
+        glyphColor = Color.White,
+        sheetGlyphBg = t.lavTint,
+        sheetGlyphColor = t.lav,
+        summaryText = formatMinor(netEst) + " " + S.currencyShort(base),
+        summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
+        heroGradient = amethystGrad,
+        borderColor = Color(0x42D4C4FF),
+        expanded = isExpanded,
+        onToggle = toggleFn,
+        modifier = modifier.testTag("card_estimate"),
+    ) {
+        Text(S.estNote, color = t.textSecondary, fontSize = 11.sp)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            listOf(
+                Pair(S.totalCustomerDebt, r.totalMinor),
+                Pair(S.totalSupplierDebt, p.totalMinor),
+                Pair(S.netLabel, netEst)
+            ).forEachIndexed { i, (l, v) ->
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(rowBgs[i], RoundedCornerShape(13.dp))
+                        .border(1.dp, rowBorders[i], RoundedCornerShape(13.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(8.dp).background(dotColors[i], CircleShape))
+                        Text(l, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FitAmountText(formatMinor(v), valColors[i], 14f, FontWeight.Bold, modifier = Modifier.testTag("est_$i"))
+                }
             }
         }
-        if (missing.isNotEmpty()) Text(S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate, color = t.amber, fontSize = 11.sp,
-            modifier = Modifier.padding(top = 4.dp).testTag("est_missing"))
+        if (missing.isNotEmpty()) {
+            val warnBg = if (t.isDark) Color(0xFFF2C66D).copy(alpha = 0.10f) else Color(0xFFFFF9EB)
+            val warnBorder = if (t.isDark) Color(0xFFF2C66D).copy(alpha = 0.24f) else Color(0xFFD4951F).copy(alpha = 0.24f)
+            val warnText = if (t.isDark) Color(0xFFFCD34D) else Color(0xFF9A690D)
+            Text(
+                S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate,
+                color = warnText,
+                fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth()
+                    .background(warnBg, RoundedCornerShape(11.dp))
+                    .border(1.dp, warnBorder, RoundedCornerShape(11.dp))
+                    .padding(horizontal = 11.dp, vertical = 8.dp)
+                    .testTag("est_missing")
+            )
+        }
     }
 }
 
@@ -80,14 +173,15 @@ fun EstimateCard(snap: Snapshot, curs: List<String>, rec: List<Pair<String, Long
 fun RatesScreen(app: QayyidApp, snap: Snapshot, onBack: () -> Unit) {
     val t = LocalTokens.current
     val base = baseCurrency(snap, app.prefs)
-    val curs = snap.activeCurrencies().filter { it != base }
+    val allCurs = (snap.activeCurrencies() + "USD").distinct()
+    val curs = allCurs.filter { it != base }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.ratesTitle, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HeroCard {
                 Text(S.rateAbout, color = heroMuted(), fontSize = 13.sp)
             }
-            if (snap.activeCurrencies().size < 2) GroupCard { Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one")) }
+            if (allCurs.size < 2) GroupCard { Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one")) }
             curs.forEach { c ->
                 key(c, base) { RateRow(app, c, base) }
             }
@@ -111,7 +205,7 @@ private fun RateRow(app: QayyidApp, cur: String, base: String) {
             SoftButton(S.rateSave, "rate_save_$cur") {
                 val v = FxEstimate.parseRate(text.replace('٫', '.').replace(',', '.'))
                 if (v == null) err = true else {
-                    val d = app.qayyid.data.LocalClock.today().toString()
+                    val d = LocalClock.today().toString()
                     app.prefs.setFx(cur, v, d, base)
                     savedDate = d
                 }

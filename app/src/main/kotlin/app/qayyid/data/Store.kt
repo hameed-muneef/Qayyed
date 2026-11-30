@@ -79,6 +79,38 @@ class Snapshot(
         return b.toList()
     }
 
+    class AgingCustomer(val partyId: String, val name: String, val amountMinor: Long, val maxDays: Long)
+    class AgingBucketDetail(val amountMinor: Long, val customers: List<AgingCustomer>)
+    class AgingReport(val buckets: List<AgingBucketDetail>, val totalMinor: Long, val totalCustomers: Int)
+
+    /** Detailed debt aging per bucket (0-30, 31-60, 61-90, >90) including distinct customer counts and customer breakdown. */
+    fun agingReport(side: Side, currency: String, today: java.time.LocalDate): AgingReport {
+        val amounts = LongArray(4)
+        val perBucket = Array(4) { LinkedHashMap<String, Pair<Long, Long>>() }
+        val names = HashMap<String, String>()
+        val distinctParties = HashSet<String>()
+        for (p in partiesOf(side)) {
+            val open = openDebts(p.id, side, currency)
+            if (open.isEmpty()) continue
+            distinctParties += p.id
+            names[p.id] = p.name
+            for ((date, amt) in open) {
+                val days = java.time.temporal.ChronoUnit.DAYS.between(safeDate(date), today).coerceAtLeast(0L)
+                val idx = CollectionReminders.bucketOf(days).ordinal
+                amounts[idx] += amt
+                val prev = perBucket[idx][p.id]
+                perBucket[idx][p.id] = if (prev == null) amt to days else (prev.first + amt) to maxOf(prev.second, days)
+            }
+        }
+        val details = (0..3).map { i ->
+            val list = perBucket[i].entries
+                .map { (id, v) -> AgingCustomer(id, names[id].orEmpty(), v.first, v.second) }
+                .sortedByDescending { it.amountMinor }
+            AgingBucketDetail(amounts[i], list)
+        }
+        return AgingReport(details, amounts.sum(), distinctParties.size)
+    }
+
     /** What is still open per debt (date, amount) for one account: payments taken off the oldest debts first. One rule for aging, Collection and reminders. */
     fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
         val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }

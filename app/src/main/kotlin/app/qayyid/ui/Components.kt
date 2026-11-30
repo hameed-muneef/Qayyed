@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,16 +31,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: Color = LocalTokens.current.navy,
-              onColor: Color = LocalTokens.current.onNavy, enabled: Boolean = true, onClick: () -> Unit) {
+fun BigButton(text: String, tag: String, modifier: Modifier = Modifier, color: Color = LocalTokens.current.btnNavy,
+              onColor: Color = Color.White, enabled: Boolean = true, onClick: () -> Unit) {
     Button(
         onClick = onClick, enabled = enabled, shape = RoundedCornerShape(24.dp),
         colors = ButtonDefaults.buttonColors(containerColor = color, contentColor = onColor),
@@ -56,32 +59,115 @@ fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, enabled
     ) { Text(text, fontSize = 14.sp, color = if (enabled) t.text else t.textSecondary, fontWeight = FontWeight.SemiBold) }
 }
 
+val LocalOnOpenSettings = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?) {
+    TopBar(title = title, onBack = onBack, subtitle = null, trailing = null)
+}
+
+@Composable
+fun TopBar(title: String, onBack: (() -> Unit)?, subtitle: String?, trailing: (@Composable () -> Unit)? = null) {
     val t = LocalTokens.current
+    val onOpenSettings = LocalOnOpenSettings.current
+    val showSettings = onOpenSettings != null && title != app.qayyid.S.settings
+    val logoShape = RoundedCornerShape(11.dp)
+    val logoBg = if (t.isDark) Color(0x26C4A5FF) else Color(0xFFF2EEFF)
+    val logoBorder = if (t.isDark) Color(0x47C4A5FF) else Color(0x55FFFFFF)
+    @Composable
+    fun SettingsActionButton() {
+        val btnShape = RoundedCornerShape(12.dp)
+        Box(
+            Modifier.size(38.dp)
+                .background(t.barSurface, btnShape)
+                .border(1.dp, t.barBorder, btnShape)
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = { onOpenSettings?.invoke() })
+                .semantics { contentDescription = app.qayyid.S.settings }
+                .testTag("topbar_settings"),
+            contentAlignment = Alignment.Center,
+        ) {
+            NavGlyph("settings", t.onBar, false)
+        }
+    }
     Row(
-        Modifier.fillMaxWidth().background(t.bar)
+        Modifier.fillMaxWidth()
+            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(t.bar, t.barEnd)))
             .drawBehind {
-                drawLine(t.border, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
+                drawLine(t.barBorder, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
             }
-            .padding(horizontal = 8.dp).heightIn(min = 54.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (onBack != null) {
             // In RTL the back arrow points right (towards the start).
-            Box(Modifier.width(48.dp).height(48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
+            Box(Modifier.size(42.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
                 .semantics { contentDescription = app.qayyid.S.back }.testTag("back"), contentAlignment = Alignment.Center) {
                 Text("→", color = t.onBar, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) // the arrow glyph is not read; the box says "back"
             }
-        } else Spacer(Modifier.width(16.dp))
-        Text(title, color = t.onBar, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                title,
+                color = t.onBar,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                Modifier.background(t.barSurface, RoundedCornerShape(10.dp))
+                    .border(1.dp, t.barBorder, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier.size(20.dp).background(logoBg, RoundedCornerShape(6.dp)).padding(2.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
+                }
+                Text(app.qayyid.S.appName, color = t.onBar, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+            }
+            if (showSettings) SettingsActionButton()
+        } else {
+            Box(
+                Modifier.size(38.dp)
+                    .background(logoBg, logoShape)
+                    .border(1.dp, logoBorder, logoShape)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
+            }
+            if (title == app.qayyid.S.appName) {
+                Column(Modifier.weight(1f)) {
+                    Text(app.qayyid.S.appName, color = t.onBar, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(subtitle, color = t.onBarMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(app.qayyid.S.appName, color = t.barAccent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                    Box(Modifier.width(1.dp).height(18.dp).background(t.barBorder))
+                    Text(title, color = t.onBar, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            if (trailing != null) trailing()
+            if (showSettings) SettingsActionButton()
+        }
     }
 }
 
-/** Calm card surface: rounded corners, a hairline border, and in light mode a soft violet shadow (dark mode: a lighter "glass" surface with a thin border). */
-fun Modifier.softCard(t: Tokens, radius: Int = 20): Modifier {
+/** Calm card surface: rounded corners, crisp hairline frame, and soft layered elevation. */
+fun Modifier.softCard(t: Tokens, radius: Int = 22): Modifier {
     val shape = RoundedCornerShape(radius.dp)
-    val shadowed = if (t.isDark) this else this.shadow(4.dp, shape, ambientColor = Color(0x186B17CD), spotColor = Color(0x226B17CD))
+    val shadowed = if (t.isDark) this else this.shadow(6.dp, shape, ambientColor = Color(0x14121833), spotColor = Color(0x1A1E1B4B))
     return shadowed.background(t.surface, shape).border(1.dp, t.border, shape)
 }
 
@@ -91,27 +177,36 @@ fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.fillMaxWidth().softCard(t).padding(16.dp)) { content() }
 }
 
-/** Round badge with a glyph and subtle tonal ring. */
+/** Squircle badge with a glyph and subtle tonal ring. */
 @Composable
-fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 30, modifier: Modifier = Modifier) {
-    val shape = androidx.compose.foundation.shape.CircleShape
+fun IconBadge(glyph: String, tint: Color, fg: Color, size: Int = 34, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
-        modifier.size(size.dp).clearAndSetSemantics {}.background(tint, shape).border(1.dp, fg.copy(alpha = 0.14f), shape),
+        modifier.size(size.dp).clearAndSetSemantics {}.background(tint, shape).border(1.dp, fg.copy(alpha = 0.18f), shape),
         contentAlignment = Alignment.Center,
     ) {
         Text(glyph, color = fg, fontSize = (size * 0.45f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
-/** Pastel stat card with a round icon badge (design direction A, Telegram 33194372). One line per currency, never summed. */
+/** Tonal stat card with a subtle semantic wash, refined accent hairline frame, and squircle icon badge. One line per currency, never summed. */
 @Composable
 fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, tint: Color, modifier: Modifier = Modifier, big: Boolean = false,
                 glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
-    Column(modifier.fillMaxWidth().softCard(t).padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
-        if (glyph != null) { IconBadge(glyph, tint, accent, 28); Spacer(Modifier.height(8.dp)) }
-        Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2)
-        Spacer(Modifier.height(2.dp))
+    val shape = RoundedCornerShape(22.dp)
+    val washBottom = if (t.isDark) tint.copy(alpha = 0.55f) else tint.copy(alpha = 0.42f)
+    val frameColor = accent.copy(alpha = if (t.isDark) 0.28f else 0.22f)
+    val cardMod = modifier.fillMaxWidth()
+        .then(if (t.isDark) Modifier else Modifier.shadow(6.dp, shape, ambientColor = Color(0x14121833), spotColor = Color(0x1A1E1B4B)))
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.surface, washBottom)), shape)
+        .border(1.dp, frameColor, shape)
+        .padding(horizontal = 15.dp, vertical = 14.dp)
+        .semantics(mergeDescendants = true) {}
+    Column(cardMod) {
+        if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
+        Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Spacer(Modifier.height(3.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
             val txt = formatMinor(v)
@@ -180,6 +275,7 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
         "truck" -> listOf("M2 6 H14 V16 H2 Z", "M14 9 H18 L21 12 V16 H14")
         "bell" -> listOf("M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z", "M10 21 H14")
         "calendar" -> listOf("M4 6 H20 V20 H4 Z", "M4 10 H20", "M8 3 V7", "M16 3 V7", "M8 14 H10", "M14 14 H16")
+        "cashbook" -> listOf("M3 6 H21 V19 H3 Z", "M3 10 H21", "M15 14 H19")
         "search" -> listOf("M15.5 15.5 L20 20")
         "backup" -> listOf("M7 18 H17 A4 4 0 0 0 17.5 10 A5.5 5.5 0 0 0 6.8 9.2 A4 4 0 0 0 7 18 Z", "M12 11 V16", "M9.5 13.5 L12 11 L14.5 13.5")
         "rates" -> listOf("M4 9 H18", "M14.5 5.5 L18 9 L14.5 12.5", "M20 15 H6", "M9.5 11.5 L6 15 L9.5 18.5")

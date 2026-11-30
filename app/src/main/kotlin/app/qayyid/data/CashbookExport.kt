@@ -1,0 +1,460 @@
+package app.qayyid.data
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import app.qayyid.S
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+/**
+ * Exports Cashbook reports (manual cash entries + auto-synced customer/supplier payments)
+ * in PDF, Excel (.xlsx), CSV, and Plain Text (.txt), supporting either one currency or all currencies combined.
+ */
+object CashbookExport {
+    private const val W = 595
+    private const val H = 842
+    private const val M = 36
+    private const val CW = W - 2 * M
+    private const val FOOTER = "تم إنشاء هذا التقرير آلياً بواسطة تطبيق قيّد (Qayyid)"
+
+    private fun fmtAmount(minor: Long, cur: String, signed: Boolean = false): String {
+        val neg = minor < 0L
+        val a = kotlin.math.abs(minor)
+        val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
+        val rem = (a % 100L).toInt()
+        val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
+        val sign = when {
+            neg -> "-"
+            signed -> "+"
+            else -> ""
+        }
+        return "$sign$num ${S.currencyShort(cur)}"
+    }
+
+    private fun plainDecimal(minor: Long): String {
+        val neg = minor < 0L
+        val a = kotlin.math.abs(minor)
+        val whole = a / 100L
+        val rem = (a % 100L).toInt()
+        val num = if (rem == 0) whole.toString() else "$whole.${rem.toString().padStart(2, '0')}"
+        return if (neg) "-$num" else num
+    }
+
+    private fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
+        val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf("YER") }
+        return if (currencyOrAll == "ALL" && all.size > 1) all else listOf(if (currencyOrAll == "ALL") all.first() else currencyOrAll)
+    }
+
+    private fun baseName(currencyOrAll: String, today: String): String {
+        val suffix = if (currencyOrAll == "ALL") "ALL" else currencyOrAll
+        return "تقرير-الصندوق-$suffix-$today"
+    }
+
+    private fun sourceLabel(s: CashSource): String = when (s) {
+        CashSource.MANUAL -> "يدوي"
+        CashSource.AUTO_CUSTOMER -> "تلقائي · عميل"
+        CashSource.AUTO_SUPPLIER -> "تلقائي · مورد"
+    }
+
+    private fun csvCell(v: String): String =
+        if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
+
+    private fun xmlEsc(v: String): String = v
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&apos;")
+
+    fun plainText(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        today: String,
+    ): String {
+        val allItems = CashbookAggregator.unifiedItems(ledger, cash)
+        val curs = targetCurrencies(ledger, cash, currencyOrAll)
+        val isAll = curs.size > 1
+        val shop = ledger.business?.name ?: S.appName
+        val sb = StringBuilder()
+        sb.appendLine("${if (isAll) S.cashCombinedReportTitle else S.cashReportTitle} — $shop")
+        sb.appendLine("الفترة: $periodLabel")
+        sb.appendLine("العملة: ${if (isAll) curs.joinToString(" · ") { S.currencyName(it) } else S.currencyName(curs.first())}")
+        sb.appendLine("التاريخ: $today")
+        sb.appendLine("────────────────────────")
+        curs.forEachIndexed { idx, cur ->
+            if (idx > 0) sb.appendLine("────────────────────────")
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            if (isAll) sb.appendLine("【 ${S.currencyName(cur)} 】")
+            sb.appendLine("${S.cashTotalIncome}: ${fmtAmount(sum.incomeMinor, cur)}")
+            sb.appendLine("${S.cashTotalExpense}: ${fmtAmount(sum.expenseMinor, cur)}")
+            sb.appendLine("${S.cashNetTitle}: ${fmtAmount(sum.netMinor, cur, signed = true)}")
+            if (sum.items.isEmpty()) {
+                sb.appendLine(S.cashEmptyPeriod)
+            } else {
+                sb.appendLine("الحركات (${sum.items.size}):")
+                for (it in sum.items) {
+                    val sign = if (it.kind == CashKind.INCOME) "+" else "-"
+                    val title = if (it.partyName != null) "${it.category} (${it.partyName})" else it.category
+                    val note = it.note?.let { n -> " — $n" } ?: ""
+                    sb.appendLine("${it.dateIso} | $title | $sign${fmtAmount(it.amountMinor, cur)}$note")
+                }
+            }
+        }
+        sb.appendLine("────────────────────────")
+        sb.append(S.cashAutoSyncBadge)
+        return sb.toString()
+    }
+
+    fun coverText(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        fmtLabel: String,
+    ): String {
+        val allItems = CashbookAggregator.unifiedItems(ledger, cash)
+        val curs = targetCurrencies(ledger, cash, currencyOrAll)
+        val shop = ledger.business?.name ?: S.appName
+        val summaries = curs.joinToString(" | ") { cur ->
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            "${S.currencyShort(cur)}: صافي ${fmtAmount(sum.netMinor, cur, signed = true)}"
+        }
+        return "${S.cashReportTitle} — $shop\nالفترة: $periodLabel\nالصيغة: $fmtLabel\n$summaries"
+    }
+
+    fun txt(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        today: String,
+    ): StatementFile {
+        val text = plainText(ledger, cash, currencyOrAll, periodLabel, fromIso, toIso, today)
+        return StatementFile("${baseName(currencyOrAll, today)}.txt", text.toByteArray(Charsets.UTF_8))
+    }
+
+    fun csv(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        today: String,
+    ): StatementFile {
+        val allItems = CashbookAggregator.unifiedItems(ledger, cash)
+        val curs = targetCurrencies(ledger, cash, currencyOrAll)
+        val lines = ArrayList<String>()
+        lines += listOf("العملة", "التاريخ", "النوع", "التصنيف", "المصدر", "الاسم / ملاحظة", "المبلغ").joinToString(",") { csvCell(it) }
+        for (cur in curs) {
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            for (it in sum.items) {
+                val signedMinor = if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor
+                val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
+                lines += listOf(
+                    cur,
+                    it.dateIso,
+                    if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord,
+                    it.category,
+                    sourceLabel(it.source),
+                    detail,
+                    plainDecimal(signedMinor),
+                ).joinToString(",") { csvCell(it) }
+            }
+            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor)).joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", plainDecimal(-sum.expenseMinor)).joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "", plainDecimal(sum.netMinor)).joinToString(",") { csvCell(it) }
+        }
+        val bytes = ("\uFEFF" + lines.joinToString("\r\n")).toByteArray(Charsets.UTF_8)
+        return StatementFile("${baseName(currencyOrAll, today)}.csv", bytes)
+    }
+
+    fun xlsx(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        today: String,
+    ): StatementFile {
+        val allItems = CashbookAggregator.unifiedItems(ledger, cash)
+        val curs = targetCurrencies(ledger, cash, currencyOrAll)
+        val shop = ledger.business?.name ?: S.appName
+        val rowsXml = StringBuilder()
+        var rowNum = 1
+
+        fun colRef(idx: Int): String = ('A' + idx).toString() + rowNum
+        fun addRow(cells: List<Pair<String, Boolean>>, style: Int = 0) {
+            rowsXml.append("""<row r="$rowNum">""")
+            cells.forEachIndexed { idx, (value, isNum) ->
+                val ref = colRef(idx)
+                val sAttr = if (style > 0) """ s="$style"""" else ""
+                if (isNum) {
+                    rowsXml.append("""<c r="$ref"$sAttr><v>$value</v></c>""")
+                } else {
+                    rowsXml.append("""<c r="$ref" t="inlineStr"$sAttr><is><t>${xmlEsc(value)}</t></is></c>""")
+                }
+            }
+            rowsXml.append("</row>")
+            rowNum++
+        }
+
+        addRow(listOf("${S.cashReportTitle} — $shop" to false), style = 1)
+        addRow(listOf("الفترة: $periodLabel" to false, "التاريخ: $today" to false))
+        addRow(listOf("" to false))
+        addRow(
+            listOf(
+                "العملة" to false,
+                "التاريخ" to false,
+                "النوع" to false,
+                "التصنيف" to false,
+                "المصدر" to false,
+                "البيان" to false,
+                "المبلغ" to false,
+            ),
+            style = 1,
+        )
+        for (cur in curs) {
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            for (it in sum.items) {
+                val signedMinor = if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor
+                val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
+                addRow(
+                    listOf(
+                        S.currencyName(cur) to false,
+                        it.dateIso to false,
+                        (if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord) to false,
+                        it.category to false,
+                        sourceLabel(it.source) to false,
+                        detail to false,
+                        plainDecimal(signedMinor) to true,
+                    ),
+                )
+            }
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, plainDecimal(-sum.expenseMinor) to true), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashNetTitle to false, "" to false, "" to false, plainDecimal(sum.netMinor) to true), style = 1)
+            addRow(listOf("" to false))
+        }
+
+        val sheetXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>
+<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="18" customWidth="1"/><col min="5" max="5" width="16" customWidth="1"/><col min="6" max="6" width="26" customWidth="1"/><col min="7" max="7" width="15" customWidth="1"/></cols>
+<sheetData>$rowsXml</sheetData>
+</worksheet>"""
+
+        val stylesXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts>
+<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
+</styleSheet>"""
+
+        val contentTypes = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>"""
+
+        val rootRels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>"""
+
+        val wbXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="الصندوق" sheetId="1" r:id="rId1"/></sheets>
+</workbook>"""
+
+        val wbRels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+
+        val baos = ByteArrayOutputStream()
+        ZipOutputStream(baos).use { z ->
+            fun put(name: String, xml: String) {
+                z.putNextEntry(ZipEntry(name))
+                z.write(xml.toByteArray(Charsets.UTF_8))
+                z.closeEntry()
+            }
+            put("[Content_Types].xml", contentTypes)
+            put("_rels/.rels", rootRels)
+            put("xl/workbook.xml", wbXml)
+            put("xl/_rels/workbook.xml.rels", wbRels)
+            put("xl/styles.xml", stylesXml)
+            put("xl/worksheets/sheet1.xml", sheetXml)
+        }
+        return StatementFile("${baseName(currencyOrAll, today)}.xlsx", baos.toByteArray())
+    }
+
+    fun pdf(
+        ledger: Snapshot,
+        cash: CashbookSnapshot,
+        currencyOrAll: String,
+        periodLabel: String,
+        fromIso: String?,
+        toIso: String?,
+        today: String,
+    ): StatementFile {
+        val allItems = CashbookAggregator.unifiedItems(ledger, cash)
+        val curs = targetCurrencies(ledger, cash, currencyOrAll)
+        val shop = ledger.business?.name ?: S.appName
+        val out = ByteArrayOutputStream()
+        val doc = PdfDocument()
+        val ink = Color.rgb(0x0F, 0x17, 0x2A)
+        val grey = Color.rgb(0x55, 0x5E, 0x70)
+        val navy = Color.rgb(0x1F, 0x2B, 0x54)
+        val teal = Color.rgb(0x0F, 0x76, 0x6E)
+        val rust = Color.rgb(0xB4, 0x3B, 0x2A)
+        val hair = Color.rgb(0xE5, 0xE7, 0xEB)
+        val zebra = Color.rgb(0xF8, 0xFA, 0xFC)
+        val bottom = H - M - 32f
+        val fill = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
+        val stroke = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 0.8f; color = hair }
+
+        fun tp(size: Float, color: Int, bold: Boolean = false) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            this.color = color
+            typeface = if (bold) (StatementBranding.bold ?: Typeface.DEFAULT_BOLD) else (StatementBranding.regular ?: Typeface.DEFAULT)
+        }
+
+        var pageNo = 0
+        var page: PdfDocument.Page? = null
+        var canvas: Canvas? = null
+        var y = 0f
+
+        fun drawText(s: String, x: Float, w: Int, p: TextPaint, ltr: Boolean = false, right: Boolean = true, atY: Float = y): Float {
+            val align = if (right == ltr) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+            val lay = StaticLayout.Builder.obtain(s, 0, s.length, p, w.coerceAtLeast(1))
+                .setAlignment(align)
+                .setTextDirection(if (ltr) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL)
+                .setMaxLines(2)
+                .setEllipsize(android.text.TextUtils.TruncateAt.END)
+                .build()
+            canvas!!.save()
+            canvas!!.translate(x, atY)
+            lay.draw(canvas!!)
+            canvas!!.restore()
+            return lay.height.toFloat()
+        }
+
+        fun finishPage() {
+            val c = canvas ?: return
+            val fy = (H - M - 14).toFloat()
+            c.drawLine(M.toFloat(), fy - 8f, (W - M).toFloat(), fy - 8f, stroke)
+            drawText(FOOTER, M + 80f, CW - 80, tp(8.5f, grey), atY = fy)
+            drawText("صفحة $pageNo", M.toFloat(), 76, tp(8.5f, grey), right = false, atY = fy)
+            doc.finishPage(page!!)
+            page = null
+            canvas = null
+        }
+
+        fun startPage() {
+            finishPage()
+            pageNo++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            canvas = page!!.canvas
+            y = M.toFloat()
+            if (pageNo == 1) {
+                fill.color = navy
+                canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 66f), 10f, 10f, fill)
+                drawText(if (curs.size > 1) S.cashCombinedReportTitle else S.cashReportTitle, M + 14f, CW - 28, tp(15f, Color.WHITE, true), atY = y + 12f)
+                drawText("$shop · الفترة: $periodLabel · $today", M + 14f, CW - 28, tp(9.5f, Color.rgb(0xCB, 0xD5, 0xE1)), atY = y + 38f)
+                y += 78f
+            }
+        }
+
+        val colW = intArrayOf(72, 118, 128, 95, 110) // date, category, detail, source, amount = 523
+        fun colX(i: Int): Float {
+            var x = (W - M).toFloat()
+            for (k in 0..i) x -= colW[k]
+            return x
+        }
+
+        fun drawTableHeader() {
+            if (y + 28f > bottom) startPage()
+            fill.color = navy
+            canvas!!.drawRect(M.toFloat(), y, (W - M).toFloat(), y + 24f, fill)
+            val hp = tp(9.5f, Color.WHITE, true)
+            val headers = arrayOf("التاريخ", "التصنيف", "البيان", "المصدر", "المبلغ")
+            headers.forEachIndexed { i, h ->
+                drawText(h, colX(i) + 5f, colW[i] - 10, hp, atY = y + 6f)
+            }
+            y += 26f
+        }
+
+        startPage()
+        for (cur in curs) {
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            if (y + 84f > bottom) startPage()
+
+            // Summary strip for currency
+            fill.color = Color.rgb(0xF1, 0xF5, 0xF9)
+            canvas!!.drawRoundRect(RectF(M.toFloat(), y, (W - M).toFloat(), y + 50f), 8f, 8f, fill)
+            drawText("ملخص الصندوق — ${S.currencyName(cur)}", M + 10f, CW - 20, tp(11f, navy, true), atY = y + 6f)
+            val third = (CW - 24) / 3
+            drawText("${S.cashTotalIncome}: ${fmtAmount(sum.incomeMinor, cur)}", (W - M - 12 - third).toFloat(), third, tp(9.5f, teal, true), atY = y + 27f)
+            drawText("${S.cashTotalExpense}: ${fmtAmount(sum.expenseMinor, cur)}", (W - M - 12 - 2 * third).toFloat(), third, tp(9.5f, rust, true), atY = y + 27f)
+            drawText("${S.cashNetTitle}: ${fmtAmount(sum.netMinor, cur, signed = true)}", (M + 12).toFloat(), third, tp(9.5f, if (sum.netMinor >= 0) teal else rust, true), atY = y + 27f)
+            y += 58f
+
+            drawTableHeader()
+            if (sum.items.isEmpty()) {
+                drawText(S.cashEmptyPeriod, M + 8f, CW - 16, tp(10f, grey), atY = y + 6f)
+                y += 28f
+            } else {
+                sum.items.forEachIndexed { idx, it ->
+                    if (y + 26f > bottom) {
+                        startPage()
+                        drawTableHeader()
+                    }
+                    if (idx % 2 == 1) {
+                        fill.color = zebra
+                        canvas!!.drawRect(M.toFloat(), y, (W - M).toFloat(), y + 23f, fill)
+                    }
+                    val isInc = it.kind == CashKind.INCOME
+                    val detail = listOfNotNull(it.partyName, it.note).joinToString(" · ").ifBlank { "—" }
+                    val amtText = (if (isInc) "+" else "-") + fmtAmount(it.amountMinor, cur)
+                    drawText(it.dateIso, colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
+                    drawText(it.category, colX(1) + 5f, colW[1] - 10, tp(9f, ink, true), atY = y + 5f)
+                    drawText(detail, colX(2) + 5f, colW[2] - 10, tp(8.8f, grey), atY = y + 5f)
+                    drawText(sourceLabel(it.source), colX(3) + 5f, colW[3] - 10, tp(8.5f, grey), atY = y + 5f)
+                    drawText(amtText, colX(4) + 5f, colW[4] - 10, tp(9f, if (isInc) teal else rust, true), ltr = true, atY = y + 5f)
+                    canvas!!.drawLine(M.toFloat(), y + 23f, (W - M).toFloat(), y + 23f, stroke)
+                    y += 24f
+                }
+            }
+            y += 14f
+        }
+        finishPage()
+        doc.writeTo(out)
+        doc.close()
+        return StatementFile("${baseName(currencyOrAll, today)}.pdf", out.toByteArray())
+    }
+}

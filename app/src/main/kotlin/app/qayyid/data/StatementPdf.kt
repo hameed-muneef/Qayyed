@@ -196,4 +196,199 @@ object StatementPdf {
         doc.close()
         return pageNo
     }
+
+    private class CombinedSection(
+        val currency: String,
+        val openingMinor: Long,
+        val rows: List<app.qayyid.database.LedgerEntryEntity>,
+        val reversedIds: Set<String>,
+        val closingMinor: Long,
+    )
+
+    fun fileCombined(
+        snap: Snapshot,
+        partyId: String,
+        side: Side,
+        currencies: List<String>,
+        today: String,
+        period: app.qayyid.domain.StatementPeriod.Period? = null,
+    ): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val sections = currencies.mapNotNull { cur ->
+            val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
+                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+            if (all.isEmpty()) return@mapNotNull null
+            val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
+            val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, cur, period)
+            val closing = opening + rows.sumOf { it.effectMinor }
+            CombinedSection(cur, opening, rows, all.mapNotNull { it.reversesEntryId }.toSet(), closing)
+        }
+        if (sections.isEmpty()) return null
+        val out = java.io.ByteArrayOutputStream()
+        val count = java.io.ByteArrayOutputStream()
+        val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0)
+        renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages)
+        return StatementFile(
+            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".pdf", period),
+            out.toByteArray(),
+        )
+    }
+
+    private fun renderCombined(
+        out: OutputStream,
+        sections: List<CombinedSection>,
+        partyName: String,
+        side: Side,
+        today: String,
+        period: app.qayyid.domain.StatementPeriod.Period?,
+        shopName: String?,
+        partyPhone: String?,
+        totalPages: Int,
+    ): Int {
+        val cust = side == Side.RECEIVABLE
+        val wd = StatementCsv.wording(side)
+        val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
+        val tone = if (cust) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
+        val ink = Color.rgb(0x0F, 0x17, 0x2A); val grey = Color.rgb(0x55, 0x5E, 0x70)
+        val navy = Color.rgb(0x0F, 0x17, 0x2A); val hair = Color.rgb(0xE5, 0xE7, 0xEB)
+        val doc = PdfDocument()
+        var pageNo = 0
+        var page: PdfDocument.Page? = null
+        var c: Canvas? = null
+        var y = 0f
+        val bottom = H - M - 34f
+        val paints = HashMap<Triple<Float, Int, Boolean>, TextPaint>()
+        fun tp(size: Float, color: Int, bold: Boolean = false) = paints.getOrPut(Triple(size, color, bold)) {
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = size; this.color = color
+                typeface = if (bold) (StatementBranding.bold ?: Typeface.DEFAULT_BOLD) else (StatementBranding.regular ?: Typeface.DEFAULT)
+            }
+        }
+        fun layoutOf(s: String, width: Int, p: TextPaint, ltr: Boolean, right: Boolean = true): StaticLayout {
+            val al = if (right == ltr) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+            return StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(al)
+                .setTextDirection(if (ltr) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+        }
+        fun block(s: String, x0: Float, width: Int, p: TextPaint, ltr: Boolean = false, right: Boolean = true, atY: Float = y): Float {
+            val lay = layoutOf(s, width, p, ltr, right)
+            c!!.save(); c!!.translate(x0, atY); lay.draw(c); c!!.restore()
+            return lay.height.toFloat()
+        }
+        val fill = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
+        fun rect(x: Float, y0: Float, w: Float, h: Float, color: Int, r: Float = 0f) {
+            fill.color = color
+            if (r > 0) c!!.drawRoundRect(RectF(x, y0, x + w, y0 + h), r, r, fill) else c!!.drawRect(x, y0, x + w, y0 + h, fill)
+        }
+        fun hline(y0: Float, color: Int) { c!!.drawLine(M.toFloat(), y0, (W - M).toFloat(), y0, Paint().apply { this.color = color; strokeWidth = 0.7f }) }
+        fun colX(i: Int): Float { var x = (W - M).toFloat(); for (k in 0..i) x -= colW[k]; return x }
+        fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
+            cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, tp(size, ink, bold), ltr = it != 2).height }.toFloat() + 12f
+        fun tableHeader() {
+            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, remW)
+            val h = cellsHeight(names, true, 9.5f)
+            rect(M.toFloat(), y, CW.toFloat(), h, navy)
+            val hp = tp(9.5f, Color.WHITE, true)
+            for (i in names.indices) block(names[i], colX(i) + 6, colW[i] - 12, hp, atY = y + 6)
+            y += h
+        }
+        fun footer() {
+            val fy = (H - M).toFloat() - 14
+            hline(fy - 8, hair)
+            val iconSz = 12f
+            StatementBranding.logo?.let { c!!.drawBitmap(it, null, RectF(W - M - iconSz, fy - 1, W - M.toFloat(), fy - 1 + iconSz * it.height / it.width), null) }
+            val fp = tp(8.5f, grey)
+            block(FOOTER, M + 90f, CW - 90 - iconSz.toInt() - 6, fp, atY = fy)
+            val pg = "صفحة $pageNo من ${if (totalPages > 0) totalPages else pageNo}"
+            block(pg, M.toFloat(), 84, fp, right = false, atY = fy)
+        }
+        fun header() {
+            y = M.toFloat()
+            val logo = StatementBranding.logo
+            val ls = 34f
+            if (logo != null) c!!.drawBitmap(logo, null, RectF(W - M - ls, y, W - M.toFloat(), y + ls * logo.height / logo.width), null)
+            val tr = W - M - (if (logo != null) ls + 8 else 0f)
+            val nameH = block(S.appName, tr - 180, 180, tp(20f, ink, true))
+            block(S.statementCombinedTitle, tr - 180, 180, tp(11f, grey), atY = y + nameH + 1)
+            var ly = y + 2
+            if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
+            block("تاريخ الإنشاء: $today", M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            y += 48f
+            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
+            c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
+            y += 14f
+        }
+        fun summary() {
+            val rx = W - M - 14f - 250
+            val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
+            lines += Triple(partyName, tp(15f, ink, true), false)
+            if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
+            lines += Triple((if (cust) "العميل" else "المورد") + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
+            val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
+            val rightH = 20f + lays.sumOf { it.height + 2 }
+            val leftH = 28f + sections.size * 22f
+            val h = maxOf(76f, rightH, leftH)
+            rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
+            rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
+            var ry = y + 10
+            for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
+            val bx = M + 14f
+            block(remW, bx, 220, tp(10f, grey), right = false, atY = y + 10)
+            var by = y + 26f
+            for (sec in sections) {
+                block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), bx, 220, tp(13f, tone, true), ltr = true, right = false, atY = by)
+                by += 20f
+            }
+            y += h + 14f
+        }
+        fun newPage() {
+            page?.let { footer(); doc.finishPage(it) }
+            pageNo++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            c = page!!.canvas
+            if (pageNo == 1) { header(); summary() } else y = M.toFloat()
+            tableHeader()
+        }
+        newPage()
+        var zebra = 0
+        fun sectionBanner(sec: CombinedSection) {
+            val h = 26f
+            if (y + h + 30f > bottom && y > M + 40f) newPage()
+            rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE8, 0xEE, 0xFB))
+            block("العملة: ${S.currencyName(sec.currency)}", M + 180f, CW - 190, tp(10.5f, navy, true), atY = y + 5)
+            block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), M + 8f, 165, tp(10.5f, tone, true), ltr = true, right = false, atY = y + 5)
+            hline(y + h, Color.rgb(0xCB, 0xD5, 0xEB))
+            y += h; zebra = 0
+        }
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
+            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) }
+            val h = lays.maxOf { it.height }.toFloat() + 12f
+            if (y + h > bottom && y > M + 40f) newPage()
+            rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
+            for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            hline(y + h, hair)
+            y += h; zebra++
+        }
+        for (sec in sections) {
+            sectionBanner(sec)
+            var running = sec.openingMinor
+            if (period != null) tableRow(arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", "", money(running)), -1)
+            for (e in sec.rows) {
+                running += e.effectMinor
+                val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
+                val pay = if (e.effectMinor < 0) money(-e.effectMinor) else ""
+                val debt = if (e.effectMinor >= 0) money(e.effectMinor) else ""
+                tableRow(arrayOf(e.entryDate, e.reference, label, pay, debt, money(running)), if (e.effectMinor < 0) 3 else 4)
+            }
+            val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
+            val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
+            tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
+            tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
+            tableRow(arrayOf("", "", "$remW (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor)), -1, true)
+        }
+        page?.let { footer(); doc.finishPage(it) }
+        if (totalPages > 0) doc.writeTo(out)
+        doc.close()
+        return pageNo
+    }
 }

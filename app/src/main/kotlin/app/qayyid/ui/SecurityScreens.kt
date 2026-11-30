@@ -244,7 +244,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -266,7 +266,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 val bapp = bctx.applicationContext as app.qayyid.QayyidApp
                 var baseNow by remember(snap) { mutableStateOf(baseCurrency(snap, bapp.prefs)) }
                 var pendingBase by remember { mutableStateOf<String?>(null) }
-                val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies(), countryCurrency(snap))
+                val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies() + "USD", countryCurrency(snap))
                 // Only offered when there is a real choice. A change rewrites or drops saved rates, so it asks first.
                 if (cands.size >= 2) GroupCard {
                     Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
@@ -298,6 +298,23 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             }
             val rctx = androidx.compose.ui.platform.LocalContext.current
             val qapp = rctx.applicationContext as app.qayyid.QayyidApp
+            var cashOn by remember { mutableStateOf(qapp.prefs.cashbookEnabled) }
+            Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(S.cashbookSettingTitle, color = t.text, fontWeight = FontWeight.SemiBold)
+                    Text(S.cashbookSettingNote, color = t.textSecondary, fontSize = 13.sp)
+                }
+                Switch(
+                    checked = cashOn,
+                    onCheckedChange = {
+                        cashOn = it
+                        qapp.prefs.cashbookEnabled = it
+                        onCashbookToggle?.invoke(it)
+                    },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                    modifier = Modifier.semantics { contentDescription = S.cashbookSettingTitle }.testTag("cashbook_switch"),
+                )
+            } }
             var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
             val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }

@@ -1,0 +1,2206 @@
+package app.qayyid.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.data.CashCategoryBreakdown
+import app.qayyid.data.CashItem
+import app.qayyid.data.CashKind
+import app.qayyid.data.CashSource
+import app.qayyid.data.CashbookAggregator
+import app.qayyid.data.CashbookExport
+import app.qayyid.data.CashbookSnapshot
+import app.qayyid.data.LocalClock
+import app.qayyid.data.ShareStatement
+import app.qayyid.data.Snapshot
+import app.qayyid.data.StatementFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Dedicated calm financial design tokens for Cashbox & Expenses.
+ * Preserves existing Light/Dark theme switching while eliminating neon saturation.
+ */
+private data class CashTokens(
+    val bg: Color,
+    val bgEnd: Color,
+    val surface: Color,
+    val surface2: Color,
+    val recessed: Color,
+    val border: Color,
+    val text: Color,
+    val text2: Color,
+    val text3: Color,
+    val accent: Color,
+    val accentFill: Color,
+    val accentOn: Color,
+    val accentTint: Color,
+    val accentBorder: Color,
+    val inc: Color,
+    val incTint: Color,
+    val incBorder: Color,
+    val incBar: Color,
+    val exp: Color,
+    val expTint: Color,
+    val expBorder: Color,
+    val expBar: Color,
+)
+
+@Composable
+private fun rememberCashTokens(): CashTokens {
+    val dark = LocalTokens.current.isDark
+    return remember(dark) {
+        if (dark) {
+            CashTokens(
+                bg = Color(0xFF162036),
+                bgEnd = Color(0xFF0F1726),
+                surface = Color(0xFF1C273F),
+                surface2 = Color(0xFF253351),
+                recessed = Color(0xFF151E32),
+                border = Color(0x29B0C2E2),
+                text = Color(0xFFEAF0FA),
+                text2 = Color(0xFFA7B6D0),
+                text3 = Color(0xFF8B9BB8),
+                accent = Color(0xFF95A4FA),
+                accentFill = Color(0xFF515ED8),
+                accentOn = Color(0xFFF8FAFC),
+                accentTint = Color(0x2495A4FA),
+                accentBorder = Color(0x4D95A4FA),
+                inc = Color(0xFF63C2A3),
+                incTint = Color(0x1F63C2A3),
+                incBorder = Color(0x4063C2A3),
+                incBar = Color(0xFF4EA085),
+                exp = Color(0xFFDC8E8A),
+                expTint = Color(0x1FDC8E8A),
+                expBorder = Color(0x40DC8E8A),
+                expBar = Color(0xFFB87471),
+            )
+        } else {
+            CashTokens(
+                bg = Color(0xFFECF0F7),
+                bgEnd = Color(0xFFDFE6F1),
+                surface = Color(0xFFFCFDFE),
+                surface2 = Color(0xFFF4F7FC),
+                recessed = Color(0xFFDDE4F0),
+                border = Color(0x1F16223E),
+                text = Color(0xFF141D33),
+                text2 = Color(0xFF46536E),
+                text3 = Color(0xFF5C6A85),
+                accent = Color(0xFF4338CA),
+                accentFill = Color(0xFF4338CA),
+                accentOn = Color(0xFFF8FAFC),
+                accentTint = Color(0xFFEEF2FF),
+                accentBorder = Color(0x3D4338CA),
+                inc = Color(0xFF147A5E),
+                incTint = Color(0xFFE8F6F1),
+                incBorder = Color(0x38147A5E),
+                incBar = Color(0xFF1D8A6B),
+                exp = Color(0xFFB85049),
+                expTint = Color(0xFFFBF0EF),
+                expBorder = Color(0x38B85049),
+                expBar = Color(0xFFC25F58),
+            )
+        }
+    }
+}
+
+/**
+ * Normalizes Arabic/Eastern digits and enforces up to 11 integer digits + 2 decimal places.
+ * Shared across Add Income/Expense and Add Debt/Payment direct numeric inputs.
+ */
+internal fun sanitizeAmountInput(raw: String): String {
+    val sb = StringBuilder()
+    var hasDot = false
+    var intLen = 0
+    var fracLen = 0
+    for (ch in raw) {
+        val mapped = when (ch) {
+            in '\u0660'..'\u0669' -> ('0'.code + (ch.code - '\u0660'.code)).toChar()
+            in '\u06F0'..'\u06F9' -> ('0'.code + (ch.code - '\u06F0'.code)).toChar()
+            '\u066B' -> '.'
+            else -> ch
+        }
+        when {
+            mapped in '0'..'9' -> {
+                if (hasDot) {
+                    if (fracLen < 2) {
+                        sb.append(mapped)
+                        fracLen++
+                    }
+                } else {
+                    if (sb.length == 1 && sb[0] == '0') {
+                        sb.setCharAt(0, mapped)
+                        intLen = 1
+                    } else if (intLen < 11) {
+                        sb.append(mapped)
+                        intLen++
+                    }
+                }
+            }
+            mapped == '.' && !hasDot -> {
+                hasDot = true
+                if (sb.isEmpty()) {
+                    sb.append("0.")
+                    intLen = 1
+                } else {
+                    sb.append('.')
+                }
+            }
+        }
+    }
+    return sb.toString()
+}
+
+private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
+    val today = LocalClock.today()
+    return when (preset) {
+        "today" -> today.toString() to today.toString()
+        "7d" -> today.minusDays(6).toString() to today.toString()
+        "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
+        else -> null to null
+    }
+}
+
+private fun cashPeriodLabel(preset: String): String = when (preset) {
+    "today" -> S.dateToday
+    "7d" -> "آخر 7 أيام"
+    "this_month" -> S.periodThisMonth
+    else -> S.periodAll
+}
+
+private fun cashDateGroupLabel(dateIso: String): String {
+    val today = LocalClock.today()
+    return when (dateIso) {
+        today.toString() -> S.dateToday
+        today.minusDays(1).toString() -> S.dateYesterday
+        else -> isolate(dateIso)
+    }
+}
+
+@Composable
+private fun CashCard(
+    c: CashTokens,
+    modifier: Modifier = Modifier,
+    padding: PaddingValues = PaddingValues(16.dp),
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = c.surface,
+        border = BorderStroke(1.dp, c.border),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Box(Modifier.padding(padding)) { content() }
+    }
+}
+
+/** Level 1: Editorial underline tabs separating Movements from Analytics. */
+@Composable
+private fun CashSectionTabs(
+    c: CashTokens,
+    selected: String,
+    movementsCount: Int,
+    onSelect: (String) -> Unit,
+) {
+    val tabs = listOf(
+        Triple("list", S.cashTabMovements, "($movementsCount)"),
+        Triple("analytics", S.cashTabAnalytics, null),
+    )
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            tabs.forEach { (id, label, count) ->
+                val isSel = id == selected
+                Column(
+                    Modifier.weight(1f).clickable { onSelect(id) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        Modifier.padding(vertical = 11.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            label,
+                            color = if (isSel) c.text else c.text2,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (count != null) {
+                            Text(
+                                count,
+                                color = if (isSel) c.accent else c.text3,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (isSel) c.accent else Color.Transparent),
+                    )
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+    }
+}
+
+/** Level 2: Recessed segmented control shared across period & entry-kind switchers. */
+@Composable
+private fun <T> CashSegmentedTrack(
+    c: CashTokens,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    activeBgFor: (T) -> Color? = { null },
+    activeFgFor: (T) -> Color? = { null },
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = c.recessed,
+        border = BorderStroke(1.dp, c.border),
+        modifier = modifier,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            options.forEach { (value, label) ->
+                val isSel = value == selected
+                val bg = if (isSel) (activeBgFor(value) ?: c.surface2) else Color.Transparent
+                val fg = if (isSel) (activeFgFor(value) ?: c.text) else c.text2
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = bg,
+                    modifier = Modifier.weight(1f).clickable { onSelect(value) },
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            label,
+                            color = fg,
+                            fontSize = 12.sp,
+                            fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashInlineCurrencyBar(
+    c: CashTokens,
+    currencies: List<String>,
+    selected: String,
+    useShort: Boolean = true,
+    onSelect: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(11.dp),
+        color = c.recessed,
+        border = BorderStroke(1.dp, c.border),
+    ) {
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            currencies.forEach { curCode ->
+                val sel = curCode == selected
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (sel) c.surface2 else Color.Transparent,
+                    modifier = Modifier.clickable { onSelect(curCode) },
+                ) {
+                    Text(
+                        if (useShort) S.currencyShort(curCode) else S.currencyName(curCode),
+                        color = if (sel) c.text else c.text2,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Consistent 44dp action button with restrained semantic styling. */
+@Composable
+private fun CashActionButton(
+    label: String,
+    bg: Color,
+    fg: Color,
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+    heightDp: Int = 44,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .height(heightDp.dp)
+            .let { if (testTag != null) it.testTag(testTag) else it }
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                color = fg,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** A. Financial Summary Hero Card (Balance focal anchor + separated Income/Expense KPIs + subtle ratio bar). */
+@Composable
+private fun CashSummaryHeroCard(
+    c: CashTokens,
+    currency: String,
+    periodTitle: String,
+    incomeMinor: Long,
+    expenseMinor: Long,
+    netMinor: Long,
+    count: Int,
+    compact: Boolean = false,
+) {
+    val totalVol = incomeMinor + expenseMinor
+    val incPct = if (totalVol > 0L) ((incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
+    val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
+    val incFrac = if (totalVol > 0L) (incomeMinor.toFloat() / totalVol.toFloat()).coerceIn(0.04f, 0.96f) else 0.5f
+    val expFrac = if (totalVol > 0L) (1f - incFrac).coerceIn(0.04f, 0.96f) else 0.5f
+    val marginPct = if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else if (expenseMinor > 0L) -100 else 0
+
+    CashCard(c, padding = PaddingValues(if (compact) 16.dp else 18.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${S.cashBalanceTitle} · $periodTitle · ${S.currencyName(currency)}",
+                    color = c.text2,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("$count حركة", color = c.text3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    formatMoney(netMinor, currency, signed = true),
+                    color = c.text,
+                    fontSize = if (compact) 28.sp else 32.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    when {
+                        count == 0 -> S.cashEmptyPeriod
+                        netMinor >= 0L && incomeMinor > 0L && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
+                        netMinor >= 0L -> "فائض صافي في الصندوق"
+                        else -> "المصروفات أعلى من المدخولات"
+                    },
+                    color = if (count == 0) c.text3 else if (netMinor >= 0L) c.inc else c.exp,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = c.recessed,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(22.dp).background(c.incTint, RoundedCornerShape(7.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("↓", color = c.inc, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text(
+                                    S.cashIncomesPlural,
+                                    color = c.text2,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (totalVol > 0L) {
+                                Text(
+                                    "\u2066$incPct%\u2069",
+                                    color = c.text2,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        Text(
+                            "+" + formatMoney(incomeMinor, currency),
+                            color = c.inc,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = c.recessed,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    Modifier.size(22.dp).background(c.expTint, RoundedCornerShape(7.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("↑", color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Text(
+                                    S.cashExpensesPlural,
+                                    color = c.text2,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (totalVol > 0L) {
+                                Text(
+                                    "\u2066$expPct%\u2069",
+                                    color = c.text2,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                        Text(
+                            "−" + formatMoney(expenseMinor, currency),
+                            color = c.exp,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            if (totalVol > 0L) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)).background(c.recessed),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        if (incomeMinor > 0L) {
+                            Box(Modifier.weight(incFrac).height(6.dp).clip(RoundedCornerShape(99.dp)).background(c.incBar))
+                        }
+                        if (expenseMinor > 0L) {
+                            Box(Modifier.weight(expFrac).height(6.dp).clip(RoundedCornerShape(99.dp)).background(c.expBar))
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("دخل \u2066$incPct%\u2069 · مصروف \u2066$expPct%\u2069", color = c.text3, fontSize = 11.sp)
+                        Text(S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                Text(S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CashBreakdownBarRow(
+    c: CashTokens,
+    b: CashCategoryBreakdown,
+    cur: String,
+    barColor: Color,
+    rankIndex: Int,
+) {
+    val pct = (b.fraction * 100f).toInt().coerceIn(0, 100)
+    val alpha = (1f - rankIndex * 0.13f).coerceAtLeast(0.45f)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (b.isAuto) "${b.category} · تلقائي" else b.category,
+                color = c.text,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(formatMoney(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                Text("·", color = c.text3, fontSize = 11.sp)
+                Text("\u2066$pct%\u2069", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp)).background(c.recessed)) {
+            Box(
+                Modifier
+                    .fillMaxWidth(b.fraction.coerceAtLeast(0.04f))
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(barColor.copy(alpha = alpha)),
+            )
+        }
+    }
+}
+
+@Composable
+fun CashbookHomeCardBody(
+    ledger: Snapshot,
+    cash: CashbookSnapshot,
+    onAddCash: (CashKind) -> Unit,
+    onOpenFull: () -> Unit,
+) {
+    val c = rememberCashTokens()
+    val allItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
+    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash) }
+    var period by remember { mutableStateOf("this_month") }
+    var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
+    val activeCur = if (cur in curs) cur else curs.firstOrNull() ?: "YER"
+    val (fromIso, toIso) = cashPeriodBounds(period)
+    val summary = remember(allItems, activeCur, fromIso, toIso) {
+        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (curs.size > 2) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CashSegmentedTrack(
+                    c = c,
+                    options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
+                    selected = period,
+                    onSelect = { period = it },
+                )
+                CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CashSegmentedTrack(
+                    c = c,
+                    options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
+                    selected = period,
+                    onSelect = { period = it },
+                    modifier = Modifier.weight(1f),
+                )
+                if (curs.size > 1) {
+                    CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
+                }
+            }
+        }
+
+        CashSummaryHeroCard(
+            c = c,
+            currency = activeCur,
+            periodTitle = cashPeriodLabel(period),
+            incomeMinor = summary.incomeMinor,
+            expenseMinor = summary.expenseMinor,
+            netMinor = summary.netMinor,
+            count = summary.items.size,
+            compact = true,
+        )
+
+        if (summary.expenseBreakdown.isNotEmpty()) {
+            CashCard(c, padding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(S.cashTopExpenses, color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    summary.expenseBreakdown.take(3).forEachIndexed { idx, b ->
+                        CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
+                    }
+                }
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CashActionButton(
+                    label = "+ ${S.cashAddIncomeAction}",
+                    bg = c.incTint,
+                    fg = c.inc,
+                    borderColor = c.incBorder,
+                    modifier = Modifier.weight(1f),
+                    testTag = "home_add_income",
+                ) { onAddCash(CashKind.INCOME) }
+                CashActionButton(
+                    label = "+ ${S.cashAddExpenseAction}",
+                    bg = c.expTint,
+                    fg = c.exp,
+                    borderColor = c.expBorder,
+                    modifier = Modifier.weight(1f),
+                    testTag = "home_add_expense",
+                ) { onAddCash(CashKind.EXPENSE) }
+            }
+            CashActionButton(
+                label = S.cashOpenFull,
+                bg = c.surface,
+                fg = c.text,
+                borderColor = c.border,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "home_open_cashbook",
+            ) { onOpenFull() }
+        }
+    }
+}
+
+@Composable
+private fun CashDateGroupedLedger(
+    c: CashTokens,
+    items: List<CashItem>,
+    currency: String,
+    emptyText: String,
+    onOpenLinkedEntry: (String) -> Unit,
+    onInspect: (CashItem) -> Unit,
+    onDelete: (CashItem) -> Unit,
+) {
+    if (items.isEmpty()) {
+        CashCard(c) {
+            Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
+                Text(emptyText, color = c.text2, fontSize = 14.sp)
+            }
+        }
+        return
+    }
+    val grouped = remember(items) { items.groupBy { it.dateIso }.entries.toList() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        grouped.forEach { (dateIso, dayItems) ->
+            val dayNet = dayItems.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
+                    }
+                    Text(
+                        formatMoney(dayNet, currency, signed = true),
+                        color = if (dayNet >= 0L) c.inc else c.exp,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = c.surface,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column {
+                        dayItems.forEachIndexed { idx, item ->
+                            val isInc = item.kind == CashKind.INCOME
+                            val accent = if (isInc) c.inc else c.exp
+                            val tint = if (isInc) c.incTint else c.expTint
+                            val sourceMeta = when (item.source) {
+                                CashSource.AUTO_CUSTOMER -> S.cashSourceAutoCustomer
+                                CashSource.AUTO_SUPPLIER -> S.cashSourceAutoSupplier
+                                CashSource.MANUAL -> null
+                            }
+                            val subLine = listOfNotNull(item.partyName, sourceMeta, item.note)
+                                .joinToString(" · ")
+                                .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val linked = item.linkedEntryId
+                                        if (linked != null) onOpenLinkedEntry(linked) else onInspect(item)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Box(
+                                    Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(if (isInc) "↓" else "↑", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        item.category,
+                                        color = c.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        subLine,
+                                        color = c.text2,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        (if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency),
+                                        color = accent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    if (item.source == CashSource.MANUAL) {
+                                        Text(
+                                            S.cashDeleteConfirm,
+                                            color = c.text3,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable { onDelete(item) }.padding(horizontal = 4.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            if (idx < dayItems.lastIndex) {
+                                Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(c.border))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun CashbookScreen(
+    ledger: Snapshot,
+    cash: CashbookSnapshot,
+    onAddCash: (CashKind) -> Unit,
+    onDeleteManual: (String) -> Unit,
+    onOpenLinkedEntry: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val c = rememberCashTokens()
+    val t = LocalTokens.current
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val allItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
+    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash) }
+    var period by remember { mutableStateOf("this_month") }
+    var kindFilter by remember { mutableStateOf<CashKind?>(null) }
+    var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
+    var searchQuery by remember { mutableStateOf("") }
+    var confirmDelete by remember { mutableStateOf<CashItem?>(null) }
+    var inspectItem by remember { mutableStateOf<CashItem?>(null) }
+
+    // Home-style jewel card sheet states
+    var openBalance by remember { mutableStateOf(false) }
+    var openIncomes by remember { mutableStateOf(false) }
+    var openExpenses by remember { mutableStateOf(false) }
+    var openLedger by remember { mutableStateOf(false) }
+    var openAnalytics by remember { mutableStateOf(false) }
+    var openExport by remember { mutableStateOf(false) }
+
+    // Export sheet state
+    var exportCur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
+    var exportFmt by remember { mutableStateOf("pdf") }
+    var exportMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
+
+    val activeCur = if (cur in curs) cur else curs.firstOrNull() ?: "YER"
+    val activeExportCur = if (exportCur == "ALL" && curs.size > 1) "ALL" else if (exportCur in curs) exportCur else activeCur
+    val (fromIso, toIso) = cashPeriodBounds(period)
+    val periodLabel = cashPeriodLabel(period)
+    val summary = remember(allItems, activeCur, fromIso, toIso) {
+        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso)
+    }
+    val allCurSummaries = remember(allItems, curs, fromIso, toIso) {
+        curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso) }
+    }
+    val incItems = remember(summary) { summary.items.filter { it.kind == CashKind.INCOME } }
+    val expItems = remember(summary) { summary.items.filter { it.kind == CashKind.EXPENSE } }
+    val incCount = incItems.size
+    val expCount = expItems.size
+    val totalVol = summary.incomeMinor + summary.expenseMinor
+    val incPct = if (totalVol > 0L) ((summary.incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
+    val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
+    val marginPct = if (summary.incomeMinor > 0L) ((summary.netMinor * 100L) / summary.incomeMinor).toInt() else if (summary.expenseMinor > 0L) -100 else 0
+
+    val visibleItems = remember(summary, kindFilter, searchQuery) {
+        val byKind = if (kindFilter == null) summary.items else summary.items.filter { it.kind == kindFilter }
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) byKind else byKind.filter {
+            it.category.lowercase().contains(q) ||
+                (it.partyName?.lowercase()?.contains(q) == true) ||
+                (it.note?.lowercase()?.contains(q) == true) ||
+                it.dateIso.contains(q)
+        }
+    }
+
+    val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val f = pendingSave ?: return@rememberLauncherForActivityResult
+        pendingSave = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) }
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            exportMsg = if (ok) true to S.statementSaved else false to S.statementFailed
+        }
+    }
+
+    fun buildReportFile(fmt: String): StatementFile {
+        val today = LocalClock.today().toString()
+        return when (fmt) {
+            "xlsx" -> CashbookExport.xlsx(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
+            "csv" -> CashbookExport.csv(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
+            "txt" -> CashbookExport.txt(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
+            else -> CashbookExport.pdf(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
+        }
+    }
+
+    fun fmtLabel(fmt: String): String = when (fmt) {
+        "xlsx" -> "Excel"
+        "csv" -> "CSV"
+        "txt" -> "نص"
+        else -> "PDF"
+    }
+
+    confirmDelete?.let { item ->
+        QayyidDialog(
+            onDismiss = { confirmDelete = null },
+            title = S.cashDeleteTitle,
+            confirmButton = {
+                TextButton(onClick = { onDeleteManual(item.id); confirmDelete = null }) {
+                    Text(S.cashDeleteConfirm, color = c.exp, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text(S.baseChangeCancel) }
+            },
+        ) {
+            Text("${item.category} · ${formatMoney(item.amountMinor, item.currency)}")
+        }
+    }
+
+    inspectItem?.let { item ->
+        val isInc = item.kind == CashKind.INCOME
+        val amtColor = if (isInc) c.inc else c.exp
+        QayyidDialog(
+            onDismiss = { inspectItem = null },
+            title = S.details,
+            confirmButton = {
+                if (item.source == CashSource.MANUAL) {
+                    TextButton(onClick = {
+                        inspectItem = null
+                        confirmDelete = item
+                    }) {
+                        Text(S.cashDeleteConfirm, color = c.exp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { inspectItem = null }) { Text(S.done) }
+            },
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("النوع", color = c.text2, fontSize = 13.sp)
+                    Text(if (isInc) S.cashIncomeWord else S.cashExpenseWord, color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.cashCategoryLabel, color = c.text2, fontSize = 13.sp)
+                    Text(item.category, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.total, color = c.text2, fontSize = 13.sp)
+                    Text((if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency), color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.date, color = c.text2, fontSize = 13.sp)
+                    Text(isolate(item.dateIso), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("المصدر", color = c.text2, fontSize = 13.sp)
+                    Text(S.cashSourceManual, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (!item.note.isNullOrBlank()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(S.note, color = c.text2, fontSize = 13.sp)
+                        Text(item.note, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+    }
+
+    // Home-matched curated jewel gradients
+    val royalGrad = if (t.isDark) listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74)) else listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
+    val pineGrad = if (t.isDark) listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254)) else listOf(Color(0xFF144D46), Color(0xFF1B655C), Color(0xFF1E5266))
+    val plumGrad = if (t.isDark) listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840)) else listOf(Color(0xFF5E2938), Color(0xFF753847), Color(0xFF5A344C))
+    val sapphireGrad = if (t.isDark) listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C)) else listOf(Color(0xFF1B396B), Color(0xFF27518E), Color(0xFF2B457D))
+    val lagoonGrad = if (t.isDark) listOf(Color(0xFF143342), Color(0xFF1C4654), Color(0xFF193E48)) else listOf(Color(0xFF153E4E), Color(0xFF1F5A67), Color(0xFF1B4B53))
+    val amethystGrad = if (t.isDark) listOf(Color(0xFF2F2654), Color(0xFF3D316B), Color(0xFF2D2C5A)) else listOf(Color(0xFF3E296E), Color(0xFF53388A), Color(0xFF3B3578))
+
+    val cashTiles = listOf(
+        // 1. Balance Overview Tile
+        SquareTileItem("cash_balance", openBalance) { mod ->
+            CollapsibleCard(
+                title = S.cashBalanceTitle,
+                subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · ${summary.items.size} حركة",
+                glyph = "₪",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = c.accentTint,
+                sheetGlyphColor = c.accent,
+                summaryText = formatMoney(summary.netMinor, activeCur, signed = true),
+                summaryColor = if (summary.netMinor >= 0L) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
+                heroGradient = royalGrad,
+                borderColor = Color(0x4793F0CE),
+                expanded = openBalance,
+                onToggle = { openBalance = !openBalance },
+                modifier = mod.testTag("cash_card_balance"),
+            ) {
+                CashSummaryHeroCard(
+                    c = c,
+                    currency = activeCur,
+                    periodTitle = periodLabel,
+                    incomeMinor = summary.incomeMinor,
+                    expenseMinor = summary.expenseMinor,
+                    netMinor = summary.netMinor,
+                    count = summary.items.size,
+                )
+                if (curs.size > 1) {
+                    CashCard(c) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("ملخص جميع العملات ($periodLabel)", color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                            allCurSummaries.forEach { (curCode, cs) ->
+                                val sel = curCode == activeCur
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (sel) c.accentTint else c.recessed,
+                                    border = BorderStroke(1.dp, if (sel) c.accent else c.border),
+                                    modifier = Modifier.fillMaxWidth().clickable { cur = curCode },
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column {
+                                            Text(S.currencyName(curCode), color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                                            Text("${cs.items.size} حركة", color = c.text2, fontSize = 11.5.sp)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text(
+                                                formatMoney(cs.netMinor, curCode, signed = true),
+                                                color = if (cs.netMinor >= 0L) c.inc else c.exp,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                            )
+                                            Text(
+                                                "+${formatMoney(cs.incomeMinor, curCode)} / −${formatMoney(cs.expenseMinor, curCode)}",
+                                                color = c.text3,
+                                                fontSize = 11.sp,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CashActionButton(
+                        label = "+ ${S.cashAddIncomeAction}",
+                        bg = c.incTint,
+                        fg = c.inc,
+                        borderColor = c.incBorder,
+                        modifier = Modifier.weight(1f),
+                    ) { openBalance = false; onAddCash(CashKind.INCOME) }
+                    CashActionButton(
+                        label = "+ ${S.cashAddExpenseAction}",
+                        bg = c.expTint,
+                        fg = c.exp,
+                        borderColor = c.expBorder,
+                        modifier = Modifier.weight(1f),
+                    ) { openBalance = false; onAddCash(CashKind.EXPENSE) }
+                }
+            }
+        },
+        // 2. Incomes Tile
+        SquareTileItem("cash_incomes", openIncomes) { mod ->
+            CollapsibleCard(
+                title = S.cashIncomesPlural,
+                subtitle = "$incCount حركة" + if (totalVol > 0L) " · ${isolate("$incPct%")}" else "",
+                glyph = "↓",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = c.incTint,
+                sheetGlyphColor = c.inc,
+                summaryText = "+" + formatMoney(summary.incomeMinor, activeCur),
+                summaryColor = Color(0xFF8CE6CE),
+                heroGradient = pineGrad,
+                borderColor = Color(0x428CE6CE),
+                expanded = openIncomes,
+                onToggle = { openIncomes = !openIncomes },
+                modifier = mod.testTag("cash_card_incomes"),
+            ) {
+                CashCard(c) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                        }
+                        CashActionButton(
+                            label = "+ ${S.cashAddIncomeAction}",
+                            bg = c.incTint,
+                            fg = c.inc,
+                            borderColor = c.incBorder,
+                        ) { openIncomes = false; onAddCash(CashKind.INCOME) }
+                    }
+                }
+                if (summary.incomeBreakdown.isNotEmpty()) {
+                    CashCard(c) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            summary.incomeBreakdown.forEachIndexed { idx, b ->
+                                CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
+                            }
+                        }
+                    }
+                }
+                CashDateGroupedLedger(
+                    c = c,
+                    items = incItems,
+                    currency = activeCur,
+                    emptyText = "لا توجد مدخولات مسجلة في هذه الفترة",
+                    onOpenLinkedEntry = { openIncomes = false; onOpenLinkedEntry(it) },
+                    onInspect = { inspectItem = it },
+                    onDelete = { confirmDelete = it },
+                )
+            }
+        },
+        // 3. Expenses Tile
+        SquareTileItem("cash_expenses", openExpenses) { mod ->
+            CollapsibleCard(
+                title = S.cashExpensesPlural,
+                subtitle = "$expCount حركة" + if (totalVol > 0L) " · ${isolate("$expPct%")}" else "",
+                glyph = "↑",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = c.expTint,
+                sheetGlyphColor = c.exp,
+                summaryText = "−" + formatMoney(summary.expenseMinor, activeCur),
+                summaryColor = Color(0xFFF3B3AD),
+                heroGradient = plumGrad,
+                borderColor = Color(0x42F3B3AD),
+                expanded = openExpenses,
+                onToggle = { openExpenses = !openExpenses },
+                modifier = mod.testTag("cash_card_expenses"),
+            ) {
+                CashCard(c) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                        }
+                        CashActionButton(
+                            label = "+ ${S.cashAddExpenseAction}",
+                            bg = c.expTint,
+                            fg = c.exp,
+                            borderColor = c.expBorder,
+                        ) { openExpenses = false; onAddCash(CashKind.EXPENSE) }
+                    }
+                }
+                if (summary.expenseBreakdown.isNotEmpty()) {
+                    CashCard(c) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                            summary.expenseBreakdown.forEachIndexed { idx, b ->
+                                CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
+                            }
+                        }
+                    }
+                }
+                CashDateGroupedLedger(
+                    c = c,
+                    items = expItems,
+                    currency = activeCur,
+                    emptyText = "لا توجد مصروفات مسجلة في هذه الفترة",
+                    onOpenLinkedEntry = { openExpenses = false; onOpenLinkedEntry(it) },
+                    onInspect = { inspectItem = it },
+                    onDelete = { confirmDelete = it },
+                )
+            }
+        },
+        // 4. Full Ledger Tile
+        SquareTileItem("cash_ledger", openLedger) { mod ->
+            CollapsibleCard(
+                title = "سجل الحركات",
+                subtitle = "بحث وفلترة شاملة",
+                glyph = "☰",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = t.blueTint,
+                sheetGlyphColor = t.blue,
+                summaryText = "${summary.items.size} حركة",
+                summaryColor = Color(0xFFA8CCFF),
+                heroGradient = sapphireGrad,
+                borderColor = Color(0x42A8CCFF),
+                expanded = openLedger,
+                onToggle = { openLedger = !openLedger },
+                modifier = mod.testTag("cash_card_ledger"),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val typeOptions = listOf(
+                        Triple<CashKind?, String, Int>(null, S.periodAll, summary.items.size),
+                        Triple<CashKind?, String, Int>(CashKind.INCOME, S.cashIncomesPlural, incCount),
+                        Triple<CashKind?, String, Int>(CashKind.EXPENSE, S.cashExpensesPlural, expCount),
+                    )
+                    typeOptions.forEach { (k, label, cnt) ->
+                        val sel = kindFilter == k
+                        val chipBg = when {
+                            !sel -> Color.Transparent
+                            k == CashKind.INCOME -> c.incTint
+                            k == CashKind.EXPENSE -> c.expTint
+                            else -> c.accentTint
+                        }
+                        val chipBorder = when {
+                            !sel -> c.border
+                            k == CashKind.INCOME -> c.incBorder
+                            k == CashKind.EXPENSE -> c.expBorder
+                            else -> c.accentBorder
+                        }
+                        val chipFg = when {
+                            !sel -> c.text2
+                            k == CashKind.INCOME -> c.inc
+                            k == CashKind.EXPENSE -> c.exp
+                            else -> c.accent
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = chipBg,
+                            border = BorderStroke(1.dp, chipBorder),
+                            modifier = Modifier.clickable { kindFilter = k },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(label, color = chipFg, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text("$cnt", color = chipFg.copy(alpha = 0.78f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(S.cashSearchHint, color = c.text3, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    leadingIcon = { SearchGlyph(c.text3) },
+                    trailingIcon = if (searchQuery.isNotEmpty()) {
+                        {
+                            Text(
+                                "×",
+                                color = c.text2,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { searchQuery = "" }.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    } else null,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = c.surface,
+                        unfocusedContainerColor = c.recessed,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("cashbook_search"),
+                )
+                CashDateGroupedLedger(
+                    c = c,
+                    items = visibleItems,
+                    currency = activeCur,
+                    emptyText = S.cashEmptyPeriod,
+                    onOpenLinkedEntry = { openLedger = false; onOpenLinkedEntry(it) },
+                    onInspect = { inspectItem = it },
+                    onDelete = { confirmDelete = it },
+                )
+            }
+        },
+        // 5. Analytics & Categories Tile
+        SquareTileItem("cash_analytics", openAnalytics) { mod ->
+            CollapsibleCard(
+                title = "التحليل والتصنيفات",
+                subtitle = "توزيع المصروفات والمدخولات",
+                glyph = "▤",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = t.tealTint,
+                sheetGlyphColor = t.teal,
+                summaryText = when {
+                    summary.items.isEmpty() -> "لا بيانات"
+                    summary.netMinor >= 0L -> "${S.cashSurplusLabel} $marginPct%"
+                    else -> "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%"
+                },
+                summaryColor = Color(0xFF8BE0D2),
+                heroGradient = lagoonGrad,
+                borderColor = Color(0x428BE0D2),
+                expanded = openAnalytics,
+                onToggle = { openAnalytics = !openAnalytics },
+                modifier = mod.testTag("cash_card_analytics"),
+            ) {
+                if (summary.expenseBreakdown.isEmpty() && summary.incomeBreakdown.isEmpty()) {
+                    CashCard(c) {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                            Text(S.cashEmptyPeriod, color = c.text2, fontSize = 14.sp)
+                        }
+                    }
+                } else {
+                    CashCard(c) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(S.cashFlowOverview, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(
+                                    if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $marginPct%" else "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%",
+                                    color = if (summary.netMinor >= 0L) c.inc else c.exp,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    Triple("${S.cashIncomesPlural} ($incCount)", "+" + formatMoney(summary.incomeMinor, activeCur), c.inc),
+                                    Triple("${S.cashExpensesPlural} ($expCount)", "−" + formatMoney(summary.expenseMinor, activeCur), c.exp),
+                                    Triple(S.cashNetTitle, formatMoney(summary.netMinor, activeCur, signed = true), if (summary.netMinor >= 0L) c.inc else c.exp),
+                                ).forEach { (lbl, value, col) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = c.recessed,
+                                        border = BorderStroke(1.dp, c.border),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(lbl, color = c.text2, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(value, color = col, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (summary.expenseBreakdown.isNotEmpty()) {
+                        CashCard(c) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                summary.expenseBreakdown.forEachIndexed { idx, b ->
+                                    CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
+                                }
+                            }
+                        }
+                    }
+                    if (summary.incomeBreakdown.isNotEmpty()) {
+                        CashCard(c) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                                summary.incomeBreakdown.forEachIndexed { idx, b ->
+                                    CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        // 6. Export & Share Tile
+        SquareTileItem("cash_export", openExport) { mod ->
+            val isAllExport = activeExportCur == "ALL" && curs.size > 1
+            val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
+            val exportSections = remember(allItems, exportTargetCurs, fromIso, toIso) {
+                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso) }
+            }
+            val exportTotalCount = exportSections.sumOf { it.second.items.size }
+            val periodChoices = listOf("today" to S.dateToday, "7d" to "آخر 7 أيام", "this_month" to "هذا الشهر", "all" to S.periodAll)
+
+            @Composable
+            fun CashFormatCard(
+                id: String,
+                badge: String,
+                badgeBg: Color,
+                badgeFg: Color,
+                title: String,
+                sub: String,
+                cardMod: Modifier,
+            ) {
+                val selected = exportFmt == id
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (selected) c.accentTint else c.surface,
+                    border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) c.accent else c.border),
+                    modifier = cardMod.testTag("cash_fmt_$id").clickable { exportFmt = id; exportMsg = null },
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(shape = RoundedCornerShape(7.dp), color = badgeBg) {
+                                Text(badge, color = badgeFg, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp))
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected) c.accentFill else Color.Transparent,
+                                border = BorderStroke(1.5.dp, if (selected) c.accentFill else c.border),
+                                modifier = Modifier.size(19.dp),
+                            ) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    if (selected) Text("✓", color = c.accentOn, fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                                }
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(title, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Text(sub, color = c.text2, fontSize = 11.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
+            CollapsibleCard(
+                title = S.cashExportTitle,
+                subtitle = "واتساب، تحميل، أو نسخ",
+                glyph = "↗",
+                glyphBg = Color(0x29FFFFFF),
+                glyphColor = Color.White,
+                sheetGlyphBg = c.accentTint,
+                sheetGlyphColor = c.accent,
+                summaryText = "PDF · Excel",
+                summaryColor = Color(0xFFD4C4FF),
+                heroGradient = amethystGrad,
+                borderColor = Color(0x42D4C4FF),
+                expanded = openExport,
+                onToggle = {
+                    openExport = !openExport
+                    if (openExport) {
+                        exportCur = activeCur
+                        exportMsg = null
+                    }
+                },
+                modifier = mod.testTag("cashbook_toggle_export"),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(13.dp),
+                    color = c.recessed,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("معاينة ما سيُصدَّر", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                            Text(if (exportTotalCount == 0) "بدون حركات" else "$exportTotalCount حركة", color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        if (!isAllExport) {
+                            val sec = exportSections.firstOrNull()?.second
+                            if (sec != null) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("المدخولات", color = c.text3, fontSize = 10.5.sp)
+                                        Text("+${formatMoney(sec.incomeMinor, activeExportCur)}", color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("المصروفات", color = c.text3, fontSize = 10.5.sp)
+                                        Text("−${formatMoney(sec.expenseMinor, activeExportCur)}", color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text("الصافي", color = c.text3, fontSize = 10.5.sp)
+                                        Text((if (sec.netMinor >= 0) "+" else "−") + formatMoney(kotlin.math.abs(sec.netMinor), activeExportCur), color = if (sec.netMinor >= 0) c.text else c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                    }
+                                }
+                            }
+                        } else {
+                            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                exportSections.forEach { (curCode, sec) ->
+                                    Surface(shape = RoundedCornerShape(9.dp), color = c.surface, border = BorderStroke(1.dp, c.border)) {
+                                        Row(Modifier.padding(horizontal = 9.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(S.currencyShort(curCode), color = c.text2, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text((if (sec.netMinor >= 0) "+" else "−") + formatMoney(kotlin.math.abs(sec.netMinor), curCode), color = if (sec.netMinor >= 0) c.inc else c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("الفترة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        periodChoices.forEach { (pid, plbl) ->
+                            val selected = period == pid
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) c.accentTint else c.surface,
+                                border = BorderStroke(1.dp, if (selected) c.accent else c.border),
+                                modifier = Modifier.clickable { period = pid; exportMsg = null },
+                            ) {
+                                Text(plbl, color = if (selected) c.accent else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                            }
+                        }
+                    }
+                }
+
+                if (curs.size > 1) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("العملة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val curOptions = listOf("ALL" to "الكل (تقرير كلي)") + curs.map { it to S.currencyName(it) }
+                            curOptions.forEach { (code, label) ->
+                                val selected = activeExportCur == code
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) c.accentFill else c.surface,
+                                    border = BorderStroke(1.dp, if (selected) c.accentFill else c.border),
+                                    modifier = Modifier.testTag("cash_exp_cur_$code").clickable { exportCur = code; exportMsg = null },
+                                ) {
+                                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (selected) Text("✓", color = c.accentOn, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                                        Text(label, color = if (selected) c.accentOn else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(if (isAllExport) "اختر صيغة التقرير الكلي:" else "اختر صيغة التقرير:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CashFormatCard("pdf", "PDF", t.rustTint, t.rust, "ملف PDF", "للطباعة والمشاركة", Modifier.weight(1f))
+                        CashFormatCard("xlsx", "XLSX", t.tealTint, t.teal, "ملف Excel", "جدول منسّق", Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CashFormatCard("csv", "CSV", t.blueTint, t.blue, "جدول CSV", "بيانات جدولية", Modifier.weight(1f))
+                        CashFormatCard("txt", "TXT", t.lavTint, t.navy, "ملف نصي", "نص مباشر", Modifier.weight(1f))
+                    }
+                }
+
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.border))
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CashActionButton(
+                        label = S.sendCashReportWhatsapp(isAllExport, fmtLabel(exportFmt)),
+                        bg = Color(0xFF176B4C),
+                        fg = Color(0xFFF0FDF4),
+                        borderColor = Color(0xFF176B4C),
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "cash_share_wa",
+                        heightDp = 48,
+                    ) {
+                        scope.launch {
+                            try {
+                                val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
+                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(exportFmt))
+                                ShareStatement.startWhatsapp(ctx, file, caption)
+                                exportMsg = null
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                exportMsg = false to S.noWhatsappShare
+                            } catch (_: Exception) {
+                                exportMsg = false to S.whatsappShareFailed
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CashActionButton(
+                            label = "↓  ${S.downloadSelectedFormat(fmtLabel(exportFmt))}",
+                            bg = c.surface,
+                            fg = c.text,
+                            borderColor = c.border,
+                            modifier = Modifier.weight(1f),
+                            testTag = "cash_download_file",
+                            heightDp = 44,
+                        ) {
+                            scope.launch {
+                                try {
+                                    val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
+                                    pendingSave = file
+                                    saveLauncher.launch(file.fileName)
+                                } catch (_: Exception) {
+                                    exportMsg = false to S.statementFailed
+                                }
+                            }
+                        }
+                        CashActionButton(
+                            label = "⧉  ${S.copyStatementText}",
+                            bg = c.surface,
+                            fg = c.text,
+                            borderColor = c.border,
+                            modifier = Modifier.weight(1f),
+                            testTag = "cash_copy_text",
+                            heightDp = 44,
+                        ) {
+                            val txt = CashbookExport.plainText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, LocalClock.today().toString())
+                            clipboard.setText(AnnotatedString(txt))
+                            exportMsg = true to S.cashReportCopied
+                        }
+                    }
+                }
+                exportMsg?.let { (ok, msg) ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (ok) c.incTint else c.expTint,
+                        border = BorderStroke(1.dp, if (ok) c.incBorder else c.expBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "${if (ok) "✓" else "!"}  $msg",
+                            color = if (ok) c.inc else c.exp,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
+        TopBar(S.cashbookTitle, onBack)
+        LazyColumn(
+            Modifier.weight(1f),
+            contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 36.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Compact Scope Bar: Period + Currency
+            item {
+                if (curs.size > 2) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CashSegmentedTrack(
+                            c = c,
+                            options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
+                            selected = period,
+                            onSelect = { period = it; exportMsg = null },
+                        )
+                        CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CashSegmentedTrack(
+                            c = c,
+                            options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
+                            selected = period,
+                            onSelect = { period = it; exportMsg = null },
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (curs.size > 1) {
+                            CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
+                        }
+                    }
+                }
+            }
+
+            // 1-Tap Quick Entry Actions
+            item {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CashActionButton(
+                        label = "+ ${S.cashAddIncomeAction}",
+                        bg = c.incTint,
+                        fg = c.inc,
+                        borderColor = c.incBorder,
+                        modifier = Modifier.weight(1f),
+                        testTag = "cashbook_add_income",
+                    ) { onAddCash(CashKind.INCOME) }
+                    CashActionButton(
+                        label = "+ ${S.cashAddExpenseAction}",
+                        bg = c.expTint,
+                        fg = c.exp,
+                        borderColor = c.expBorder,
+                        modifier = Modifier.weight(1f),
+                        testTag = "cashbook_add_expense",
+                    ) { onAddCash(CashKind.EXPENSE) }
+                }
+            }
+
+            // Home-Style 2-Column Jewel Card Grid
+            squareTileGrid(cashTiles)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AddCashEntryScreen(
+    initialKind: CashKind,
+    ledger: Snapshot,
+    cash: CashbookSnapshot,
+    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?) -> Unit,
+    onAddCategory: (CashKind, String) -> Unit,
+    onRenameCategory: (CashKind, String, String) -> Unit,
+    onRemoveCategory: (CashKind, String) -> Unit,
+    onResetCategories: (CashKind) -> Unit,
+    onBack: () -> Unit,
+) {
+    val c = rememberCashTokens()
+    var kind by remember { mutableStateOf(initialKind) }
+    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf("YER") } }
+    var cur by remember(curs) { mutableStateOf(curs.first()) }
+    var text by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val categories = cash.categoriesFor(kind)
+    var selectedCat by remember(kind, categories) {
+        mutableStateOf(categories.firstOrNull() ?: "")
+    }
+    if (selectedCat !in categories && categories.isNotEmpty()) {
+        selectedCat = categories.first()
+    }
+    var addingCat by remember { mutableStateOf(false) }
+    var newCatName by remember { mutableStateOf("") }
+    var editingCats by remember { mutableStateOf(false) }
+    var renamingCat by remember { mutableStateOf<String?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var catHint by remember { mutableStateOf<String?>(null) }
+    var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
+    val semanticColor = if (kind == CashKind.INCOME) c.inc else c.exp
+    val amountFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
+        TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, onBack)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            CashSegmentedTrack(
+                c = c,
+                options = listOf(CashKind.INCOME to S.cashAddIncomeAction, CashKind.EXPENSE to S.cashAddExpenseAction),
+                selected = kind,
+                onSelect = { k ->
+                    if (kind != k) {
+                        kind = k
+                        error = null
+                        addingCat = false
+                        editingCats = false
+                        renamingCat = null
+                        catHint = null
+                    }
+                },
+                activeBgFor = { k -> if (k == CashKind.INCOME) c.incTint else c.expTint },
+                activeFgFor = { k -> if (k == CashKind.INCOME) c.inc else c.exp },
+            )
+
+            // Unified Direct-Input Amount + Inline Currency Card (opens native decimal keyboard on tap)
+            CashCard(c, modifier = Modifier.clickable { amountFocus.requestFocus() }) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (curs.size > 2) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            if (curs.size > 1) {
+                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                            } else {
+                                Text(S.currencyName(cur), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.weight(1f)) {
+                            if (text.isEmpty()) {
+                                Text(
+                                    "0",
+                                    color = c.text3.copy(alpha = 0.7f),
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            BasicTextField(
+                                value = text,
+                                onValueChange = { raw ->
+                                    text = sanitizeAmountInput(raw)
+                                    error = null
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    fontFamily = Tajawal,
+                                    fontSize = 34.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = semanticColor,
+                                    textDirection = TextDirection.Ltr,
+                                ),
+                                cursorBrush = SolidColor(c.accent),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(amountFocus)
+                                    .testTag("cash_amount_input"),
+                            )
+                        }
+                        if (text.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .background(c.recessed, CircleShape)
+                                    .clickable {
+                                        text = ""
+                                        error = null
+                                        amountFocus.requestFocus()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("×", color = c.text2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        Text(S.currencyShort(cur), color = c.text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = c.text3, fontSize = 11.5.sp)
+                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+
+            // Editable & deletable category picker
+            CashCard(c) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(S.cashCategoryLabel, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (editingCats) S.cashDoneCats else S.cashEditCats,
+                                color = if (editingCats) c.accent else c.text2,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(if (editingCats) c.accentTint else Color.Transparent, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        editingCats = !editingCats
+                                        if (!editingCats) {
+                                            renamingCat = null
+                                            catHint = null
+                                        } else {
+                                            addingCat = false
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                            Text(
+                                if (addingCat) S.baseChangeCancel else "+ " + S.cashNewCategory,
+                                color = c.accent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable {
+                                    addingCat = !addingCat
+                                    newCatName = ""
+                                    if (addingCat) {
+                                        renamingCat = null
+                                        catHint = null
+                                    }
+                                }.padding(4.dp),
+                            )
+                        }
+                    }
+                    if (addingCat) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newCatName,
+                                onValueChange = { newCatName = it.take(28) },
+                                placeholder = { Text(S.cashNewCategoryHint, color = c.text3) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = c.surface,
+                                    unfocusedContainerColor = c.recessed,
+                                    focusedBorderColor = c.accent,
+                                    unfocusedBorderColor = c.border,
+                                    focusedTextColor = c.text,
+                                    unfocusedTextColor = c.text,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CashActionButton(
+                                label = S.cashAddCatBtn,
+                                bg = c.accentFill,
+                                fg = c.accentOn,
+                                borderColor = c.accentFill,
+                                testTag = "add_custom_cat_confirm",
+                            ) {
+                                val cleaned = newCatName.trim()
+                                if (cleaned.isNotEmpty()) {
+                                    onAddCategory(kind, cleaned)
+                                    selectedCat = cleaned
+                                    newCatName = ""
+                                    addingCat = false
+                                    catHint = null
+                                }
+                            }
+                        }
+                    }
+                    renamingCat?.let { targetCat ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = renameText,
+                                onValueChange = { renameText = it.take(28) },
+                                placeholder = { Text(S.cashRenameCatHint, color = c.text3) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = c.surface,
+                                    unfocusedContainerColor = c.recessed,
+                                    focusedBorderColor = c.accent,
+                                    unfocusedBorderColor = c.border,
+                                    focusedTextColor = c.text,
+                                    unfocusedTextColor = c.text,
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                            CashActionButton(
+                                label = S.cashSaveRename,
+                                bg = c.accentFill,
+                                fg = c.accentOn,
+                                borderColor = c.accentFill,
+                                testTag = "save_rename_cat",
+                            ) {
+                                val cleaned = renameText.trim()
+                                if (cleaned.isNotEmpty()) {
+                                    onRenameCategory(kind, targetCat, cleaned)
+                                    if (selectedCat == targetCat) selectedCat = cleaned
+                                    renamingCat = null
+                                    renameText = ""
+                                    catHint = null
+                                }
+                            }
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        categories.forEach { cat ->
+                            val sel = selectedCat == cat
+                            val isRenaming = renamingCat == cat
+                            val selBg = if (kind == CashKind.INCOME) c.incTint else c.expTint
+                            val selBorder = if (kind == CashKind.INCOME) c.incBorder else c.expBorder
+                            Surface(
+                                shape = RoundedCornerShape(11.dp),
+                                color = if (isRenaming) c.accentTint else if (!editingCats && sel) selBg else c.recessed,
+                                border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
+                                modifier = Modifier.clickable {
+                                    if (editingCats) {
+                                        renamingCat = cat
+                                        renameText = cat
+                                        catHint = null
+                                    } else {
+                                        selectedCat = cat
+                                    }
+                                },
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        cat,
+                                        color = if (isRenaming) c.accent else if (!editingCats && sel) semanticColor else c.text,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if ((!editingCats && sel) || isRenaming) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                    if (editingCats) {
+                                        Text(
+                                            "✎",
+                                            color = c.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .background(c.accentTint, CircleShape)
+                                                .clickable {
+                                                    renamingCat = cat
+                                                    renameText = cat
+                                                    catHint = null
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                        Text(
+                                            "✕",
+                                            color = if (categories.size > 1) c.exp else c.text3,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .background(if (categories.size > 1) c.expTint else c.border, CircleShape)
+                                                .clickable {
+                                                    if (categories.size <= 1) {
+                                                        catHint = S.cashLastCatHint
+                                                    } else {
+                                                        onRemoveCategory(kind, cat)
+                                                        if (selectedCat == cat) selectedCat = categories.firstOrNull { it != cat } ?: ""
+                                                        if (renamingCat == cat) renamingCat = null
+                                                        catHint = null
+                                                    }
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catHint?.let {
+                        Text(it, color = c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (editingCats) {
+                        Text(
+                            S.cashResetCats,
+                            color = c.text2,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable {
+                                onResetCategories(kind)
+                                renamingCat = null
+                                catHint = null
+                            }.padding(top = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it })
+
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it.take(120) },
+                label = { Text(S.note, color = c.text2) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = c.surface,
+                    unfocusedContainerColor = c.recessed,
+                    focusedBorderColor = c.accent,
+                    unfocusedBorderColor = c.border,
+                    focusedTextColor = c.text,
+                    unfocusedTextColor = c.text,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            CashActionButton(
+                label = if (kind == CashKind.INCOME) S.cashSaveIncome else S.cashSaveExpense,
+                bg = c.accentFill,
+                fg = c.accentOn,
+                borderColor = c.accentFill,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "save_cash_entry",
+                heightDp = 50,
+            ) {
+                focusManager.clearFocus()
+                val parts = text.split('.')
+                val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
+                val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
+                val minor = whole * 100L + frac
+                if (minor <= 0L) {
+                    error = S.errAmount
+                } else {
+                    onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
+                }
+            }
+        }
+    }
+}
