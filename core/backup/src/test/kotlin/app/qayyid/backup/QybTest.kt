@@ -111,7 +111,7 @@ class QybTest {
         val f = make("x".toByteArray())
         val text = String(f, Charsets.ISO_8859_1)
         val patched = text.replaceFirst("\"format_version\":1", "\"format_version\":3").toByteArray(Charsets.ISO_8859_1)
-        assertEquals(2, assertFailsWith<NewerFormatException> { read(patched, Secret.Password(pw)) }.found)
+        assertEquals(3, assertFailsWith<NewerFormatException> { read(patched, Secret.Password(pw)) }.found)
         assertFailsWith<CorruptBackupException> { read("hello world, not a backup".toByteArray(), Secret.Password(pw)) }
         assertFailsWith<CorruptBackupException> { read(ByteArray(0), Secret.Password(pw)) }
     }
