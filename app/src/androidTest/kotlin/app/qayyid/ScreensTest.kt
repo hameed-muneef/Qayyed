@@ -153,6 +153,7 @@ class ScreensTest {
         reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
+        settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
@@ -477,8 +478,16 @@ class ScreensTest {
         // Open a full page only from a clean state, and prove it opened: no clicks on tiles hidden under another page.
         fun openPage(tag: String, label: String) {
             check(!pageOpen()) { "$label: a page is still open before opening $tag (Back did not close it)" }
-            click(tag)
-            rule.waitUntil(10_000) { pageOpen() }
+            var attempt = 0
+            while (true) {
+                attempt++
+                click(tag)
+                try { rule.waitUntil(4_000) { pageOpen() }; break } catch (e: Throwable) {
+                    // evidence first, then one retry at most twice: a missed tap must be visible in the artifacts, not hidden
+                    try { shot("cardlook_${label}_open_${tag}_attempt$attempt") } catch (_: Throwable) {}
+                    if (attempt >= 3) throw IllegalStateException("$label: $tag did not open a page after $attempt taps", e)
+                }
+            }
             settle(); Thread.sleep(500)
         }
         // Close with Back and prove it closed (and that the app is still in front) before anything else is touched.
