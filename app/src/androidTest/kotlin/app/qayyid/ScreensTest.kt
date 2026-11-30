@@ -154,6 +154,7 @@ class ScreensTest {
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
+        try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r) } catch (_: Throwable) {}
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
@@ -481,6 +482,7 @@ class ScreensTest {
             var attempt = 0
             while (true) {
                 attempt++
+                try { shot("cardlook_${label}_preclick_${tag}_a$attempt") } catch (_: Throwable) {}
                 click(tag)
                 try { rule.waitUntil(4_000) { pageOpen() }; break } catch (e: Throwable) {
                     // evidence first, then one retry at most twice: a missed tap must be visible in the artifacts, not hidden
