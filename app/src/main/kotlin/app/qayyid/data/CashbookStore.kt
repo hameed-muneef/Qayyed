@@ -91,6 +91,13 @@ object CashPolicy {
     fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
 }
 
+/** Category names the app uses for payments taken from the ledger. A manual category with the same name would merge with them in the totals, so these names cannot be added or renamed to. */
+object ReservedCategories {
+    const val CUSTOMER_PAYMENTS = "تحصيل عملاء"
+    const val SUPPLIER_PAYMENTS = "سداد موردين"
+    fun isReserved(name: String): Boolean = name.trim().let { it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS }
+}
+
 /** Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments. */
 object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
@@ -117,7 +124,7 @@ object CashbookAggregator {
                 id = "auto_${e.id}",
                 kind = if (isCustomer) CashKind.INCOME else CashKind.EXPENSE,
                 source = if (isCustomer) CashSource.AUTO_CUSTOMER else CashSource.AUTO_SUPPLIER,
-                category = if (isCustomer) "تحصيل عملاء" else "سداد موردين",
+                category = if (isCustomer) ReservedCategories.CUSTOMER_PAYMENTS else ReservedCategories.SUPPLIER_PAYMENTS,
                 currency = e.currency,
                 amountMinor = e.amountMinor,
                 dateIso = e.entryDate,
@@ -321,14 +328,14 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     fun addCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val trimmed = name.trim()
-        if (trimmed.isEmpty()) cur
+        if (trimmed.isEmpty() || ReservedCategories.isReserved(trimmed)) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = (cur.categoriesFor(kind) + trimmed).distinct())
         else cur.copy(expenseCats = (cur.categoriesFor(kind) + trimmed).distinct())
     }
 
     fun renameCategory(kind: CashKind, oldName: String, newName: String): CashbookSnapshot = mutate { cur ->
         val trimmed = newName.trim()
-        if (trimmed.isEmpty() || trimmed == oldName) cur
+        if (trimmed.isEmpty() || trimmed == oldName || ReservedCategories.isReserved(trimmed)) cur
         else {
             val updatedList = cur.categoriesFor(kind).map { if (it == oldName) trimmed else it }.distinct()
             val updatedEntries = cur.entries.map { e -> if (e.kind == kind && e.category == oldName) e.copy(category = trimmed) else e }

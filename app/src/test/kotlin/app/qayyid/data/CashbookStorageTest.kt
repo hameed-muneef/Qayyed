@@ -145,4 +145,14 @@ class CashbookStorageTest {
         try { s.addEntry(CashKind.INCOME, "a", "YER", 100, LocalClock.today().plusDays(1).toString(), null); fail("future date accepted") } catch (_: IllegalArgumentException) {}
         assertEquals(1, s.snapshot().entries.size)
     }
+
+    @Test fun reservedCategoryNamesCannotBeAddedOrRenamedTo() {
+        val s = store(dir())
+        val before = s.snapshot()
+        assertEquals(before, s.addCategory(CashKind.INCOME, "  تحصيل عملاء "))
+        assertEquals(before, s.addCategory(CashKind.EXPENSE, "سداد موردين"))
+        val first = before.incomeCats.first()
+        assertEquals(before, s.renameCategory(CashKind.INCOME, first, "تحصيل عملاء"))
+        assertTrue(s.addCategory(CashKind.INCOME, "اسم عادي").incomeCats.contains("اسم عادي"))
+    }
 }
