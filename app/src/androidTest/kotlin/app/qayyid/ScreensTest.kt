@@ -468,8 +468,8 @@ class ScreensTest {
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
         // long Arabic labels and long amounts on two different days (test data only)
         val yesterday = LocalClock.today().minusDays(1).toString()
-        cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "YER", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
-        cb.addEntry(CashKind.EXPENSE, "مصاريف النقل والشحن والتخليص الجمركي للبضائع المستوردة", "YER", 76_543_210_900L, yesterday, "مواد شحن حاوية كاملة من الميناء إلى المخزن الرئيسي مع رسوم التخليص")
+        cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "SAR", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
+        cb.addEntry(CashKind.EXPENSE, "مصاريف النقل والشحن والتخليص الجمركي للبضائع المستوردة", "SAR", 76_543_210_900L, yesterday, "مواد شحن حاوية كاملة من الميناء إلى المخزن الرئيسي مع رسوم التخليص")
         fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
