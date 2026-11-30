@@ -368,6 +368,8 @@ fun CollapsibleCard(
 
         // Close once: a second Back/tap during the exit cannot toggle the page open again.
         val closed = remember { booleanArrayOf(false) }
+        // With the keyboard up the header shrinks (title one line, no subtitle) so the field and its results keep the room.
+        val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         val closeOnce: () -> Unit = { if (!closed[0]) { closed[0] = true; onToggle() } }
         androidx.compose.ui.window.Dialog(
             onDismissRequest = closeOnce,
@@ -419,10 +421,10 @@ fun CollapsibleCard(
                             color = if (useHeroSheet) Color.White else t.text,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2,
+                            maxLines = if (imeOpen) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!subtitle.isNullOrBlank()) {
+                        if (!subtitle.isNullOrBlank() && !imeOpen) {
                             Text(
                                 subtitle,
                                 color = sheetSubColor,
