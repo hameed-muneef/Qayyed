@@ -233,7 +233,7 @@ object S {
         if (isAll) "إرسال الكشف الكلي عبر واتساب ($fmtLabel)" else "إرسال الكشف عبر واتساب ($fmtLabel)"
     const val allCurrenciesWord = "جميع العملات"
     const val cashbookTitle = "الصندوق والمصروفات"
-    const val cashUnreadableTitle = "تعذّر قراءة الصندوق"
+    const val cashUnreadableTitle = "الصندوق تالف"
     const val cashUnreadableBody = "ملف الصندوق تالف أو لا يمكن فتحه. لم يتم تغيير أي شيء ولن تُحفظ قيود جديدة حتى تقرر. بياناتك في الدفتر سليمة."
     const val cashRestoreCopy = "استعادة آخر نسخة سليمة"
     const val cashNoCopy = "لا توجد نسخة سليمة محفوظة. استعد من نسخة احتياطية للتطبيق."
