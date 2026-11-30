@@ -253,7 +253,11 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
                         step = RStep.WORKING
                         scope.launch {
-                            try { withContext(Dispatchers.IO) { ctl.commit(s.createdAt) }; step = RStep.DONE }
+                            try {
+                                val cashOk = withContext(Dispatchers.IO) { ctl.commit(s.createdAt) }
+                                if (!cashOk) android.widget.Toast.makeText(ctx, S.cashRestoreFailed, android.widget.Toast.LENGTH_LONG).show()
+                                step = RStep.DONE
+                            }
                             catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
                         }
                     }

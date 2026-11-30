@@ -1831,6 +1831,8 @@ fun AddCashEntryScreen(
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
     var selectedCat by remember(kind, categories) {
         mutableStateOf(categories.firstOrNull() ?: "")
@@ -2197,10 +2199,25 @@ fun AddCashEntryScreen(
                 val minor = whole * 100L + frac
                 if (minor <= 0L) {
                     error = S.errAmount
-                } else {
+                } else if (!saving) {
+                    saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
                 }
             }
+        }
+    }
+}
+
+/** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */
+@Composable
+fun CashbookUnreadableScreen(hasBackupCopy: Boolean, onRestoreCopy: () -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.cashUnreadableTitle, onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(S.cashUnreadableBody, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
+            if (hasBackupCopy) BigButton(S.cashRestoreCopy, "cash_restore_copy", Modifier.fillMaxWidth()) { onRestoreCopy() }
+            else Text(S.cashNoCopy, color = t.textSecondary, fontSize = 14.sp)
         }
     }
 }

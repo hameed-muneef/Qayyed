@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
@@ -58,6 +60,20 @@ class ScreensTest {
     }
 
     /** Waits until the UI is idle: Compose has no pending work and the main looper has drained. Replaces fixed sleeps. */
+    /** The party profile is a grid of collapsed tiles: tap a tile by its title to open it. */
+    private fun openTile(title: String) { rule.onNodeWithText(title).performClick(); settle() }
+
+    /**
+     * An open tile is a modal bottom sheet in its own window: it covers the screen behind it, so a tap on a tab or on "back" only hits the
+     * scrim, and onRoot() sees two roots. Rows inside a sheet that open another screen close it themselves (profile log rows, "collect_" rows);
+     * a sheet that stays open (reminder rows with a message or dialog, the balance tile with the badge block) must be closed with the system
+     * back key. [gone] is any tag that exists only inside that sheet: the call returns when it is no longer there.
+     */
+    private fun closeSheet(gone: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        waitGone(gone); settle()
+    }
+
     private fun settle() {
         rule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -118,18 +134,34 @@ class ScreensTest {
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
     private fun waitTagScroll(tag: String) {
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag(tag))
+        reveal(tag)
         waitTag(tag)
     }
 
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
+    /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
+    private fun reveal(tag: String) {
+        if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
+        for (i in 0 until n) {
+            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (_: Throwable) {}
+            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        }
+    }
     private fun click(tag: String) {
+        reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
-    private fun pad(digits: String) = digits.forEach { click("key_$it") }
+    /** The amount is now a text field (no on-screen keypad): type the digits into it. */
+    private fun pad(digits: String) {
+        // PIN screens still have a keypad (key_N); amount screens have the text field.
+        if (rule.onAllNodesWithTag("amount_text").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().isNotEmpty()) {
+            digits.forEach { click("key_$it") }
+        } else { type("amount_text", digits); settle() }
+    }
 
     @Test fun mainFlows() {
         try { flows() } catch (e: Throwable) {
@@ -159,23 +191,26 @@ class ScreensTest {
         click("add_first")
         type("party_name", "علي محمد"); type("party_phone", "771234567"); shot("add_customer"); click("save")
 
-        waitTag("profile_debt"); shot("customer_profile_new")
+        waitTag("profile_balance"); shot("customer_profile_new")
+        openTile("تسجيل حركة"); waitTag("profile_debt")
         click("profile_debt"); pad("1250"); shot("add_debt"); click("save")
         waitTag("saved_title"); shot("debt_saved"); click("done")
-        waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
+        waitTag("profile_balance"); openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
         waitTag("saved_title"); shot("payment_saved"); click("done")
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); waitTag("entry_P-000001")
+        openTile(S.log)
+        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; waitTag("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
         waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performScrollToNode(androidx.compose.ui.test.hasTestTag("entry_P-000001")); settle(); shot("profile_timeline")
+        openTile(S.log)
+        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
         click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
@@ -190,14 +225,14 @@ class ScreensTest {
         click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
 
         // ---- settings ----
-        waitTag("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
+        reveal("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
         click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
         waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
         click("theme_dark"); settle(); shot("settings_dark")
         click("theme_light")
         // reminders switch: on by default, off then on again, and the stored setting follows
         val qa = ctx as QayyidApp
-        waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
+        reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
         check(qa.prefs.remindersOn) { "reminders must default to on" }
         rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qa.prefs.remindersOn }
         check(!qa.prefs.remindersOn) { "switch off did not stick" }
@@ -208,7 +243,7 @@ class ScreensTest {
         click("back")
 
         // ---- security: turn the PIN on ----
-        waitTag("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
+        reveal("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
         click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
         waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); settle(); pad("1234")
         waitTag("pin_saved"); shot("security_on")
@@ -297,7 +332,7 @@ class ScreensTest {
         check(st.addDebt(nop, Side.RECEIVABLE, "YER", 2_000_000L, null, day(50)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today")
+        click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
         waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
         waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
         check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
@@ -308,9 +343,10 @@ class ScreensTest {
         app.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
+        click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
         Thread.sleep(2100)
-        click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no")
+        click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
+        closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
         click("tab_0")
         // Repayment badge: three debts each paid 5 days later (usual time 7 days, the floor), then one open debt.
         fun history(name: String, openDays: Long): String {
@@ -325,12 +361,19 @@ class ScreensTest {
         history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true)
-        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_collection")
-        
-        click("collect_عميل متابعة"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
+        // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows (that tile has no tag, open it by title).
+        click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
+        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
+        closeSheet("remind_row_عميل متابعة_YER")
+        openTile("جميع العملاء المدينين")
+        waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+
+        click("collect_عميل متابعة") // closes the sheet itself and opens the profile
+        // The repayment block lives inside the balance tile (customers only): open that tile first.
+        waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
         waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
-        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok")
+        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
+        closeSheet("badge_profile_YER")
         // the badge words never reach a statement file
         val snapB = st.snapshot()
         val csvB = String(StatementExport.csv(snapB, lateId, Side.RECEIVABLE, "YER", java.time.LocalDate.now().toString())!!.bytes, Charsets.UTF_8)
@@ -379,8 +422,37 @@ class ScreensTest {
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
         reminders(app, st); baseCurrencyPrefs(app)
+        cashbookScreens(app)
         try { freeLimitAndLicense(st); statements(st) } finally { setPro(false) } // never leave the Pro override on
         sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    }
+
+    /** Cash / Non-cash chips on the payment screen, then the cashbook error screen for a damaged file. Test data only. */
+    private fun cashbookScreens(app: QayyidApp) {
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+        click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
+        openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
+        // No cash / non-cash choice any more: every payment enters the cashbox.
+        waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
+        shot("payment_screen")
+        pad("10"); click("save"); waitTag("saved_title"); shot("payment_saved_cashbook"); click("done")
+        waitTag("profile_balance")
+        check(app.cashbook.snapshot().nonCashPaymentIds.isEmpty()) { "no payment may be flagged non-cash" }
+        sc.close()
+        // damage the cashbook file: the app must say so, show nothing as empty, and write nothing
+        val f = File(app.noBackupFilesDir, "cashbook.enc")
+        val before = f.length()
+        f.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        val sc2 = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle(); shot("home_cashbook_unreadable")
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_unreadable"); settle(); shot("cashbook_error_screen")
+            check(f.length() == 7L) { "the damaged cashbook file must not be overwritten (was $before bytes)" }
+        } finally {
+            sc2.close()
+            File(app.noBackupFilesDir, "cashbook.enc").delete(); File(app.noBackupFilesDir, "cashbook.enc.bak").delete(); File(app.noBackupFilesDir, "cashbook.enc.corrupt").delete()
+        }
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */

@@ -90,6 +90,27 @@ class BackupServiceTest {
             r2.recordDebt(p, R, "YER", Minor(1), "2026-02-01").ok().reference)
     }
 
+    @Test fun cashbookRecordRoundTripsAndIsCounted() {
+        val rec = linkedMapOf<String, Any?>("format" to 1L, "entries" to listOf(linkedMapOf<String, Any?>("id" to "c1", "kind" to "INCOME", "category" to "مبيعات", "currency" to "YER", "amountMinor" to 500L, "dateIso" to "2026-01-02")),
+            "incomeCats" to listOf("a"), "expenseCats" to listOf("b"), "nonCashPaymentIds" to listOf("p9"))
+        val out = ByteArrayOutputStream()
+        val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
+        assertEquals(1L, sum.counts["cashbook"])
+        assertEquals(2L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
+        assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
+        val dst = staging()
+        val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
+        assertEquals(rec, got.cashbook)
+        assertEquals(snapshot(src), snapshot(dst))
+    }
+
+    @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
+        val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
+        assertNull(got.cashbook)
+        assertEquals(1L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // no cashbook: still readable by the old app
+        assertNull(got.counts["cashbook"])
+    }
+
     @Test fun restoreWithRecoveryKey() {
         val file = export()
         val dst = staging()

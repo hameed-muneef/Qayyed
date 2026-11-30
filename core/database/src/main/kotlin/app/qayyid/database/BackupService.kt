@@ -11,8 +11,11 @@ import java.security.MessageDigest
 
 class RestoreFailedException(val reason: String) : Exception(reason)
 
+/** One extra record kept in a backup next to the ledger rows (the cashbook). [type] names the record, [row] is its content. */
+class ExtraRecord(val type: String, val row: Map<String, Any?>)
+
 /** What a restore found, shown to the merchant before anything replaces the current data. */
-data class RestoreSummary(val createdAt: Long, val counts: Map<String, Long>, val accounts: Int)
+data class RestoreSummary(val createdAt: Long, val counts: Map<String, Long>, val accounts: Int, val cashbook: Map<String, Any?>? = null)
 
 /**
  * Logical backup (ADR-007): rows as canonical JSON lines inside the encrypted `.qyb` container, never the raw
@@ -28,6 +31,7 @@ class BackupService(private val db: QayyidDatabase) {
     fun export(
         out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
         now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
+        extras: List<ExtraRecord> = emptyList(),
     ): RestoreSummary {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
@@ -38,7 +42,7 @@ class BackupService(private val db: QayyidDatabase) {
         }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 1)
         val md = MessageDigest.getInstance("SHA-256")
-        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations)
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = if (extras.any { it.type == CASHBOOK }) 2 else 1)
         fun line(type: String, row: Map<String, Any?>) {
             val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
             md.update(bytes); sink.write(bytes)
@@ -50,9 +54,11 @@ class BackupService(private val db: QayyidDatabase) {
         alo.forEach { line("payment_allocation", Rows.toMap(it)) }
         cnt.forEach { line("reference_counter", Rows.toMap(it)) }
         aud.forEach { line("audit_log", Rows.toMap(it)) }
+        extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
             "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong())
+        extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
                 "balance" to v.sumOf { it.effectMinor }, "entries" to v.size.toLong()) }
@@ -60,10 +66,12 @@ class BackupService(private val db: QayyidDatabase) {
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row)
     }
 
     companion object {
+        /** Record type of the cashbook inside a backup (versioned by its own "format" field). A backup made before it existed has none. */
+        const val CASHBOOK = "cashbook"
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         private fun fail(reason: String): Nothing = throw RestoreFailedException(reason)
 
@@ -85,6 +93,7 @@ class BackupService(private val db: QayyidDatabase) {
             val md = MessageDigest.getInstance("SHA-256")
             val counts = LinkedHashMap<String, Long>()
             var manifest: Map<String, Any?>? = null
+            var cashbook: Map<String, Any?>? = null
             try {
                 staging.runInTransaction {
                     while (true) {
@@ -105,6 +114,7 @@ class BackupService(private val db: QayyidDatabase) {
                             "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
+                            CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
                         if (obj["t"] != "manifest") {
@@ -125,7 +135,7 @@ class BackupService(private val db: QayyidDatabase) {
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log")) {
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", CASHBOOK)) {
                     if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
                 }
                 if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
@@ -161,7 +171,7 @@ class BackupService(private val db: QayyidDatabase) {
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
-                RestoreSummary(createdAt, mCounts, balances.size)
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash

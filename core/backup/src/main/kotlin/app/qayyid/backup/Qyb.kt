@@ -30,7 +30,8 @@ sealed interface Secret {
  * The data key is wrapped twice (password, recovery key). No key from the phone is ever involved.
  */
 object Qyb {
-    const val FORMAT_VERSION = 1
+    /** Highest container version this app reads. Version 1 = ledger only; version 2 = ledger plus a `cashbook` record (an older app then says "update the app" instead of "bad backup"). */
+    const val FORMAT_VERSION = 2
     const val CHUNK = 64 * 1024
     const val DEFAULT_ITERATIONS = 600_000
     private const val MAX_ITERATIONS = 5_000_000
@@ -57,9 +58,10 @@ object Qyb {
      */
     fun encrypt(
         out: OutputStream, password: CharArray, recoveryKey: ByteArray, meta: Map<String, Any?>,
-        iterations: Int = DEFAULT_ITERATIONS, random: SecureRandom = SecureRandom(),
+        iterations: Int = DEFAULT_ITERATIONS, random: SecureRandom = SecureRandom(), formatVersion: Int = 1,
     ): OutputStream {
         require(recoveryKey.size == 32)
+        require(formatVersion in 1..FORMAT_VERSION)
         val dataKey = ByteArray(32).also { random.nextBytes(it) }
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val prefix = ByteArray(4).also { random.nextBytes(it) }
@@ -72,7 +74,7 @@ object Qyb {
                 "wrapped_key" to b64.encodeToString(Gcm.seal(kek, n, wrapAad(type, backupId), dataKey)))
         }
         val header = LinkedHashMap<String, Any?>()
-        header["format_version"] = FORMAT_VERSION
+        header["format_version"] = formatVersion
         header.putAll(meta)
         header["backup_id"] = backupId
         header["kdf"] = linkedMapOf("alg" to "PBKDF2-HMAC-SHA256", "iterations" to iterations, "salt" to b64.encodeToString(salt))

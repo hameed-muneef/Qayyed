@@ -1,9 +1,8 @@
 package app.qayyid.data
 
 import app.qayyid.QayyidApp
+import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.domain.Side
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
@@ -38,6 +37,8 @@ data class CashbookSnapshot(
     val entries: List<CashEntry>,
     val incomeCats: List<String> = DEFAULT_INCOME_CATS,
     val expenseCats: List<String> = DEFAULT_EXPENSE_CATS,
+    /** Ledger payment ids the owner marked as NOT paid in cash. Every other payment counts as cash (see [CashPolicy]). */
+    val nonCashPaymentIds: Set<String> = emptySet(),
 ) {
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
@@ -81,6 +82,15 @@ data class CashSummary(
     val incomeBreakdown: List<CashCategoryBreakdown>,
 )
 
+/**
+ * Which ledger payments move the cashbox. Decided by Hameed: ALL customer and supplier payments count, whatever the payment method.
+ * [ONLY_CASH_PAYMENTS] stays false. Old non-cash flags already stored in a cashbook are still read and written back (so backups stay compatible) but have no effect.
+ */
+object CashPolicy {
+    const val ONLY_CASH_PAYMENTS = false
+    fun moves(paymentId: String, cash: CashbookSnapshot): Boolean = !ONLY_CASH_PAYMENTS || paymentId !in cash.nonCashPaymentIds
+}
+
 /** Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments. */
 object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
@@ -100,6 +110,7 @@ object CashbookAggregator {
         val rev = ledger.reversedIds
         for (e in ledger.entries) {
             if (e.type != "PAYMENT" || e.id in rev) continue
+            if (!CashPolicy.moves(e.id, cash)) continue
             val isCustomer = e.side == Side.RECEIVABLE.name
             val partyName = ledger.party(e.partyId)?.name
             out += CashItem(
@@ -172,79 +183,122 @@ object CashbookAggregator {
     }
 }
 
-/** Local private JSON persistence for manual Cashbook entries and user-defined categories. */
-class CashbookStore(app: QayyidApp) {
-    private val file = File(app.filesDir, "qayyid_cashbook.json")
-    private val tmpFile = File(app.filesDir, "qayyid_cashbook.json.tmp")
+/**
+ * The cashbook cannot be read (damaged, wrong key, newer format, or a legacy file that does not parse). Nothing is shown as empty and
+ * nothing is written until the owner decides. [hasBackupCopy] says the last good copy can be put back with [CashbookStore.restoreBackupCopy].
+ */
+class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null) : Exception("cashbook unreadable: $reason", cause)
 
-    @Synchronized
-    fun snapshot(): CashbookSnapshot {
-        if (!file.exists()) return CashbookSnapshot.EMPTY
-        return try {
-            val root = JSONObject(file.readText(Charsets.UTF_8))
-            val entriesArr = root.optJSONArray("entries") ?: JSONArray()
-            val entries = ArrayList<CashEntry>(entriesArr.length())
-            for (i in 0 until entriesArr.length()) {
-                val o = entriesArr.optJSONObject(i) ?: continue
-                val kind = if (o.optString("kind") == "INCOME") CashKind.INCOME else CashKind.EXPENSE
-                entries += CashEntry(
-                    id = o.optString("id", UUID.randomUUID().toString()),
-                    kind = kind,
-                    category = o.optString("category", if (kind == CashKind.INCOME) "مدخول آخر" else "مصروف آخر"),
-                    currency = o.optString("currency", "YER"),
-                    amountMinor = o.optLong("amountMinor", 0L),
-                    dateIso = o.optString("dateIso", LocalClock.today().toString()),
-                    note = o.optString("note", "").takeIf { it.isNotBlank() },
-                )
-            }
-            fun readList(key: String): List<String>? {
-                val arr = root.optJSONArray(key) ?: return null
-                return (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { s -> s.isNotEmpty() } }.distinct()
-            }
-            val savedInc = readList("incomeCats")
-            val savedExp = readList("expenseCats")
-            val incCats = if (!savedInc.isNullOrEmpty()) savedInc else (CashbookSnapshot.DEFAULT_INCOME_CATS + (readList("customIncomeCats") ?: emptyList())).distinct()
-            val expCats = if (!savedExp.isNullOrEmpty()) savedExp else (CashbookSnapshot.DEFAULT_EXPENSE_CATS + (readList("customExpenseCats") ?: emptyList())).distinct()
-            CashbookSnapshot(
-                entries = entries,
-                incomeCats = incCats,
-                expenseCats = expCats,
-            )
-        } catch (_: Exception) {
-            CashbookSnapshot.EMPTY
+/**
+ * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
+ * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
+ * A legacy plain file ([legacy], qayyid_cashbook.json) is migrated once, verified, then overwritten and deleted.
+ */
+class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.database.KeyWrapper, private val legacy: File? = null) {
+    private val main = File(dir, "cashbook.enc")
+    private val bak = File(dir, "cashbook.enc.bak")
+    private val tmp = File(dir, "cashbook.enc.tmp")
+
+    private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
+        CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
+    )
+
+    private fun canRead(f: File): Boolean = f.exists() && try { readFile(f); true } catch (_: Exception) { false }
+
+    /** The current cashbook. A missing cashbook is EMPTY; an unreadable one throws, it is never shown as empty. */
+    fun load(): CashbookSnapshot {
+        if (main.exists()) {
+            try { return readFile(main) }
+            catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, canRead(bak), e) }
         }
+        if (legacy != null && legacy.exists()) return migrateLegacy(legacy)
+        if (bak.exists() && canRead(bak)) throw CashbookUnreadableException("current file missing, a backup copy exists", true)
+        return CashbookSnapshot.EMPTY
     }
 
-    @Synchronized
-    private fun save(snap: CashbookSnapshot) {
-        val root = JSONObject()
-        val arr = JSONArray()
-        for (e in snap.entries) {
-            arr.put(
-                JSONObject().apply {
-                    put("id", e.id)
-                    put("kind", e.kind.name)
-                    put("category", e.category)
-                    put("currency", e.currency)
-                    put("amountMinor", e.amountMinor)
-                    put("dateIso", e.dateIso)
-                    if (!e.note.isNullOrBlank()) put("note", e.note)
-                },
-            )
-        }
-        root.put("entries", arr)
-        root.put("incomeCats", JSONArray(snap.incomeCats))
-        root.put("expenseCats", JSONArray(snap.expenseCats))
-        tmpFile.writeText(root.toString(), Charsets.UTF_8)
-        if (!tmpFile.renameTo(file)) {
-            file.writeText(root.toString(), Charsets.UTF_8)
-            tmpFile.delete()
-        }
+    private fun migrateLegacy(f: File): CashbookSnapshot {
+        val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true) }
+        catch (e: Exception) { throw CashbookUnreadableException("old cashbook file: " + (e.message ?: e.javaClass.simpleName), false, e) }
+        write(snap)
+        // Only after the encrypted copy reads back equal is the plain file removed.
+        if (readFile(main) != snap) { main.delete(); throw CashbookUnreadableException("migration check failed", false) }
+        runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
+        f.delete()
+        return snap
     }
 
-    @Synchronized
+    private fun write(snap: CashbookSnapshot) {
+        dir.mkdirs()
+        val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
+        java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
+        if (main.exists() && canRead(main)) {
+            val b = File(dir, "cashbook.enc.bak.tmp")
+            main.copyTo(b, overwrite = true)
+            check(b.renameTo(bak) || (bak.delete() && b.renameTo(bak))) { "could not keep the backup copy" }
+        }
+        // No direct-write fallback: a failed rename leaves the old file whole and throws.
+        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+    }
+
+    /** Saves [snap] only on top of a readable (or absent) cashbook. */
+    fun save(snap: CashbookSnapshot) { load(); write(snap) }
+
+    /** Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt. */
+    fun restoreBackupCopy(): CashbookSnapshot {
+        val snap = try { readFile(bak) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
+        if (main.exists()) main.copyTo(File(dir, "cashbook.enc.corrupt"), overwrite = true)
+        write0(snap)
+        return snap
+    }
+
+    private fun write0(snap: CashbookSnapshot) {
+        val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
+        java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
+        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+    }
+
+    /** True when a cashbook file exists (current or legacy). */
+    fun exists(): Boolean = main.exists() || (legacy?.exists() == true)
+
+    /** Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy. */
+    fun replaceWith(snap: CashbookSnapshot) { write(snap) }
+}
+
+/** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
+class CashbookStore(private val files: CashbookFiles, private val wrapper: app.qayyid.database.KeyWrapper) {
+    constructor(app: QayyidApp, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
+        CashbookFiles(app.noBackupFilesDir, w, java.io.File(app.filesDir, "qayyid_cashbook.json")), w,
+    )
+
+    @Synchronized fun snapshot(): CashbookSnapshot = files.load()
+
+    /** Key wrapper for the cashbook, used to hold a restored cashbook aside until the restore is committed. */
+    fun wrapperForStaging(): app.qayyid.database.KeyWrapper = wrapper
+
+    @Synchronized private fun mutate(f: (CashbookSnapshot) -> CashbookSnapshot): CashbookSnapshot {
+        val cur = files.load()
+        val next = f(cur)
+        if (next != cur) files.save(next)
+        return next
+    }
+
+    @Synchronized fun restoreBackupCopy(): CashbookSnapshot = files.restoreBackupCopy()
+
+    /** The record written into a backup, or null when there is no cashbook yet. Throws when it is unreadable: a backup must not silently leave it out. */
+    @Synchronized fun backupRecord(): Map<String, Any?>? = if (files.exists()) CashbookCodec.toMap(files.load()) else null
+
+    /** Applies a record read from a backup. Throws if the record does not pass the strict reader. */
+    @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record)) }
+
     fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
-        val cur = snapshot()
+        // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
+        require(amountMinor > 0L) { "cash entry amount must be positive" }
+        require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
+        require(currency.isNotBlank()) { "cash entry currency is empty" }
+        return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
+    }
+
+    private fun addEntryChecked(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot = mutate { cur ->
         val entry = CashEntry(
             id = "c_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
             kind = kind,
@@ -254,77 +308,41 @@ class CashbookStore(app: QayyidApp) {
             dateIso = dateIso,
             note = note?.trim()?.takeIf { it.isNotEmpty() },
         )
-        val next = cur.copy(entries = listOf(entry) + cur.entries)
-        save(next)
-        return next
+        cur.copy(entries = listOf(entry) + cur.entries)
     }
 
-    @Synchronized
-    fun deleteEntry(id: String): CashbookSnapshot {
-        val cur = snapshot()
-        val next = cur.copy(entries = cur.entries.filterNot { it.id == id })
-        save(next)
-        return next
+    fun deleteEntry(id: String): CashbookSnapshot = mutate { cur -> cur.copy(entries = cur.entries.filterNot { it.id == id }) }
+
+    /** Records how a ledger payment was paid. Cash is the default, so only non-cash payments are remembered. */
+    fun setPaymentCash(paymentId: String, cash: Boolean): CashbookSnapshot = mutate { cur ->
+        cur.copy(nonCashPaymentIds = if (cash) cur.nonCashPaymentIds - paymentId else cur.nonCashPaymentIds + paymentId)
     }
 
-    @Synchronized
-    fun addCategory(kind: CashKind, name: String): CashbookSnapshot {
+    fun addCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val trimmed = name.trim()
-        val cur = snapshot()
-        if (trimmed.isEmpty()) return cur
-        val next = if (kind == CashKind.INCOME) {
-            cur.copy(incomeCats = (cur.categoriesFor(CashKind.INCOME) + trimmed).distinct())
-        } else {
-            cur.copy(expenseCats = (cur.categoriesFor(CashKind.EXPENSE) + trimmed).distinct())
-        }
-        save(next)
-        return next
+        if (trimmed.isEmpty()) cur
+        else if (kind == CashKind.INCOME) cur.copy(incomeCats = (cur.categoriesFor(kind) + trimmed).distinct())
+        else cur.copy(expenseCats = (cur.categoriesFor(kind) + trimmed).distinct())
     }
 
-    @Synchronized
-    fun renameCategory(kind: CashKind, oldName: String, newName: String): CashbookSnapshot {
+    fun renameCategory(kind: CashKind, oldName: String, newName: String): CashbookSnapshot = mutate { cur ->
         val trimmed = newName.trim()
-        val cur = snapshot()
-        if (trimmed.isEmpty() || trimmed == oldName) return cur
-        val list = cur.categoriesFor(kind)
-        val updatedList = list.map { if (it == oldName) trimmed else it }.distinct()
-        val updatedEntries = cur.entries.map { e ->
-            if (e.kind == kind && e.category == oldName) e.copy(category = trimmed) else e
+        if (trimmed.isEmpty() || trimmed == oldName) cur
+        else {
+            val updatedList = cur.categoriesFor(kind).map { if (it == oldName) trimmed else it }.distinct()
+            val updatedEntries = cur.entries.map { e -> if (e.kind == kind && e.category == oldName) e.copy(category = trimmed) else e }
+            if (kind == CashKind.INCOME) cur.copy(entries = updatedEntries, incomeCats = updatedList) else cur.copy(entries = updatedEntries, expenseCats = updatedList)
         }
-        val next = if (kind == CashKind.INCOME) {
-            cur.copy(entries = updatedEntries, incomeCats = updatedList)
-        } else {
-            cur.copy(entries = updatedEntries, expenseCats = updatedList)
-        }
-        save(next)
-        return next
     }
 
-    @Synchronized
-    fun removeCategory(kind: CashKind, name: String): CashbookSnapshot {
-        val cur = snapshot()
+    fun removeCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val list = cur.categoriesFor(kind)
-        if (list.size <= 1) return cur
         val filtered = list.filterNot { it == name }
-        if (filtered.isEmpty()) return cur
-        val next = if (kind == CashKind.INCOME) {
-            cur.copy(incomeCats = filtered)
-        } else {
-            cur.copy(expenseCats = filtered)
-        }
-        save(next)
-        return next
+        if (list.size <= 1 || filtered.isEmpty()) cur
+        else if (kind == CashKind.INCOME) cur.copy(incomeCats = filtered) else cur.copy(expenseCats = filtered)
     }
 
-    @Synchronized
-    fun resetCategories(kind: CashKind): CashbookSnapshot {
-        val cur = snapshot()
-        val next = if (kind == CashKind.INCOME) {
-            cur.copy(incomeCats = CashbookSnapshot.DEFAULT_INCOME_CATS)
-        } else {
-            cur.copy(expenseCats = CashbookSnapshot.DEFAULT_EXPENSE_CATS)
-        }
-        save(next)
-        return next
+    fun resetCategories(kind: CashKind): CashbookSnapshot = mutate { cur ->
+        if (kind == CashKind.INCOME) cur.copy(incomeCats = CashbookSnapshot.DEFAULT_INCOME_CATS) else cur.copy(expenseCats = CashbookSnapshot.DEFAULT_EXPENSE_CATS)
     }
 }

@@ -65,6 +65,9 @@ object CashbookExport {
         CashSource.AUTO_SUPPLIER -> "تلقائي · مورد"
     }
 
+    /** CSV injection guard for user text (category, note, party name): a cell Excel could read as a formula gets a leading apostrophe. Numbers are not passed through here. */
+    private fun guardText(t: String): String = if (t.isNotEmpty() && t[0] in "=+-@\t\r") "'" + t else t
+
     private fun csvCell(v: String): String =
         if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
 
@@ -172,9 +175,9 @@ object CashbookExport {
                     cur,
                     it.dateIso,
                     if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord,
-                    it.category,
+                    guardText(it.category),
                     sourceLabel(it.source),
-                    detail,
+                    guardText(detail),
                     plainDecimal(signedMinor),
                 ).joinToString(",") { csvCell(it) }
             }
