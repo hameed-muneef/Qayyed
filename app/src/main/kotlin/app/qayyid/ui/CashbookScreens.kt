@@ -1184,12 +1184,13 @@ fun CashbookScreen(
                 modifier = mod.testTag("cash_card_incomes"),
             ) {
                 CashCard(c) {
-                    Row(
+                    // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
+                    FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
@@ -1245,12 +1246,13 @@ fun CashbookScreen(
                 modifier = mod.testTag("cash_card_expenses"),
             ) {
                 CashCard(c) {
-                    Row(
+                    // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
+                    FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
