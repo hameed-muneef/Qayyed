@@ -1,6 +1,7 @@
 package app.qayyid
 
 import app.qayyid.data.StatementExport
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import android.content.Context
@@ -466,6 +467,10 @@ class ScreensTest {
         cb.addEntry(CashKind.INCOME, incCat, "YER", 12_500_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
+        // long Arabic labels and long amounts on two different days (test data only)
+        val yesterday = LocalClock.today().minusDays(1).toString()
+        cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "YER", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
+        cb.addEntry(CashKind.EXPENSE, "مصاريف النقل والشحن والتخليص الجمركي للبضائع المستوردة", "YER", 76_543_210_900L, yesterday, "مواد شحن حاوية كاملة من الميناء إلى المخزن الرئيسي مع رسوم التخليص")
         fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
@@ -483,8 +488,9 @@ class ScreensTest {
                 }
                 // keyboard on a full page: the search field must stay visible above the keyboard
                 click("cash_card_ledger"); settle(); Thread.sleep(500)
-                waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("x")
+                waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("مواد")
                 settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
+                rule.onNodeWithTag("cashbook_search").performImeAction(); settle(); Thread.sleep(400); shot("cardlook_${label}_page_keyboard_rows")
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 back(); back()
             } finally { sc.close() }
