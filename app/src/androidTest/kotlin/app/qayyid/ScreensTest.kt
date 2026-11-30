@@ -473,27 +473,54 @@ class ScreensTest {
         cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "SAR", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
         cb.addEntry(CashKind.EXPENSE, "مصاريف النقل والشحن والتخليص الجمركي للبضائع المستوردة", "SAR", 76_543_210_900L, yesterday, "مواد شحن حاوية كاملة من الميناء إلى المخزن الرئيسي مع رسوم التخليص")
         fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
+        fun pageOpen() = rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().isNotEmpty()
+        // Open a full page only from a clean state, and prove it opened: no clicks on tiles hidden under another page.
+        fun openPage(tag: String, label: String) {
+            check(!pageOpen()) { "$label: a page is still open before opening $tag (Back did not close it)" }
+            click(tag)
+            rule.waitUntil(10_000) { pageOpen() }
+            settle(); Thread.sleep(500)
+        }
+        // Close with Back and prove it closed (and that the app is still in front) before anything else is touched.
+        fun closePage(label: String, why: String) {
+            back()
+            try { rule.waitUntil(10_000) { !pageOpen() } } catch (e: Throwable) { try { shot("cardlook_${label}_back_did_not_close_$why") } catch (_: Throwable) {}; throw IllegalStateException("$label: Back did not close the page ($why)", e) }
+        }
+        fun dumpLogcat(label: String) {
+            try {
+                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -t 600")).use { it.readBytes() }
+                saveFile("logcat_$label.txt", bytes)
+            } catch (_: Throwable) {}
+        }
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try {
                 waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
                 for (tag in listOf("card_net", "card_receivable", "card_payable")) {
                     reveal(tag); settle(); shot("cardlook_${label}_tile_$tag")
-                    click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_page_$tag"); back()
+                    openPage(tag, label); shot("cardlook_${label}_page_$tag"); closePage(label, tag)
                     check(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) { "Home must be showing again after Back from $tag" }
                 }
                 reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
-                    click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_sheet_$nm"); back()
+                    openPage(tag, label); shot("cardlook_${label}_sheet_$nm"); closePage(label, nm)
                 }
                 // keyboard on a full page: the search field must stay visible above the keyboard
-                click("cash_card_ledger"); settle(); Thread.sleep(500)
+                openPage("cash_card_ledger", label)
                 waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("مواد")
                 settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
-                back(); Thread.sleep(400); shot("cardlook_${label}_page_keyboard_rows")
+                back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
+                check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
+                shot("cardlook_${label}_page_keyboard_rows")
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
-                back()
+                closePage(label, "ledger")
+                check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
+            } catch (e: Throwable) {
+                try { shot("cardlook_${label}_FAILED") } catch (_: Throwable) {}
+                dumpLogcat(label)
+                throw e
             } finally { sc.close() }
         }
         fun theme(t: String) {
