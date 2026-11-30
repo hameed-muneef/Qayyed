@@ -145,16 +145,16 @@ class ScreensTest {
         if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
         val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
         for (i in 0 until n) {
-            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (_: Throwable) {}
+            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "reveal scroll[" + i + "] for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
             if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
         }
     }
     private fun click(tag: String) {
         reveal(tag)
         waitTag(tag)
-        try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
+        try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
-        try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r) } catch (_: Throwable) {}
+        try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
