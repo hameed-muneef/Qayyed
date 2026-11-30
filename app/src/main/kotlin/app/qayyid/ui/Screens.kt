@@ -383,7 +383,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalCustomerDebt,
-                    subtitle = "$custDebtCount ${S.customersWithDebt.replace(' ', '\u00A0')}",
+                    subtitle = "$custDebtCount ${S.customersWithDebt.keepLastWordsTogether()}",
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -412,7 +412,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalSupplierDebt,
-                    subtitle = "$supDebtCount ${S.suppliersWithDebt.replace(' ', '\u00A0')}",
+                    subtitle = "$supDebtCount ${S.suppliersWithDebt.keepLastWordsTogether()}",
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -2392,4 +2392,10 @@ internal fun PeriodDatePickerDialog(
     ) {
         DatePicker(state = state)
     }
+}
+
+/** Joins the last two words with a no-break space so a short tail like "دين" does not sit alone; earlier spaces still wrap. */
+private fun String.keepLastWordsTogether(): String {
+    val i = lastIndexOf(' ')
+    return if (i <= 0) this else substring(0, i) + '\u00A0' + substring(i + 1)
 }
