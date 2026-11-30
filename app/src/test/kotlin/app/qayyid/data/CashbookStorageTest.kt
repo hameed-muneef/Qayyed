@@ -158,8 +158,9 @@ class CashbookStorageTest {
 
     @Test fun openingBalanceCategoryIsAlwaysOfferedAndCannotBeRemovedOrRenamed() {
         val d = dir()
-        val s = store(d)
-        s.save(CashbookSnapshot(emptyList(), listOf("a", "b"), listOf("x")))
+        val f = files(d)
+        f.save(CashbookSnapshot(emptyList(), listOf("a", "b"), listOf("x")))
+        val s = CashbookStore(f, FakeWrapper())
         val inc = s.snapshot().categoriesFor(CashKind.INCOME)
         assertTrue(inc.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
         assertEquals(1, inc.count { it == CashbookSnapshot.OPENING_BALANCE_CAT })
