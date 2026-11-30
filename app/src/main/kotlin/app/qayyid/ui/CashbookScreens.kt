@@ -800,21 +800,36 @@ private fun CashDateGroupedLedger(
         grouped.forEach { (dateIso, dayItems) ->
             val dayNet = dayItems.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
+                val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                val dayLabel: @Composable (Modifier) -> Unit = { m ->
+                    Row(m.testTag("cash_day_label"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
                     }
+                }
+                val dayTotal: @Composable () -> Unit = {
                     Text(
                         formatMoney(dayNet, currency, signed = true),
                         color = if (dayNet >= 0L) c.inc else c.exp,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
+                }
+                if (bigHeader) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        dayLabel(Modifier.fillMaxWidth())
+                        dayTotal()
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        dayLabel(Modifier.weight(1f))
+                        dayTotal()
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),

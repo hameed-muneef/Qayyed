@@ -543,6 +543,9 @@ class ScreensTest {
                 back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
                 check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
                 shot("cardlook_${label}_page_keyboard_rows")
+                // the day header label must keep a readable width (it was squeezed to one glyph per line at font 2 by the day total beside it)
+                val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
+                check(labelW.isNotEmpty() && labelW.all { it >= 150 }) { "$label: day header label too narrow: $labelW px" }
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.onRoot().performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 repeat(2) { rule.onRoot().performTouchInput { swipeDown() }; settle(); Thread.sleep(300) }
