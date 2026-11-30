@@ -467,7 +467,7 @@ class ScreensTest {
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
         // a 12-digit receivable in SAR so the Home tile shows a long amount (test data only)
-        run { val st = app.store(); st.addDebt(st.snapshot().parties.first().id, app.qayyid.domain.Side.RECEIVABLE, "SAR", 98_765_432_100L, null, today) }
+        run { val st = app.store(); st.addDebt(st.snapshot().parties.first().id, Side.RECEIVABLE, "SAR", 98_765_432_100L, null, today) }
         // long Arabic labels and long amounts on two different days (test data only)
         val yesterday = LocalClock.today().minusDays(1).toString()
         cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "SAR", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
