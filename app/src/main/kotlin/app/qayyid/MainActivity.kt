@@ -39,6 +39,8 @@ import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
 import app.qayyid.ui.AddCashEntryScreen
+import app.qayyid.data.CashbookSnapshot
+import app.qayyid.data.CashbookUnreadableException
 import app.qayyid.ui.CashbookScreen
 import app.qayyid.ui.CashbookUnreadableScreen
 import app.qayyid.ui.KeyRecoveryScreen
@@ -176,14 +178,14 @@ fun QayyidRoot(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
-    var cashSnap by remember { mutableStateOf(app.qayyid.data.CashbookSnapshot.EMPTY) }
+    var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
-    var cashError by remember { mutableStateOf<app.qayyid.data.CashbookUnreadableException?>(null) }
-    fun cashRun(op: () -> app.qayyid.data.CashbookSnapshot, after: () -> Unit = {}) {
+    var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
+    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}) {
         scope.launch {
             try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
-            catch (e: app.qayyid.data.CashbookUnreadableException) { cashError = e }
-            catch (e: Exception) { cashError = app.qayyid.data.CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+            catch (e: CashbookUnreadableException) { cashError = e }
+            catch (e: Exception) { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
         }
     }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
