@@ -268,6 +268,8 @@ object S {
     const val cashSaveRename = "حفظ"
     const val cashResetCats = "استعادة التصنيفات الافتراضية"
     const val cashLastCatHint = "يجب بقاء تصنيف واحد على الأقل"
+    // PROPOSAL (needs Hameed's approval): shown when a category name is reserved for the automatic payment lines.
+    const val cashReservedCatHint = "هذا الاسم مستخدم للحركات التلقائية، اختر اسمًا آخر"
     const val cashDeleteTitle = "حذف حركة الصندوق؟"
     const val cashDeleteConfirm = "حذف"
     const val newTxDebtsSection = "الديون والذمم"

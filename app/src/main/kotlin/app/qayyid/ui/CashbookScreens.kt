@@ -2030,7 +2030,9 @@ fun AddCashEntryScreen(
                                 testTag = "add_custom_cat_confirm",
                             ) {
                                 val cleaned = newCatName.trim()
-                                if (cleaned.isNotEmpty()) {
+                                if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
+                                    catHint = S.cashReservedCatHint
+                                } else if (cleaned.isNotEmpty()) {
                                     onAddCategory(kind, cleaned)
                                     selectedCat = cleaned
                                     newCatName = ""
@@ -2066,7 +2068,9 @@ fun AddCashEntryScreen(
                                 testTag = "save_rename_cat",
                             ) {
                                 val cleaned = renameText.trim()
-                                if (cleaned.isNotEmpty()) {
+                                if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
+                                    catHint = S.cashReservedCatHint
+                                } else if (cleaned.isNotEmpty()) {
                                     onRenameCategory(kind, targetCat, cleaned)
                                     if (selectedCat == targetCat) selectedCat = cleaned
                                     renamingCat = null
