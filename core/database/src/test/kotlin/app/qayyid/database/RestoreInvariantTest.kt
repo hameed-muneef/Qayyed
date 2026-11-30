@@ -24,9 +24,9 @@ import java.io.ByteArrayOutputStream
  * in a source database (by dropping the insert trigger in the test only), runs the real BackupService.export and the
  * real BackupService.restoreInto, and records what restore does today.
  *
- * The "restore accepts" assertions DESCRIBE current behaviour. They are not a decision that accepting is right: whether
- * restore should refuse these backups is the owner's call, and changing it means changing these assertions on purpose.
- * Real user data is never touched: every database here is an in-memory test database.
+ * Restore must refuse each of them with a RestoreFailedException and leave the staging database empty (so the live
+ * database, which is only ever swapped after a verified restore, is never touched). Valid backups, including the exact
+ * boundaries, must still round trip. Real user data is never touched: every database here is an in-memory test database.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -49,6 +49,16 @@ class RestoreInvariantTest {
     }
 
     @After fun tearDown() = dbs.forEach { it.close() }
+
+    private fun refused(): QayyidDatabase {
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000)
+        val dst = QayyidDatabaseFactory.inMemoryStagingForTests(ctx).also { dbs += it }
+        try { BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw)); org.junit.Assert.fail("malformed backup was restored") }
+        catch (_: RestoreFailedException) { }
+        assertEquals(0, dst.ledgerDao().entryCount()); assertTrue(dst.ledgerDao().allAllocations().isEmpty()); assertTrue(dst.ledgerDao().allCounters().isEmpty())
+        return dst
+    }
 
     private fun restore(): Pair<QayyidDatabase, LedgerRepository> {
         val out = ByteArrayOutputStream()
@@ -73,9 +83,7 @@ class RestoreInvariantTest {
         assertEquals(Result.Err(LedgerError.AllocationExceedsPayment), repo.allocate(p.id, d.id, Minor(101)))
         // a backup whose allocations exceed the payment (300 + 300 > 400)
         dropAllocationRules(); alloc("A2", p.id, d.id, 300)
-        val (_, r2) = restore()
-        // current behaviour: restore accepts it and the per-account identity still holds
-        assertTrue(r2.verifyAll().isEmpty())
+        refused()
     }
 
     @Test fun allocationAcrossTwoCustomers() {
@@ -88,10 +96,7 @@ class RestoreInvariantTest {
         // the app refuses to settle B's debt with A's payment
         assertEquals(Result.Err(LedgerError.AllocationMismatch), repo.allocate(pa.id, db.id, Minor(400)))
         dropAllocationRules(); alloc("X1", pa.id, db.id, 400); alloc("X2", pb.id, da.id, 400)
-        val (dst, r2) = restore()
-        // current behaviour: restore accepts the crossed allocations
-        assertEquals(2, dst.ledgerDao().allAllocations().size)
-        assertTrue(r2.verifyAll().isEmpty())
+        refused()
     }
 
     @Test fun referenceCounterBehindExistingReferences() {
@@ -99,23 +104,33 @@ class RestoreInvariantTest {
         repo.recordDebt(c, R, "YER", Minor(100), "2026-01-01").ok()
         repo.recordDebt(c, R, "YER", Minor(100), "2026-01-02").ok()
         src.openHelper.writableDatabase.execSQL("UPDATE reference_counter SET next_value = 1")
-        val (dst, r2) = restore()
-        val before = dst.ledgerDao().allEntries().size
-        // what the next entry does after such a restore: it must never silently duplicate a reference
-        val res = runCatching { r2.recordDebt(c, R, "YER", Minor(100), "2026-01-03") }
-        assertTrue("next entry after a low counter: " + res, res.isFailure || res.getOrNull() is Result.Err)
-        assertEquals(before, dst.ledgerDao().allEntries().size)
-        assertEquals(before, dst.ledgerDao().allEntries().map { it.reference }.toSet().size)
+        refused()
     }
 
-    @Test fun amountAboveTheAppCapIsRestored() {
+    @Test fun amountAboveTheAppCapIsRefused() {
         val c = repo.addParty("C1", null, true, false).ok()
         // the app refuses it
         assertTrue(repo.recordDebt(c, R, "YER", Minor(10_000_000_000_001L), "2026-01-01") is Result.Err)
         src.ledgerDao().insertEntry(LedgerEntryEntity("big", "D-BIG", "DEBT", c, "RECEIVABLE", "YER", 10_000_000_000_001L,
             10_000_000_000_001L, "2026-01-01", null, null, ++tick, null, null, "owner"))
-        val (dst, _) = restore()
-        // current behaviour: restore accepts an amount above the cap the app enforces for new entries
-        assertEquals(10_000_000_000_001L, dst.ledgerDao().allEntries().first { it.id == "big" }.amountMinor)
+        refused()
+    }
+
+    @Test fun validBoundariesStillRoundTrip() {
+        val c = repo.addParty("C1", null, true, false).ok()
+        val d = repo.recordDebt(c, R, "YER", Minor(10_000_000_000_000L), "2026-01-01").ok()          // exactly the cap
+        val p = repo.recordPayment(c, R, "YER", Minor(10_000_000_000_000L), "2026-01-02").ok()
+        repo.allocate(p.id, d.id, Minor(6_000_000_000_000L)).ok()
+        repo.allocate(p.id, d.id, Minor(4_000_000_000_000L)).ok()                                  // fully allocated, exactly equal
+        val v = repo.recordDebt(c, R, "YER", Minor(500), "2026-01-03").ok()
+        val v2 = repo.recordPayment(c, R, "YER", Minor(500), "2026-01-04").ok()
+        val a = repo.allocate(v2.id, v.id, Minor(500)).ok()
+        repo.voidAllocation(a).ok()                                                                  // a voided allocation does not count
+        repo.allocate(v2.id, v.id, Minor(500)).ok()
+        val (dst, r2) = restore()
+        assertEquals(src.ledgerDao().allAllocations().size, dst.ledgerDao().allAllocations().size)
+        assertTrue(r2.verifyAll().isEmpty())
+        // counters are exactly one past the last reference: the next entry works and continues the sequence
+        assertEquals(repo.recordDebt(c, R, "YER", Minor(1), "2026-02-01").ok().reference, r2.recordDebt(c, R, "YER", Minor(1), "2026-02-01").ok().reference)
     }
 }
