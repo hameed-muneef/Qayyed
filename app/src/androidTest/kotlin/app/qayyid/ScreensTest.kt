@@ -63,6 +63,17 @@ class ScreensTest {
     /** The party profile is a grid of collapsed tiles: tap a tile by its title to open it. */
     private fun openTile(title: String) { rule.onNodeWithText(title).performClick(); settle() }
 
+    /**
+     * An open tile is a modal bottom sheet in its own window: it covers the screen behind it, so a tap on a tab or on "back" only hits the
+     * scrim, and onRoot() sees two roots. Rows inside a sheet that open another screen close it themselves (profile log rows, "collect_" rows);
+     * a sheet that stays open (reminder rows with a message or dialog, the balance tile with the badge block) must be closed with the system
+     * back key. [gone] is any tag that exists only inside that sheet: the call returns when it is no longer there.
+     */
+    private fun closeSheet(gone: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        waitGone(gone); settle()
+    }
+
     private fun settle() {
         rule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
@@ -334,7 +345,8 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
         Thread.sleep(2100)
-        click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no")
+        click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
+        closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
         click("tab_0")
         // Repayment badge: three debts each paid 5 days later (usual time 7 days, the floor), then one open debt.
         fun history(name: String, openDays: Long): String {
@@ -349,12 +361,19 @@ class ScreensTest {
         history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true)
-        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_collection")
-        
-        click("collect_عميل متابعة"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
+        // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows (that tile has no tag, open it by title).
+        click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
+        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
+        closeSheet("remind_row_عميل متابعة_YER")
+        openTile("جميع العملاء المدينين")
+        waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+
+        click("collect_عميل متابعة") // closes the sheet itself and opens the profile
+        // The repayment block lives inside the balance tile (customers only): open that tile first.
+        waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
         waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
-        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok")
+        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
+        closeSheet("badge_profile_YER")
         // the badge words never reach a statement file
         val snapB = st.snapshot()
         val csvB = String(StatementExport.csv(snapB, lateId, Side.RECEIVABLE, "YER", java.time.LocalDate.now().toString())!!.bytes, Charsets.UTF_8)
