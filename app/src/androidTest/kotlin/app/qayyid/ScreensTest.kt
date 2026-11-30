@@ -145,7 +145,12 @@ class ScreensTest {
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
     /** The amount is now a text field (no on-screen keypad): type the digits into it. */
-    private fun pad(digits: String) { type("amount_text", digits); settle() }
+    private fun pad(digits: String) {
+        // PIN screens still have a keypad (key_N); amount screens have the text field.
+        if (rule.onAllNodesWithTag("amount_text").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().isNotEmpty()) {
+            digits.forEach { click("key_$it") }
+        } else { type("amount_text", digits); settle() }
+    }
 
     @Test fun mainFlows() {
         try { flows() } catch (e: Throwable) {
