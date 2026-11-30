@@ -27,6 +27,7 @@ import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.data.Store
 import app.qayyid.data.LocalClock
+import app.qayyid.data.CashKind
 import app.qayyid.data.Entitlement
 import app.qayyid.data.ReminderPlanner
 import app.qayyid.domain.CollectionReminders
@@ -440,6 +441,7 @@ class ScreensTest {
         waitTag("profile_balance")
         check(app.cashbook.snapshot().nonCashPaymentIds.isEmpty()) { "no payment may be flagged non-cash" }
         sc.close()
+        cashCardLooks(app)
         // damage the cashbook file: the app must say so, show nothing as empty, and write nothing
         val f = File(app.noBackupFilesDir, "cashbook.enc")
         val before = f.length()
@@ -452,6 +454,43 @@ class ScreensTest {
         } finally {
             sc2.close()
             File(app.noBackupFilesDir, "cashbook.enc").delete(); File(app.noBackupFilesDir, "cashbook.enc.bak").delete(); File(app.noBackupFilesDir, "cashbook.enc.corrupt").delete()
+        }
+    }
+
+    /** Home cashbook tile, cashbook screen and its opened tiles in light, dark and font 2.0 (card size check). Test data only. */
+    private fun cashCardLooks(app: QayyidApp) {
+        val cb = app.cashbook
+        val today = LocalClock.today().toString()
+        val incCat = cb.snapshot().categoriesFor(CashKind.INCOME).first()
+        val expCat = cb.snapshot().categoriesFor(CashKind.EXPENSE).first()
+        cb.addEntry(CashKind.INCOME, incCat, "YER", 12_500_000L, today, null)
+        cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
+        cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
+        fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
+        fun look(label: String) {
+            val sc = ActivityScenario.launch(MainActivity::class.java)
+            try {
+                waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
+                click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
+                for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
+                    click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_sheet_$nm"); back()
+                }
+            } finally { sc.close() }
+        }
+        fun theme(t: String) {
+            val sc = ActivityScenario.launch(MainActivity::class.java)
+            try { waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back") } finally { sc.close() }
+        }
+        try {
+            look("light")
+            theme("theme_dark"); look("dark")
+            sh("settings put system font_scale 2.0"); look("dark_font2")
+            theme("theme_light"); look("light_font2")
+        } finally {
+            // a failure above must not leave the phone at font 2.0 or in dark mode for the tests that follow
+            sh("settings put system font_scale 1.0")
+            try { theme("theme_light") } catch (_: Throwable) {}
         }
     }
 
