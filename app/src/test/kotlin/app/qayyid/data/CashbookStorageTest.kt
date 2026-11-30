@@ -173,4 +173,24 @@ class CashbookStorageTest {
         val e = s.addEntry(CashKind.INCOME, CashbookSnapshot.OPENING_BALANCE_CAT, "YER", 5000, LocalClock.today().toString(), null)
         assertEquals(CashbookSnapshot.OPENING_BALANCE_CAT, e.entries.first().category)
     }
+
+    @Test fun renamingAnotherCategoryToOpeningBalanceIsRefused() {
+        val s = store(dir())
+        val before = s.snapshot()
+        val first = before.categoriesFor(CashKind.INCOME).first { it != CashbookSnapshot.OPENING_BALANCE_CAT }
+        assertEquals(before, s.renameCategory(CashKind.INCOME, first, " " + CashbookSnapshot.OPENING_BALANCE_CAT + " "))
+    }
+
+    @Test fun addingCategoryKeepsOpeningBalanceOnceAndResetRestoresDefaults() {
+        val f = files(dir())
+        f.save(CashbookSnapshot(emptyList(), listOf("a"), listOf("x")))
+        val s = CashbookStore(f, FakeWrapper())
+        val inc = s.addCategory(CashKind.INCOME, "b").categoriesFor(CashKind.INCOME)
+        assertEquals(1, inc.count { it == CashbookSnapshot.OPENING_BALANCE_CAT })
+        assertEquals(CashbookSnapshot.DEFAULT_INCOME_CATS, s.resetCategories(CashKind.INCOME).categoriesFor(CashKind.INCOME))
+    }
+
+    @Test fun openingBalanceIsNeverOfferedAsExpenseCategory() {
+        assertFalse(store(dir()).snapshot().categoriesFor(CashKind.EXPENSE).contains(CashbookSnapshot.OPENING_BALANCE_CAT))
+    }
 }

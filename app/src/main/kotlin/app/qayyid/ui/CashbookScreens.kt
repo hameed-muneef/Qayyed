@@ -2071,7 +2071,7 @@ fun AddCashEntryScreen(
                                 testTag = "save_rename_cat",
                             ) {
                                 val cleaned = renameText.trim()
-                                if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
+                                if (cleaned.isNotEmpty() && (app.qayyid.data.ReservedCategories.isReserved(cleaned) || cleaned == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT)) {
                                     catHint = S.cashReservedCatHint
                                 } else if (cleaned.isNotEmpty()) {
                                     onRenameCategory(kind, targetCat, cleaned)
@@ -2095,9 +2095,11 @@ fun AddCashEntryScreen(
                                 border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
                                 modifier = Modifier.clickable {
                                     if (editingCats) {
+                                        if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
                                         renamingCat = cat
                                         renameText = cat
                                         catHint = null
+                                        }
                                     } else {
                                         selectedCat = cat
                                     }
@@ -2114,7 +2116,7 @@ fun AddCashEntryScreen(
                                         fontSize = 12.5.sp,
                                         fontWeight = if ((!editingCats && sel) || isRenaming) FontWeight.Bold else FontWeight.Medium,
                                     )
-                                    if (editingCats) {
+                                    if (editingCats && cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) { // the opening balance category is fixed: no rename, no delete
                                         Text(
                                             "✎",
                                             color = c.accent,
