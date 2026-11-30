@@ -42,14 +42,19 @@ data class CashbookSnapshot(
 ) {
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
-        return if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        val base = if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        // Existing cashbooks keep a saved list without the opening-balance category: it is always offered, never stored twice.
+        return if (kind == CashKind.INCOME && OPENING_BALANCE_CAT !in base) base + OPENING_BALANCE_CAT else base
     }
 
     companion object {
+        /** The opening balance is a normal income entry in this category, one per currency. It cannot be renamed or removed. */
+        const val OPENING_BALANCE_CAT = "رصيد افتتاحي"
         val DEFAULT_INCOME_CATS = listOf(
             "مبيعات نقدية",
             "إيرادات خدمات",
             "رأس مال / إيداع",
+            OPENING_BALANCE_CAT,
             "مدخول آخر",
         )
         val DEFAULT_EXPENSE_CATS = listOf(
@@ -335,7 +340,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     fun renameCategory(kind: CashKind, oldName: String, newName: String): CashbookSnapshot = mutate { cur ->
         val trimmed = newName.trim()
-        if (trimmed.isEmpty() || trimmed == oldName || ReservedCategories.isReserved(trimmed)) cur
+        if (trimmed.isEmpty() || trimmed == oldName || ReservedCategories.isReserved(trimmed) || oldName == CashbookSnapshot.OPENING_BALANCE_CAT || trimmed == CashbookSnapshot.OPENING_BALANCE_CAT) cur
         else {
             val updatedList = cur.categoriesFor(kind).map { if (it == oldName) trimmed else it }.distinct()
             val updatedEntries = cur.entries.map { e -> if (e.kind == kind && e.category == oldName) e.copy(category = trimmed) else e }
@@ -346,7 +351,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun removeCategory(kind: CashKind, name: String): CashbookSnapshot = mutate { cur ->
         val list = cur.categoriesFor(kind)
         val filtered = list.filterNot { it == name }
-        if (list.size <= 1 || filtered.isEmpty()) cur
+        if (list.size <= 1 || filtered.isEmpty() || name == CashbookSnapshot.OPENING_BALANCE_CAT) cur
         else if (kind == CashKind.INCOME) cur.copy(incomeCats = filtered) else cur.copy(expenseCats = filtered)
     }
 

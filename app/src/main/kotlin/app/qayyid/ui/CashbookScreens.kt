@@ -443,6 +443,7 @@ private fun CashSummaryHeroCard(
     netMinor: Long,
     count: Int,
     compact: Boolean = false,
+    allPeriod: Boolean = false,
 ) {
     val totalVol = incomeMinor + expenseMinor
     val incPct = if (totalVol > 0L) ((incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
@@ -459,7 +460,7 @@ private fun CashSummaryHeroCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "${S.cashBalanceTitle} · $periodTitle · ${S.currencyName(currency)}",
+                    "${if (allPeriod) S.cashBalanceTitle else S.cashNetTitle} · $periodTitle · ${S.currencyName(currency)}",
                     color = c.text2,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -730,6 +731,7 @@ fun CashbookHomeCardBody(
             netMinor = summary.netMinor,
             count = summary.items.size,
             compact = true,
+            allPeriod = period == "all",
         )
 
         if (summary.expenseBreakdown.isNotEmpty()) {
@@ -1107,6 +1109,7 @@ fun CashbookScreen(
                     expenseMinor = summary.expenseMinor,
                     netMinor = summary.netMinor,
                     count = summary.items.size,
+                    allPeriod = period == "all",
                 )
                 if (curs.size > 1) {
                     CashCard(c) {
