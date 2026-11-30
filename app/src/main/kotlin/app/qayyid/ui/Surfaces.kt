@@ -139,6 +139,8 @@ fun SquareActionTile(
     iconContent: @Composable () -> Unit,
 ) {
     val t = LocalTokens.current
+    val valueColor = valueColor?.let { onCardColor(it) }
+    val iconBg = if (!t.isDark && iconBg == Color(0x29FFFFFF)) null else iconBg
     val isHero = false
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = borderColor ?: if (isHero) Color(0x3DFFFFFF) else t.border
@@ -203,6 +205,22 @@ fun SquareActionTile(
  * its detailed content inside a smooth native Material3 ModalBottomSheet when opened.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The pale colours that were chosen for the dark hero gradients (mint, rose, sky, lilac, sand) are unreadable on the pale card in light mode (1.3 to 1.7:1).
+ * In light mode map each one to the theme colour of the same hue family (teal, rust, navy, amber); dark mode keeps it unchanged.
+ */
+@Composable
+internal fun onCardColor(c: Color): Color {
+    val t = LocalTokens.current
+    if (t.isDark) return c
+    return when {
+        c.red > c.green && c.red > c.blue && c.green < 0.75f -> t.rust
+        c.red > 0.9f && c.green > 0.75f && c.red > c.blue && c.green > c.blue -> t.amber
+        c.blue > c.green && c.blue > 0.9f -> t.navy
+        else -> t.teal
+    }
+}
+
 /** One calm, light card colour for every card (replaces the per-card tints and hero gradients). */
 @Composable
 internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
@@ -230,6 +248,11 @@ fun CollapsibleCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalTokens.current
+    // White glyphs and pale summary colours were made for the old dark hero faces; on the pale card in light mode they are invisible.
+    val whiteGlyph = !t.isDark && glyphColor == Color.White
+    val glyphBg = if (whiteGlyph) null else glyphBg
+    val glyphColor = if (whiteGlyph) null else glyphColor
+    val summaryColor = summaryColor?.let { onCardColor(it) }
     val isHero = false
     val useHeroSheet = false
     val shape = RoundedCornerShape(22.dp)

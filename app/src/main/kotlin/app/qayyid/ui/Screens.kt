@@ -332,7 +332,7 @@ fun HomeScreen(
                     } else {
                         listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
                     }
-                    val netMuted = Color(0xCCE8EEFF)
+                    val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(
                         title = S.netLabel,
                         subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
@@ -348,7 +348,7 @@ fun HomeScreen(
                         modifier = mod.testTag("card_net"),
                     ) {
                         net.forEachIndexed { i, (c, v) ->
-                            val amtCol = if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5)
+                            val amtCol = onCardColor(if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5))
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                                     FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
@@ -362,8 +362,8 @@ fun HomeScreen(
                         }
                         if (r0 + p0 > 0) {
                             val share = r0.toFloat() / (r0 + p0)
-                            Row(Modifier.fillMaxWidth().height(7.dp).background(Color(0x80FCA5A5), RoundedCornerShape(99.dp)).testTag("split_bar")) {
-                                Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(Color(0xFF6EE7B7), RoundedCornerShape(99.dp)))
+                            Row(Modifier.fillMaxWidth().height(7.dp).background(onCardColor(Color(0xFFFCA5A5)).copy(alpha = 0.5f), RoundedCornerShape(99.dp)).testTag("split_bar")) {
+                                Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(onCardColor(Color(0xFF6EE7B7)), RoundedCornerShape(99.dp)))
                                 Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -572,7 +572,7 @@ fun HomeScreen(
                     onClick = onBackup,
                     modifier = mod.testTag("home_backup"),
                 ) {
-                    NavGlyph("backup", Color.White, false)
+                    NavGlyph("backup", if (t.isDark) Color.White else t.navy, false)
                 }
             })
         }
