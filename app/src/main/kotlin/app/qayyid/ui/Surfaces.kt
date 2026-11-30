@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -385,6 +386,12 @@ fun CollapsibleCard(
                 Modifier
                     .fillMaxSize()
                     .background(t.surface)
+            }
+            // Insets handle the keyboard; stop the window itself from panning up (that hid the header on API 36).
+            val dialogView = androidx.compose.ui.platform.LocalView.current
+            SideEffect {
+                (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    ?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             }
             Column(containerMod.statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Spacer(Modifier.height(6.dp))
