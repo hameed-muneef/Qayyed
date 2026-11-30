@@ -152,11 +152,11 @@ private fun rememberCashTokens(): CashTokens {
                 inc = Color(0xFF2F7A5F),
                 incTint = Color(0xFFEAF5EF),
                 incBorder = Color(0x382F7A5F),
-                incBar = Color(0xFF8CC7AE),
+                incBar = Color(0xFF2F8A68),
                 exp = Color(0xFFA85A4E),
                 expTint = Color(0xFFFCF1EC),
                 expBorder = Color(0x38A85A4E),
-                expBar = Color(0xFFE0A89B),
+                expBar = Color(0xFFBE6A5C),
             )
         }
     }

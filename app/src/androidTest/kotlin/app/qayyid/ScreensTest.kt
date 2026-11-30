@@ -471,6 +471,11 @@ class ScreensTest {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try {
                 waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                for (tag in listOf("card_net", "card_receivable", "card_payable")) {
+                    reveal(tag); settle(); shot("cardlook_${label}_tile_$tag")
+                    click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_page_$tag"); back()
+                    check(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) { "Home must be showing again after Back from $tag" }
+                }
                 reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
