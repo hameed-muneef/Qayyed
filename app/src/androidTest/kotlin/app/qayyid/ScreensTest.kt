@@ -130,8 +130,19 @@ class ScreensTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
     }
 
-    private fun waitTag(tag: String, ms: Long = 30_000) =
-        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: Throwable) {
+            // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
+            try { shot("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
+            try {
+                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
+                saveFile("logcat_wait_$tag.txt", bytes)
+            } catch (_: Throwable) {}
+            throw e
+        }
+    }
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
     private fun waitTagScroll(tag: String) {
@@ -532,6 +543,9 @@ class ScreensTest {
                 back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
                 check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
                 shot("cardlook_${label}_page_keyboard_rows")
+                // populated rows below the search field: scroll the page and capture what a user would see
+                repeat(2) { n -> rule.onRoot().performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
+                repeat(2) { rule.onRoot().performTouchInput { swipeDown() }; settle(); Thread.sleep(300) }
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")
                 check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
