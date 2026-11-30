@@ -482,11 +482,16 @@ class ScreensTest {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try { waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back") } finally { sc.close() }
         }
-        look("light")
-        theme("theme_dark"); look("dark")
-        sh("settings put system font_scale 2.0"); look("dark_font2")
-        theme("theme_light"); look("light_font2")
-        sh("settings put system font_scale 1.0")
+        try {
+            look("light")
+            theme("theme_dark"); look("dark")
+            sh("settings put system font_scale 2.0"); look("dark_font2")
+            theme("theme_light"); look("light_font2")
+        } finally {
+            // a failure above must not leave the phone at font 2.0 or in dark mode for the tests that follow
+            sh("settings put system font_scale 1.0")
+            try { theme("theme_light") } catch (_: Throwable) {}
+        }
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
