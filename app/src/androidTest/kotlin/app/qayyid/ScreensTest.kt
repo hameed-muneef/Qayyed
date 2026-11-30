@@ -27,6 +27,7 @@ import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.data.Store
 import app.qayyid.data.LocalClock
+import app.qayyid.data.CashKind
 import app.qayyid.data.Entitlement
 import app.qayyid.data.ReminderPlanner
 import app.qayyid.domain.CollectionReminders
@@ -460,11 +461,11 @@ class ScreensTest {
     private fun cashCardLooks(app: QayyidApp) {
         val cb = app.cashbook
         val today = LocalClock.today().toString()
-        val incCat = cb.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
-        val expCat = cb.snapshot().categoriesFor(app.qayyid.data.CashKind.EXPENSE).first()
-        cb.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 12_500_000L, today, null)
-        cb.addEntry(app.qayyid.data.CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
-        cb.addEntry(app.qayyid.data.CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
+        val incCat = cb.snapshot().categoriesFor(CashKind.INCOME).first()
+        val expCat = cb.snapshot().categoriesFor(CashKind.EXPENSE).first()
+        cb.addEntry(CashKind.INCOME, incCat, "YER", 12_500_000L, today, null)
+        cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
+        cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
         fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
