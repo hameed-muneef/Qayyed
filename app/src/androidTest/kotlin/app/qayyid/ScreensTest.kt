@@ -1,7 +1,6 @@
 package app.qayyid
 
 import app.qayyid.data.StatementExport
-import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollToNode
 import android.content.Context
@@ -490,9 +489,9 @@ class ScreensTest {
                 click("cash_card_ledger"); settle(); Thread.sleep(500)
                 waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("مواد")
                 settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
-                rule.onNodeWithTag("cashbook_search").performImeAction(); settle(); Thread.sleep(400); shot("cardlook_${label}_page_keyboard_rows")
+                back(); Thread.sleep(400); shot("cardlook_${label}_page_keyboard_rows")
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
-                back(); back()
+                back()
             } finally { sc.close() }
         }
         fun theme(t: String) {
