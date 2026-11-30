@@ -372,7 +372,6 @@ fun CollapsibleCard(
         // Close once: a second Back/tap during the exit cannot toggle the page open again.
         val closed = remember { booleanArrayOf(false) }
         // With the keyboard up the header shrinks (title one line, no subtitle) so the field and its results keep the room.
-        val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
         val closeOnce: () -> Unit = { if (!closed[0]) { closed[0] = true; onToggle() } }
         androidx.compose.ui.window.Dialog(
             onDismissRequest = closeOnce,
@@ -393,6 +392,7 @@ fun CollapsibleCard(
                 (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
                     ?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
             }
+            val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Column(containerMod.statusBarsPadding().navigationBarsPadding().imePadding()) {
                 Spacer(Modifier.height(6.dp))
                 Row(

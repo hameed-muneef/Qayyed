@@ -813,7 +813,7 @@ private fun CashDateGroupedLedger(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
                     }
