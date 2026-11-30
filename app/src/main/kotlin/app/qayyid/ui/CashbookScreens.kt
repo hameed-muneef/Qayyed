@@ -110,11 +110,11 @@ private fun rememberCashTokens(): CashTokens {
     return remember(dark) {
         if (dark) {
             CashTokens(
-                bg = Color(0xFF162036),
-                bgEnd = Color(0xFF0F1726),
-                surface = Color(0xFF1C273F),
-                surface2 = Color(0xFF253351),
-                recessed = Color(0xFF151E32),
+                bg = Color(0xFF15201B),
+                bgEnd = Color(0xFF101914),
+                surface = Color(0xFF1F3029),
+                surface2 = Color(0xFF273D34),
+                recessed = Color(0xFF17251F),
                 border = Color(0x29B0C2E2),
                 text = Color(0xFFEAF0FA),
                 text2 = Color(0xFFA7B6D0),
@@ -137,9 +137,9 @@ private fun rememberCashTokens(): CashTokens {
             CashTokens(
                 bg = Color(0xFFF6F8F3),
                 bgEnd = Color(0xFFEDF2EA),
-                surface = Color(0xFFFFFFFF),
-                surface2 = Color(0xFFF2F6EF),
-                recessed = Color(0xFFE5ECE1),
+                surface = Color(0xFFEAF4EC),
+                surface2 = Color(0xFFF3F9F4),
+                recessed = Color(0xFFDCE9DF),
                 border = Color(0x1F16223E),
                 text = Color(0xFF141D33),
                 text2 = Color(0xFF46536E),
