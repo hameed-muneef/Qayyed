@@ -128,7 +128,17 @@ class ScreensTest {
     }
 
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
+    /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
+    private fun reveal(tag: String) {
+        if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
+        for (i in 0 until n) {
+            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (_: Throwable) {}
+            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        }
+    }
     private fun click(tag: String) {
+        reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
         rule.onNodeWithTag(tag).performClick()
@@ -199,14 +209,14 @@ class ScreensTest {
         click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
 
         // ---- settings ----
-        waitTag("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
+        reveal("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
         click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
         waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
         click("theme_dark"); settle(); shot("settings_dark")
         click("theme_light")
         // reminders switch: on by default, off then on again, and the stored setting follows
         val qa = ctx as QayyidApp
-        waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
+        reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
         check(qa.prefs.remindersOn) { "reminders must default to on" }
         rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qa.prefs.remindersOn }
         check(!qa.prefs.remindersOn) { "switch off did not stick" }
@@ -217,7 +227,7 @@ class ScreensTest {
         click("back")
 
         // ---- security: turn the PIN on ----
-        waitTag("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
+        reveal("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
         click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
         waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); settle(); pad("1234")
         waitTag("pin_saved"); shot("security_on")
