@@ -142,12 +142,17 @@ class ScreensTest {
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
     /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
     private fun reveal(tag: String) {
-        if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        // A composed node is NOT a visible node: a lazy list also composes (prefetches) items it has not placed yet, and their bounds are meaningless.
+        // So never return early because the node exists: ask the scroll containers to bring it into layout, and log when none could.
         val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
+        var done = false
+        val errs = mutableListOf<String>()
         for (i in 0 until n) {
-            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "reveal scroll[" + i + "] for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
-            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)); done = true; break }
+            catch (t: Throwable) { errs += "[" + i + "] " + t.javaClass.simpleName }
         }
+        if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
+        settle()
     }
     private fun click(tag: String) {
         reveal(tag)
