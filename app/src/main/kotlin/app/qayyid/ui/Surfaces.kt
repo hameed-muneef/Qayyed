@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,7 +108,7 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
         val right = tiles.getOrNull(i + 1)
         if (right != null) {
             item(key = "pair_${left.key}_${right.key}") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     left.content(Modifier.weight(1f))
                     right.content(Modifier.weight(1f))
                 }
@@ -114,7 +116,7 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
             i += 2
         } else {
             item(key = "single_${left.key}") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     left.content(Modifier.weight(1f))
                     Spacer(Modifier.weight(1f))
                 }
@@ -146,7 +148,8 @@ fun SquareActionTile(
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = borderColor ?: if (isHero) Color(0x3DFFFFFF) else t.border
     val cardMod = modifier
-        .aspectRatio(1f)
+        .defaultMinSize(minHeight = 150.dp)
+        .fillMaxHeight()
         .then(
             if (isHero) {
                 Modifier
@@ -264,7 +267,8 @@ fun CollapsibleCard(
         else -> t.border
     }
     val cardMod = modifier
-        .aspectRatio(1f)
+        .defaultMinSize(minHeight = 150.dp)
+        .fillMaxHeight()
         .then(
             if (isHero) {
                 Modifier
@@ -387,6 +391,17 @@ fun CollapsibleCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(closeBg, RoundedCornerShape(12.dp))
+                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
+                            .testTag("page_back").clickable(onClick = closeOnce),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("→", color = closeFg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
                     if (glyph != null) {
                         Box(
                             Modifier
@@ -412,21 +427,10 @@ fun CollapsibleCard(
                                 color = sheetSubColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(closeBg, RoundedCornerShape(12.dp))
-                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
-                            .clickable(onClick = closeOnce),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("✕", color = closeFg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
