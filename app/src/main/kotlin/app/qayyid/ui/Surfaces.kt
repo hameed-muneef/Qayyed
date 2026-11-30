@@ -30,6 +30,7 @@ import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -337,8 +338,11 @@ fun CollapsibleCard(
         val handleColor = if (useHeroSheet) Color(0x4DFFFFFF) else t.border
         val sheetSubColor = if (useHeroSheet) Color(0xCCE8EEFF) else t.textSecondary
 
+        // Close once: a second Back/tap during the exit cannot toggle the page open again.
+        val closed = remember { booleanArrayOf(false) }
+        val closeOnce: () -> Unit = { if (!closed[0]) { closed[0] = true; onToggle() } }
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = onToggle,
+            onDismissRequest = closeOnce,
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
         ) {
             val containerMod = if (useHeroSheet) {
@@ -395,7 +399,7 @@ fun CollapsibleCard(
                             .clip(RoundedCornerShape(12.dp))
                             .background(closeBg, RoundedCornerShape(12.dp))
                             .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
-                            .clickable(onClick = onToggle),
+                            .clickable(onClick = closeOnce),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("✕", color = closeFg, fontSize = 15.sp, fontWeight = FontWeight.Bold)

@@ -930,12 +930,12 @@ fun CashbookScreen(
     var inspectItem by remember { mutableStateOf<CashItem?>(null) }
 
     // Home-style jewel card sheet states
-    var openBalance by remember { mutableStateOf(false) }
-    var openIncomes by remember { mutableStateOf(false) }
-    var openExpenses by remember { mutableStateOf(false) }
-    var openLedger by remember { mutableStateOf(false) }
-    var openAnalytics by remember { mutableStateOf(false) }
-    var openExport by remember { mutableStateOf(false) }
+    var openBalance by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openIncomes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openExpenses by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openLedger by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openAnalytics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openExport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     // Export sheet state
     var exportCur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }

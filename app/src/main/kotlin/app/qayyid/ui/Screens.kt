@@ -304,14 +304,14 @@ fun HomeScreen(
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val rec = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
-        var openNet by remember { mutableStateOf(false) }
-        var openRec by remember { mutableStateOf(false) }
-        var openPay by remember { mutableStateOf(false) }
-        var openMonth by remember { mutableStateOf(false) }
-        var openCash by remember { mutableStateOf(false) }
-        var openEst by remember { mutableStateOf(false) }
-        var openAging by remember { mutableStateOf(false) }
-        var openWeek by remember { mutableStateOf(false) }
+        var openNet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openRec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openPay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openMonth by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openCash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openEst by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openAging by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openWeek by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val c0 = curs.firstOrNull().orEmpty()
         val c0Short = if (c0.isNotEmpty()) S.currencyShort(c0) else ""
         val custDebtCount = snap.customersWithBalance()
@@ -1238,11 +1238,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var pFrom by remember(partyId, side) { mutableStateOf("") }
         var pTo by remember(partyId, side) { mutableStateOf("") }
         var logFilter by remember(partyId, side) { mutableStateOf("all") }
-        var openBalance by remember(partyId, side) { mutableStateOf(false) }
-        var openTx by remember(partyId, side) { mutableStateOf(false) }
-        var openContact by remember(partyId, side) { mutableStateOf(false) }
-        var openStatement by remember(partyId, side) { mutableStateOf(false) }
-        var openLog by remember(partyId, side) { mutableStateOf(false) }
+        var openBalance by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openTx by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openContact by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openStatement by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openLog by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         val presets = remember(todayIso) {
             listOf(
                 Triple("all", S.periodAll, "" to ""),
@@ -2122,8 +2122,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
             dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
             content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
     }
-    var openRemind by remember { mutableStateOf(false) }
-    var openAllDebtors by remember { mutableStateOf(false) }
+    var openRemind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openAllDebtors by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val remindCount = remindGroups.sumOf { it.rows.size }
     val collectionTiles = listOf(
         SquareTileItem("col_remind", openRemind) { mod ->
