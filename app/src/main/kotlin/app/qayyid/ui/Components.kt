@@ -195,7 +195,7 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
                 glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
     val shape = RoundedCornerShape(22.dp)
-    val washBottom = if (t.isDark) Color(0xFF1F2738) else Color(0xFFEEF2F7)
+    val washBottom = if (t.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
     val frameColor = accent.copy(alpha = if (t.isDark) 0.28f else 0.22f)
     val cardMod = modifier.fillMaxWidth()
         .then(if (t.isDark) Modifier else Modifier.shadow(6.dp, shape, ambientColor = Color(0x14121833), spotColor = Color(0x1A1E1B4B)))
@@ -205,7 +205,7 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
         .semantics(mergeDescendants = true) {}
     Column(cardMod) {
         if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
-        Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(title, color = t.text.copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Spacer(Modifier.height(3.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
@@ -220,7 +220,7 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
                     modifier = Modifier.weight(1f, fill = false),
                     onTextLayout = { r -> if (r.hasVisualOverflow && sz > 8f) sz -= 1f })
                 Spacer(Modifier.width(6.dp))
-                Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.text.copy(alpha = 0.82f), fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
         }
     }

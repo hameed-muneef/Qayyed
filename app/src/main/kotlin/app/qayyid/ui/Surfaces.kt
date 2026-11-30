@@ -165,7 +165,7 @@ fun SquareActionTile(
         .clickable(onClick = onClick)
         .padding(16.dp)
     val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
-    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.text.copy(alpha = 0.82f)
     val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
     val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
     val indFg = if (isHero) Color(0xE6FFFFFF) else t.navy
@@ -205,7 +205,7 @@ fun SquareActionTile(
 @OptIn(ExperimentalMaterial3Api::class)
 /** One calm, light card colour for every card (replaces the per-card tints and hero gradients). */
 @Composable
-internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F2738) else Color(0xFFEEF2F7)
+internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
 
 @Composable
 fun CollapsibleCard(
@@ -263,7 +263,7 @@ fun CollapsibleCard(
             }
         )
     val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
-    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.text.copy(alpha = 0.82f)
     val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
     val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
 
