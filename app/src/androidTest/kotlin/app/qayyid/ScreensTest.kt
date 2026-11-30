@@ -134,7 +134,8 @@ class ScreensTest {
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
-    private fun pad(digits: String) = digits.forEach { click("key_$it") }
+    /** The amount is now a text field (no on-screen keypad): type the digits into it. */
+    private fun pad(digits: String) { type("amount_text", digits); settle() }
 
     @Test fun mainFlows() {
         try { flows() } catch (e: Throwable) {
