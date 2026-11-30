@@ -422,8 +422,36 @@ class ScreensTest {
             shot("home_large_screen")
         } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
         reminders(app, st); baseCurrencyPrefs(app)
+        cashbookScreens(app)
         try { freeLimitAndLicense(st); statements(st) } finally { setPro(false) } // never leave the Pro override on
         sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+    }
+
+    /** Cash / Non-cash chips on the payment screen, then the cashbook error screen for a damaged file. Test data only. */
+    private fun cashbookScreens(app: QayyidApp) {
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+        click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
+        openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
+        waitTag("pay_noncash"); waitTag("pay_cash"); shot("payment_chips_cash")
+        click("pay_noncash"); settle(); shot("payment_chips_noncash")
+        pad("10"); click("save"); waitTag("saved_title"); shot("payment_noncash_saved"); click("done")
+        waitTag("profile_balance")
+        check(app.cashbook.snapshot().nonCashPaymentIds.size == 1) { "the non-cash payment must be flagged in the cashbook" }
+        sc.close()
+        // damage the cashbook file: the app must say so, show nothing as empty, and write nothing
+        val f = File(app.noBackupFilesDir, "cashbook.enc")
+        val before = f.length()
+        f.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
+        val sc2 = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle(); shot("home_cashbook_unreadable")
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_unreadable"); settle(); shot("cashbook_error_screen")
+            check(f.length() == 7L) { "the damaged cashbook file must not be overwritten (was $before bytes)" }
+        } finally {
+            sc2.close()
+            File(app.noBackupFilesDir, "cashbook.enc").delete(); File(app.noBackupFilesDir, "cashbook.enc.bak").delete(); File(app.noBackupFilesDir, "cashbook.enc.corrupt").delete()
+        }
     }
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
