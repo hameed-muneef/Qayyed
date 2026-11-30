@@ -94,14 +94,24 @@ class BackupController(private val app: QayyidApp) {
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
         DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
-        // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone.
-        // Returns false if it could not be applied: the restore itself stays done, and the caller must tell the user.
+        // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone
+        // (documented choice: the ledger is replaced, manual cash entries made on this phone are kept; the summary screen shows the backup has none).
+        // The restore is now final, so the staged file becomes "pending": it is applied here, or on the next start if the app is killed first.
         if (!stagedCashbook.exists()) return true
+        if (!stagedCashbook.renameTo(pendingCashbook)) return false
+        return applyPendingCashbook()
+    }
+
+    /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
+    fun applyPendingCashbook(): Boolean {
+        if (!pendingCashbook.exists()) return true
         return try {
-            val snap = CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(stagedCashbook.readBytes(), app.cashbook.wrapperForStaging())))
-            app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)); stagedCashbook.delete(); true
+            val snap = CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging())))
+            app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)); pendingCashbook.delete(); true
         } catch (e: Exception) { false }
     }
+
+    private val pendingCashbook: File get() = File(app.noBackupFilesDir, "cashbook.pending")
 
     private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
 

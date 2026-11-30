@@ -39,7 +39,9 @@ import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
 import app.qayyid.ui.AddCashEntryScreen
+import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookSnapshot
+import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
 import app.qayyid.ui.CashbookScreen
 import app.qayyid.ui.CashbookUnreadableScreen
@@ -181,11 +183,17 @@ fun QayyidRoot(
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
+    // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
+    val cashLock = remember { kotlinx.coroutines.sync.Mutex() }
     fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}) {
         scope.launch {
-            try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
-            catch (e: CashbookUnreadableException) { cashError = e }
-            catch (e: Exception) { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+            cashLock.withLock {
+                try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: CashbookUnreadableException) { cashError = e }
+                // Any other failure (disk full, a refused value): the screen keeps what it had, the app does not close, the user is told.
+                catch (e: Exception) { android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+            }
         }
     }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
@@ -201,7 +209,10 @@ fun QayyidRoot(
         return
     }
 
-    LaunchedEffect(attempt) { cashRun({ app.cashbook.snapshot() }) }
+    LaunchedEffect(attempt) {
+        // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
+        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false); app.cashbook.snapshot() })
+    }
     LaunchedEffect(attempt) {
         try {
             // A licence or alarm failure must not stop the books from opening.

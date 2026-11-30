@@ -96,6 +96,7 @@ class BackupServiceTest {
         val out = ByteArrayOutputStream()
         val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
         assertEquals(1L, sum.counts["cashbook"])
+        assertEquals(2L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
         val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
@@ -106,6 +107,7 @@ class BackupServiceTest {
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
         assertNull(got.cashbook)
+        assertEquals(1L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // no cashbook: still readable by the old app
         assertNull(got.counts["cashbook"])
     }
 

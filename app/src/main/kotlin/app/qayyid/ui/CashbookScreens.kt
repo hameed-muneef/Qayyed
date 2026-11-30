@@ -1831,6 +1831,8 @@ fun AddCashEntryScreen(
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
     var selectedCat by remember(kind, categories) {
         mutableStateOf(categories.firstOrNull() ?: "")
@@ -2197,7 +2199,8 @@ fun AddCashEntryScreen(
                 val minor = whole * 100L + frac
                 if (minor <= 0L) {
                     error = S.errAmount
-                } else {
+                } else if (!saving) {
+                    saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
                 }
             }

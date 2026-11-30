@@ -290,7 +290,15 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     /** Applies a record read from a backup. Throws if the record does not pass the strict reader. */
     @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record)) }
 
-    fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot = mutate { cur ->
+    fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
+        // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
+        require(amountMinor > 0L) { "cash entry amount must be positive" }
+        require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
+        require(currency.isNotBlank()) { "cash entry currency is empty" }
+        return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
+    }
+
+    private fun addEntryChecked(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot = mutate { cur ->
         val entry = CashEntry(
             id = "c_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}",
             kind = kind,

@@ -42,7 +42,7 @@ class BackupService(private val db: QayyidDatabase) {
         }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 1)
         val md = MessageDigest.getInstance("SHA-256")
-        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations)
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = if (extras.any { it.type == CASHBOOK }) 2 else 1)
         fun line(type: String, row: Map<String, Any?>) {
             val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
             md.update(bytes); sink.write(bytes)
