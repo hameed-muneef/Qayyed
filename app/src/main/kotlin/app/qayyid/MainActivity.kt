@@ -40,6 +40,7 @@ import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.ui.CashbookScreen
+import app.qayyid.ui.CashbookUnreadableScreen
 import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
@@ -175,7 +176,16 @@ fun QayyidRoot(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
-    var cashSnap by remember { mutableStateOf(app.cashbook.snapshot()) }
+    var cashSnap by remember { mutableStateOf(app.qayyid.data.CashbookSnapshot.EMPTY) }
+    // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
+    var cashError by remember { mutableStateOf<app.qayyid.data.CashbookUnreadableException?>(null) }
+    fun cashRun(op: () -> app.qayyid.data.CashbookSnapshot, after: () -> Unit = {}) {
+        scope.launch {
+            try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
+            catch (e: app.qayyid.data.CashbookUnreadableException) { cashError = e }
+            catch (e: Exception) { cashError = app.qayyid.data.CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+        }
+    }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
@@ -189,6 +199,7 @@ fun QayyidRoot(
         return
     }
 
+    LaunchedEffect(attempt) { cashRun({ app.cashbook.snapshot() }) }
     LaunchedEffect(attempt) {
         try {
             // A licence or alarm failure must not stop the books from opening.
@@ -273,48 +284,36 @@ fun QayyidRoot(
             cashbookEnabled = cashbookEnabled,
             cashSnap = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
+            cashUnreadable = cashError != null,
         )
-        Route.Cashbook -> CashbookScreen(
+        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else CashbookScreen(
             ledger = sn,
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             onDeleteManual = { id ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.deleteEntry(id) }
-                }
+                cashRun({ app.cashbook.deleteEntry(id) })
             },
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
         )
-        is Route.AddCash -> AddCashEntryScreen(
+        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else AddCashEntryScreen(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,
             onSave = { kind, cat, cur, minor, dateIso, note ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }
-                    pop()
-                }
+                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() })
             },
             onAddCategory = { kind, name ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.addCategory(kind, name) }
-                }
+                cashRun({ app.cashbook.addCategory(kind, name) })
             },
             onRenameCategory = { kind, oldName, newName ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.renameCategory(kind, oldName, newName) }
-                }
+                cashRun({ app.cashbook.renameCategory(kind, oldName, newName) })
             },
             onRemoveCategory = { kind, name ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.removeCategory(kind, name) }
-                }
+                cashRun({ app.cashbook.removeCategory(kind, name) })
             },
             onResetCategories = { kind ->
-                scope.launch {
-                    cashSnap = withContext(Dispatchers.IO) { app.cashbook.resetCategories(kind) }
-                }
+                cashRun({ app.cashbook.resetCategories(kind) })
             },
             onBack = { pop() },
         )
@@ -367,7 +366,9 @@ fun QayyidRoot(
                 io({ if (r.debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },
             undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
-            snapshotNow = { snap ?: sn }, onClose = { pop() })
+            snapshotNow = { snap ?: sn }, onClose = { pop() },
+            cashbookEnabled = cashbookEnabled,
+            onPaymentSaved = { id, cash -> cashRun({ app.cashbook.setPaymentCash(id, cash) }) })
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
             onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } }, onBack = { pop() })
     }

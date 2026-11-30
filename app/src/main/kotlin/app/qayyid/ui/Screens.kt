@@ -158,6 +158,7 @@ fun MainScaffold(
     cashbookEnabled: Boolean = true,
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
+    cashUnreadable: Boolean = false,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -181,6 +182,7 @@ fun MainScaffold(
                     cashbookEnabled = cashbookEnabled,
                     cashSnap = cashSnap,
                     onAddCash = onAddCash,
+                    cashUnreadable = cashUnreadable,
                     onOpenCashbook = { onMore("cashbook") },
                 )
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
@@ -273,6 +275,7 @@ fun HomeScreen(
     cashbookEnabled: Boolean = true,
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
+    cashUnreadable: Boolean = false,
     onOpenCashbook: () -> Unit = {},
 ) {
     val t = LocalTokens.current
@@ -479,21 +482,23 @@ fun HomeScreen(
                     }
                     CollapsibleCard(
                         title = S.cashbookTitle,
-                        subtitle = "${S.periodThisMonth} · ${monthCash.items.size} حركة",
+                        subtitle = if (cashUnreadable) S.cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
                         glyph = "₪",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
-                        summaryText = formatMoney(monthCash.netMinor, cashCur, signed = true),
-                        summaryColor = if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
+                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else formatMoney(monthCash.netMinor, cashCur, signed = true),
+                        summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
                         expanded = openCash,
                         onToggle = { openCash = !openCash },
                         modifier = mod.testTag("home_cashbook"),
                     ) {
-                        CashbookHomeCardBody(
+                        if (cashUnreadable) {
+                            BigButton(S.cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
+                        } else CashbookHomeCardBody(
                             ledger = snap,
                             cash = cashSnap,
                             onAddCash = { kind -> openCash = false; onAddCash(kind) },
@@ -1824,9 +1829,12 @@ fun AddEntryScreen(
     save: (partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
+    cashbookEnabled: Boolean = false,
+    onPaymentSaved: (entryId: String, cash: Boolean) -> Unit = { _, _ -> },
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    var cashPayment by remember { mutableStateOf(true) }
     var side by remember { mutableStateOf(presetSide) }
     var partyId by remember { mutableStateOf(presetParty) }
     val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
@@ -2013,6 +2021,13 @@ fun AddEntryScreen(
                 if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
             }
             QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
+            if (!isDebt && cashbookEnabled) {
+                Text(S.payMethodNote, color = t.textSecondary, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(cashPayment, { cashPayment = true }, label = { Text(S.payMethodCash) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(cashPayment), modifier = Modifier.testTag("pay_cash"))
+                    FilterChip(!cashPayment, { cashPayment = false }, label = { Text(S.payMethodOther) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!cashPayment), modifier = Modifier.testTag("pay_noncash"))
+                }
+            }
             OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
             error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
         }
@@ -2027,7 +2042,7 @@ fun AddEntryScreen(
                 save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
                     busy = false
                     when (r) {
-                        is Result.Ok -> saved = r.value
+                        is Result.Ok -> { saved = r.value; if (!isDebt && cashbookEnabled && !cashPayment) onPaymentSaved(r.value.id, false) }
                         is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
                     }
                 }

@@ -1,0 +1,143 @@
+package app.qayyid.data
+
+import app.qayyid.database.KeyWrapper
+import app.qayyid.database.LedgerEntryEntity
+import app.qayyid.database.PartyEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/** Plain JUnit: encrypted file, legacy migration, loud failure on damage, backup copy, strict reading, payment method rule. */
+class CashbookStorageTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    /** Stand-in for the Keystore wrapper: XOR plus a check tail, so a changed byte is detected like a GCM tag would. */
+    private class FakeWrapper : KeyWrapper {
+        override fun wrap(plain: ByteArray) = plain.map { (it.toInt() xor 0x5A).toByte() }.toByteArray() + byteArrayOf(0x11, 0x22)
+        override fun unwrap(blob: ByteArray): ByteArray {
+            if (blob.size < 2 || blob[blob.size - 2] != 0x11.toByte() || blob[blob.size - 1] != 0x22.toByte()) throw IllegalStateException("tag mismatch")
+            return blob.copyOf(blob.size - 2).map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+        }
+    }
+
+    private fun dir() = tmp.newFolder()
+    private fun files(d: File, legacy: File? = null) = CashbookFiles(d, FakeWrapper(), legacy)
+    private fun store(d: File, legacy: File? = null) = CashbookStore(files(d, legacy), FakeWrapper())
+    private fun unreadable(block: () -> Unit): CashbookUnreadableException {
+        try { block() } catch (e: CashbookUnreadableException) { return e }
+        fail("expected CashbookUnreadableException"); throw IllegalStateException()
+    }
+
+    @Test fun fileIsEncryptedAtRest() {
+        val d = dir(); val s = store(d)
+        s.addEntry(CashKind.INCOME, "SecretCategoryXYZ", "YER", 12345, "2026-03-04", "private note")
+        val bytes = File(d, "cashbook.enc").readBytes()
+        val text = String(bytes, Charsets.ISO_8859_1)
+        assertFalse(text.contains("SecretCategoryXYZ")); assertFalse(text.contains("private note")); assertFalse(text.contains("amountMinor"))
+        assertEquals(1, store(d).snapshot().entries.size)
+    }
+
+    @Test fun missingCashbookIsEmptyButNotUnreadable() {
+        assertTrue(store(dir()).snapshot().entries.isEmpty())
+    }
+
+    @Test fun legacyPlainFileIsMigratedVerifiedAndRemoved() {
+        val d = dir(); val legacy = File(d, "qayyid_cashbook.json")
+        legacy.writeText("""{"entries":[{"id":"c_1","kind":"EXPENSE","category":"إيجار","currency":"YER","amountMinor":5000,"dateIso":"2026-02-01","note":"x"}],"incomeCats":["مبيعات نقدية"],"expenseCats":["إيجار","مخصص"]}""")
+        val snap = store(d, legacy).snapshot()
+        assertEquals(1, snap.entries.size); assertEquals(5000L, snap.entries[0].amountMinor)
+        assertEquals(listOf("إيجار", "مخصص"), snap.expenseCats)
+        assertFalse(legacy.exists()); assertTrue(File(d, "cashbook.enc").exists())
+        assertEquals(snap, store(d, legacy).snapshot())
+    }
+
+    @Test fun damagedLegacyFileFailsLoudlyAndStaysUntouched() {
+        val d = dir(); val legacy = File(d, "qayyid_cashbook.json")
+        legacy.writeText("""{"entries":[{"id":"c_1","kind":"EXPENSE","category":"x","amountMinor":5000,"dateIso":"2026-02-01"}]}""") // no currency
+        unreadable { store(d, legacy).snapshot() }
+        assertTrue(legacy.exists()); assertFalse(File(d, "cashbook.enc").exists())
+    }
+
+    @Test fun corruptFileIsNeverShownAsEmptyAndNeverOverwritten() {
+        val d = dir(); val s = store(d)
+        s.addEntry(CashKind.INCOME, "a", "YER", 100, "2026-01-01", null)
+        val f = File(d, "cashbook.enc"); val b = f.readBytes(); b[b.size - 3] = (b[b.size - 3] + 1).toByte(); f.writeBytes(b)
+        val damaged = f.readBytes()
+        unreadable { store(d).snapshot() }
+        unreadable { store(d).addEntry(CashKind.INCOME, "b", "YER", 5, "2026-01-02", null) }
+        unreadable { store(d).deleteEntry("x") }
+        unreadable { store(d).setPaymentCash("p1", false) }
+        assertTrue(damaged.contentEquals(f.readBytes()))
+        f.writeBytes(byteArrayOf(1, 2, 3)); unreadable { store(d).snapshot() }
+    }
+
+    @Test fun lastGoodCopyIsKeptAndCanBeRestored() {
+        val d = dir(); val s = store(d)
+        s.addEntry(CashKind.INCOME, "a", "YER", 100, "2026-01-01", null)
+        s.addEntry(CashKind.INCOME, "b", "YER", 200, "2026-01-02", null) // the copy now holds the state with one entry
+        val f = File(d, "cashbook.enc"); f.writeBytes(ByteArray(40) { 7 })
+        val e = unreadable { store(d).snapshot() }
+        assertTrue(e.hasBackupCopy)
+        val back = store(d).restoreBackupCopy()
+        assertEquals(1, back.entries.size)
+        assertTrue(File(d, "cashbook.enc.corrupt").exists())
+        assertEquals(1, store(d).snapshot().entries.size)
+    }
+
+    @Test fun noCopyMeansNoRestore() {
+        val d = dir(); store(d).addEntry(CashKind.INCOME, "a", "YER", 100, "2026-01-01", null)
+        File(d, "cashbook.enc").writeBytes(ByteArray(40) { 7 })
+        val e = unreadable { store(d).snapshot() }
+        assertFalse(e.hasBackupCopy)
+        unreadable { store(d).restoreBackupCopy() }
+    }
+
+    @Test fun strictReaderRefusesMissingOrWrongFieldsAndNewerFormat() {
+        fun bad(entry: String) = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}""")); false } catch (_: CashbookCodec.FormatException) { true }
+        val ok = """"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-01-01""""
+        assertFalse(bad("{$ok}"))
+        assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","amountMinor":5,"dateIso":"2026-01-01"}""")) // no currency
+        assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","dateIso":"2026-01-01"}""")) // no amount
+        assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":5}""")) // no date
+        assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-13-45"}"""))
+        assertTrue(bad("""{"id":"c","kind":"OTHER","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-01-01"}"""))
+        assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":"5","dateIso":"2026-01-01"}"""))
+        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":2,"entries":[]}""")); fail() } catch (_: CashbookCodec.FormatException) { }
+        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"entries":[]}""")); fail() } catch (_: CashbookCodec.FormatException) { }
+    }
+
+    @Test fun codecRoundTripKeepsEverything() {
+        val s = CashbookSnapshot(listOf(CashEntry("c1", CashKind.EXPENSE, "إيجار \"x\"", "SAR", 99, "2026-05-06", "سطر\nثان")), listOf("a"), listOf("b", "c"), setOf("p2", "p1"))
+        assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s))))
+    }
+
+    @Test fun backupRecordRoundTrip() {
+        val d = dir(); val s = store(d)
+        assertEquals(null, s.backupRecord())
+        s.addEntry(CashKind.INCOME, "a", "YER", 100, "2026-01-01", "n"); s.setPaymentCash("p1", false)
+        val rec = s.backupRecord()!!
+        val d2 = dir(); val s2 = store(d2); s2.applyBackupRecord(rec)
+        assertEquals(s.snapshot(), s2.snapshot())
+    }
+
+    @Test fun paymentMethodRule() {
+        val party = PartyEntity("p", "n", null, true, false, null, 1L)
+        fun pay(id: String, amt: Long) = LedgerEntryEntity(id, "R-$id", "PAYMENT", "p", "RECEIVABLE", "YER", amt, -amt, "2026-01-02", null, null, 2L, null, null, "t")
+        val ledger = Snapshot(null, listOf("YER"), listOf(party), listOf(pay("pay1", 100), pay("pay2", 300)))
+        val d = dir(); val s = store(d)
+        s.setPaymentCash("pay2", false)
+        var items = CashbookAggregator.unifiedItems(ledger, s.snapshot())
+        assertEquals(listOf("auto_pay1"), items.map { it.id })
+        s.setPaymentCash("pay2", true) // switching back to cash puts it in again
+        items = CashbookAggregator.unifiedItems(ledger, s.snapshot())
+        assertEquals(setOf("auto_pay1", "auto_pay2"), items.map { it.id }.toSet())
+        assertNotNull(CashPolicy.ONLY_CASH_PAYMENTS)
+        assertTrue(CashPolicy.moves("anything", CashbookSnapshot.EMPTY))
+    }
+}

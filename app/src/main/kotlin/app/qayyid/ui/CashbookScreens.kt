@@ -2204,3 +2204,17 @@ fun AddCashEntryScreen(
         }
     }
 }
+
+/** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */
+@Composable
+fun CashbookUnreadableScreen(hasBackupCopy: Boolean, onRestoreCopy: () -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.cashUnreadableTitle, onBack)
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(S.cashUnreadableBody, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
+            if (hasBackupCopy) BigButton(S.cashRestoreCopy, "cash_restore_copy", Modifier.fillMaxWidth()) { onRestoreCopy() }
+            else Text(S.cashNoCopy, color = t.textSecondary, fontSize = 14.sp)
+        }
+    }
+}

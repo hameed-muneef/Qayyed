@@ -10,6 +10,7 @@ import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.database.BackupService
 import app.qayyid.database.DatabaseKeyStore
+import app.qayyid.database.ExtraRecord
 import app.qayyid.database.DatabaseSwap
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
@@ -29,7 +30,9 @@ class BackupController(private val app: QayyidApp) {
      */
     fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
-        val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations)
+        // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
+        val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         open().use { it.write(built) }
@@ -55,7 +58,14 @@ class BackupController(private val app: QayyidApp) {
         val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, QayyidApp.STAGING_NAME, key)
         try {
-            return BackupService.restoreInto(staging, bytes, secret)
+            val summary = BackupService.restoreInto(staging, bytes, secret)
+            // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
+            stagedCashbook.delete()
+            summary.cashbook?.let { rec ->
+                val snap = CashbookCodec.fromMap(rec)
+                java.io.FileOutputStream(stagedCashbook).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) }
+            }
+            return summary
         } catch (e: Throwable) {
             staging.close(); app.deleteDatabase(QayyidApp.STAGING_NAME)
             throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
@@ -67,7 +77,7 @@ class BackupController(private val app: QayyidApp) {
      * [backupCreatedAt] is the backup's own timestamp, recorded in the new database so its audit trail says the
      * data came from a restore and which backup it was.
      */
-    fun commit(backupCreatedAt: Long = 0L) {
+    fun commit(backupCreatedAt: Long = 0L): Boolean {
         app.closeForSwap()
         val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
         DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME, companion = keyCompanion())
@@ -84,9 +94,18 @@ class BackupController(private val app: QayyidApp) {
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
         DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
+        // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone.
+        // Returns false if it could not be applied: the restore itself stays done, and the caller must tell the user.
+        if (!stagedCashbook.exists()) return true
+        return try {
+            val snap = CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(stagedCashbook.readBytes(), app.cashbook.wrapperForStaging())))
+            app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)); stagedCashbook.delete(); true
+        } catch (e: Exception) { false }
     }
 
-    fun discardStaged() { app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+    private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
+
+    fun discardStaged() { stagedCashbook.delete(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
 
     private fun keyCompanion() = app.noBackupFilesDir.let { DatabaseSwap.Companion(java.io.File(it, "db_key.bin"), java.io.File(it, "db_key.new"), java.io.File(it, "previous-db_key.bin")) }
 
