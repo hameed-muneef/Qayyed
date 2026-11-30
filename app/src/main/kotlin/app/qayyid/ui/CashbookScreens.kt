@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.qayyid.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1312,7 +1314,11 @@ fun CashbookScreen(
                 onToggle = { openLedger = !openLedger },
                 modifier = mod.testTag("cash_card_ledger"),
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     val typeOptions = listOf(
                         Triple<CashKind?, String, Int>(null, S.periodAll, summary.items.size),
                         Triple<CashKind?, String, Int>(CashKind.INCOME, S.cashIncomesPlural, incCount),
