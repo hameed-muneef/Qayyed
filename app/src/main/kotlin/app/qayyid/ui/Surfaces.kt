@@ -371,7 +371,7 @@ fun CollapsibleCard(
         val closeOnce: () -> Unit = { if (!closed[0]) { closed[0] = true; onToggle() } }
         androidx.compose.ui.window.Dialog(
             onDismissRequest = closeOnce,
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false),
         ) {
             val containerMod = if (useHeroSheet) {
                 Modifier
@@ -393,11 +393,12 @@ fun CollapsibleCard(
                 ) {
                     Box(
                         Modifier
-                            .size(38.dp)
+                            .size(48.dp)
+                            .testTag("page_back").clickable(onClick = closeOnce)
+                            .padding(5.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(closeBg, RoundedCornerShape(12.dp))
-                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
-                            .testTag("page_back").clickable(onClick = closeOnce),
+                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text("→", color = closeFg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
