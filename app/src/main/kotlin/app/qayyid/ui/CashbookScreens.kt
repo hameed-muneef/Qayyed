@@ -215,7 +215,8 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
         "today" -> today.toString() to today.toString()
         "7d" -> today.minusDays(6).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
-        else -> null to null
+        // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
+        else -> null to today.toString()
     }
 }
 
@@ -2164,7 +2165,7 @@ fun AddCashEntryScreen(
                 }
             }
 
-            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it })
+            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it }, maxIso = LocalClock.today().toString()) // no future dates in the cashbook
 
             OutlinedTextField(
                 value = note,

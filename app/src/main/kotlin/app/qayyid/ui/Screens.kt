@@ -2276,7 +2276,7 @@ private fun PeriodDateField(
 }
 
 @Composable
-internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Unit) {
+internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Unit, maxIso: String? = null) {
     val t = LocalTokens.current
     val today = app.qayyid.data.LocalClock.today()
     val todayIso = today.toString()
@@ -2338,6 +2338,7 @@ internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Uni
         PeriodDatePickerDialog(
             initialIso = dateIso,
             minIso = null,
+            maxIso = maxIso,
             onSelect = { onDateChange(it); showCal = false },
             onClear = null,
             onDismiss = { showCal = false },
@@ -2353,14 +2354,20 @@ internal fun PeriodDatePickerDialog(
     onSelect: (String) -> Unit,
     onClear: (() -> Unit)?,
     onDismiss: () -> Unit,
+    maxIso: String? = null,
 ) {
+    val maxDate = remember(maxIso) {
+        if (maxIso != null && app.qayyid.domain.IsoDate.isValid(maxIso)) java.time.LocalDate.parse(maxIso) else null
+    }
+    val maxMillis = remember(maxDate) { maxDate?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli() }
     val minDate = remember(minIso) {
         if (minIso != null && app.qayyid.domain.IsoDate.isValid(minIso)) java.time.LocalDate.parse(minIso) else null
     }
-    val initDate = remember(initialIso, minDate) {
+    val initDate = remember(initialIso, minDate, maxDate) {
         val base = if (app.qayyid.domain.IsoDate.isValid(initialIso)) java.time.LocalDate.parse(initialIso)
         else app.qayyid.data.LocalClock.today()
-        if (minDate != null && base.isBefore(minDate)) minDate else base
+        val lowered = if (minDate != null && base.isBefore(minDate)) minDate else base
+        if (maxDate != null && lowered.isAfter(maxDate)) maxDate else lowered
     }
     val minMillis = remember(minDate) {
         minDate?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
@@ -2369,9 +2376,9 @@ internal fun PeriodDatePickerDialog(
         initialSelectedDateMillis = initDate.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
         selectableDates = object : androidx.compose.material3.SelectableDates {
             override fun isSelectableDate(utcTimeMillis: Long): Boolean =
-                minMillis == null || utcTimeMillis >= minMillis
+                (minMillis == null || utcTimeMillis >= minMillis) && (maxMillis == null || utcTimeMillis <= maxMillis)
             override fun isSelectableYear(year: Int): Boolean =
-                minDate == null || year >= minDate.year
+                (minDate == null || year >= minDate.year) && (maxDate == null || year <= maxDate.year)
         },
     )
     DatePickerDialog(

@@ -294,6 +294,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
         require(amountMinor > 0L) { "cash entry amount must be positive" }
         require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
+        require(dateIso <= LocalClock.today().toString()) { "cash entry date is in the future" }
         require(currency.isNotBlank()) { "cash entry currency is empty" }
         return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
     }

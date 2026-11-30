@@ -138,4 +138,11 @@ class CashbookStorageTest {
         assertFalse(CashPolicy.ONLY_CASH_PAYMENTS)
         assertTrue(CashPolicy.moves("anything", CashbookSnapshot.EMPTY))
     }
+
+    @Test fun futureDatedEntryIsRefusedAndTodayIsAccepted() {
+        val s = store(dir())
+        s.addEntry(CashKind.INCOME, "a", "YER", 100, LocalClock.today().toString(), null)
+        try { s.addEntry(CashKind.INCOME, "a", "YER", 100, LocalClock.today().plusDays(1).toString(), null); fail("future date accepted") } catch (_: IllegalArgumentException) {}
+        assertEquals(1, s.snapshot().entries.size)
+    }
 }
