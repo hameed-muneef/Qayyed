@@ -239,7 +239,7 @@ private fun cashDateGroupLabel(dateIso: String): String {
 private fun CashCard(
     c: CashTokens,
     modifier: Modifier = Modifier,
-    padding: PaddingValues = PaddingValues(16.dp),
+    padding: PaddingValues = PaddingValues(12.dp),
     content: @Composable () -> Unit,
 ) {
     Surface(
@@ -406,7 +406,7 @@ private fun CashActionButton(
     borderColor: Color,
     modifier: Modifier = Modifier,
     testTag: String? = null,
-    heightDp: Int = 44,
+    heightDp: Int = 38,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -450,8 +450,8 @@ private fun CashSummaryHeroCard(
     val expFrac = if (totalVol > 0L) (1f - incFrac).coerceIn(0.04f, 0.96f) else 0.5f
     val marginPct = if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else if (expenseMinor > 0L) -100 else 0
 
-    CashCard(c, padding = PaddingValues(if (compact) 16.dp else 18.dp)) {
-        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 14.dp)) {
+    CashCard(c, padding = PaddingValues(if (compact) 12.dp else 14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -474,7 +474,7 @@ private fun CashSummaryHeroCard(
                 Text(
                     formatMoney(netMinor, currency, signed = true),
                     color = c.text,
-                    fontSize = if (compact) 28.sp else 32.sp,
+                    fontSize = if (compact) 22.sp else 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
@@ -497,7 +497,7 @@ private fun CashSummaryHeroCard(
                     border = BorderStroke(1.dp, c.border),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -537,7 +537,7 @@ private fun CashSummaryHeroCard(
                         Text(
                             "+" + formatMoney(incomeMinor, currency),
                             color = c.inc,
-                            fontSize = 15.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -550,7 +550,7 @@ private fun CashSummaryHeroCard(
                     border = BorderStroke(1.dp, c.border),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -590,7 +590,7 @@ private fun CashSummaryHeroCard(
                         Text(
                             "−" + formatMoney(expenseMinor, currency),
                             color = c.exp,
-                            fontSize = 15.5.sp,
+                            fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1191,7 +1191,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1252,7 +1252,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                            Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
