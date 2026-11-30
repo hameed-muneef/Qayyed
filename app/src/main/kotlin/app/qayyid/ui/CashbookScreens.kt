@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -843,46 +844,47 @@ private fun CashDateGroupedLedger(
                             val subLine = listOfNotNull(item.partyName, sourceMeta, item.note)
                                 .joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val linked = item.linkedEntryId
-                                        if (linked != null) onOpenLinkedEntry(linked) else onInspect(item)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
+                            val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                            val rowMod = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val linked = item.linkedEntryId
+                                    if (linked != null) onOpenLinkedEntry(linked) else onInspect(item)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                            val iconBox: @Composable () -> Unit = {
                                 Box(
                                     Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(if (isInc) "↓" else "↑", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                 }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            }
+                            val textCol: @Composable (Modifier) -> Unit = { m ->
+                                Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,
                                         color = c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
+                                        maxLines = if (big) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         subLine,
                                         color = c.text2,
                                         fontSize = 12.sp,
-                                        maxLines = 1,
+                                        maxLines = if (big) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        (if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency),
-                                        color = accent,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
+                            }
+                            val amountCol: @Composable (Modifier) -> Unit = { m ->
+                                Column(m, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    // Sign inside the same left-to-right unit as the number and code; one line, shrinks when long.
+                                    FitAmountText(
+                                        formatMoney(if (isInc) item.amountMinor else -item.amountMinor, item.currency, signed = true),
+                                        accent, 14f, FontWeight.ExtraBold,
                                     )
                                     if (item.source == CashSource.MANUAL) {
                                         Text(
@@ -893,6 +895,21 @@ private fun CashDateGroupedLedger(
                                             modifier = Modifier.clickable { onDelete(item) }.padding(horizontal = 4.dp, vertical = 1.dp),
                                         )
                                     }
+                                }
+                            }
+                            if (big) {
+                                Column(rowMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        iconBox()
+                                        textCol(Modifier.weight(1f))
+                                    }
+                                    amountCol(Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    iconBox()
+                                    textCol(Modifier.weight(1f))
+                                    amountCol(Modifier.widthIn(max = 150.dp))
                                 }
                             }
                             if (idx < dayItems.lastIndex) {

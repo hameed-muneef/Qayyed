@@ -328,3 +328,22 @@ fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight,
         onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f },
     )
 }
+
+/** Amount plus currency name. At big font sizes the name goes under the amount, so it cannot take width the amount needs. */
+@Composable
+fun AmountWithCurrency(
+    txt: String, color: Color, startSp: Float, currencyName: String, nameColor: Color, nameSp: Float,
+    nameWeight: FontWeight = FontWeight.SemiBold, modifier: Modifier = Modifier,
+) {
+    if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+        Column(modifier.fillMaxWidth()) {
+            FitAmountText(txt, color, startSp, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+            Text(currencyName, color = nameColor, fontSize = nameSp.sp, fontWeight = nameWeight, maxLines = 1, softWrap = false)
+        }
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            FitAmountText(txt, color, startSp, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+            Text(currencyName, color = nameColor, fontSize = nameSp.sp, fontWeight = nameWeight, maxLines = 1, softWrap = false)
+        }
+    }
+}

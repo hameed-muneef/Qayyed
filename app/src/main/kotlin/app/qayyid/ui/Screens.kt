@@ -383,7 +383,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalCustomerDebt,
-                    subtitle = "$custDebtCount ${S.customersWithDebt}",
+                    subtitle = "$custDebtCount ${S.customersWithDebt.replace(' ', '\u00A0')}",
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -399,10 +399,7 @@ fun HomeScreen(
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            FitAmountText(formatMinor(v), t.teal, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -415,7 +412,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalSupplierDebt,
-                    subtitle = "$supDebtCount ${S.suppliersWithDebt}",
+                    subtitle = "$supDebtCount ${S.suppliersWithDebt.replace(' ', '\u00A0')}",
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -431,10 +428,7 @@ fun HomeScreen(
                 ) {
                     val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            FitAmountText(formatMinor(v), t.rust, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -1413,10 +1407,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FitAmountText(formatMinor(v), accent, 32f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyName(c), color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp))
-                            }
+                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f)
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
