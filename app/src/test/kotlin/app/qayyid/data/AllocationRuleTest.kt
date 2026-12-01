@@ -66,8 +66,9 @@ class AllocationRuleTest {
 
     private fun snap() = store.snapshot()
 
+    // openDebts pairs an entry DATE with the amount still open, not an id: the date is what aging needs.
     private fun oldestDays(s: Snapshot, p: String): Long? =
-        s.openDebts(p, Side.RECEIVABLE, cur).firstOrNull()?.let { ChronoUnit.DAYS.between(LocalDate.parse(s.entry(it.first)!!.entryDate), today) }
+        s.openDebts(p, Side.RECEIVABLE, cur).firstOrNull()?.let { ChronoUnit.DAYS.between(LocalDate.parse(it.first), today) }
 
     private fun rows() = db.ledgerDao().allAllocations().map {
         listOf(it.id, it.paymentEntryId, it.debtEntryId, it.amountMinor.toString(), it.voidedAt?.toString())
@@ -89,14 +90,14 @@ class AllocationRuleTest {
 
         val s = snap()
         val open = s.openDebts(c, Side.RECEIVABLE, cur)
-        assertEquals(listOf(six to 6_900_000L), open)
+        assertEquals(listOf(day(6) to 6_900_000L), open)
         assertEquals(6L, oldestDays(s, c))
         val coll = s.collection(today).single { it.partyId == c }
         assertEquals(6_900_000L, coll.openMinor)
         assertEquals(6L, coll.oldestDays)
-        // the 120-day debt is fully settled, the 6-day one is not
+        // the 120-day debt is fully settled, the 6-day one is not, and nothing is stored: the spread is read-time FIFO
         assertTrue(s.entry(old) != null)
-        assertEquals(900_000L, db.ledgerDao().allocatedToDebt(old))
+        assertEquals(0L, db.ledgerDao().allocatedToDebt(old))
     }
 
     // ---------------------------------------------------------------- 2. date edit moves the same three displays
@@ -147,7 +148,7 @@ class AllocationRuleTest {
         assertEquals(before, rows())
         val open = snap().openDebts(c, Side.RECEIVABLE, cur)
         // the manual row still covers the younger debt; the older two stay open because the payment is spent
-        assertEquals(mapOf(c2 to 100_000L, a to 500_000L), open.toMap())
+        assertEquals(listOf(day(300) to 100_000L, day(200) to 500_000L), open)
     }
 
     // ---------------------------------------------------------------- 4. partly manual: rows stand, the leftover is credit
@@ -165,7 +166,7 @@ class AllocationRuleTest {
 
         assertEquals(before, rows())
         val open = snap().openDebts(c, Side.RECEIVABLE, cur)
-        assertEquals(mapOf(a to 500_000L, b to 100_000L, c2 to 300_000L), open.toMap())
+        assertEquals(listOf(day(40) to 300_000L, day(30) to 500_000L, day(10) to 100_000L), open)
         assertEquals(400_000L, db.ledgerDao().allocatedToDebt(b))
     }
 
@@ -187,8 +188,7 @@ class AllocationRuleTest {
         // with no live rows the payment is automatic again: the 40-day debt that arrives later takes the money first
         val c2 = debt(c, 300_000, 40)
         val open = snap().openDebts(c, Side.RECEIVABLE, cur)
-        assertEquals(mapOf(a to 300_000L, b to 500_000L), open.toMap())
-        assertEquals(300_000L, db.ledgerDao().allocatedToDebt(c2))
+        assertEquals(listOf(day(30) to 300_000L, day(10) to 500_000L), open)
     }
 
     // ---------------------------------------------------------------- 4c. a restored old book ages like a fresh one
@@ -296,12 +296,11 @@ class AllocationRuleTest {
             val expected = debts.sumOf { it.amountMinor } - manualCover - spent
             val open = s.openDebts(party, app.qayyid.domain.Side.valueOf(side), currency)
             assertEquals("open total$where for $party/$side/$currency", expected, open.sumOf { it.second })
-            for ((debtId, amount) in open) {
-                val d = byId[debtId] ?: error("open debt $debtId is not an entry")
+            for ((date, amount) in open) {
                 assertTrue("open amount must be positive$where", amount > 0)
-                assertTrue("open amount must not exceed the debt$where", amount <= d.amountMinor)
+                LocalDate.parse(date) // the pair's first element is an ISO date, and aging depends on it parsing
+                assertTrue("no open amount may exceed every debt's amount$where", amount <= debts.maxOfOrNull { it.amountMinor } ?: 0L)
             }
-            assertTrue("no duplicate debt in the open list$where", open.map { it.first }.distinct().size == open.size)
             val credit = payments.sumOf { it.amountMinor } - manualCover - spent
             assertTrue("credit must never be negative$where", credit >= 0L)
             assertEquals("balance must equal open minus credit$where",

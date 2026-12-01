@@ -76,7 +76,8 @@ class MigrationV1ToV2Test {
             // and the book now reads the payment as automatic: the whole 2,000,000 spreads over the debt at read time
             val store = Store(db)
             val open = store.snapshot().openDebts("p1", app.qayyid.domain.Side.RECEIVABLE, "YER")
-            assertEquals(listOf("d1" to 6_000_000L), open)
+            // openDebts pairs the entry DATE with what is still open
+            assertEquals(listOf("2026-11-25" to 6_000_000L), open)
         } finally {
             db.close()
             ctx.deleteDatabase(name)

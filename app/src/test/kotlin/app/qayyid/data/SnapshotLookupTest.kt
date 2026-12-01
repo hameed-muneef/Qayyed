@@ -56,13 +56,16 @@ class SnapshotLookupTest {
     private fun alloc(id: String, payment: String, debt: String, amt: Long, voided: Long? = null) =
         app.qayyid.database.AllocationEntity(id, payment, debt, amt, 1L, voided)
 
-    @Test fun storedAllocationsWinAndTheRemainderSumsToBalance() {
-        // d1 1000 on 01-01, d2 500 on 02-01; a 1200 payment manually allocated 300 to the NEWER debt; 900 has no rows.
+    @Test fun storedAllocationsWinAndTheLeftoverIsCredit() {
+        // d1 1000 on 01-01, d2 500 on 02-01; a 1200 payment with a manual row of 300 on the NEWER debt.
+        // Owner's rule (00:10 and 00:15): a payment with a live row is the merchant's instruction. The row stays, and the
+        // 900 he did not place is credit, not money to spread onto d1.
         val es = listOf(entry("d1", "DEBT", 1000, "2026-01-01"), entry("d2", "DEBT", 500, "2026-02-01"), entry("p1", "PAYMENT", 1200, "2026-03-01"))
         val snap = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d2", 300)))
-        // The stored row covers 300 of d2 first; the 900 remainder spreads oldest-first: 900 of d1.
-        assertEquals(listOf("2026-01-01" to 100L, "2026-02-01" to 200L), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
-        assertEquals(snap.balance("c1", Side.RECEIVABLE, "YER"), snap.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
+        assertEquals(listOf("2026-01-01" to 1000L, "2026-02-01" to 200L), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        // conservation in the form that survives an overpayment: balance = open debts - credit
+        val credit = 1200L - 300L
+        assertEquals(snap.balance("c1", Side.RECEIVABLE, "YER"), snap.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second } - credit)
     }
 
     @Test fun overpaymentRemainderKeepsTheSumHonest() {
@@ -71,13 +74,14 @@ class SnapshotLookupTest {
         val snap = Snapshot(null, listOf("YER"), parties, es, emptyList())
         assertEquals(emptyList<Pair<String, Long>>(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
         assertEquals(-400L, snap.balance("c1", Side.RECEIVABLE, "YER"))
-        // a partial stored row on the payment: 400 allocated, 500 remainder covers the debt exactly
+        // a partial stored row on the payment: 400 placed by hand covers part of d1, and the other 500 is credit, so
+        // it does not silently pay the rest of d1 (before the owner's rule it did, by spreading FIFO)
         val snap2 = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 400)))
-        assertEquals(emptyList<Pair<String, Long>>(), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(listOf("2026-01-01" to 100L), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
         // An overpayment is a credit, not an open debt: nothing stays open, so the sum of open debts is 0
         // while the balance is -400. The two only coincide when the payments do not exceed the debts.
         assertEquals(-400L, snap2.balance("c1", Side.RECEIVABLE, "YER"))
-        assertEquals(0L, snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
+        assertEquals(100L, snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
     }
 
     @Test fun legacyPaymentWithZeroRowsReadsExactlyAsTheOldEstimate() {
