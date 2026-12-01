@@ -722,6 +722,27 @@ class ScreensTest {
         // wrong secret is refused and changes nothing
         try { ctl.stage(buf.toByteArray(), Secret.Password("wrong-password".toCharArray())); error("accepted a wrong password") } catch (_: app.qayyid.backup.WrongSecretException) {}
         check(app.store().snapshot().entries.size == before.entries.size + 1)
+        // a malformed backup (one payment over-allocated) is refused by the controller, the staging file is disposed of, and the live data is untouched
+        run {
+            val srcName = "malformed-source.db"
+            ctx.deleteDatabase(srcName)
+            val sdb = app.qayyid.database.QayyidDatabaseFactory.openEncrypted(ctx, srcName, ByteArray(32) { 9 })
+            val sr = app.qayyid.database.LedgerRepository(sdb)
+            sr.setupBusiness("Shop", "YE", listOf("YER"))
+            val sp = (sr.addParty("Bob", null, true, false) as app.qayyid.domain.Result.Ok).value
+            val sd = (sr.recordDebt(sp, Side.RECEIVABLE, "YER", app.qayyid.domain.Minor(1000), "2026-01-01") as app.qayyid.domain.Result.Ok).value
+            val spay = (sr.recordPayment(sp, Side.RECEIVABLE, "YER", app.qayyid.domain.Minor(400), "2026-01-02") as app.qayyid.domain.Result.Ok).value
+            check(sr.allocate(spay.id, sd.id, app.qayyid.domain.Minor(300)) is app.qayyid.domain.Result.Ok)
+            sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
+            sdb.ledgerDao().insertAllocation(app.qayyid.database.AllocationEntity("A2", spay.id, sd.id, 300, 9_999L, null))
+            val bad = java.io.ByteArrayOutputStream()
+            app.qayyid.database.BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000)
+            sdb.close(); ctx.deleteDatabase(srcName)
+            val liveBefore = app.store().snapshot().entries.size
+            try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: app.qayyid.database.RestoreFailedException) {}
+            check(!ctx.getDatabasePath(QayyidApp.STAGING_NAME).exists()) { "staging file must be disposed of after a refused restore" }
+            check(app.store().snapshot().entries.size == liveBefore) { "a refused restore must not change the live data" }
+        }
         // restore with the recovery key
         val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
         check(s.counts["ledger_entry"] == before.entries.size.toLong())
