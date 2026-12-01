@@ -11,6 +11,16 @@ import app.qayyid.domain.CollectionReminders.AgeBucket
 import app.qayyid.domain.CollectionReminders.OpenItem
 import app.qayyid.domain.CollectionReminders.ReminderState
 
+/** Test fixture: (date, amount) pairs become FifoDebts with a deterministic content id, so shuffling the input changes nothing.
+ *  File-level so both test classes in this file use one definition. */
+private fun fd(debts: List<Pair<String, Long>>): List<CollectionReminders.FifoDebt> {
+    val seen = HashMap<Pair<String, Long>, Int>()
+    return debts.map { p ->
+        val n = (seen[p] ?: 0).also { seen[p] = it + 1 }
+        CollectionReminders.FifoDebt("${p.first}#${p.second}#$n", p.first, p.second)
+    }
+}
+
 class CollectionRemindersTest {
     private fun item(date: String, minor: Long, currency: String = "YER", party: String = "p1", side: Side = Side.RECEIVABLE) =
         OpenItem(party, side, currency, date, minor)
@@ -37,14 +47,6 @@ class CollectionRemindersTest {
         assertEquals(29, CollectionReminders.ageInDays("2026-12-03", "2027-01-01")) // across year end
     }
 
-    /** Test fixture: (date, amount) pairs become FifoDebts with a deterministic content id, so shuffling the input changes nothing. */
-    private fun fd(debts: List<Pair<String, Long>>): List<CollectionReminders.FifoDebt> {
-        val seen = HashMap<Pair<String, Long>, Int>()
-        return debts.map { p ->
-            val n = (seen[p] ?: 0).also { seen[p] = it + 1 }
-            CollectionReminders.FifoDebt("${p.first}#${p.second}#$n", p.first, p.second)
-        }
-    }
 
     // ---- FIFO aging estimate (D-27: payments off the oldest debts first) ----
 
