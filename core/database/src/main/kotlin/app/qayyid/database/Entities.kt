@@ -71,7 +71,19 @@ data class AllocationEntity(
     @ColumnInfo(name = "amount_minor") val amountMinor: Long,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "voided_at") val voidedAt: Long?,
-)
+    /**
+     * Who put this row here. MANUAL: the merchant placed the money on that debt by hand (allocate /
+     * replaceAllocations), so it is an instruction and is never re-spread. AUTO: written by the old write-time FIFO
+     * spread; nothing writes it any more, and migration 1->2 voided every row that had it, so it survives only as a
+     * record of what the migration removed. Read paths treat a live MANUAL row as the payment's coverage.
+     */
+    @ColumnInfo(name = "origin", defaultValue = "manual") val origin: String = ORIGIN_MANUAL,
+) {
+    companion object {
+        const val ORIGIN_MANUAL = "manual"
+        const val ORIGIN_AUTO = "auto"
+    }
+}
 
 @Entity(tableName = "reference_counter")
 data class ReferenceCounterEntity(

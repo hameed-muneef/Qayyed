@@ -43,6 +43,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A hard limit per instrumented test. The emulator has wedged inside a single test before and cost the
@@ -69,6 +70,9 @@ dependencies {
     implementation("androidx.fragment:fragment:1.8.5")
 
     testImplementation("junit:junit:4.13.2") // plain JVM unit tests under app/src/test
+    testImplementation("org.robolectric:robolectric:4.14.1") // AllocationRuleTest runs Store against an in-memory Room database
+    testImplementation("androidx.test:core-ktx:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

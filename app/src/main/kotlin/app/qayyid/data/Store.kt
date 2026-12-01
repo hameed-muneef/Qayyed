@@ -21,7 +21,11 @@ class Snapshot(
     val currencies: List<String>,
     val parties: List<PartyEntity>,
     val entries: List<LedgerEntryEntity>,
-    /** Stored payment allocations (active and voided; readers filter voidedAt). Empty only in tests and on old data. */
+    /**
+     * Stored payment allocations (active and voided; readers filter voidedAt). A row means a merchant placed that money on
+     * that debt by hand, and rows are never re-spread. Empty for an automatic payment (the normal case: it spreads FIFO on
+     * read) and on old data written before rows existed.
+     */
     val allocations: List<AllocationEntity> = emptyList(),
 ) {
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
@@ -119,23 +123,26 @@ class Snapshot(
 
     /**
      * What is still open per debt (date, amount) for one account. One rule for aging, Collection, reminders and the overdue filter:
-     * stored allocation rows say exactly which debt each payment covered (they win first), and only the unallocated remainder
-     * (payments minus their stored rows: an overpayment, a partial allocation, or old data written before rows existed) spreads
-     * over what stays open, oldest first by (entryDate, id) — the same order the write path allocates. With no stored rows at
-     * all the remainder is the whole payment total, so old data reads exactly as before; there is no second rule to hide.
+     * a live allocation row says exactly which debt the merchant put that money on, and rows are never re-spread; a payment
+     * with NO live rows is automatic and its whole amount spreads over what stays open, oldest first by (entryDate, id).
+     * So an automatic payment follows the debt order as it is now, not as it was the day it was written: insert a debt dated
+     * earlier, or edit a debt's date, and the spread follows with nothing rewritten. A manual payment's unallocated part is
+     * credit: it does not spill onto other debts. Conservation still holds exactly: balance = open debts - credit, because
+     * every payment is either rows plus credit, or pool, and the pool is spent on the debts in front of it.
      */
     fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
         val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
-        val payIds = HashSet<String>();
-        var paidTotal = 0L
-        for (e in es) if (e.type == "PAYMENT") { payIds += e.id; paidTotal += e.amountMinor }
-        var allocatedFrom = 0L
-        for (id in payIds) allocatedFrom += allocFromByPayment[id] ?: 0L
-        val remainder = (paidTotal - allocatedFrom).coerceAtLeast(0L)
+        // A payment with live rows is the merchant's own instruction: those rows are its coverage, and whatever it has
+        // left over is credit, not money to spread elsewhere. A payment with no live rows is automatic: its whole amount
+        // joins the pool and spreads over the debts as they stand NOW, so a debt inserted later with an earlier date, or
+        // a debt whose date is edited, takes its place in the order without a single row being rewritten. Void the last
+        // live row of a payment and it is automatic again, because that is what the merchant withdrawing it means.
+        var pool = 0L
+        for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
         val rows = es.filter { it.type == "DEBT" }.map {
             CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L))
         }
-        return CollectionReminders.fifoOpen(rows, remainder)
+        return CollectionReminders.fifoOpen(rows, pool)
     }
 
     /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
@@ -147,7 +154,12 @@ class Snapshot(
         val ids = es.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
             .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
-        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), es.filter { it.type == "PAYMENT" }.map(::toEntry), allocs, today)
+        // Same split as openDebts: a manual payment's rows are its whole story (its leftover is credit, so the replay
+        // gets no amount for it), an automatic payment replays in full, which is exactly how openDebts spreads it.
+        val payments = es.filter { it.type == "PAYMENT" }.map { p ->
+            if ((allocFromByPayment[p.id] ?: 0L) > 0L) app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L) else toEntry(p)
+        }
+        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
         val open = openDebts(partyId, Side.RECEIVABLE, currency)
         val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
@@ -203,19 +215,17 @@ class Store(private val db: QayyidDatabase) {
         return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
     }
 
-    /** Payment, allocated to the oldest open debts first (spec screen 12); the rest stays unallocated. */
+    /**
+     * Payment. Nothing is spread here, on purpose: a payment with no stored allocation rows is automatic, and an
+     * automatic payment spreads FIFO against the debts as they stand at read time ([Snapshot.openDebts]). Writing the
+     * spread now would freeze today's order into rows, and a debt added later with an earlier date (or a debt whose date
+     * is edited) would find the money already spent on a younger debt: that is how a 120-day debt stayed open while a
+     * 6-day one was paid. A manual placement ([LedgerRepository.allocate], [LedgerRepository.replaceAllocations]) writes
+     * rows, and stored rows always win over the FIFO spread. So: rows mean manual, no rows mean automatic.
+     */
     fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)
-        var left = amount
-        val allocs = LinkedHashMap<String, Minor>()
-        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT").sortedWith(compareBy({ it.entryDate }, { it.id }))) { // oldest by date, not by insert order
-            if (left <= 0) break
-            val open = d.amountMinor - dao.allocatedToDebt(d.id)
-            if (open <= 0) continue
-            val take = minOf(open, left)
-            allocs[d.id] = Minor(take); left -= take
-        }
-        return repo.recordPayment(partyId, side, currency, Minor(amount), date, allocs, note?.trim()?.ifEmpty { null })
+        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null })
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)

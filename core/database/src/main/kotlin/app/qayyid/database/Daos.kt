@@ -47,6 +47,10 @@ interface LedgerDao {
     @Insert fun insertCounter(c: ReferenceCounterEntity)
 
     // allocations
+    // If an entry AMOUNT edit is ever added, it must re-validate every allocation row of that entry in the same
+    // transaction: a payment's live rows must not sum above its new amount, and neither must a debt's. The write path
+    // caps the sum today (LedgerRepository.recordPayment, allocate, replaceAllocations) and the entry_locked trigger
+    // forbids changing amount_minor, so nothing enforces it here yet.
     @Insert fun insertAllocation(a: AllocationEntity)
     @Query("SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")
     fun allocatedToDebt(id: String): Long
