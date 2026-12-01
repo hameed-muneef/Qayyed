@@ -1512,7 +1512,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         glyphColor = t.amber,
                         expanded = openStatement,
                         onToggle = { openStatement = !openStatement },
-                        modifier = mod,
+                        modifier = mod.testTag("prof_statement"),
                     ) {
                         Text(S.statementPeriodHint, color = t.textSecondary, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

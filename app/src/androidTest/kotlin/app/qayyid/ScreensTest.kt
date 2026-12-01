@@ -316,6 +316,16 @@ class ScreensTest {
         settle()
     }
 
+    /** The refusal is what the user sees: assert the exact message on screen. The rendered text is looked up in the unmerged tree, because a tag inside this card is merged away. */
+    private fun assertCashRefused(what: String) {
+        val shown = runCatching {
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(androidx.compose.ui.test.hasText(S.errTooBig), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }.isSuccess
+        check(shown) { what + ": the cashbook did not show \"" + S.errTooBig + "\"" }
+    }
+
     private fun checkAmount(expected: String, what: String) {
         val got = amountText()
         check(got == expected) { what + ": the field holds \"" + got + "\", expected exactly \"" + expected + "\"" }
@@ -567,14 +577,14 @@ class ScreensTest {
             cashAmount("100000000001")
             check(fieldText("cash_amount_input") == "100000000001") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000001" }
             click("save_cash_entry"); settle(); shot("cash_cap_plus_one_refused")
-            rule.onNodeWithTag("cash_error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            assertCashRefused("an amount one above the cap")
             check(cb.snapshot().entries.size == before) { "an amount above the cap was written to the cashbook" }
             // fourteen digits are kept as typed too, and refused the same way
             cashAmount("12345678901234")
             check(fieldText("cash_amount_input") == "12345678901234") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 12345678901234" }
             shot("cash_fourteen_digits_typed")
             click("save_cash_entry"); settle(); shot("cash_fourteen_digits_refused")
-            rule.onNodeWithTag("cash_error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            assertCashRefused("a fourteen-digit amount")
             check(cb.snapshot().entries.size == before) { "a fourteen-digit amount was written to the cashbook" }
         } finally { runCatching { sc.close() } }
     }
