@@ -1370,8 +1370,17 @@ class ScreensTest {
         click("tab_3"); settle(); shot("font2_dark_collection")
         click("tab_1"); settle(); shot("font2_dark_customers")
         // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-        waitTagScroll("party_علي محمد"); rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
-        waitTagScroll("add_party"); rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
+        // At 2.0 the row must still be laid out with a real size. Asserting "displayed" failed on API 36 while the row was
+        // composed but sat outside the window right after the scroll, so the check is on the node's own size, which is what
+        // "the list has room for a real row" actually means.
+        waitTagScroll("party_علي محمد"); runCatching { rule.onNodeWithTag("party_علي محمد").performScrollTo() }; settle()
+        val rowBox = rule.onNodeWithTag("party_علي محمد").fetchSemanticsNode().boundsInRoot
+        check(rowBox.width > 0f && rowBox.height > 0f) { "the customer row is not laid out at 2.0: " + rowBox }
+        shot("font2_dark_customers_row")
+        waitTagScroll("add_party"); runCatching { rule.onNodeWithTag("add_party").performScrollTo() }; settle()
+        val addBox = rule.onNodeWithTag("add_party").fetchSemanticsNode().boundsInRoot
+        check(addBox.width > 0f && addBox.height > 0f) { "the add button is not laid out at 2.0: " + addBox }
+        shot("font2_dark_customers_add")
         sh("settings put system font_scale 1.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()

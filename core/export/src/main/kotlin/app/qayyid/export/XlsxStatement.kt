@@ -43,17 +43,17 @@ object XlsxStatement {
         val sheet = StringBuilder()
         // The balance before the period is the table's own first row, described "رصيد سابق" with its amount in the running
         // balance column, so the column reads 1,000.00 / 3,500.00 / 2,000.00 and nothing has to be looked up above the table.
-        // It is not a movement of the period: it sits in neither SUM column, and the filter range starts below it so sorting
-        // the table cannot move it. A full-history statement has no such row.
+        // It is not a movement of the period: it sits in neither SUM column, so the totals never count it twice. It is a real
+        // row of the table, so a filter or sort over the table treats it like any other row. A full-history statement has none.
         val hasOpening = periodLine != null
         val headerRow = 7 + (if (periodLine == null) 0 else 1) // title, shop, date, party, currency, [period], blank
         val openingRow = if (hasOpening) headerRow + 1 else 0
         val firstData = headerRow + 1 + (if (hasOpening) 1 else 0)
         val lastData = firstData + rows.size - 1 // an empty statement gets an empty range
         val totalRow = lastData + 1 // total of debts; payments one row below; net below that
-        // Filtering and sorting cover the period's own rows only; the opening row stays outside them.
-        val filterFrom = if (rows.isEmpty()) headerRow else firstData
-        val filterTo = if (rows.isEmpty()) (if (hasOpening) openingRow else headerRow) else lastData
+        // The filter range must start at the column-title row (that row is its header), so it covers the opening row too.
+        val filterFrom = headerRow
+        val filterTo = maxOf(headerRow, lastData)
         var wide = 17
         for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
         wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)

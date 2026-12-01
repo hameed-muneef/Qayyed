@@ -103,12 +103,12 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("<v>100.00</v>") && sheet.contains("<v>25.00</v>") && sheet.contains("<v>75.00</v>"))
     }
 
-    @Test fun periodOpeningBalanceIsTheFirstRowOfTheTableOutsideTheFilter() {
+    @Test fun periodOpeningBalanceIsTheFirstRowOfTheTable() {
         val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, openingDate = "2026-02-01", periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, blank 7, header 8, opening 9, data 10
         assertTrue(sheet.contains("<c r=\"A9\"") && sheet.contains("<c r=\"F9\""), "the opening row is the first data row")
-        assertTrue(sheet.contains("<autoFilter ref=\"A10:F10\"/>"), "filtering and sorting start below the opening row")
+        assertTrue(sheet.contains("<autoFilter ref=\"A8:F10\"/>"), "the filter range starts at the column-title row and covers the opening row")
         assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
         // net = the opening row's own balance cell + period debts - period payments; the opening row is not summed as a debt
         assertTrue(sheet.contains("<f>F9+E11-D12</f>") && sheet.contains("رصيد سابق"))
