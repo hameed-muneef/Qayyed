@@ -166,8 +166,6 @@ class ScreensTest {
         if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
         settle()
     }
-    /** A full-screen Dialog page is its own window, so there are two roots while it is open: the page is the last one. */
-    private fun topRoot() = rule.onAllNodes(androidx.compose.ui.test.isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }
     private fun click(tag: String) {
         reveal(tag)
         waitTag(tag)
@@ -550,8 +548,8 @@ class ScreensTest {
                 val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
                 check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
                 // populated rows below the search field: scroll the page and capture what a user would see
-                repeat(2) { n -> topRoot().performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
-                repeat(2) { topRoot().performTouchInput { swipeDown() }; settle(); Thread.sleep(300) }
+                repeat(2) { n -> rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
+                repeat(2) { rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeDown() }; settle(); Thread.sleep(300) }
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")
                 check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
