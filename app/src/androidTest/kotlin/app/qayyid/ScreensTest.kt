@@ -1174,6 +1174,9 @@ class ScreensTest {
         type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3_same_name_customer_side")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
         click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
+        // E2 (DIAG ONLY): close the IME right after the side flip. If idle comes back, the focus/cursor/IME path is involved.
+        // (The suite's own hideKeyboard() helper sends ESC, which is the same thing; espresso-core is not a declared test dependency.)
+        hideKeyboard()
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
         rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
         click("back"); waitTag("new_tx")
