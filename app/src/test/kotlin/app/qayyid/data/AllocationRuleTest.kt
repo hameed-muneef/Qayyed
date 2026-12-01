@@ -191,6 +191,38 @@ class AllocationRuleTest {
         assertEquals(300_000L, db.ledgerDao().allocatedToDebt(c2))
     }
 
+    // ---------------------------------------------------------------- 4c. a restored old book ages like a fresh one
+
+    /**
+     * The owner's own path tonight: export a backup from the batch build, install this one, restore. That backup was
+     * written before the origin column, so its stored rows are the old write-time spread. Restored as they are, his book
+     * would freeze the spread exactly where the defect left it. It must age like the same numbers entered fresh.
+     */
+    @Test fun aRestoredOldBookAgesLikeAFreshOne() {
+        val c = customer("Salem")
+        val six = debt(c, 8_000_000, 6)
+        val pay = payment(c, 2_000_000, 3)
+        // the old writer's row: the whole payment on the younger debt
+        db.ledgerDao().insertAllocation(app.qayyid.database.AllocationEntity("old-1", pay, six, 2_000_000, 3, null))
+        debt(c, 900_000, 120)
+
+        val out = java.io.ByteArrayOutputStream()
+        app.qayyid.database.BackupService(db).export(
+            out, "pw 123".toCharArray(), ByteArray(32) { (it * 3).toByte() }, "old-build",
+            now = 5L, iterations = 1000, formatVersion = 2,
+        )
+        val restored = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        try {
+            app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()))
+            assertEquals("the old rows must not survive the restore", 0, restored.ledgerDao().allocationCount())
+            val r = Store(restored).snapshot()
+            assertEquals(snap().openDebts(c, Side.RECEIVABLE, cur), r.openDebts(c, Side.RECEIVABLE, cur))
+            assertEquals(6L, oldestDays(r, c))
+        } finally {
+            restored.close()
+        }
+    }
+
     // ---------------------------------------------------------------- 5. invariants, seeded and randomised
 
     @Test fun invariantsHoldOverASeededBook() {

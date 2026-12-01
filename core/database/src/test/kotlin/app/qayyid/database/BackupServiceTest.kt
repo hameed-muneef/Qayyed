@@ -71,6 +71,29 @@ class BackupServiceTest {
             it.auditAll().map { a -> listOf(a.seq, a.at, a.action, a.entityId, a.beforeJson, a.afterJson, a.prevHash.toList(), a.hash.toList()) })
     }
 
+    /**
+     * A backup written by a build before the origin column: its allocation rows are the old write-time FIFO spread, and
+     * restoring them as they are would freeze the spread where it was. They must be counted and dropped, and the ledger
+     * must come across whole so FIFO recomputes at read time.
+     */
+    @Test fun aBackupFromBeforeTheOriginColumnRestoresWithoutItsAllocationRows() {
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rkBytes, "old-build", now = 5L, iterations = 1000, formatVersion = 2)
+        val dst = staging()
+        val s = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
+        assertTrue("the file did carry allocation rows", (s.counts["payment_allocation"] ?: 0L) > 0L)
+        assertEquals("none of them may be restored", 0, dst.ledgerDao().allocationCount())
+        assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
+        assertEquals(src.ledgerDao().allEntries().sumOf { it.amountMinor }, dst.ledgerDao().allEntries().sumOf { it.amountMinor })
+        // a file from this build keeps them, with their origin
+        val fresh = ByteArrayOutputStream()
+        BackupService(src).export(fresh, pw, rkBytes, "new-build", now = 5L, iterations = 1000)
+        val dst2 = staging()
+        BackupService.restoreInto(dst2, fresh.toByteArray(), Secret.Password(pw))
+        assertEquals(src.ledgerDao().allocationCount(), dst2.ledgerDao().allocationCount())
+        assertEquals(src.ledgerDao().allAllocations().map { it.origin }, dst2.ledgerDao().allAllocations().map { it.origin })
+    }
+
     @Test fun restoreReproducesEverythingAndActivatesTriggers() {
         val file = export()
         val dst = staging()
@@ -96,7 +119,7 @@ class BackupServiceTest {
         val out = ByteArrayOutputStream()
         val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
         assertEquals(1L, sum.counts["cashbook"])
-        assertEquals(2L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
+        assertEquals(3L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
         val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))

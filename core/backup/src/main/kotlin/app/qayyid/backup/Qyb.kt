@@ -30,8 +30,13 @@ sealed interface Secret {
  * The data key is wrapped twice (password, recovery key). No key from the phone is ever involved.
  */
 object Qyb {
-    /** Highest container version this app reads. Version 1 = ledger only; version 2 = ledger plus a `cashbook` record (an older app then says "update the app" instead of "bad backup"). */
-    const val FORMAT_VERSION = 2
+    /**
+     * Highest container version this app reads. Version 1 = ledger only; version 2 = ledger plus a `cashbook` record;
+     * version 3 = allocation rows carry an origin. An older app reading a newer file says "update the app" instead of
+     * restoring something it would misread, and version 3 is the one that matters for money: a pre-3 file's allocation
+     * rows are the old write-time FIFO spread and are dropped on restore, not carried over as manual placements.
+     */
+    const val FORMAT_VERSION = 3
     const val CHUNK = 64 * 1024
     const val DEFAULT_ITERATIONS = 600_000
     private const val MAX_ITERATIONS = 5_000_000

@@ -33,6 +33,8 @@ class BackupService(private val db: QayyidDatabase) {
         out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
         now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
+        // Only tests pass this: a restore has to be provable against a file an older build wrote.
+        formatVersion: Int = Qyb.FORMAT_VERSION,
     ): RestoreSummary {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
@@ -41,9 +43,11 @@ class BackupService(private val db: QayyidDatabase) {
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 1)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 2)
         val md = MessageDigest.getInstance("SHA-256")
-        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = if (extras.any { it.type == CASHBOOK }) 2 else 1)
+        // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
+        // restoring rows whose meaning it does not know, which is the right answer for a money file.
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = formatVersion)
         fun line(type: String, row: Map<String, Any?>) {
             val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
             md.update(bytes); sink.write(bytes)
@@ -88,7 +92,13 @@ class BackupService(private val db: QayyidDatabase) {
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
                 d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0
             ) fail("staging database is not empty")
-            val createdAt = (Qyb.readHeader(java.io.ByteArrayInputStream(file))["created_at"] as? Long) ?: 0L
+            val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
+            val createdAt = (header["created_at"] as? Long) ?: 0L
+            // A file written before version 3 has no allocation origin, and every allocation row in it came from the old
+            // write-time FIFO spread. Restoring those rows as they are would read as "the merchant placed this by hand"
+            // and freeze the spread where it was, which is the defect the origin column exists to remove. So they are
+            // counted and dropped: the debts and payments come across, and FIFO recomputes the spread at read time.
+            val dropLegacyAllocations = ((header["format_version"] as? Long)?.toInt() ?: 1) < 3
             val plain = Qyb.decrypt(java.io.ByteArrayInputStream(file), secret)
             val reader = plain.bufferedReader(Charsets.UTF_8)
             val md = MessageDigest.getInstance("SHA-256")
@@ -112,7 +122,7 @@ class BackupService(private val db: QayyidDatabase) {
                                 if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail("entry date is not a valid date")
                                 d.insertEntry(e)
                             }
-                            "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
+                            "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
@@ -241,9 +251,11 @@ internal object Rows {
         s(m, "currency"), l(m, "amount_minor"), l(m, "effect_minor"), s(m, "entry_date"), sn(m, "due_date"), sn(m, "description"),
         l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"))
     fun toMap(e: AllocationEntity) = linkedMapOf<String, Any?>("id" to e.id, "payment_entry_id" to e.paymentEntryId,
-        "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt, "voided_at" to e.voidedAt)
+        "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt,
+        "voided_at" to e.voidedAt, "origin" to e.origin)
     fun allocation(m: Map<String, Any?>) = AllocationEntity(s(m, "id"), s(m, "payment_entry_id"), s(m, "debt_entry_id"),
-        l(m, "amount_minor"), l(m, "created_at"), ln(m, "voided_at"))
+        l(m, "amount_minor"), l(m, "created_at"), ln(m, "voided_at"),
+        s(m, "origin").ifEmpty { AllocationEntity.ORIGIN_MANUAL })
     fun toMap(e: ReferenceCounterEntity) = linkedMapOf<String, Any?>("kind" to e.kind, "next_value" to e.nextValue)
     fun counter(m: Map<String, Any?>) = ReferenceCounterEntity(s(m, "kind"), l(m, "next_value"))
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,

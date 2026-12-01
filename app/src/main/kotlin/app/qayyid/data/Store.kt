@@ -182,6 +182,16 @@ class Snapshot(
         return out.sortedByDescending { it.oldestDays }
     }
 
+    /**
+     * The live payments that have a row on this debt. A debt with rows cannot be reversed (the ledger refuses it, because
+     * voiding it would leave money pointing at nothing), so this is the list a merchant has to deal with first: reverse
+     * the payment, and the debt becomes reversible. It is the data behind the refusal's way out.
+     */
+    fun paymentsAgainstDebt(debtId: String): List<LedgerEntryEntity> {
+        val ids = allocations.filter { it.voidedAt == null && it.debtEntryId == debtId }.mapTo(HashSet()) { it.paymentEntryId }
+        return entries.filter { it.id in ids && live(it) }
+    }
+
     fun recent(limit: Int): List<LedgerEntryEntity> = entries.asReversed().take(limit)
     fun entry(id: String) = entries.firstOrNull { it.id == id }
     fun reversalOf(id: String) = entries.firstOrNull { it.reversesEntryId == id }

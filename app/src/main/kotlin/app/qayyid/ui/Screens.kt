@@ -2064,6 +2064,9 @@ fun EntryDetailsScreen(
     var dateDraft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
+    // A debt with payments against it cannot be reversed. Rather than a wall, the refusal names the payments and offers
+    // the one action that clears the way: reverse the payment, then the debt can go.
+    var blockedBy by remember { mutableStateOf<List<app.qayyid.database.LedgerEntryEntity>>(emptyList()) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.details, onBack)
         if (e == null) return@Column
@@ -2144,11 +2147,39 @@ fun EntryDetailsScreen(
                     busy = true
                     onCancelEntry(entryId) { r ->
                         busy = false
-                        if (r is Result.Err) msg = when (r.error) { LedgerError.DebtHasActiveAllocations -> S.errHasPayments; LedgerError.AlreadyReversed -> S.errAlreadyCancelled; else -> S.errGeneric }
+                        if (r is Result.Err) {
+                            msg = when (r.error) { LedgerError.DebtHasActiveAllocations -> S.errHasPayments; LedgerError.AlreadyReversed -> S.errAlreadyCancelled; else -> S.errGeneric }
+                            if (r.error == LedgerError.DebtHasActiveAllocations) blockedBy = snap.paymentsAgainstDebt(entryId)
+                        }
                     }
                 }, modifier = Modifier.testTag("confirm_cancel")) { Text(S.cancelEntry, color = t.rust) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(S.back) } },
+        )
+    }
+    if (blockedBy.isNotEmpty()) {
+        QayyidDialog(
+            onDismiss = { blockedBy = emptyList() }, title = S.cancelEntry,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(S.errHasPayments, color = t.text)
+                    // One row per payment still holding this debt: its reference, date and amount, and the action that
+                    // clears it. Reversing the payment voids its rows, which is what frees the debt.
+                    blockedBy.forEach { p ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${p.reference} · ${p.entryDate} · ${formatMoney(p.amountMinor, p.currency)}", color = t.text, fontSize = 14.sp)
+                            TextButton(enabled = !busy, onClick = {
+                                busy = true
+                                onCancelEntry(p.id) { r ->
+                                    busy = false
+                                    if (r is Result.Ok) { blockedBy = emptyList(); msg = null } else msg = S.errGeneric
+                                }
+                            }, modifier = Modifier.testTag("reverse_payment_" + p.id)) { Text(S.cancelEntry, color = t.rust) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { blockedBy = emptyList() }) { Text(S.back) } },
         )
     }
 }
