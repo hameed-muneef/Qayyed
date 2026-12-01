@@ -595,29 +595,34 @@ class ScreensTest {
     /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
     private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
 
+    /** True when [tag] is on screen right now (merged tree, like the waits). */
+    private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
     /**
      * Phase one of the process-death check. A relaunched ActivityScenario is the same process, so it cannot show that data survives
-     * a process death. This phase writes a customer and one debt through the real UI and records what was stored plus this process's
-     * id; ci/emulator.sh then force-stops the app and runs phase two as its own instrumentation invocation.
+     * a process death. This phase adds a customer and one debt through the real UI, whatever state the book is in (welcome, empty
+     * home, or a home that already holds data), and records what was stored plus this process's id. ci/emulator.sh then force-stops
+     * the app and runs phase two as its own instrumentation invocation.
      */
     @Test fun persistencePhaseOne() {
-        dir.listFiles()?.forEach { it.delete() }
-        (ctx as QayyidApp).closeForSwap()
-        ctx.deleteDatabase(QayyidApp.DB_NAME)
-        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
         deathMarker().delete()
+        // unique to this run, so the second process finds exactly this customer and not one an earlier test left behind
+        val name = "سالم " + android.os.Process.myPid()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
-            waitTag("start"); click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
-            waitTag("add_first"); click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save")
-            waitTag("profile_balance")
+            val reached = runCatching {
+                rule.waitUntil(20_000) { listOf("start", "add_first", "new_tx").any { onScreen(it) } }
+            }.isSuccess
+            check(reached) { "the app reached neither the welcome, the empty home nor the home" }
+            if (onScreen("start")) { click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue"); waitTag("add_first") }
+            if (onScreen("add_first")) click("add_first")
+            else { click("tab_1"); waitTagScroll("add_party"); click("add_party") }
+            waitTag("party_name"); type("party_name", name); click("save"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             pad("1250"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance")
             val snap = (ctx as QayyidApp).store().snapshot()
-            check(snap.parties.size == 1 && snap.entries.size == 1) { "phase one stored " + snap.parties.size + " parties and " + snap.entries.size + " entries" }
-            val p = snap.parties.first()
-            val e = snap.entries.first()
-            check(e.partyId == p.id) { "the stored entry belongs to another party" }
+            val p = snap.parties.first { it.name == name }
+            val e = snap.entries.first { it.partyId == p.id }
             deathMarker().writeText(listOf(android.os.Process.myPid(), p.id, p.name, e.side, e.currency, e.amountMinor, e.effectMinor).joinToString("\n"))
             shot("persist_phase1_written")
         } finally { runCatching { sc.close() } }
@@ -638,20 +643,22 @@ class ScreensTest {
         else assumeTrue("the same process is not a restart", android.os.Process.myPid() != oldPid)
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
-            waitTag("card_receivable"); settle()
+            waitTag("new_tx"); settle()
             val snap = (ctx as QayyidApp).store().snapshot()
-            check(snap.parties.size == 1) { "after the restart the book holds " + snap.parties.size + " parties, expected 1" }
-            check(snap.entries.size == 1) { "after the restart the book holds " + snap.entries.size + " entries, expected 1" }
-            val p = snap.parties.first()
-            check(p.id == saved[1] && p.name == saved[2]) { "the party came back as " + p.id + "/" + p.name + ", expected " + saved[1] + "/" + saved[2] }
-            val e = snap.entries.first()
+            val found = snap.parties.firstOrNull { it.id == saved[1] }
+            check(found != null) { "the customer phase one created is gone after the restart" }
+            val p = found!!
+            check(p.name == saved[2]) { "the customer came back as " + p.name + ", expected " + saved[2] }
+            val entry = snap.entries.firstOrNull { it.partyId == p.id }
+            check(entry != null) { "the entry phase one recorded is gone after the restart" }
+            val e = entry!!
             check(e.side == saved[3] && e.currency == saved[4] && e.amountMinor == saved[5].toLong() && e.effectMinor == saved[6].toLong()) {
                 "the entry came back as " + e.side + "/" + e.currency + "/" + e.amountMinor + "/" + e.effectMinor + ", expected " + saved[3] + "/" + saved[4] + "/" + saved[5] + "/" + saved[6]
             }
             val side = Side.valueOf(saved[3])
             check(snap.balance(p.id, side, saved[4]) == saved[6].toLong()) { "the balance after the restart is " + snap.balance(p.id, side, saved[4]) + ", expected " + saved[6] }
             // the amount the person reads, in the row that carries its own currency
-            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
             openBalanceSheet("bal_" + saved[4]); settle()
             checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
             shot("persist_phase2_after_force_stop")
