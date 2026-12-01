@@ -75,6 +75,38 @@ fun NewTxScreen(
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("person_search"))
+            // The side for a new person, and the add itself, sit in a fixed block right under the field, never inside the
+            // scrolling results: a control needed to go on must not depend on how many rows happen to be listed, and the
+            // chips cannot live inside the add row or they vanish exactly when they are needed to switch sides.
+            if (q.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
+                        shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
+                        modifier = Modifier.testTag("new_side_customer"))
+                    FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(S.kindSupplier) },
+                        shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.PAYABLE),
+                        modifier = Modifier.testTag("new_side_supplier"))
+                }
+            }
+            // inline add: offered once something is typed and this side does not already have that name
+            if (q.isNotEmpty() && !exactOnSide) {
+                Row(
+                    Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
+                        if (numeric) onAddByPhone(newSide, q)
+                        else {
+                            busy = true
+                            onAddNamed(q, newSide, true) { busy = false }
+                        }
+                    }.padding(14.dp).testTag("add_new_person"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (numeric) S.addNewByPhone + " " + isolate(q)
+                        else (if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
+                        color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shown.isNotEmpty()) item { Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp) }
                 items(shown, key = { it.id }) { p ->
@@ -108,38 +140,6 @@ fun NewTxScreen(
                                 }
                             }
                         }
-                    }
-                }
-                // The side for a new person is asked as soon as something is typed, on its own row: a name that already
-                // exists on one side must still be addable on the other, and the chips cannot live inside the add row or
-                // they would disappear exactly when they are needed to switch sides.
-                if (q.isNotEmpty()) item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
-                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
-                            modifier = Modifier.testTag("new_side_customer"))
-                        FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(S.kindSupplier) },
-                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.PAYABLE),
-                            modifier = Modifier.testTag("new_side_supplier"))
-                    }
-                }
-                // inline add: offered once something is typed and this side does not already have that name
-                if (q.isNotEmpty() && !exactOnSide) item {
-                    Row(
-                        Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
-                            if (numeric) onAddByPhone(newSide, q)
-                            else {
-                                busy = true
-                                onAddNamed(q, newSide, true) { busy = false }
-                            }
-                        }.padding(14.dp).testTag("add_new_person"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (numeric) S.addNewByPhone + " " + isolate(q)
-                            else (if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
-                            color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                        )
                     }
                 }
                 if (all.isEmpty() && q.isEmpty()) item {
