@@ -672,6 +672,8 @@ class ScreensTest {
         // what the app shows in this process, as evidence for the report: recorded either way, never turned into a pass
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
+            // a cold start with a PIN set opens the lock screen first: the same PIN the rest of the suite uses
+            if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
                 click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
