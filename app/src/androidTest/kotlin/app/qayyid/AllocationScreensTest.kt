@@ -59,6 +59,34 @@ class AllocationScreensTest {
 
     private fun type(vararg keys: String) = keys.forEach { k -> rule.onNodeWithTag(if (k == ".") "key_dot" else "key_$k").performClick() }
 
+    /** The real device screen, handed to the shell-owned folder CI pulls from: what the owner will actually see. */
+    private fun shot(name: String) {
+        rule.waitForIdle(); Thread.sleep(250)
+        val ua = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        val bmp = ua.takeScreenshot()
+        val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        ua.executeShellCommand("mkdir -p /data/local/tmp/qscreens").close()
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name.png")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+    }
+
+    // Evidence for the merge: the small profile with a debt list long enough to scroll, as it will look to the owner.
+    @Test fun screenshotSmallProfileLongList() {
+        show(view(12))
+        shot("alloc_small_12debts")
+    }
+
+    @Test fun screenshotSmallProfilePartlyDistributed() {
+        show(view(12, seeded = mapOf("d1" to 50_000L, "d2" to 30_000L)))
+        shot("alloc_small_partly")
+    }
+
+    @Test fun screenshotSmallProfileFont2() {
+        show(view(12), fontScale = 2.0f)
+        shot("alloc_small_font2")
+    }
+
     @Test fun fixedTotalStaysVisibleWhileTheDebtListScrolls() {
         show(view(12))
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
