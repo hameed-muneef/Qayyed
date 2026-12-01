@@ -107,7 +107,7 @@ class LedgerRepositoryTest {
         // whether the row was written by the payment's plan or by hand with allocate().
         val d1 = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
         val d2 = repo.recordDebt(cust, R, "YER", Minor(500), "2026-02-01").ok()
-        val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(200))).ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(100))).ok()
         repo.allocate(p.id, d2.id, Minor(100)).ok() // a manually written row, on top of the plan's rows
         val before = db.ledgerDao().allAllocations()
         assertEquals(3, before.size)
