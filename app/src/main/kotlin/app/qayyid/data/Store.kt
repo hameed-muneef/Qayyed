@@ -198,5 +198,11 @@ class Store(private val db: QayyidDatabase) {
 
     fun cancel(entryId: String) = repo.reverse(entryId, today())
 
+    /** Note edit (D-3): audited in the repo with old and new value. A blank note clears it. */
+    fun editNote(entryId: String, text: String?) = repo.editNote(entryId, text?.trim()?.ifEmpty { null })
+
+    /** Date edit (D-3): audited in the repo. Amount, currency and party can never be edited. */
+    fun editEntryDate(entryId: String, date: String) = repo.editEntryDate(entryId, date)
+
     private fun today() = LocalDate.now().toString()
 }

@@ -384,7 +384,10 @@ fun QayyidRoot(
             snapshotNow = { snap ?: sn }, onClose = { pop() },
             cashbookEnabled = cashbookEnabled)
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
-            onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } }, onBack = { pop() })
+            onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
+            onEditNote = { id, text, done -> io({ s.editNote(id, text) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
+            onEditDate = { id, date, done -> io({ s.editEntryDate(id, date) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
+            onBack = { pop() })
     }
     }
 }

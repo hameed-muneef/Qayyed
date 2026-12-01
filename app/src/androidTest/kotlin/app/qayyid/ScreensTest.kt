@@ -965,6 +965,39 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /** Note and date edits from the entry details: both are wired to the repo (audited there), and the screen follows the saved values. */
+    @Test fun entryDetailsEditNoteAndDate() {
+        var sc = freshApp()
+        try {
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val cid = st.snapshot().parties.first { it.isCustomer }.id
+            check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openTile(S.log)
+            waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
+            // the note: empty at first, edited, saved, and shown on the card
+            click("edit_note"); waitTag("note_edit_input")
+            type("note_edit_input", "بضاعة رمضان"); click("save_note"); settle()
+            waitTag("edit_note") // the dialog closed: the save landed
+            rule.onNodeWithText("بضاعة رمضان").assertExists()
+            // clearing the note removes it again
+            click("edit_note"); waitTag("note_edit_input")
+            rule.onNodeWithTag("note_edit_input").performTextClearance(); click("save_note"); settle()
+            waitTag("edit_note")
+            rule.onNodeWithText("بضاعة رمضان").assertDoesNotExist()
+            // the date: picking yesterday in the dialog moves the entry's date
+            val yesterday = java.time.LocalDate.now().minusDays(1).toString()
+            click("edit_date"); waitTag("save_date")
+            rule.onNodeWithText(S.dateYesterday).performClick(); settle()
+            click("save_date"); settle()
+            waitTag("edit_date")
+            // the date is wrapped in bidi isolates on the card, so match it as a substring
+            check(rule.onAllNodesWithText(yesterday, substring = true).fetchSemanticsNodes().isNotEmpty()) { "the edited date is not shown" }
+        } finally { runCatching { sc.close() } }
+    }
+
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
         // The app caches the open database for the process: release it first, or a test that ran earlier in this process
