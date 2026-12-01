@@ -647,13 +647,46 @@ class ScreensTest {
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
-            // the system save dialog takes the foreground, so our own screen is no longer resumed: a file was built and offered to save
-            var left = false
-            for (i in 0 until 150) {
-                if (runCatching { sc.state != androidx.lifecycle.Lifecycle.State.RESUMED }.getOrDefault(false)) { left = true; break }
-                Thread.sleep(100)
-            }
-            check(left) { "the download button did not open the system save dialog: the export did nothing" }
+            // the system save dialog is a different app: prove it is in front, so neither a crash nor a click that does nothing passes
+            check(systemPickerShown("stmt_save")) { "the download button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The cashbook download button goes through the same launcher path, so it gets the same proof: the system save dialog in front. */
+    @Test fun cashbookExportOpensTheSaveDialog() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            waitTag("cash_download_file"); click("cash_download_file"); settle()
+            check(systemPickerShown("cash_save")) { "the cashbook download button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The backup export button (choose_location) goes through the same launcher path. */
+    @Test fun backupExportOpensTheSaveDialog() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now")
+            click("backup_now"); type("bk_pw", RESTORE_PW); type("bk_pw2", RESTORE_PW); click("bk_next")
+            waitTag("recovery_key"); click("key_saved"); settle()
+            reveal("choose_location"); click("choose_location"); settle()
+            check(systemPickerShown("backup_save")) { "the backup export button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The restore screen's file button goes through the same launcher path (OpenDocument rather than CreateDocument). */
+    @Test fun restoreFileButtonOpensTheSystemPicker() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
+            click("open_restore"); waitTag("choose_file")
+            click("choose_file"); settle()
+            check(systemPickerShown("restore_open")) { "the restore file button did not open the system picker; window focus: " + focusedWindow() }
+            closeSystemPicker()
         } finally { runCatching { sc.close() } }
     }
 
@@ -673,12 +706,43 @@ class ScreensTest {
      */
     private fun dumpUi(name: String): String {
         val said = readShell("uiautomator dump /data/local/tmp/ui_" + name + ".xml 2>&1")
-        var xml = readShell("cat /data/local/tmp/ui_" + name + ".xml 2>&1")
+        // no 2>&1 here: when the dump wrote no file, cat's error text is non-blank and would be saved as if it were the dump
+        val read = readShell("cat /data/local/tmp/ui_" + name + ".xml 2>/dev/null")
+        var xml = if (read.trimStart().startsWith("<")) read else ""
         if (xml.isBlank()) xml = readShell("uiautomator dump /dev/tty 2>/dev/null")
         val evidence = if (xml.isBlank()) "EMPTY UI DUMP. the command said: " + said.take(300) else xml
         saveFile("ui_" + name + ".xml", evidence.toByteArray())
         if (xml.isBlank()) android.util.Log.w("qscreens", "system UI dump empty: " + said.take(200))
         return xml
+    }
+
+    /** The window manager's idea of what is in front. Read from the device, so it says nothing about our own activity's state. */
+    private fun focusedWindow(): String = readShell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").trim()
+
+    /**
+     * True when the system file picker is in front, proven from the device's window state (the UI dump is a fallback). A crash, or a
+     * click that launches nothing, leaves our own app in front, so neither can pass this.
+     */
+    private fun systemPickerShown(name: String, waitMs: Long = 25_000): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        var last = ""
+        var i = 0
+        while (System.currentTimeMillis() < deadline) {
+            last = focusedWindow()
+            if (last.contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", last.toByteArray()); return true }
+            if (i % 4 == 3 && dumpUi(name).contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", ("dump showed the picker; window focus: " + last).toByteArray()); return true }
+            i++
+            Thread.sleep(500)
+        }
+        saveFile("picker_" + name + ".txt", ("NOT SHOWN. last window focus: " + last).toByteArray())
+        android.util.Log.w("qscreens", "system picker not seen for " + name + ": " + last)
+        return false
+    }
+
+    /** Leaves the system picker, so a later step sees our own screen again. */
+    private fun closeSystemPicker() {
+        sh("input keyevent 4")
+        Thread.sleep(1500)
     }
 
     /** Taps the first system-UI node whose text or content description contains one of [needles]; false when none appeared. */
