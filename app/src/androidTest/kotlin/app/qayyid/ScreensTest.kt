@@ -664,12 +664,24 @@ class ScreensTest {
     /** The backup password used by the restore-screen pass. */
     private val RESTORE_PW = "كلمة-سر-قوية-1"
 
-    /** Dumps the system UI (not the app's semantics tree) and saves it as evidence. */
-    private fun dumpUi(name: String): String {
-        sh("uiautomator dump /data/local/tmp/ui_" + name + ".xml")
+    /** Runs a shell command and returns what it printed. */
+    private fun readShell(cmd: String): String = try {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val xml = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("cat /data/local/tmp/ui_" + name + ".xml")).use { String(it.readBytes()) }
-        saveFile("ui_" + name + ".xml", xml.toByteArray())
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { String(it.readBytes()) }
+    } catch (_: Throwable) { "" }
+
+    /**
+     * Dumps the system UI (not the app's semantics tree) and saves it as evidence. Two ways, because on some builds the dump
+     * writes nothing to a file: to a file and read back, else printed to stdout. When both are empty the dump's own message is
+     * saved instead, so the run says why rather than leaving an empty file.
+     */
+    private fun dumpUi(name: String): String {
+        val said = readShell("uiautomator dump /data/local/tmp/ui_" + name + ".xml 2>&1")
+        var xml = readShell("cat /data/local/tmp/ui_" + name + ".xml 2>&1")
+        if (xml.isBlank()) xml = readShell("uiautomator dump /dev/tty 2>/dev/null")
+        val evidence = if (xml.isBlank()) "EMPTY UI DUMP. the command said: " + said.take(300) else xml
+        saveFile("ui_" + name + ".xml", evidence.toByteArray())
+        if (xml.isBlank()) android.util.Log.w("qscreens", "system UI dump empty: " + said.take(200))
         return xml
     }
 
