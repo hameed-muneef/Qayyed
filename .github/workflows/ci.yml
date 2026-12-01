@@ -10,6 +10,10 @@ on:
         description: 'Instrumented class filter, e.g. app.qayyid.ScreensTest#mainFlows. Empty runs the full suite.'
         required: false
         default: ''
+      coldstart_before:
+        description: 'Commit SHA to compare cold start against, interleaved on one emulator. Empty skips the job.'
+        required: false
+        default: ''
   pull_request:
     branches: ["main"]
 
@@ -135,6 +139,72 @@ jobs:
             core/database/build/reports/
             app/build/reports/androidTests/
           if-no-files-found: ignore
+
+  # Cold start, A/B, only on request. Both builds are made here, signed with one throwaway key, and launched
+  # alternately on a single emulator, so the only difference between the two blocks is the code.
+  coldstart-ab:
+    if: github.event_name == 'workflow_dispatch' && inputs.coldstart_before != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      # the script is copied out before the checkout moves to the older commit, which does not contain it
+      - name: Keep the measuring script
+        run: cp ci/coldstart_ab.sh "$RUNNER_TEMP/coldstart_ab.sh"
+      - name: Build the after APK (this commit)
+        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Keep the after APK
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk 2>/dev/null | head -1 || true)
+          [ -n "$APK" ] || APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "$RUNNER_TEMP/after-unsigned.apk"
+          echo "after: $APK"
+      - name: Build the before APK (${{ inputs.coldstart_before }})
+        run: |
+          git checkout ${{ inputs.coldstart_before }}
+          ./gradlew :app:assembleRelease --stacktrace
+          APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk 2>/dev/null | head -1 || true)
+          [ -n "$APK" ] || APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "$RUNNER_TEMP/before-unsigned.apk"
+          echo "before: $APK"
+      - name: Sign both with one throwaway key
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ab.jks" -storepass abtest12345 -keypass abtest12345 \
+            -alias ab -keyalg RSA -keysize 2048 -validity 1 -dname "CN=AB Test, O=Qayyid, C=YE"
+          AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          for v in before after; do
+            "$AS" sign --ks "$RUNNER_TEMP/ab.jks" --ks-pass pass:abtest12345 --key-pass pass:abtest12345 \
+              --ks-key-alias ab --min-sdk-version 26 --out "$RUNNER_TEMP/$v.apk" "$RUNNER_TEMP/$v-unsigned.apk"
+          done
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Interleaved cold starts on one emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/coldstart_ab.sh" "$RUNNER_TEMP/before.apk" "$RUNNER_TEMP/after.apk" coldstart
+      - name: Upload the numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coldstart-ab
+          path: coldstart/
+          if-no-files-found: warn
 
   secret-scan:
     runs-on: ubuntu-latest
