@@ -1047,27 +1047,87 @@ class ScreensTest {
         waitTag("pin_title"); shot("lock_screen")
         pad("0000"); settle(); shot("lock_wrong")
         pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
+        // fixtures for the side questions on the one-screen transaction: a person on both sides, and a name that is a
+        // customer only (so the inline add for the supplier side has to be offered, and the customer side must not offer it)
+        run {
+            val stF = (ctx as QayyidApp).store()
+            val a = stF.addParty("سالم الطرفان", "779000333", true, true)
+            val b = stF.addParty("خالد باسم واحد", "779000444", true, false)
+            check(a is app.qayyid.domain.Result.Ok && b is app.qayyid.domain.Result.Ok) { "fixture parties refused: " + a + " / " + b }
+        }
+        scenario.close(); ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         newTransactionFlow()
         homeWithData()
     }
 
-    /** Layout A flow: kind, action, live search, amount; inline add; currency default and the Pro prompt. */
+    /**
+     * One-screen flow: search and pick the person (the side follows from the person), then the amount screen with the kind
+     * preset to debt. Also covers the three side questions: a person who is both customer and supplier gets one labelled row
+     * per side and the row that is tapped decides the side; a name that exists only in the other role still offers the inline
+     * add for this side, and never for a side that already has it; and a payment saved through the new chip is recorded as a
+     * payment, not as the kind the screen opened with. Every step from Home to saved is photographed.
+     */
     private fun newTransactionFlow() {
-        click("new_tx"); waitTag("kind_customer"); shot("newtx_1_kind")
-        click("kind_customer"); waitTag("act_debt"); shot("newtx_2_action")
-        click("act_debt"); type("person_search", "علي"); waitTag("person_علي محمد"); shot("newtx_3_search_name")
+        val st = (ctx as QayyidApp).store()
+        waitTag("new_tx"); shot("newtx_0_home")
+        click("new_tx"); waitTag("person_search"); settle(); shot("newtx_1_pick")
+
+        // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
+        type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
+        rule.onNodeWithTag("person_سالم الطرفان_customer").assertTextContains(S.kindCustomer, substring = true)
+        rule.onNodeWithTag("person_سالم الطرفان_supplier").assertTextContains(S.kindSupplier, substring = true)
+        click("person_سالم الطرفان_supplier"); waitTag("amount_text"); settle(); shot("newtx_2b_supplier_amount")
+        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true) // the supplier side arrived with the row
+        click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
+
+        // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
+        click("new_tx"); waitTag("person_search")
+        type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3_same_name_customer_side")
+        check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
+        click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
+        click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
+        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        click("back"); waitTag("new_tx")
+        // the name now exists on both sides: two labelled rows, and no add offered on either side
+        click("new_tx"); waitTag("person_search")
+        type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد_supplier"); settle(); shot("newtx_3d_same_name_both_sides")
+        check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a supplier that now exists on the supplier side" }
+        click("new_side_customer"); settle()
+        check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that still exists on the customer side" }
+        click("back"); waitTag("new_tx")
+
+        // ---- the main path: pick, the kind arrives as a debt, then save a payment through the new chip ----
+        click("new_tx"); waitTag("person_search")
+        type("person_search", "علي"); waitTag("person_علي محمد"); settle(); shot("newtx_4_search_name")
         rule.onNodeWithTag("person_search").performTextClearance()
-        type("person_search", "7712"); waitTag("person_علي محمد"); shot("newtx_3b_search_phone")
-        click("person_علي محمد")
-        pad("100"); waitTag("cur_EGP"); shot("newtx_4_amount")
+        type("person_search", "7712"); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
+        click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
+        rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true) // preset to a debt, in the customer's words
+        // the amount first, while the field still has the focus it took on entry; the chip is tapped after the typing
+        pad("100"); waitTag("cur_EGP"); shot("newtx_5b_amount_typed")
+        click("act_payment"); settle(); shot("newtx_5c_kind_payment")
+        rule.onNodeWithTag("save").assertTextContains("دفع لي", substring = true)
         click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
-        click("save"); waitTag("saved_title"); shot("newtx_saved")
+        click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
         rule.onNodeWithTag("saved_balance").assertTextContains("ر.س", substring = true)
+        // the chip is wired to the save, not just to its own label: a PAYMENT of 100.00 is in the books for that person
+        val ali = st.snapshot().parties.first { it.name == "علي محمد" }.id
+        var recorded = false
+        for (i in 0 until 40) {
+            if (st.snapshot().entries.any { it.partyId == ali && it.type == "PAYMENT" && it.amountMinor == 10_000L }) { recorded = true; break }
+            Thread.sleep(250)
+        }
+        check(recorded) { "the payment chip saved something else: no PAYMENT of 100.00 for علي محمد" }
         click("done")
-        // inline add of a new supplier
-        waitTag("new_tx"); click("new_tx"); click("kind_supplier"); click("act_debt")
-        type("person_search", "مورد الجملة"); waitTag("add_new_person"); shot("newtx_add_inline"); click("add_new_person")
-        waitTag("amount_text"); pad("500"); click("save"); waitTag("saved_title"); click("done")
+
+        // ---- inline add of a new supplier, still from the same screen: one chip picks the side ----
+        waitTag("new_tx"); click("new_tx"); waitTag("person_search")
+        type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_6_add_inline")
+        click("new_side_supplier"); settle(); shot("newtx_6b_add_supplier")
+        click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
+        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        pad("500"); click("save"); waitTag("saved_title"); settle(); shot("newtx_saved_supplier"); click("done")
         waitTag("card_receivable")
     }
 

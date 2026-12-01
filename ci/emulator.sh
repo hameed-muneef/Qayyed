@@ -3,10 +3,23 @@
 # check (with a real force-stop between the phases), then pulls screenshots.
 mkdir -p screens
 adb shell rm -rf /data/local/tmp/qscreens
-bash ci/release_smoke.sh; smoke=$?
+# A filtered run (workflow_dispatch input `filter`) is the fast signal for one flow: only that class or method runs, and
+# the release smoke and the process-death phases are skipped, because they test something else and cost minutes.
+FILTER_ARGS=()
+QUICK=0
+if [ -n "$QAYYID_TEST_FILTER" ]; then
+  echo "filtered run: $QAYYID_TEST_FILTER (release smoke and process-death phases skipped)"
+  FILTER_ARGS=(-Pandroid.testInstrumentationRunnerArguments.class="$QAYYID_TEST_FILTER")
+  QUICK=1
+fi
+if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
 ./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace
+  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
 code=$?
+if [ "$QUICK" = 1 ]; then
+  adb pull /data/local/tmp/qscreens/. screens/ || true
+  exit $code
+fi
 # Data has to survive a real process death, and one process cannot show that. Phase one writes through the UI, the host
 # force-stops the app, the process is checked to be gone, and phase two reads the data back in a new process. Both phases
 # skip inside the connected run above, so this is the only place they really run.

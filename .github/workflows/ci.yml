@@ -5,6 +5,11 @@ on:
     branches: ["feature/**"]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      filter:
+        description: 'Instrumented class filter, e.g. app.qayyid.ScreensTest#mainFlows. Empty runs the full suite.'
+        required: false
+        default: ''
   pull_request:
     branches: ["main"]
 
@@ -74,7 +79,10 @@ jobs:
 
   instrumented:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # The suite grew: a full green run took 30 minutes when the new-transaction flow was shorter, and the 40 minute cap
+    # cancelled both API jobs at exactly 40 minutes with the last test still running. A cap that kills a healthy run is
+    # not a safety net, it is a coin flip; 75 leaves room for the slowest API without hiding a real hang.
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +101,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QAYYID_TEST_FILTER: ${{ inputs.filter }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
