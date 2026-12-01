@@ -2,6 +2,8 @@
 # Runs on the emulator job: database tests, then the app screen flows, then the two-invocation process-death
 # check (with a real force-stop between the phases), then pulls screenshots.
 mkdir -p screens
+# DIAG ONLY: this branch exists to reproduce one hang, so a plain push runs just that flow.
+export QAYYID_TEST_FILTER="${QAYYID_TEST_FILTER:-app.qayyid.ScreensTest#mainFlows}"
 adb shell rm -rf /data/local/tmp/qscreens
 # A filtered run (workflow_dispatch input `filter`) is the fast signal for one flow: only that class or method runs, and
 # the release smoke and the process-death phases are skipped, because they test something else and cost minutes.
