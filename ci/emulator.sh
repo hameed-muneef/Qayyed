@@ -21,6 +21,14 @@ if [ "$QUICK" = 1 ]; then
   # Only start dumping once the test app exists, then keep going for ten minutes so the dumps land inside the hang.
   ( n=0; while [ "$n" -lt 60 ]; do sleep 10; P=$(adb shell pidof app.qayyid 2>/dev/null | tr -d '\r'); if [ -n "$P" ]; then adb shell kill -3 "$P" >/dev/null 2>&1; n=$((n+1)); fi; done ) &
   WATCH=$!
+  # DIAG: the app's own layout counters and click log, streamed to the host so nothing rolls out of the device buffer.
+  ( adb logcat -v threadtime -s QAYYID_LAYOUT:W QAYYID_CLICK:W > screens/layout.txt 2>/dev/null ) &
+  LOGCAT=$!
+  # DIAG: is the screen drawing at all while it will not settle? Five samples a second of the frame counters, on the device
+  # so the sample rate is real. A total that keeps climbing means measure/layout runs every frame; a frozen one means the
+  # request was posted and no frame ever came.
+  adb shell 'i=0; while [ $i -lt 1800 ]; do if [ -n "$(pidof app.qayyid 2>/dev/null)" ]; then printf "%s %s\n" "$(date +%H:%M:%S.%N)" "$(dumpsys gfxinfo app.qayyid 2>/dev/null | grep -m1 "Total frames rendered")" >> /data/local/tmp/gfx.txt; fi; i=$((i+1)); sleep 0.2; done' >/dev/null 2>&1 &
+  GFX=$!
   ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
 else
@@ -30,6 +38,9 @@ fi
 code=$?
 # DIAG: what the device says when a flow stops moving. Main-thread stack, ANRs, and the app's own click log.
 [ -n "${WATCH:-}" ] && kill $WATCH 2>/dev/null
+[ -n "${GFX:-}" ] && kill $GFX 2>/dev/null
+[ -n "${LOGCAT:-}" ] && kill $LOGCAT 2>/dev/null
+adb pull /data/local/tmp/gfx.txt screens/gfx.txt >/dev/null 2>&1 || true
 adb shell ls -lt /data/anr/ > screens/anr_list.txt 2>/dev/null || true
 for f in $(adb shell ls -t /data/anr/ 2>/dev/null | tr -d '\r' | head -8); do adb pull "/data/anr/$f" "screens/anr_$f" >/dev/null 2>&1 || true; done
 adb logcat -d -v threadtime > screens/logcat.txt 2>/dev/null || true

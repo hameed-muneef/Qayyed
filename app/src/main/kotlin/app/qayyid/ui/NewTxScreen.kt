@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,6 +31,16 @@ import app.qayyid.S
 import app.qayyid.data.Snapshot
 import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.Side
+
+
+// DIAG ONLY: counts layout passes per node on this screen. A layout that never settles names itself: whichever key keeps
+// counting once the flow stops moving is the composable requesting measure/layout. Never merged.
+private object LayoutDiag {
+    private val counts = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun hit(k: String) { counts.merge(k, 1) { a, b -> a + b } }
+    fun drain(): String = counts.entries.sortedBy { it.key }.joinToString(" ") { it.key + "=" + it.value }.also { counts.clear() }
+}
+private fun Modifier.diag(k: String): Modifier = this.onGloballyPositioned { LayoutDiag.hit(k) }
 
 /**
  * New transaction, one screen: search and pick the person, then the amount screen.
@@ -71,15 +82,16 @@ fun NewTxScreen(
     val mixed = shown.any { it.isCustomer } && shown.any { it.isSupplier }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.newTx.removePrefix("＋ "), onBack)
-        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).padding(16.dp).diag("root_col"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); android.util.Log.w("QAYYID_LAYOUT", "1s " + LayoutDiag.drain()) } }
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().testTag("person_search"))
+                modifier = Modifier.fillMaxWidth().diag("search").testTag("person_search"))
             // The side for a new person, and the add itself, sit in a fixed block right under the field, never inside the
             // scrolling results: a control needed to go on must not depend on how many rows happen to be listed, and the
             // chips cannot live inside the add row or they vanish exactly when they are needed to switch sides.
             if (q.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.diag("chips"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
                         shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
                         modifier = Modifier.testTag("new_side_customer"))
@@ -91,7 +103,7 @@ fun NewTxScreen(
             // inline add: offered once something is typed and this side does not already have that name
             if (q.isNotEmpty() && !exactOnSide) {
                 Row(
-                    Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
+                    Modifier.fillMaxWidth().diag("add_row").border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
                         if (numeric) onAddByPhone(newSide, q)
                         else {
                             busy = true
@@ -107,7 +119,7 @@ fun NewTxScreen(
                     )
                 }
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.weight(1f).diag("list"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (shown.isNotEmpty()) item { Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp) }
                 items(shown, key = { it.id }) { p ->
                     // A person can be a customer, a supplier, or both; both means one row per side, never a guess.
@@ -148,7 +160,7 @@ fun NewTxScreen(
                 }
             }
             if (cashbookEnabled && onCashKind != null) {
-                Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.diag("cash"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton(S.cashIncomeWord, "kind_cash_income", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
                     SoftButton(S.cashExpenseWord, "kind_cash_expense", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
