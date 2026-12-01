@@ -626,6 +626,77 @@ class ScreensTest {
 
     // ---------- process death: two instrumentation invocations with a host force-stop between them ----------
 
+    /** The backup password used by the restore-screen pass. */
+    private val RESTORE_PW = "كلمة-سر-قوية-1"
+
+    /** Dumps the system UI (not the app's semantics tree) and saves it as evidence. */
+    private fun dumpUi(name: String): String {
+        sh("uiautomator dump /data/local/tmp/ui_" + name + ".xml")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val xml = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("cat /data/local/tmp/ui_" + name + ".xml")).use { String(it.readBytes()) }
+        saveFile("ui_" + name + ".xml", xml.toByteArray())
+        return xml
+    }
+
+    /** Taps the first system-UI node whose text or content description contains one of [needles]; false when none appeared. */
+    private fun tapSystem(name: String, vararg needles: String): Boolean {
+        repeat(10) {
+            val xml = dumpUi(name)
+            for (needle in needles) {
+                val m = Regex("(?:text|content-desc)=\"[^\"]*" + Regex.escape(needle) + "[^\"]*\"[^>]*bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"").find(xml)
+                if (m != null) {
+                    val (x1, y1, x2, y2) = m.destructured
+                    sh("input tap " + ((x1.toInt() + x2.toInt()) / 2) + " " + ((y1.toInt() + y2.toInt()) / 2))
+                    Thread.sleep(900)
+                    return true
+                }
+            }
+            Thread.sleep(700)
+        }
+        android.util.Log.w("qscreens", "system UI node not found: " + needles.joinToString())
+        return false
+    }
+
+    /**
+     * The restore flow's screens. The file step goes through the system picker, which a Compose test cannot drive directly, so the
+     * picker is walked at the device level: dump the system UI, tap the drawer, tap Downloads, tap the backup file. The pick screen is
+     * always captured. If this API level's picker cannot be walked that way the test skips after saving what the picker showed, so a
+     * picture can never turn the suite red.
+     */
+    @Test fun restoreFlowScreens() {
+        var sc = freshApp()
+        try {
+            val application = ctx as QayyidApp
+            val ctl = app.qayyid.data.BackupController(application)
+            val out = java.io.ByteArrayOutputStream()
+            ctl.export({ out }, RESTORE_PW.toCharArray(), ctl.newRecoveryKey(), { null })
+            // the picker lists the real Downloads folder, so the file is written there through the shell (the test process cannot)
+            val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val pfds = ua.executeShellCommandRw("dd of=/sdcard/Download/qayyid-restore-test.qyb")
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toByteArray()) }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup")
+            waitTag("open_restore"); click("open_restore"); waitTag("choose_file"); shot("restore_pick")
+            click("choose_file")
+            Thread.sleep(2500)
+            tapSystem("roots", "Show roots", "roots")
+            tapSystem("downloads", "Downloads", "Downloads")
+            tapSystem("file", "qayyid-restore-test", "qayyid-restore-test")
+            var reached = false
+            for (i in 0 until 200) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { reached = true; break }; Thread.sleep(100); settle() }
+            org.junit.Assume.assumeTrue("the system picker could not be walked on this API level", reached)
+            shot("restore_secret")
+            type("rs_secret", RESTORE_PW); settle()
+            click("rs_go")
+            var shown = false
+            for (i in 0 until 400) { if (runCatching { onScreen("restore_counts") }.getOrDefault(false)) { shown = true; break }; Thread.sleep(100); settle() }
+            check(shown) { "the restore summary did not appear for a real backup file" }
+            shot("restore_summary")
+            click("back") // leaves the restore, which discards the staged copy
+        } finally { runCatching { sc.close() } }
+    }
+
     /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
     private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
 
