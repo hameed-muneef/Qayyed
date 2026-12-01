@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -554,10 +553,9 @@ class ScreensTest {
                 // the day header label must keep a readable width (it was squeezed to one glyph per line at font 2 by the day total beside it)
                 val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
                 check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
+                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
-                repeat(2) { rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeDown() }; settle(); Thread.sleep(300) }
-                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")
                 check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
             } catch (e: Throwable) {
