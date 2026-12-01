@@ -130,7 +130,7 @@ class BackupServiceTest {
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
         assertNull(got.cashbook)
-        assertEquals(1L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // no cashbook: still readable by the old app
+        assertEquals(3L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // v3 carries the allocation origin
         assertNull(got.counts["cashbook"])
     }
 
