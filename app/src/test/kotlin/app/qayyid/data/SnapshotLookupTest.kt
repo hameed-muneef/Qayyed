@@ -42,8 +42,45 @@ class SnapshotLookupTest {
         assertEquals(null, snap.party("nobody"))
         for (p in parties.take(40)) {
             val es = entries.filter { it.type != "REVERSAL" && it.id !in reversed && it.partyId == p.id && it.side == "RECEIVABLE" && it.currency == "YER" }
-            val naive = app.qayyid.domain.CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
+            // No stored rows in this fixture: the remainder is the whole payment total, so the naive spread must match exactly.
+            val naive = app.qayyid.domain.CollectionReminders.fifoOpen(
+                es.filter { it.type == "DEBT" }.map { app.qayyid.domain.CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor) },
+                es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
             assertEquals(naive, snap.openDebts(p.id, Side.RECEIVABLE, "YER"))
         }
+    }
+
+    private fun entry(id: String, type: String, amt: Long, date: String, party: String = "c1") =
+        LedgerEntryEntity(id, "R-$id", type, party, "RECEIVABLE", "YER", amt, if (type == "PAYMENT") -amt else amt, date, null, null, 1L, null, null, "t")
+
+    private fun alloc(id: String, payment: String, debt: String, amt: Long, voided: Long? = null) =
+        app.qayyid.database.AllocationEntity(id, payment, debt, amt, 1L, voided)
+
+    @Test fun storedAllocationsWinAndTheRemainderSumsToBalance() {
+        // d1 1000 on 01-01, d2 500 on 02-01; a 1200 payment manually allocated 300 to the NEWER debt; 900 has no rows.
+        val es = listOf(entry("d1", "DEBT", 1000, "2026-01-01"), entry("d2", "DEBT", 500, "2026-02-01"), entry("p1", "PAYMENT", 1200, "2026-03-01"))
+        val snap = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d2", 300)))
+        // The stored row covers 300 of d2 first; the 900 remainder spreads oldest-first: 900 of d1.
+        assertEquals(listOf("2026-01-01" to 100L, "2026-02-01" to 200L), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(snap.balance("c1", Side.RECEIVABLE, "YER"), snap.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
+    }
+
+    @Test fun overpaymentRemainderKeepsTheSumHonest() {
+        // One 500 debt, one 900 payment with no rows at all: 400 never lands on any debt, and the sum still equals the balance.
+        val es = listOf(entry("d1", "DEBT", 500, "2026-01-01"), entry("p1", "PAYMENT", 900, "2026-01-02"))
+        val snap = Snapshot(null, listOf("YER"), parties, es, emptyList())
+        assertEquals(emptyList(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(-400L, snap.balance("c1", Side.RECEIVABLE, "YER"))
+        // a partial stored row on the payment: 400 allocated, 500 remainder covers the debt exactly
+        val snap2 = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 400)))
+        assertEquals(emptyList(), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(snap2.balance("c1", Side.RECEIVABLE, "YER"), snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
+    }
+
+    @Test fun voidedAllocationRowsAreIgnored() {
+        val es = listOf(entry("d1", "DEBT", 500, "2026-01-01"), entry("p1", "PAYMENT", 500, "2026-01-02"))
+        val snap = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 500, voided = 2L)))
+        // The row is voided: the payment is all remainder again and still covers the debt.
+        assertEquals(emptyList(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
     }
 }

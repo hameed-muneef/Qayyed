@@ -102,6 +102,21 @@ class LedgerRepositoryTest {
         assertEquals(1000, repo.balance(cust, R, "YER"))
     }
 
+    @Test fun dateEditMovesNoAllocationRow() {
+        // A date edit keeps the stored allocation fixed: the rows must be byte-identical before and after.
+        val d1 = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
+        val d2 = repo.recordDebt(cust, R, "YER", Minor(500), "2026-02-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(200))).ok()
+        val before = db.ledgerDao().allAllocations()
+        assertEquals(2, before.size)
+        repo.editEntryDate(d1.id, "2025-12-15").ok() // debt date moves back across the payment date
+        repo.editEntryDate(p.id, "2026-03-20").ok() // payment date moves too
+        val after = db.ledgerDao().allAllocations()
+        assertEquals(before, after)
+        // and the identity still holds with the rows untouched
+        assertTrue(repo.identityHolds(cust, R, "YER"))
+    }
+
     @Test fun triggersRejectBadDirectInserts() {
         val sql = db.openHelper.writableDatabase
         val d = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
