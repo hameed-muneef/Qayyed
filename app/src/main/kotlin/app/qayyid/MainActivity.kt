@@ -50,6 +50,7 @@ import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
 import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
+import app.qayyid.ui.TopBar
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
