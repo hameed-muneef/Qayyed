@@ -18,7 +18,8 @@ if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
 if [ "$QUICK" = 1 ]; then
   # DIAG: capture the Java thread dump of the app while it is stuck. adb root is fine on this image and lets us read /data/anr.
   adb root >/dev/null 2>&1 || true; sleep 3
-  ( for i in $(seq 1 24); do sleep 10; P=$(adb shell pidof app.qayyid 2>/dev/null | tr -d '\r'); if [ -n "$P" ]; then adb shell kill -3 "$P" >/dev/null 2>&1; fi; done ) &
+  # Only start dumping once the test app exists, then keep going for ten minutes so the dumps land inside the hang.
+  ( n=0; while [ "$n" -lt 60 ]; do sleep 10; P=$(adb shell pidof app.qayyid 2>/dev/null | tr -d '\r'); if [ -n "$P" ]; then adb shell kill -3 "$P" >/dev/null 2>&1; n=$((n+1)); fi; done ) &
   WATCH=$!
   ./gradlew :app:connectedDebugAndroidTest \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
@@ -30,7 +31,7 @@ code=$?
 # DIAG: what the device says when a flow stops moving. Main-thread stack, ANRs, and the app's own click log.
 [ -n "${WATCH:-}" ] && kill $WATCH 2>/dev/null
 adb shell ls -lt /data/anr/ > screens/anr_list.txt 2>/dev/null || true
-for f in $(adb shell ls -t /data/anr/ 2>/dev/null | tr -d '\r' | head -3); do adb pull "/data/anr/$f" "screens/anr_$f" >/dev/null 2>&1 || true; done
+for f in $(adb shell ls -t /data/anr/ 2>/dev/null | tr -d '\r' | head -8); do adb pull "/data/anr/$f" "screens/anr_$f" >/dev/null 2>&1 || true; done
 adb logcat -d -v threadtime > screens/logcat.txt 2>/dev/null || true
 adb shell "cat /data/anr/traces.txt 2>/dev/null" > screens/anr_traces.txt 2>/dev/null || true
 adb shell dumpsys activity processes > screens/processes.txt 2>/dev/null || true
