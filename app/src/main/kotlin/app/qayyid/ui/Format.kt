@@ -42,7 +42,7 @@ fun parseAmount(text: String): Long? {
     val parts = text.split('.')
     if (parts.size > 2) return null
     val whole = parts[0].ifEmpty { "0" }
-    if (whole.length > 11) return null
+    if (whole.length > 15) return null
     val frac = (parts.getOrElse(1) { "" } + "00").take(2)
     return whole.toLong() * 100 + frac.toLong()
 }

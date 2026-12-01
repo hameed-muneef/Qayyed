@@ -1410,7 +1410,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f)
+                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
@@ -2021,7 +2021,7 @@ fun AddEntryScreen(
                 enabled = !busy && partyId != null && currency.isNotEmpty()) {
                 val a = amount
                 val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
-                if (a == null) { error = if (wholeDigits.length > 11) S.errTooBig else S.errAmount; return@BigButton }
+                if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                 if (a <= 0) { error = S.errAmount; return@BigButton }
                 busy = true
                 save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->

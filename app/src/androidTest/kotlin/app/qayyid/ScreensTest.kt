@@ -262,9 +262,91 @@ class ScreensTest {
         settle()
     }
 
+    // ---------- exact-value assertions ----------
+    // Every expected amount below is a constant worked out by hand from the amounts this test types. None of them comes from
+    // formatMinor or from an app constant, and none is compared as a substring: an amount is either exactly what is expected
+    // or the test fails.
+
+    /** 50.00 + 99,999,999,999.99 + 100,000,000,000.00 = 200,000,000,049.99 (minor: 5,000 + 9,999,999,999,999 + 10,000,000,000,000). */
+    private val SHOWN_AFTER_THREE = "200,000,000,049.99"
+    /** The same 200,000,000,049.99 plus 100 more debts of 100,000,000,000.00 = 10,200,000,000,049.99. */
+    private val SHOWN_TILE_14 = "10,200,000,000,049.99"
+    /** The base currency's short form in the fixture (YER), as the tile appends it to the summary. */
+    private val YER_SHORT = "ر.ي"
+
+    /** The amount field's text exactly as the person can edit it (an exact comparison, never a substring). */
+    private fun amountText(): String =
+        rule.onNodeWithTag("amount_text", useUnmergedTree = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+
+    private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
+
+    /** Every text inside a tagged node, its own and its children's, with the isolate marks the app wraps numbers in removed. */
+    private fun textsUnder(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+            if (n.config.contains(k)) n.config[k].forEach { out += plain(it.text) }
+            n.children.forEach { walk(it) }
+        }
+        walk(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+        return out
+    }
+
     /**
-     * The amount boundaries a person can reach through the field: zero, a pasted sign, the largest text the field accepts, and
-     * the values at and above the ledger cap. Then a 14-digit total on the Home tile, light and dark, font1 and font2.
+     * The balance tile opens its rows in a sheet (its own window) and Back both closes the sheet and collapses the tile, so a
+     * later click reopens it. These two keep the open/close steps out of the assertions.
+     */
+    private fun openBalanceSheet(rowTag: String) {
+        if (rule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isEmpty()) { click("profile_balance"); settle() }
+        waitTag(rowTag)
+    }
+
+    private fun checkAmount(expected: String, what: String) {
+        val got = amountText()
+        check(got == expected) { what + ": the field holds \"" + got + "\", expected exactly \"" + expected + "\"" }
+    }
+
+    private fun checkTextsUnder(tag: String, expected: List<String>, what: String) {
+        val got = textsUnder(tag)
+        check(got == expected) { what + ": expected " + expected + ", the UI shows " + got }
+    }
+
+    /** The laid-out node whose whole text (isolate marks ignored) is exactly [text]. */
+    private fun nodeWithPlainText(text: String): androidx.compose.ui.semantics.SemanticsNode {
+        val all = rule.onAllNodes(
+            androidx.compose.ui.test.SemanticsMatcher("whole text is exactly \"" + text + "\"") { n ->
+                val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+                n.config.contains(k) && n.config[k].any { plain(it.text) == text }
+            }, useUnmergedTree = true
+        ).fetchSemanticsNodes()
+        return all.firstOrNull { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+            ?: error("\"" + text + "\" is not laid out anywhere (" + all.size + " matching node(s), none with bounds)")
+    }
+
+    /**
+     * A number the person reads must be laid out in full: inside its card, and not clipped. Clipping is the defect under test, so
+     * this fails on visual overflow, not only on a wrong string.
+     */
+    private fun assertTextFits(text: String, parentTag: String) {
+        val node = nodeWithPlainText(text)
+        val b = node.boundsInRoot
+        val card = rule.onNodeWithTag(parentTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        check(b.width > 0f && b.height > 0f) { "\"" + text + "\" is not laid out at all: " + b }
+        check(b.left >= card.left - 0.5f && b.right <= card.right + 0.5f && b.top >= card.top - 0.5f && b.bottom <= card.bottom + 0.5f) {
+            "\"" + text + "\" does not fit its card: text " + b + ", card " + card
+        }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val layoutKey = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        if (node.config.contains(layoutKey)) node.config[layoutKey].action?.invoke(layouts)
+        val lr = layouts.firstOrNull() ?: error("no text layout for \"" + text + "\"")
+        check(!lr.hasVisualOverflow) { "\"" + text + "\" is clipped: " + lr.lineCount + " line(s) with visual overflow" }
+    }
+
+    /**
+     * The amount boundaries a person can reach through the field: zero, a pasted sign, an eleven-digit amount with decimals, the
+     * cap, one above it and a fourteen-digit entry. The field keeps what was typed; the cap is enforced when the entry is saved.
+     * Then a fourteen-digit total on the Home tile, light and dark, font1 and font2, with the exact text and no clipping.
      */
     @Test fun amountBoundariesThroughTheUi() {
         var sc = freshApp()
@@ -278,47 +360,71 @@ class ScreensTest {
             rule.onNodeWithTag("error").assertTextContains("اكتب مبلغًا أكبر من صفر", substring = true)
             check(st.snapshot().entries.isEmpty()) { "a zero amount was saved" }
             shot("bound_zero_refused")
-            // a pasted sign is dropped by the field itself: it shows 50 and a 50.00 debt is saved
+            // a pasted sign is dropped by the field itself: it holds exactly 50 and a 50.00 debt is saved
             amount("-50"); shot("bound_negative_typed")
-            rule.onNodeWithTag("amount_text").assertTextContains("50", substring = true)
+            checkAmount("50", "a pasted sign")
             click("save"); waitTag("saved_title"); shot("bound_negative_saved")
-            rule.onNodeWithTag("saved_balance").assertTextContains("50", substring = true)
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 50 " + YER_SHORT)) {
+                "the saved balance is not exactly 50 " + YER_SHORT + ": " + textsUnder("saved_balance")
+            }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 5_000L) { "the saved amount is not 50.00" }
             click("done"); waitTag("profile_balance")
-            // the largest amount the field accepts: eleven whole digits and two decimals
+            // an eleven-digit amount with two decimals: kept as typed, saved, and 50.00 + 99,999,999,999.99 = 100,000,000,049.99
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
-            amount("99999999999.99"); shot("bound_max_typed"); click("save"); waitTag("saved_title"); shot("bound_max_saved")
-            rule.onNodeWithTag("saved_balance").assertTextContains("100,000,000,049.99", substring = true)
-            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 10_000_000_004_999L) { "the largest amount did not save as 99,999,999,999.99" }
+            amount("99999999999.99"); shot("bound_max_typed")
+            checkAmount("99999999999.99", "eleven digits and two decimals")
+            click("save"); waitTag("saved_title"); shot("bound_max_saved")
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 100,000,000,049.99 " + YER_SHORT)) {
+                "the saved balance is not exactly 100,000,000,049.99: " + textsUnder("saved_balance")
+            }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 10_000_000_004_999L) { "the eleven-digit amount did not save as 99,999,999,999.99" }
             click("done"); waitTag("profile_balance")
-            // the cap and above it: the field keeps eleven whole digits and drops the rest (current behaviour, reported as a finding)
+            // exactly the cap (100,000,000,000.00) is kept as typed and saves: the total becomes 200,000,000,049.99
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("100000000000"); shot("bound_cap_typed")
-            rule.onNodeWithTag("amount_text").assertTextContains("10000000000", substring = true)
+            checkAmount("100000000000", "exactly the cap")
+            click("save"); waitTag("saved_title"); shot("bound_cap_saved")
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
+                "the saved balance is not exactly " + SHOWN_AFTER_THREE + ": " + textsUnder("saved_balance")
+            }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "exactly the cap did not save" }
+            click("done"); waitTag("profile_balance")
+            // one above the cap is kept as typed and refused at save with the existing message; nothing is stored
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("100000000001"); shot("bound_cap_plus_one_typed")
-            rule.onNodeWithTag("amount_text").assertTextContains("10000000000", substring = true)
+            checkAmount("100000000001", "one above the cap")
+            click("save"); waitTag("error"); shot("bound_cap_plus_one_refused")
+            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "an amount above the cap was stored" }
+            // fourteen digits are kept as typed (not cut to eleven) and refused at save
             amount("12345678901234"); shot("bound_fourteen_digits_typed")
-            rule.onNodeWithTag("amount_text").assertTextContains("12345678901", substring = true)
+            checkAmount("12345678901234", "fourteen digits")
+            click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
+            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
             click("back"); waitTag("profile_balance")
-            // a 14-digit total on the Home tile: 100 more debts at the cap, then the tile must show the exact total
+            // a fourteen-digit total on the Home tile: 100 more debts at the cap, then the exact total as one string
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
-            val expected = app.qayyid.ui.formatMinor(st.snapshot().balance(cid, Side.RECEIVABLE, "YER")).filter { it.isDigit() || it == ',' || it == '.' }
-            check(expected.substringBefore('.').count { it.isDigit() } == 14) { "the expected total is not a 14-digit number: " + expected }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            rule.onNodeWithTag("card_receivable").assertTextContains(expected, substring = true)
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font1")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font1")
             sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
-            waitTag("card_receivable"); settle(); shot("tile14_dark_font2")
+            waitTag("card_receivable"); settle(); assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            shot("tile14_dark_font2")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font2")
         } finally { sh("settings put system font_scale 1.0"); runCatching { sc.close() } }
     }
 
     /**
-     * Two currencies on one customer: the profile shows each balance with its own currency and never adds them together, the
-     * statement offers a choice per currency plus a combined one, and changing the base currency leaves the balances as they are.
+     * Two currencies on one customer: the profile shows each balance in its own row with its own currency (a swapped label fails),
+     * never adds them into one number, offers the statement choice per currency, and a base-currency change takes effect without
+     * moving any recorded balance.
      */
     @Test fun currencySeparationInTheUi() {
         var sc = freshApp()
@@ -331,31 +437,34 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
             click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
-            click("profile_balance"); settle(); shot("cur_profile_balance_open")
-            rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
-            rule.onNodeWithTag("profile_balance").assertTextContains("300", substring = true)
-            rule.onNodeWithTag("profile_balance").assertTextContains("2 عملات", substring = true)
-            check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true)).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
-            click("profile_balance"); settle()
+            openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
+            // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row")
+            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row")
+            check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
+            // no added-together number anywhere on the profile
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
+            closeSheet("bal_YER")
             // the statement offers a chip per currency and a combined one
             click("prof_statement"); waitTag("stmt_cur_ALL"); settle(); shot("cur_statement_choices")
             waitTag("stmt_cur_YER"); waitTag("stmt_cur_SAR")
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
             click("prof_statement"); settle()
-            // changing the base currency must not move any recorded balance
+            // changing the base currency must take effect and must not move any recorded balance
             click("back"); waitTagScroll("party_سالم")
             click("tab_4"); click("menu_settings"); waitTag("base_SAR"); shot("cur_base_before"); click("base_SAR")
             waitTag("base_confirm"); shot("cur_base_confirm"); click("base_confirm"); settle()
+            check((ctx as QayyidApp).prefs.chosenBase == "SAR") { "the base currency change was not stored: " + (ctx as QayyidApp).prefs.chosenBase }
             click("back"); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
-            click("profile_balance"); settle(); shot("cur_profile_after_base_change")
-            rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
-            rule.onNodeWithTag("profile_balance").assertTextContains("300", substring = true)
+            openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
+            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row after the base change")
         } finally { runCatching { sc.close() } }
     }
 
     /**
-     * A supplier from end to end: add, record a payable debt, take a payment, cancel the payment. The app allocates a payment to the
-     * oldest debts itself and has no manual allocation or void action in the UI, so the reversal is the cancel-entry path.
+     * A supplier from end to end: add, record a payable debt, take a payment, cancel it. Every balance is read exactly from its own
+     * row (750 must not pass for 1,750), and the run ends by reading the allocations and the ledger invariants.
      */
     @Test fun supplierPayableEndToEnd() {
         var sc = freshApp()
@@ -364,27 +473,39 @@ class ScreensTest {
             waitTag("party_name"); type("party_name", "مورد الأمل"); click("save"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("1250"); click("save")
             waitTag("saved_title"); shot("sup_debt_saved"); click("done"); waitTag("profile_balance")
-            rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
             val st = (ctx as QayyidApp).store()
             val sid = st.snapshot().parties.first { it.isSupplier }.id
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
+            openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after the debt")
+            closeSheet("bal_YER")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
             waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
-            rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
-            shot("sup_after_payment")
-            // cancel the payment: the debt comes back to 1,250
+            openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
+            checkTextsUnder("bal_YER", listOf("750", "ريال يمني"), "the payable row after the payment")
+            closeSheet("bal_YER")
+            // cancel the payment: the debt comes back to exactly 1,250
             openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
             shot("sup_entry_details"); click("cancel_entry"); waitTag("confirm_cancel"); click("confirm_cancel")
             waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
-            rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
-            shot("sup_after_cancel")
+            openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after cancelling the payment")
+            closeSheet("bal_YER")
+            // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
+            val db = (ctx as QayyidApp).db()
+            val pay = st.snapshot().entries.first { it.type == "PAYMENT" }
+            check(db.ledgerDao().activeAllocationsOfPayment(pay.id).isEmpty()) { "the cancelled payment still has an active allocation" }
+            check(LedgerRepository(db).verifyAll().isEmpty()) { "the ledger invariants do not hold after cancelling: " + LedgerRepository(db).verifyAll() }
         } finally { runCatching { sc.close() } }
     }
 
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
+        // The app caches the open database for the process: release it first, or a test that ran earlier in this process
+        // leaves a store whose snapshot still shows the shop, and the welcome screen this flow starts from never appears.
+        (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         // clean settings; screenshots must be allowed or the emulator returns a blank picture
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()

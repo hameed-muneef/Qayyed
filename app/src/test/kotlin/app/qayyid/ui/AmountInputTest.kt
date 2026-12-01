@@ -30,13 +30,23 @@ class AmountInputTest {
         assertEquals("", sanitizeAmountInput(""))
     }
 
-    @Test fun capIsElevenWholeDigitsAndTwoDecimals() {
-        assertEquals("12345678901", sanitizeAmountInput("123456789012"))
+    /**
+     * A typed amount is never reinterpreted: the field keeps what the person typed up to fifteen whole digits, and the ledger cap
+     * is enforced when the entry is saved (AmountTooLarge), not by silently dropping digits here.
+     */
+    @Test fun wholeDigitsAreKeptSoATypedAmountIsNeverReinterpreted() {
+        assertEquals("123456789012", sanitizeAmountInput("123456789012"))
+        assertEquals("100000000000", sanitizeAmountInput("100000000000"))        // exactly the ledger cap of 10^13 minor units
+        assertEquals("100000000001", sanitizeAmountInput("100000000001"))        // one above it
+        assertEquals("12345678901234", sanitizeAmountInput("12345678901234"))    // fourteen digits, kept in full
+        assertEquals("123456789012345", sanitizeAmountInput("1234567890123456")) // sixteen are cut at fifteen, far above the cap
         assertEquals("99999999999.99", sanitizeAmountInput("99999999999.999"))
         assertEquals("12.34", sanitizeAmountInput("12.345"))
-        // the largest accepted text is still below the ledger cap of 10^13 minor units
+        assertEquals(10_000_000_000_000L, parseAmount(sanitizeAmountInput("100000000000")))
+        assertEquals(app.qayyid.domain.Ledger.MAX_UNITS, parseAmount(sanitizeAmountInput("100000000000")))
+        assertEquals(10_000_000_000_001L, parseAmount(sanitizeAmountInput("100000000001")))
+        assertEquals(1_234_567_890_123_400L, parseAmount(sanitizeAmountInput("12345678901234")))
         assertEquals(9_999_999_999_999L, parseAmount(sanitizeAmountInput("99999999999.99")))
-        assertTrue(parseAmount(sanitizeAmountInput("99999999999.99"))!! < app.qayyid.domain.Ledger.MAX_UNITS)
     }
 
     @Test fun spacesLettersAndThousandsMarksAreDropped() {

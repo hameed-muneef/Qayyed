@@ -169,7 +169,7 @@ private fun rememberCashTokens(): CashTokens {
  * Normalizes Arabic/Eastern digits and enforces up to 11 integer digits + 2 decimal places.
  * Shared across Add Income/Expense and Add Debt/Payment direct numeric inputs.
  */
-internal fun sanitizeAmountInput(raw: String): String {
+internal fun sanitizeAmountInput(raw: String, maxWholeDigits: Int = 15): String {
     val sb = StringBuilder()
     var hasDot = false
     var intLen = 0
@@ -192,7 +192,7 @@ internal fun sanitizeAmountInput(raw: String): String {
                     if (sb.length == 1 && sb[0] == '0') {
                         sb.setCharAt(0, mapped)
                         intLen = 1
-                    } else if (intLen < 11) {
+                    } else if (intLen < maxWholeDigits) {
                         sb.append(mapped)
                         intLen++
                     }
@@ -1960,7 +1960,7 @@ fun AddCashEntryScreen(
                             BasicTextField(
                                 value = text,
                                 onValueChange = { raw ->
-                                    text = sanitizeAmountInput(raw)
+                                    text = sanitizeAmountInput(raw, 11)
                                     error = null
                                 },
                                 singleLine = true,

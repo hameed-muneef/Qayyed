@@ -2,6 +2,7 @@ package app.qayyid.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class FxEstimateTest {
@@ -37,5 +38,14 @@ class FxEstimateTest {
     }
     @Test fun negativeNetConverts() {
         assertEquals(-5_000_000L, FxEstimate.convert(-10_000, 500_000_000))
+    }
+    @Test fun unrepresentableEstimateDegradesToUnavailableInsteadOfCrashing() {
+        // A cap-sized amount at the highest accepted rate does not fit in a Long. The estimate must
+        // degrade to the same unavailable state a missing rate produces, not throw out of composition.
+        val cap = Ledger.MAX_UNITS
+        assertFailsWith<ArithmeticException> { FxEstimate.convert(cap, FxEstimate.MAX_RATE_SCALED) }
+        val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to cap), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
+        assertEquals(100L, r.totalMinor)
+        assertEquals(listOf("USD"), r.missing)
     }
 }
