@@ -76,6 +76,13 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Upload release APKs (per ABI, unsigned without the signing variables)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qayyid-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 7
 
   instrumented:
     runs-on: ubuntu-latest

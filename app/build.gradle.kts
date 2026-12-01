@@ -30,6 +30,16 @@ android {
             keyPassword = keyPass
         }
     }
+    // The phone build ships two ABIs, not four: libsqlcipher is 21.6 MB across x86_64, arm64, x86 and v7a, and no phone
+    // loads x86 or x86_64. arm64-v8a first (every phone since about 2016), armeabi-v7a as the fallback for an older one.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true

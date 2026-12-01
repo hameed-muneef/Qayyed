@@ -292,6 +292,9 @@ class ScreensTest {
         if (rule.onAllNodesWithTag("amount_text").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().isNotEmpty()) {
             digits.forEach { click("key_$it") }
         } else { type("amount_text", digits); settle() }
+        // The PIN is verified or set off the main thread now, so the pad shows a spinner while PBKDF2 runs and ignores taps.
+        // Wait for it to finish before the caller reads the screen (a no-op on the amount screens: no spinner there).
+        waitGone("pin_busy", 15_000)
     }
 
     @Test fun mainFlows() {

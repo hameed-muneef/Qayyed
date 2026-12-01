@@ -12,7 +12,14 @@ class QayyidApp : Application() {
     @Volatile private var db: QayyidDatabase? = null
     private var recovered = false
 
-    override fun onCreate() { super.onCreate(); app.qayyid.data.StatementBranding.init(this); app.qayyid.data.ShareStatement.clean(this) }
+    override fun onCreate() {
+        super.onCreate()
+        // Nothing heavy at process start. The 09:00 reminder alarm and the boot receiver also start this process, and the app
+        // must cost nothing while the phone is idle: the statement logo and fonts now load on first use (StatementBranding),
+        // and the shared-file sweep runs off the main thread instead of inside onCreate.
+        app.qayyid.data.StatementBranding.attach(this)
+        Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
+    }
 
     @Synchronized fun store(): Store {
         store?.let { return it }
