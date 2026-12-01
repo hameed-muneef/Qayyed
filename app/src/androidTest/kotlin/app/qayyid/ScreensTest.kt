@@ -1169,6 +1169,15 @@ class ScreensTest {
         rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true) // the supplier side arrived with the row
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
+        // E1 (DIAG ONLY): a name that matches nobody, so the person list is empty. When the side flips and the inline add row takes
+        // height from the list, there is no item to dispose and nothing leaves the viewport. If the hang is the viewport-disposal
+        // family, this step passes; if it still hangs, that hypothesis is dead.
+        click("new_tx"); waitTag("person_search")
+        type("person_search", "xxzz"); settle(); shot("e1_typed_no_match")
+        click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("e1_supplier_offered")
+        click("add_new_person"); waitTag("amount_text"); settle(); shot("e1_amount")
+        click("back"); waitTag("new_tx")
+
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
         click("new_tx"); waitTag("person_search")
         type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3_same_name_customer_side")
