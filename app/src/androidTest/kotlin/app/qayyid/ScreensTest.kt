@@ -43,6 +43,7 @@ import app.qayyid.database.AllocationEntity
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result as DomainResult
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -586,6 +587,74 @@ class ScreensTest {
             click("save_cash_entry"); settle(); shot("cash_fourteen_digits_refused")
             assertCashRefused("a fourteen-digit amount")
             check(cb.snapshot().entries.size == before) { "a fourteen-digit amount was written to the cashbook" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    // ---------- process death: two instrumentation invocations with a host force-stop between them ----------
+
+    /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
+    private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
+
+    /**
+     * Phase one of the process-death check. A relaunched ActivityScenario is the same process, so it cannot show that data survives
+     * a process death. This phase writes a customer and one debt through the real UI and records what was stored plus this process's
+     * id; ci/emulator.sh then force-stops the app and runs phase two as its own instrumentation invocation.
+     */
+    @Test fun persistencePhaseOne() {
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        deathMarker().delete()
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("start"); click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
+            waitTag("add_first"); click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save")
+            waitTag("profile_balance")
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
+            pad("1250"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance")
+            val snap = (ctx as QayyidApp).store().snapshot()
+            check(snap.parties.size == 1 && snap.entries.size == 1) { "phase one stored " + snap.parties.size + " parties and " + snap.entries.size + " entries" }
+            val p = snap.parties.first()
+            val e = snap.entries.first()
+            check(e.partyId == p.id) { "the stored entry belongs to another party" }
+            deathMarker().writeText(listOf(android.os.Process.myPid(), p.id, p.name, e.side, e.currency, e.amountMinor, e.effectMinor).joinToString("\n"))
+            shot("persist_phase1_written")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * Phase two of the process-death check: a new process opens the app and reads what phase one stored, in the store and on the screen.
+     * ci/emulator.sh runs it with -e death host after `adb shell am force-stop app.qayyid`, and then a same-process run fails loudly.
+     * Inside the ordinary connected run (one process, no force-stop) it skips instead of pretending to prove anything.
+     */
+    @Test fun persistencePhaseTwo() {
+        val host = InstrumentationRegistry.getArguments().getString("death") == "host"
+        val saved = if (deathMarker().exists()) deathMarker().readLines() else emptyList()
+        if (host) check(saved.size == 7) { "phase one left no record: run persistencePhaseOne first" }
+        else assumeTrue("phase one did not run in an earlier process", saved.size == 7)
+        val oldPid = saved[0].toInt()
+        if (host) check(android.os.Process.myPid() != oldPid) { "still process " + oldPid + ": the app was not restarted, so this proves nothing" }
+        else assumeTrue("the same process is not a restart", android.os.Process.myPid() != oldPid)
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("card_receivable"); settle()
+            val snap = (ctx as QayyidApp).store().snapshot()
+            check(snap.parties.size == 1) { "after the restart the book holds " + snap.parties.size + " parties, expected 1" }
+            check(snap.entries.size == 1) { "after the restart the book holds " + snap.entries.size + " entries, expected 1" }
+            val p = snap.parties.first()
+            check(p.id == saved[1] && p.name == saved[2]) { "the party came back as " + p.id + "/" + p.name + ", expected " + saved[1] + "/" + saved[2] }
+            val e = snap.entries.first()
+            check(e.side == saved[3] && e.currency == saved[4] && e.amountMinor == saved[5].toLong() && e.effectMinor == saved[6].toLong()) {
+                "the entry came back as " + e.side + "/" + e.currency + "/" + e.amountMinor + "/" + e.effectMinor + ", expected " + saved[3] + "/" + saved[4] + "/" + saved[5] + "/" + saved[6]
+            }
+            val side = Side.valueOf(saved[3])
+            check(snap.balance(p.id, side, saved[4]) == saved[6].toLong()) { "the balance after the restart is " + snap.balance(p.id, side, saved[4]) + ", expected " + saved[6] }
+            // the amount the person reads, in the row that carries its own currency
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openBalanceSheet("bal_" + saved[4]); settle()
+            checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
+            shot("persist_phase2_after_force_stop")
         } finally { runCatching { sc.close() } }
     }
 
