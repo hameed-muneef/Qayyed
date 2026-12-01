@@ -1,5 +1,6 @@
 package app.qayyid.data
 
+import app.qayyid.database.AllocationEntity
 import app.qayyid.database.BusinessEntity
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.LedgerRepository
@@ -20,6 +21,8 @@ class Snapshot(
     val currencies: List<String>,
     val parties: List<PartyEntity>,
     val entries: List<LedgerEntryEntity>,
+    /** Stored payment allocations (active and voided; readers filter voidedAt). Empty only in tests and on old data. */
+    val allocations: List<AllocationEntity> = emptyList(),
 ) {
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
     val isEmptyShop: Boolean get() = parties.isEmpty() && entries.isEmpty()
@@ -34,6 +37,9 @@ class Snapshot(
     private val byPartySide: Map<Pair<String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { it.partyId to it.side } }
     private val byKind: Map<Triple<String, String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { Triple(it.type, it.side, it.currency) } }
     private val partyById: Map<String, PartyEntity> by lazy { parties.associateBy { it.id } }
+    // Stored allocations, summed once per debt and per payment. Reads never re-derive which debt a payment covered.
+    private val allocToByDebt: Map<String, Long> by lazy { allocations.filter { it.voidedAt == null }.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } } }
+    private val allocFromByPayment: Map<String, Long> by lazy { allocations.filter { it.voidedAt == null }.groupBy { it.paymentEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } } }
 
     fun party(id: String) = partyById[id]
     fun balance(partyId: String, side: Side, currency: String) = sums[Triple(partyId, side.name, currency)] ?: 0L
@@ -111,10 +117,25 @@ class Snapshot(
         return AgingReport(details, amounts.sum(), distinctParties.size)
     }
 
-    /** What is still open per debt (date, amount) for one account: payments taken off the oldest debts first. One rule for aging, Collection and reminders. */
+    /**
+     * What is still open per debt (date, amount) for one account. One rule for aging, Collection, reminders and the overdue filter:
+     * stored allocation rows say exactly which debt each payment covered (they win first), and only the unallocated remainder
+     * (payments minus their stored rows: an overpayment, a partial allocation, or old data written before rows existed) spreads
+     * over what stays open, oldest first by (entryDate, id) — the same order the write path allocates. With no stored rows at
+     * all the remainder is the whole payment total, so old data reads exactly as before; there is no second rule to hide.
+     */
     fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
         val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
-        return CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
+        val payIds = HashSet<String>();
+        var paidTotal = 0L
+        for (e in es) if (e.type == "PAYMENT") { payIds += e.id; paidTotal += e.amountMinor }
+        var allocatedFrom = 0L
+        for (id in payIds) allocatedFrom += allocFromByPayment[id] ?: 0L
+        val remainder = (paidTotal - allocatedFrom).coerceAtLeast(0L)
+        val rows = es.filter { it.type == "DEBT" }.map {
+            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L))
+        }
+        return CollectionReminders.fifoOpen(rows, remainder)
     }
 
     /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
@@ -122,8 +143,11 @@ class Snapshot(
 
     fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
         val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
-        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(safeDate(e.entryDate), e.amountMinor)
-        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), es.filter { it.type == "PAYMENT" }.map(::toEntry), today)
+        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor)
+        val ids = es.mapTo(HashSet()) { it.id }
+        val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
+            .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
+        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), es.filter { it.type == "PAYMENT" }.map(::toEntry), allocs, today)
         val open = openDebts(partyId, Side.RECEIVABLE, currency)
         val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
@@ -160,7 +184,7 @@ class Store(private val db: QayyidDatabase) {
         lateinit var s: Snapshot
         db.runInTransaction {
             s = Snapshot(dao.business(), dao.allCurrencies().filter { it.enabled }.map { it.code },
-                dao.allParties(), dao.allEntries())
+                dao.allParties(), dao.allEntries(), dao.allAllocations())
         }
         return s
     }
