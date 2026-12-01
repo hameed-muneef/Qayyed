@@ -60,6 +60,7 @@ import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
 import app.qayyid.ui.EntryDetailsScreen
+import app.qayyid.ui.PaymentAllocationScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
 import app.qayyid.ui.NewTxScreen
@@ -86,6 +87,7 @@ sealed interface Route {
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
     data class Details(val entryId: String) : Route
+    data class Allocate(val paymentId: String) : Route
     data class License(val note: String? = null) : Route
     data object Cashbook : Route
     data class AddCash(val kind: CashKind) : Route
@@ -387,7 +389,51 @@ fun QayyidRoot(
             onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             onEditNote = { id, text, done -> io({ s.editNote(id, text) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             onEditDate = { id, date, done -> io({ s.editEntryDate(id, date) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
+            onAllocate = { id -> push(Route.Allocate(id)) },
             onBack = { pop() })
+        is Route.Allocate -> {
+            // The screen reads the stored rows and saves through PaymentAllocations; nothing is derived on the way.
+            var allocView by remember(r.paymentId) { mutableStateOf<app.qayyid.data.PaymentAllocations.View?>(null) }
+            var allocErr by remember(r.paymentId) { mutableStateOf<String?>(null) }
+            var allocBusy by remember(r.paymentId) { mutableStateOf(false) }
+            LaunchedEffect(r.paymentId) {
+                try {
+                    val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
+                    if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { allocErr = S.errGeneric }
+            }
+            val v = allocView
+            if (v == null) {
+                Box(Modifier.fillMaxSize().background(LocalTokens.current.bg)) { TopBar(S.allocTitle, { pop() }) }
+            } else {
+                PaymentAllocationScreen(
+                    view = v,
+                    partyName = sn.party(v.payment.partyId)?.name ?: "",
+                    busy = allocBusy,
+                    errorText = allocErr,
+                    title = S.allocTitle,
+                    distributedLabel = S.allocDistributed,
+                    remainingLabel = S.allocRemaining,
+                    debtOpenLabel = S.allocDebtOpen,
+                    exceedsPaymentText = S.errAllocExceedsPayment,
+                    exceedsDebtText = S.errAllocExceedsDebt,
+                    onSave = { allocs ->
+                        allocBusy = true
+                        io({ app.allocations().save(r.paymentId, allocs) }) { res, _ ->
+                            allocBusy = false
+                            if (res is Result.Ok) { pop() } else allocErr = when ((res as Result.Err).error) {
+                                LedgerError.EntryReversed -> S.errAlreadyCancelled
+                                LedgerError.AllocationExceedsPayment -> S.errAllocExceedsPayment
+                                LedgerError.AllocationExceedsDebt -> S.errAllocExceedsDebt
+                                else -> S.errGeneric
+                            }
+                        }
+                    },
+                    onBack = { pop() },
+                )
+            }
+        }
     }
     }
 }

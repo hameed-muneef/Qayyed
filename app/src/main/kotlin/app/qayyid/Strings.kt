@@ -347,6 +347,14 @@ object S {
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
     const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا."
+
+    // Manual payment allocation: the distribution screen's own words. The remainder note reuses badgeInfoLines[4].
+    const val allocTitle = "توزيع الدفعة على الديون"
+    const val allocDistributed = "الموزع من الدفعة"
+    const val allocRemaining = "الباقي غير موزع"
+    const val allocDebtOpen = "الباقي من الدين"
+    const val errAllocExceedsPayment = "مجموع التوزيع أكبر من الدفعة"
+    const val errAllocExceedsDebt = "المبلغ أكبر من الباقي من الدين"
     const val details = "تفاصيل الحركة"
     const val reference = "الرقم"
     const val date = "التاريخ"

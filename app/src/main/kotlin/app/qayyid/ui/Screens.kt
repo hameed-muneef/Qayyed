@@ -2052,6 +2052,7 @@ fun EntryDetailsScreen(
     onCancelEntry: (String, (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     onEditNote: (String, String?, (Result<Unit>) -> Unit) -> Unit,
     onEditDate: (String, String, (Result<Unit>) -> Unit) -> Unit,
+    onAllocate: ((String) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val t = LocalTokens.current
@@ -2084,6 +2085,11 @@ fun EntryDetailsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(e.description ?: S.note, color = if (e.description != null) t.text else t.textSecondary, modifier = Modifier.weight(1f))
                         if (e.type != "REVERSAL") TextButton(onClick = { noteDraft = e.description ?: ""; editNote = true }, modifier = Modifier.testTag("edit_note")) { Text(S.changeKind) }
+                    }
+                    // A payment's distribution is manual, and a cancelled payment's is read-only: the screen it opens says so
+                    // and refuses to save, and the affordance itself is disabled here.
+                    if (e.type == "PAYMENT" && onAllocate != null) {
+                        TextButton(onClick = { onAllocate.invoke(e.id) }, enabled = !cancelled, modifier = Modifier.testTag("allocate_payment")) { Text(S.allocTitle) }
                     }
                 }
             }

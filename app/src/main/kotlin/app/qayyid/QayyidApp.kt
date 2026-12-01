@@ -25,6 +25,12 @@ class QayyidApp : Application() {
         return Store(d).also { store = it }
     }
 
+    /** The manual-allocation app path, over the same open database as [store]. */
+    @Synchronized fun allocations(): app.qayyid.data.PaymentAllocations {
+        store() // opens the database if this is the first call in the process
+        return app.qayyid.data.PaymentAllocations(db!!)
+    }
+
     /** The database key file and its restore companions, all in no-backup storage. */
     fun keyCompanion() = app.qayyid.database.DatabaseSwap.Companion(
         java.io.File(noBackupFilesDir, "db_key.bin"), java.io.File(noBackupFilesDir, "db_key.new"), java.io.File(noBackupFilesDir, "previous-db_key.bin"))
