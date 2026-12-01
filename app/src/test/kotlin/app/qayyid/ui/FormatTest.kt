@@ -67,6 +67,8 @@ class FormatTest {
         assertNull(parseAmount(""))
         assertNull(parseAmount("."))
         assertNull(parseAmount("1.2.3"))
-        assertNull(parseAmount("123456789012")) // 12 whole digits is over the cap
+        // The field keeps what was typed up to fifteen whole digits, so twelve digits parse; the cap is enforced on save.
+        assertEquals(12_345_678_901_200L, parseAmount("123456789012"))
+        assertNull(parseAmount("1234567890123456")) // sixteen whole digits is past what the field keeps
     }
 }

@@ -44,7 +44,7 @@ class AmountInputTest {
         assertEquals("12.34", sanitizeAmountInput("12.345"))
         assertEquals(10_000_000_000_000L, parseAmount(sanitizeAmountInput("100000000000")))
         assertEquals(app.qayyid.domain.Ledger.MAX_UNITS, parseAmount(sanitizeAmountInput("100000000000")))
-        assertEquals(10_000_000_000_001L, parseAmount(sanitizeAmountInput("100000000001")))
+        assertEquals(10_000_000_000_100L, parseAmount(sanitizeAmountInput("100000000001")))  // 100,000,000,001.00, one above the cap
         assertEquals(1_234_567_890_123_400L, parseAmount(sanitizeAmountInput("12345678901234")))
         assertEquals(9_999_999_999_999L, parseAmount(sanitizeAmountInput("99999999999.99")))
     }
