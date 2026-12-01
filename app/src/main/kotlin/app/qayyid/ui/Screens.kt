@@ -2165,7 +2165,8 @@ fun EntryDetailsScreen(
                     Text(S.errHasPayments, color = t.text)
                     // One row per payment still holding this debt: its reference, date and amount, and the action that
                     // clears it. Reversing the payment voids its rows, which is what frees the debt.
-                    blockedBy.forEach { p ->
+                    // a plain for loop, not forEach: the body calls composables, and a forEach lambda is not composable
+                    for (p in blockedBy) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("${p.reference} · ${p.entryDate} · ${formatMoney(p.amountMinor, p.currency)}", color = t.text, fontSize = 14.sp)
                             TextButton(enabled = !busy, onClick = {
@@ -2180,6 +2181,7 @@ fun EntryDetailsScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { blockedBy = emptyList() }) { Text(S.back) } },
+            dismissButton = {},
         )
     }
 }
