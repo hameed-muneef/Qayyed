@@ -5,13 +5,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -128,12 +128,18 @@ fun PaymentAllocationScreen(
             }
         }
 
-        // Only the debt list scrolls.
-        LazyColumn(Modifier.weight(1f).testTag("alloc_list"), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(16.dp)) {
+        // Only the debt list scrolls, and it is a plain scrollable column, not a lazy list: a lazy list here sits in a
+        // page whose height the keyboard shrinks (the shared container applies imePadding), and with items in it that is
+        // the shape that left Compose with a pending measure nothing cleared on the new-transaction screen. A payment
+        // has few debts, so nothing needs the recycling.
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("alloc_list"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             if (view.lines.isEmpty()) {
-                item { EmptyState(S.allSettled, null, "alloc_empty") {} }
+                EmptyState(S.allSettled, null, "alloc_empty") {}
             }
-            items(view.lines, key = { it.debtId }) { line ->
+            view.lines.forEach { line ->
                 val isSel = selected == line.debtId
                 val value = parsedAll[line.debtId]
                 val over = (value ?: 0L) > room(line)
