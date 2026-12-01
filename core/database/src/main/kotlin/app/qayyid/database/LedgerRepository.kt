@@ -175,8 +175,13 @@ class LedgerRepository(
      * Manual re-distribution of one payment, atomically: every live row of the payment is voided (audited
      * one by one) and the new set is written. All checks run before any change, so a refusal leaves the
      * rows exactly as they were. A debt's open room is measured WITHOUT this payment's current rows,
-     * because they are being replaced; rows of other payments still count. Stored rows stay the only
-     * truth for reads; the unallocated part of the payment keeps spreading FIFO on read.
+     * because they are being replaced; rows of other payments still count.
+     *
+     * What this writes is the merchant's own instruction, and it is the whole truth for this payment:
+     * a payment with any live row is manual, those rows are its coverage, and whatever it has not
+     * placed is credit, never money that spills onto other debts. Only a payment with no live rows at
+     * all is automatic, and that one spreads its whole amount FIFO over the debts as they stand at
+     * read time (Store.openDebts). Voiding the last live row of a payment returns it to automatic.
      */
     fun replaceAllocations(paymentId: String, allocs: Map<String, Minor>): Result<Unit> = tx {
         val p = dao.entry(paymentId) ?: return@tx err(LedgerError.UnknownEntry)

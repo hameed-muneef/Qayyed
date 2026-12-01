@@ -35,6 +35,15 @@ abstract class QayyidDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE payment_allocation ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
                 // Name what is being removed, then void it. Two statements so the alloc_only_void trigger is satisfied:
                 // it only allows voided_at to change, and origin is not one of the columns it guards.
+                //
+                // Why voiding every live row is safe, not just what it does: no released build ever wrote a row that
+                // carries a merchant's own instruction. The distribution screen shipped in one unreleased build that
+                // went to the owner's phone only, and he confirmed he never opened it. So every row this migration
+                // meets came from the old automatic writer, whose spread was recomputed on read anyway; voiding those
+                // rows restores the rule instead of discarding anyone's choice. If a build with that screen had
+                // reached a merchant, this migration would be destroying manual placements and would have to keep
+                // them instead. Both statements run inside the migration's transaction, so a failure leaves the table
+                // exactly as it was.
                 db.execSQL("UPDATE payment_allocation SET origin = 'auto' WHERE voided_at IS NULL")
                 db.execSQL("UPDATE payment_allocation SET voided_at = ? WHERE voided_at IS NULL", arrayOf(System.currentTimeMillis()))
             }
