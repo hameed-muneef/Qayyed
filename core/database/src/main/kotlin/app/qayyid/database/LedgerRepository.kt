@@ -171,6 +171,38 @@ class LedgerRepository(
         Result.Ok(insertAllocation(paymentId, debtId, amount))
     }
 
+    /**
+     * Manual re-distribution of one payment, atomically: every live row of the payment is voided (audited
+     * one by one) and the new set is written. All checks run before any change, so a refusal leaves the
+     * rows exactly as they were. A debt's open room is measured WITHOUT this payment's current rows,
+     * because they are being replaced; rows of other payments still count. Stored rows stay the only
+     * truth for reads; the unallocated part of the payment keeps spreading FIFO on read.
+     */
+    fun replaceAllocations(paymentId: String, allocs: Map<String, Minor>): Result<Unit> = tx {
+        val p = dao.entry(paymentId) ?: return@tx err(LedgerError.UnknownEntry)
+        if (p.type != EntryType.PAYMENT.name) return@tx err(LedgerError.NotAPayment)
+        if (dao.isReversed(paymentId)) return@tx err(LedgerError.EntryReversed)
+        for ((_, a) in allocs) checkAmount(a)?.let { return@tx err(it) }
+        if (allocs.values.sumOf { it.units } > p.amountMinor) return@tx err(LedgerError.AllocationExceedsPayment)
+        val ownRows = dao.activeAllocationsOfPayment(paymentId)
+        val ownByDebt = ownRows.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } }
+        for ((debtId, a) in allocs) {
+            val debt = dao.entry(debtId) ?: return@tx err(LedgerError.UnknownEntry)
+            if (debt.type != EntryType.DEBT.name) return@tx err(LedgerError.NotADebt)
+            if (debt.partyId != p.partyId || debt.side != p.side || debt.currency != p.currency) return@tx err(LedgerError.AllocationMismatch)
+            if (dao.isReversed(debtId)) return@tx err(LedgerError.EntryReversed)
+            val roomExcludingOwn = debt.amountMinor - (dao.allocatedToDebt(debtId) - (ownByDebt[debtId] ?: 0L))
+            if (a.units > roomExcludingOwn) return@tx err(LedgerError.AllocationExceedsDebt)
+        }
+        val at = clock()
+        for (row in ownRows) {
+            dao.voidAllocation(row.id, at)
+            audit("allocation.void", "payment_allocation", row.id, json("payment" to paymentId, "debt" to row.debtEntryId), json("reason" to "replaced"))
+        }
+        for ((debtId, a) in allocs) insertAllocation(paymentId, debtId, a)
+        Result.Ok(Unit)
+    }
+
     fun voidAllocation(allocationId: String): Result<Unit> = tx {
         val a = dao.allocation(allocationId) ?: return@tx err(LedgerError.UnknownEntry)
         // Defensive pre-check: the UPDATE below is already limited to `voided_at IS NULL`, and the

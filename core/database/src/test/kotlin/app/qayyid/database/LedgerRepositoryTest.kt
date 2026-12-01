@@ -103,18 +103,58 @@ class LedgerRepositoryTest {
     }
 
     @Test fun dateEditMovesNoAllocationRow() {
-        // A date edit keeps the stored allocation fixed: the rows must be byte-identical before and after.
+        // A date edit keeps the stored allocation fixed: the rows must be byte-identical before and after,
+        // whether the row was written by the payment's plan or by hand with allocate().
         val d1 = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
         val d2 = repo.recordDebt(cust, R, "YER", Minor(500), "2026-02-01").ok()
         val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(200))).ok()
+        repo.allocate(p.id, d2.id, Minor(100)).ok() // a manually written row, on top of the plan's rows
         val before = db.ledgerDao().allAllocations()
-        assertEquals(2, before.size)
+        assertEquals(3, before.size)
         repo.editEntryDate(d1.id, "2025-12-15").ok() // debt date moves back across the payment date
+        repo.editEntryDate(d2.id, "2026-04-01").ok() // the debt the manual row points at moves too
         repo.editEntryDate(p.id, "2026-03-20").ok() // payment date moves too
         val after = db.ledgerDao().allAllocations()
         assertEquals(before, after)
         // and the identity still holds with the rows untouched
         assertTrue(repo.identityHolds(cust, R, "YER"))
+    }
+
+    @Test fun replaceAllocationsIsAtomicAndKeepsTheIdentity() {
+        val d1 = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
+        val d2 = repo.recordDebt(cust, R, "YER", Minor(500), "2026-02-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(200))).ok()
+        // Re-distribute by hand: everything to the NEWER debt. The old rows are voided, one new row is written.
+        repo.replaceAllocations(p.id, mapOf(d2.id to Minor(500))).ok()
+        val live = db.ledgerDao().allAllocations().filter { it.voidedAt == null }
+        assertEquals(1, live.size)
+        assertEquals(d2.id, live[0].debtEntryId); assertEquals(500, live[0].amountMinor)
+        assertEquals(2, db.ledgerDao().allAllocations().count { it.voidedAt != null })
+        assertEquals(700, repo.unallocated(p.id))
+        // mixed rows (plan rows were voided, the manual row lives): the identity still holds
+        assertTrue(repo.identityHolds(cust, R, "YER"))
+    }
+
+    @Test fun replaceAllocationsRefusalsLeaveRowsUntouched() {
+        val d1 = repo.recordDebt(cust, R, "YER", Minor(1000), "2026-01-01").ok()
+        val d2 = repo.recordDebt(cust, R, "YER", Minor(500), "2026-02-01").ok()
+        val other = repo.recordPayment(cust, R, "YER", Minor(400), "2026-02-15", mapOf(d2.id to Minor(400))).ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(1200), "2026-03-01", mapOf(d1.id to Minor(1000), d2.id to Minor(100))).ok()
+        val before = db.ledgerDao().allAllocations()
+        // a payment's rows never exceed the payment
+        assertEquals(LedgerError.AllocationExceedsPayment, repo.replaceAllocations(p.id, mapOf(d1.id to Minor(1200), d2.id to Minor(1))).error())
+        // nor exceed the debt's room: d2 has 500, of which 400 is taken by the other payment, so 101 does not fit
+        assertEquals(LedgerError.AllocationExceedsDebt, repo.replaceAllocations(p.id, mapOf(d2.id to Minor(101))).error())
+        // wrong currency, wrong kind, unknown ids, zero amount
+        val dSar = repo.recordDebt(cust, R, "SAR", Minor(1000), "2026-01-01").ok()
+        assertEquals(LedgerError.AllocationMismatch, repo.replaceAllocations(p.id, mapOf(dSar.id to Minor(1))).error())
+        assertEquals(LedgerError.NotADebt, repo.replaceAllocations(p.id, mapOf(other.id to Minor(1))).error())
+        assertEquals(LedgerError.UnknownEntry, repo.replaceAllocations(p.id, mapOf("ghost" to Minor(1))).error())
+        assertEquals(LedgerError.AmountNotPositive, repo.replaceAllocations(p.id, mapOf(d1.id to Minor(0))).error())
+        assertEquals(before, db.ledgerDao().allAllocations())
+        // a reversed payment cannot be re-distributed
+        repo.reverse(p.id, "2026-03-02").ok()
+        assertEquals(LedgerError.EntryReversed, repo.replaceAllocations(p.id, mapOf(d1.id to Minor(10))).error())
     }
 
     @Test fun triggersRejectBadDirectInserts() {
