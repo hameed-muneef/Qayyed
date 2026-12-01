@@ -19,8 +19,11 @@ object StatementCsv {
 
     private val BOM = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
 
-    /** Owner-approved label for the opening row of a period statement. */
-    const val OPENING_LABEL = "الرصيد السابق"
+    /**
+     * Label for the opening row of a period statement: the balance carried in from before the period, the first row of
+     * the table with its amount in the running-balance column (chosen for the owner, December 2026, in these words).
+     */
+    const val OPENING_LABEL = "رصيد سابق"
 
     /** The one source of the D-23 statement wording, shared by CSV, Excel and PDF. */
     data class Wording(val debt: String, val payment: String, val remaining: String)
@@ -33,7 +36,8 @@ object StatementCsv {
     /**
      * One account's statement as CSV bytes. An account is one party, one side and one
      * currency, so every file is single-currency by construction. [from]/[to] (ISO dates)
-     * bound the period; when given, an opening-balance row labelled "الرصيد السابق" leads.
+     * bound the period; when given, an opening-balance row labelled "رصيد سابق" leads, carrying the balance before the
+     * period in the running-balance column and nothing in the amount column.
      */
     fun exportAccount(
         ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null,

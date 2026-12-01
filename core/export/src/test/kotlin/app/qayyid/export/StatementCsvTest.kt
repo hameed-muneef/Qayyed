@@ -129,7 +129,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-02-01")
         val csv = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31")
         val rows = csv.rows()
-        assertEquals(listOf("2026-01-01", "الرصيد السابق", "ريال يمني", "", "0.00"), rows[1]) // opening
+        assertEquals(listOf("2026-01-01", "رصيد سابق", "ريال يمني", "", "0.00"), rows[1]) // opening
         assertEquals(4, rows.size) // header + opening + the two entries in range
         assertEquals("75.00", rows.last()[4])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
@@ -197,7 +197,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(4_000), "2026-02-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
         assertEquals(4, rows.size) // header + opening + the two entries on the boundaries
-        assertEquals(listOf("2026-01-01", "الرصيد السابق", "ريال يمني", "", "10.00"), rows[1]) // opening
+        assertEquals(listOf("2026-01-01", "رصيد سابق", "ريال يمني", "", "10.00"), rows[1]) // opening
         assertEquals("60.00", rows.last()[4])
     }
 

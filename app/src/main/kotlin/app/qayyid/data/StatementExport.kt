@@ -66,7 +66,7 @@ object StatementExport {
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
             snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, w.remaining, xr, running,
-            openingMinor = opening, periodLine = period?.let { periodLine(it) },
+            openingMinor = opening, openingDate = period?.from, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
         )
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
@@ -103,7 +103,7 @@ object StatementExport {
         sb.appendLine("التاريخ: $today")
         sb.appendLine("────────────────────────")
         if (period != null) {
-            sb.appendLine("رصيد سابق: ${fmt(opening)}")
+            sb.appendLine(StatementCsv.OPENING_LABEL + ": " + fmt(opening))
         }
         var running = opening
         if (rows.isEmpty()) {
@@ -187,6 +187,7 @@ object StatementExport {
             remainingLabel = w.remaining,
             sections = sections,
             periodLine = period?.let { periodLine(it) },
+            openingDate = period?.from,
             partyPhone = party.phone,
             debtLabel = w.debt,
             paymentLabel = w.payment,
@@ -227,7 +228,7 @@ object StatementExport {
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
             val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
             sb.appendLine("【 ${S.currencyName(cur)} 】")
-            if (period != null) sb.appendLine("رصيد سابق: ${fmt(opening, cur)}")
+            if (period != null) sb.appendLine(StatementCsv.OPENING_LABEL + ": " + fmt(opening, cur))
             var running = opening
             if (rows.isEmpty()) {
                 sb.appendLine(S.periodEmptyLog)

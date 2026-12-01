@@ -30,6 +30,8 @@ object XlsxStatement {
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
         /** Balance before the first row of a period statement; 0 for a full-history statement. */
         openingMinor: Long = 0L,
+        /** Date shown on the opening-balance row (the first day of the period); null leaves the cell empty. */
+        openingDate: String? = null,
         /** Optional line naming the period (the caller supplies the approved words). Adds one row under the header block. */
         periodLine: String? = null,
         partyPhone: String? = null,
@@ -39,14 +41,19 @@ object XlsxStatement {
         logoPng: ByteArray? = null,
     ): ByteArray {
         val sheet = StringBuilder()
-        // Period statements carry the balance before the period in the top block (above the header, outside the filter,
-        // so sorting the table can never move it); full-history statements have none.
+        // The balance before the period is the table's own first row, described "رصيد سابق" with its amount in the running
+        // balance column, so the column reads 1,000.00 / 3,500.00 / 2,000.00 and nothing has to be looked up above the table.
+        // It is not a movement of the period: it sits in neither SUM column, and the filter range starts below it so sorting
+        // the table cannot move it. A full-history statement has no such row.
         val hasOpening = periodLine != null
-        val openingRow = if (hasOpening) 7 else 0 // top block: title, shop, date, party, currency, [period], [opening]
-        val headerRow = 7 + (if (periodLine == null) 0 else 1) + (if (hasOpening) 1 else 0)
-        val firstData = headerRow + 1
-        val lastData = headerRow + rows.size // an empty statement gets an empty range
+        val headerRow = 7 + (if (periodLine == null) 0 else 1) // title, shop, date, party, currency, [period], blank
+        val openingRow = if (hasOpening) headerRow + 1 else 0
+        val firstData = headerRow + 1 + (if (hasOpening) 1 else 0)
+        val lastData = firstData + rows.size - 1 // an empty statement gets an empty range
         val totalRow = lastData + 1 // total of debts; payments one row below; net below that
+        // Filtering and sorting cover the period's own rows only; the opening row stays outside them.
+        val filterFrom = if (rows.isEmpty()) headerRow else firstData
+        val filterTo = if (rows.isEmpty()) (if (hasOpening) openingRow else headerRow) else lastData
         var wide = 17
         for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
         wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
@@ -71,10 +78,14 @@ object XlsxStatement {
         row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 10) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
-        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", openingMinor, 3) }
         r++ // blank line
         row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
+        if (hasOpening) row {
+            str("A", openingDate ?: "", 8) + str("B", "", 8) + str("C", StatementCsv.OPENING_LABEL, 8) +
+                str("D", "", 8) + str("E", "", 8) + num("F", openingMinor, 3)
+        }
+        check(!hasOpening || r == openingRow) { "opening row $r, expected $openingRow" }
         rows.forEachIndexed { i, x ->
             val z = i % 2 == 1 // zebra
             val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
@@ -86,13 +97,13 @@ object XlsxStatement {
         }
         val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
         // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
-        val openRef = if (hasOpening) "B$openingRow" else "0"
+        val openRef = if (hasOpening) "F$openingRow" else "0"
         val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$totalRow-D${totalRow + 1}", openingMinor + debts - pays, 4) }
         sheet.append("</sheetData>")
-        sheet.append("""<autoFilter ref="A$headerRow:F$lastData"/>""")
+        sheet.append("""<autoFilter ref="A$filterFrom:F$filterTo"/>""")
         if (periodLine != null) sheet.append("""<mergeCells count="1"><mergeCell ref="A6:C6"/></mergeCells>""") // the period line is wider than column A
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
         if (logoPng != null) sheet.append("""<drawing r:id="rId1"/>""")
@@ -106,7 +117,7 @@ object XlsxStatement {
             val drawingType = if (logoPng != null) """<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""" else ""
             put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>$png<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>$drawingType</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
-            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${esc(sheetName)}'!${'$'}A${'$'}$headerRow:${'$'}F${'$'}$lastData</definedName></definedNames></workbook>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${esc(sheetName)}'!${'$'}A${'$'}$filterFrom:${'$'}F${'$'}$filterTo</definedName></definedNames></workbook>""")
             put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
             put("xl/styles.xml", STYLES)
             put("xl/worksheets/sheet1.xml", sheet.toString())
@@ -137,6 +148,8 @@ object XlsxStatement {
         remainingLabel: String,
         sections: List<CurrencySection>,
         periodLine: String? = null,
+        /** Date shown on each section's opening-balance row (the first day of the period); null leaves the cell empty. */
+        openingDate: String? = null,
         partyPhone: String? = null,
         debtLabel: String = "دين",
         paymentLabel: String = "دفع",
@@ -176,13 +189,17 @@ object XlsxStatement {
         for (sec in sections) {
             r++ // blank separator
             row(24) { str("A", "العملة: ${sec.currencyName}", 1) }
-            val openRowNum = if (hasOpening) {
-                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", sec.openingMinor, 3) }
-                r
-            } else 0
             row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) }
             val secHeaderRow = r
-            val secFirst = r + 1
+            // the balance before the period is this section's first table row, the same shape as the single-currency sheet
+            val secOpenRow = if (hasOpening) {
+                row {
+                    str("A", openingDate ?: "", 8) + str("B", "", 8) + str("C", StatementCsv.OPENING_LABEL, 8) +
+                        str("D", "", 8) + str("E", "", 8) + num("F", sec.openingMinor, 3)
+                }
+                r
+            } else 0
+            val secFirst = secHeaderRow + 1 + (if (hasOpening) 1 else 0)
             sec.rows.forEachIndexed { i, x ->
                 val z = i % 2 == 1
                 val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
@@ -192,10 +209,10 @@ object XlsxStatement {
                         (if (x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", x.balanceMinor, nm)
                 }
             }
-            val secLast = r
+            val secLast = secFirst + sec.rows.size - 1
             val debts = sec.rows.sumOf { maxOf(it.amountMinor, 0L) }
             val pays = sec.rows.sumOf { maxOf(-it.amountMinor, 0L) }
-            val openRef = if (hasOpening) "B$openRowNum" else "0"
+            val openRef = if (hasOpening) "F$secOpenRow" else "0"
             val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
             row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }
             val debtTotRow = r

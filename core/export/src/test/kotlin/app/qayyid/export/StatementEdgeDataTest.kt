@@ -92,7 +92,7 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(9_900), "2026-01-01").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
         assertEquals(2, rows.size)
-        assertTrue(rows[1].contains("الرصيد السابق") && rows[1].endsWith(",99.00"), rows[1])
+        assertTrue(rows[1].contains("رصيد سابق") && rows[1].endsWith(",99.00"), rows[1])
     }
 
     @Test fun biggestAmountIsWrittenExactly() {
