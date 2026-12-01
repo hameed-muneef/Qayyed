@@ -682,6 +682,47 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /** The system Back key, then idle: what a person presses, not the app's own arrow. */
+    private fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(400); settle()
+    }
+
+    /**
+     * The Back matrix: from every place a person can be, Back lands on the screen it came from, and only Home leaves the app.
+     * Every step names the screen it must land on by that screen's own tag, so a Back that goes nowhere, or one step too far,
+     * fails here instead of passing as "no crash".
+     */
+    @Test fun backMatrix() {
+        var sc = freshApp()
+        try {
+            // a customer, so the list and the profile both exist
+            click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            pressBack(); waitTag("new_tx")                       // profile -> home
+            // each tab returns to the home grid
+            for (t in listOf("tab_1", "tab_2", "tab_3", "tab_4")) { click(t); settle(); pressBack(); waitTag("new_tx") }
+            // the more menu and every page under it
+            click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
+            click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
+            click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
+            click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
+            pressBack(); waitTag("new_tx")                       // more -> home
+            // the customer list, a profile, and the screen under the profile
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
+            pressBack(); waitTag("profile_balance")              // amount screen -> profile
+            pressBack(); waitTagScroll("party_سالم")             // profile -> customer list
+            pressBack(); waitTag("new_tx")                       // list -> home
+            // adding a customer, then Back out of it
+            click("tab_1"); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            pressBack(); waitTag("add_party")                    // add screen -> list
+            pressBack(); waitTag("new_tx")
+            // and only Home leaves the app
+            pressBack()
+            rule.waitUntil(10_000) { sc.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        } finally { runCatching { sc.close() } }
+    }
+
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
         // The app caches the open database for the process: release it first, or a test that ran earlier in this process
