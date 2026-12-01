@@ -26,13 +26,30 @@ class CashbookAggregatorTest {
     private fun debt(id: String, party: String, side: String, cur: String, amt: Long, date: String) =
         LedgerEntryEntity(id, "R-$id", "DEBT", party, side, cur, amt, amt, date, null, null, 1L, null, null, "t")
 
-    @Test fun reversedPaymentIsNotInTheFeed_andDebtsAreNever() {
+    @Test fun reversedPaymentStaysInTheFeedMarkedCancelled_andDebtsAreNever() {
         val p1 = payment("p1", "c1", "RECEIVABLE", "YER", 500, "2026-11-10")
         val p2 = payment("p2", "c1", "RECEIVABLE", "YER", 700, "2026-11-11")
         val snap = app.qayyid.data.Snapshot(null, listOf("YER"), parties, listOf(debt("d1", "c1", "RECEIVABLE", "YER", 5000, "2026-11-01"), p1, p2, reversal("r1", p1)))
         val items = CashbookAggregator.unifiedItems(snap, CashbookSnapshot.EMPTY)
-        assertEquals(listOf("auto_p2"), items.map { it.id })
+        // The cancelled payment is not dropped: the person sees that something was cancelled, on its own date.
+        assertEquals(listOf("auto_p2", "auto_p1"), items.map { it.id })
         assertEquals(CashKind.INCOME, items[0].kind)
+        assertFalse(items[0].cancelled)
+        assertTrue(items[1].cancelled)
+        assertEquals("p1", items[1].linkedEntryId)
+    }
+
+    @Test fun cancelledPaymentCountsNothingInTotalsButStaysInItems() {
+        val p1 = payment("p1", "c1", "RECEIVABLE", "YER", 500, "2026-11-10")
+        val p2 = payment("p2", "c1", "RECEIVABLE", "YER", 700, "2026-11-11")
+        val snap = app.qayyid.data.Snapshot(null, listOf("YER"), parties, listOf(p1, p2, reversal("r1", p1)))
+        val items = CashbookAggregator.unifiedItems(snap, CashbookSnapshot.EMPTY)
+        val sum = CashbookAggregator.summarize(items, "YER")
+        assertEquals(2, sum.items.size) // both rows are shown
+        assertEquals(700L, sum.incomeMinor) // only the live payment counts
+        assertEquals(0L, sum.expenseMinor)
+        assertEquals(700L, sum.netMinor)
+        assertEquals(700L, sum.incomeBreakdown.single().amountMinor) // the breakdown skips the cancelled row too
     }
 
     @Test fun supplierPaymentIsExpense() {

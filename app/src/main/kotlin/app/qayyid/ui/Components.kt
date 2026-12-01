@@ -319,11 +319,12 @@ fun SearchGlyph(color: Color) {
 
 /** An amount that shrinks until it fits its line (never clipped), whatever the phone font size. Same idea as the summary cards. */
 @Composable
-fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight, modifier: Modifier = Modifier, minSp: Float = 9f) {
+fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight, modifier: Modifier = Modifier, minSp: Float = 9f, strike: Boolean = false) {
     var sz by androidx.compose.runtime.remember(txt, startSp) { androidx.compose.runtime.mutableStateOf(startSp) }
     Text(
         txt, color = color, fontSize = sz.sp, fontWeight = weight, maxLines = 1, softWrap = false,
         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+        textDecoration = if (strike) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
         modifier = modifier,
         onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f },
     )

@@ -12,10 +12,19 @@ if [ -n "$QAYYID_TEST_FILTER" ]; then
   FILTER_ARGS=(-Pandroid.testInstrumentationRunnerArguments.class="$QAYYID_TEST_FILTER")
   QUICK=1
 fi
-if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
-./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
-code=$?
+if [ "$QUICK" = 0 ]; then
+  bash ci/release_smoke.sh; smoke=$?
+  ./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true --stacktrace
+  code=$?
+else
+  smoke=0
+  # The class filter belongs to the whole gradle invocation, and the database module does not hold that class: running
+  # both modules under the filter fails with initializationError before a single test runs. So the app module runs alone.
+  ./gradlew :app:connectedDebugAndroidTest \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+  code=$?
+fi
 if [ "$QUICK" = 1 ]; then
   adb pull /data/local/tmp/qscreens/. screens/ || true
   exit $code

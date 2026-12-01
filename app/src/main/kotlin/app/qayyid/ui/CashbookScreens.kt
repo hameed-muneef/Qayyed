@@ -799,7 +799,8 @@ private fun CashDateGroupedLedger(
     val grouped = remember(items) { items.groupBy { it.dateIso }.entries.toList() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         grouped.forEach { (dateIso, dayItems) ->
-            val dayNet = dayItems.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
+            // Cancelled payments stay visible in the day but moved no money: the day total skips them.
+            val dayNet = dayItems.filter { !it.cancelled }.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -841,14 +842,15 @@ private fun CashDateGroupedLedger(
                     Column {
                         dayItems.forEachIndexed { idx, item ->
                             val isInc = item.kind == CashKind.INCOME
-                            val accent = if (isInc) c.inc else c.exp
+                            val accent = if (item.cancelled) c.text2 else if (isInc) c.inc else c.exp
                             val tint = if (isInc) c.incTint else c.expTint
                             val sourceMeta = when (item.source) {
                                 CashSource.AUTO_CUSTOMER -> S.cashSourceAutoCustomer
                                 CashSource.AUTO_SUPPLIER -> S.cashSourceAutoSupplier
                                 CashSource.MANUAL -> null
                             }
-                            val subLine = listOfNotNull(item.partyName, sourceMeta, item.note)
+                            // A cancelled row says so first, in the existing cancelled wording, before party, source and note.
+                            val subLine = listOfNotNull(if (item.cancelled) S.cancelled else null, item.partyName, sourceMeta, item.note)
                                 .joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
                             val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -871,7 +873,7 @@ private fun CashDateGroupedLedger(
                                 Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,
-                                        color = c.text,
+                                        color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = if (big) 2 else 1,
@@ -892,6 +894,7 @@ private fun CashDateGroupedLedger(
                                     FitAmountText(
                                         formatMoney(if (isInc) item.amountMinor else -item.amountMinor, item.currency, signed = true),
                                         accent, 14f, FontWeight.ExtraBold,
+                                        strike = item.cancelled,
                                     )
                                     if (item.source == CashSource.MANUAL) {
                                         Text(
