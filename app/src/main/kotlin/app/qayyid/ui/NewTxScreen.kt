@@ -60,7 +60,13 @@ fun NewTxScreen(
     val shown = all.filter { PersonSearch.matches(it.name, it.phone, q) }.take(8)
     val digits = PersonSearch.digits(q)
     val numeric = digits.isNotEmpty() && digits.length == PersonSearch.normalize(q).replace(" ", "").replace("+", "").replace("-", "").length
-    val exactExists = all.any { PersonSearch.normalize(it.name) == PersonSearch.normalize(q) }
+    // Checked per side, not across both: a shop can have a customer X and a supplier X, and the old per-side flow let both
+    // be added. A name that exists only in the other role still offers the add for this side; the same name on this side
+    // does not, so the same person is never recorded twice on one side.
+    val exactOnSide = all.any {
+        PersonSearch.normalize(it.name) == PersonSearch.normalize(q) &&
+            (if (newSide == Side.RECEIVABLE) it.isCustomer else it.isSupplier)
+    }
     // when the results mix customers and suppliers, every row says which one it is, so the side is never a guess
     val mixed = shown.any { it.isCustomer } && shown.any { it.isSupplier }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -102,7 +108,7 @@ fun NewTxScreen(
                     }
                 }
                 // inline add: offered once something is typed and no person has exactly that name
-                if (q.isNotEmpty() && !exactExists) item {
+                if (q.isNotEmpty() && !exactOnSide) item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
@@ -130,7 +136,10 @@ fun NewTxScreen(
                         }
                     }
                 }
-                if (all.isEmpty() && q.isEmpty()) item { Text(S.emptyCustomers, color = t.textSecondary) }
+                if (all.isEmpty() && q.isEmpty()) item {
+                    // nothing recorded yet: the empty line follows the side the add chips are set to
+                    Text(if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
+                }
             }
             if (cashbookEnabled && onCashKind != null) {
                 Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
