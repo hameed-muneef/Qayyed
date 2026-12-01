@@ -141,6 +141,7 @@ class ScreensTest {
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) {
+        println("QSTEP wait " + tag)
         try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
@@ -192,6 +193,7 @@ class ScreensTest {
     }
 
     private fun click(tag: String) {
+        println("QSTEP click " + tag)
         reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }

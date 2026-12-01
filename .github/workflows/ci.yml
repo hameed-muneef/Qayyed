@@ -108,6 +108,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          # A wedged graphics stack freezes the device and every UI wait blocks with it: the run then sits in the emulator
+          # step until the job cap and leaves no evidence. No snapshot, no boot animation, software rendering, no audio.
+          emulator-options: -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect
           script: bash ci/emulator.sh
       - name: Upload screenshots
         if: always()
