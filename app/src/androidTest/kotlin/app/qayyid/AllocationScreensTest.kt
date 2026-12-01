@@ -147,6 +147,9 @@ class AllocationScreensTest {
         rule.onNodeWithTag("alloc_reversed_note").assertIsDisplayed()
         rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
         type("1") // typing is ignored while read-only
-        rule.onNodeWithTag("alloc_value_d2").assertTextEquals("0")
+        // The second row sits below the fold on a small phone: scroll the list to it, then read its value.
+        rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d2"))
+        // The row is clickable, so its children merge into the row node: read the value in the unmerged tree.
+        rule.onNodeWithTag("alloc_value_d2", useUnmergedTree = true).assertTextEquals("0")
     }
 }
