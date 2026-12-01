@@ -69,11 +69,11 @@ class SnapshotLookupTest {
         // One 500 debt, one 900 payment with no rows at all: 400 never lands on any debt, and the sum still equals the balance.
         val es = listOf(entry("d1", "DEBT", 500, "2026-01-01"), entry("p1", "PAYMENT", 900, "2026-01-02"))
         val snap = Snapshot(null, listOf("YER"), parties, es, emptyList())
-        assertEquals(emptyList(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(emptyList<Pair<String, Long>>(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
         assertEquals(-400L, snap.balance("c1", Side.RECEIVABLE, "YER"))
         // a partial stored row on the payment: 400 allocated, 500 remainder covers the debt exactly
         val snap2 = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 400)))
-        assertEquals(emptyList(), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(emptyList<Pair<String, Long>>(), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
         assertEquals(snap2.balance("c1", Side.RECEIVABLE, "YER"), snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
     }
 
@@ -104,6 +104,6 @@ class SnapshotLookupTest {
         val es = listOf(entry("d1", "DEBT", 500, "2026-01-01"), entry("p1", "PAYMENT", 500, "2026-01-02"))
         val snap = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 500, voided = 2L)))
         // The row is voided: the payment is all remainder again and still covers the debt.
-        assertEquals(emptyList(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(emptyList<Pair<String, Long>>(), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
     }
 }
