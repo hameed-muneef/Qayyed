@@ -143,7 +143,9 @@ jobs:
   # Cold start, A/B, only on request. Both builds are made here, signed with one throwaway key, and launched
   # alternately on a single emulator, so the only difference between the two blocks is the code.
   coldstart-ab:
-    if: github.event_name == 'workflow_dispatch' && inputs.coldstart_before != ''
+    # the token that runs this repo can push but cannot dispatch workflows, so a push to the measuring branch is the
+    # trigger; the commit to compare against lives in ci/coldstart_before.txt, and a dispatch input overrides it
+    if: github.ref == 'refs/heads/feature/coldstart-ab' || inputs.coldstart_before != ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -160,6 +162,12 @@ jobs:
       # the script is copied out before the checkout moves to the older commit, which does not contain it
       - name: Keep the measuring script
         run: cp ci/coldstart_ab.sh "$RUNNER_TEMP/coldstart_ab.sh"
+      - name: Resolve the commit to compare against
+        run: |
+          BEFORE="${{ inputs.coldstart_before }}"
+          [ -n "$BEFORE" ] || BEFORE=$(cat ci/coldstart_before.txt)
+          echo "BEFORE_SHA=$BEFORE" >> "$GITHUB_ENV"
+          echo "comparing against $BEFORE"
       - name: Build the after APK (this commit)
         run: ./gradlew :app:assembleRelease --stacktrace
       - name: Keep the after APK
@@ -168,9 +176,9 @@ jobs:
           [ -n "$APK" ] || APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "$RUNNER_TEMP/after-unsigned.apk"
           echo "after: $APK"
-      - name: Build the before APK (${{ inputs.coldstart_before }})
+      - name: Build the before APK
         run: |
-          git checkout ${{ inputs.coldstart_before }}
+          git checkout "$BEFORE_SHA"
           ./gradlew :app:assembleRelease --stacktrace
           APK=$(ls app/build/outputs/apk/release/*arm64-v8a*.apk 2>/dev/null | head -1 || true)
           [ -n "$APK" ] || APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
