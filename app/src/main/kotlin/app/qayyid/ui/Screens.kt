@@ -2047,10 +2047,20 @@ fun AddEntryScreen(
 // ---------- transaction details ----------
 
 @Composable
-fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, (Result<LedgerEntryEntity>) -> Unit) -> Unit, onBack: () -> Unit) {
+fun EntryDetailsScreen(
+    snap: Snapshot, entryId: String,
+    onCancelEntry: (String, (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    onEditNote: (String, String?, (Result<Unit>) -> Unit) -> Unit,
+    onEditDate: (String, String, (Result<Unit>) -> Unit) -> Unit,
+    onBack: () -> Unit,
+) {
     val t = LocalTokens.current
     val e = snap.entry(entryId)
     var confirm by remember { mutableStateOf(false) }
+    var editNote by remember { mutableStateOf(false) }
+    var editDate by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf("") }
+    var dateDraft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -2066,8 +2076,15 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
                     Text(formatMoney(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         textDecoration = if (cancelled) TextDecoration.LineThrough else null)
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
-                    Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary)
-                    e.description?.let { Text(it, color = t.text) }
+                    // Note and date are editable on any entry that is not itself a reversal (D-3); the repo audits both.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary, modifier = Modifier.weight(1f))
+                        if (e.type != "REVERSAL") TextButton(onClick = { dateDraft = e.entryDate; editDate = true }, modifier = Modifier.testTag("edit_date")) { Text(S.changeKind) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(e.description ?: S.note, color = if (e.description != null) t.text else t.textSecondary, modifier = Modifier.weight(1f))
+                        if (e.type != "REVERSAL") TextButton(onClick = { noteDraft = e.description ?: ""; editNote = true }, modifier = Modifier.testTag("edit_note")) { Text(S.changeKind) }
+                    }
                 }
             }
             if (e.type != "REVERSAL" && !cancelled) {
@@ -2076,6 +2093,41 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
             }
             msg?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
         }
+    }
+    if (editNote && e != null && e.type != "REVERSAL") {
+        QayyidDialog(
+            onDismiss = { editNote = false }, title = S.note,
+            content = {
+                OutlinedTextField(noteDraft, { noteDraft = it }, label = { Text(S.note) }, modifier = Modifier.fillMaxWidth().testTag("note_edit_input"))
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    onEditNote(entryId, noteDraft) { r ->
+                        busy = false
+                        if (r is Result.Ok) editNote = false else msg = S.errGeneric
+                    }
+                }, modifier = Modifier.testTag("save_note")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editNote = false }) { Text(S.back) } },
+        )
+    }
+    if (editDate && e != null && e.type != "REVERSAL") {
+        QayyidDialog(
+            onDismiss = { editDate = false }, title = S.chooseDate,
+            content = { QuickEntryDatePicker(dateIso = dateDraft, onDateChange = { dateDraft = it }) },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    onEditDate(entryId, dateDraft) { r ->
+                        busy = false
+                        if (r is Result.Ok) editDate = false
+                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("2026-01-31") else S.errGeneric
+                    }
+                }, modifier = Modifier.testTag("save_date")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editDate = false }) { Text(S.back) } },
+        )
     }
     if (confirm) {
         QayyidDialog(
