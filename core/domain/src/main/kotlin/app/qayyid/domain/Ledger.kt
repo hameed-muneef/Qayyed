@@ -35,6 +35,8 @@ sealed interface LedgerError {
     data object AllocationExceedsPayment : LedgerError
     data object AllocationExceedsDebt : LedgerError
     data object AllocationMismatch : LedgerError
+    /** The allocation was already voided; voiding it again is refused instead of reaching the database trigger. */
+    data object AllocationAlreadyVoided : LedgerError
     data object EntryReversed : LedgerError
     data object DebtHasActiveAllocations : LedgerError
     data object NotAPayment : LedgerError

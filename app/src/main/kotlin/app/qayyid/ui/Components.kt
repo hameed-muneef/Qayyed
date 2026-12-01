@@ -195,17 +195,17 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
                 glyph: String? = null, lineTag: ((String) -> String)? = null) {
     val t = LocalTokens.current
     val shape = RoundedCornerShape(22.dp)
-    val washBottom = if (t.isDark) tint.copy(alpha = 0.55f) else tint.copy(alpha = 0.42f)
+    val washBottom = if (t.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
     val frameColor = accent.copy(alpha = if (t.isDark) 0.28f else 0.22f)
     val cardMod = modifier.fillMaxWidth()
         .then(if (t.isDark) Modifier else Modifier.shadow(6.dp, shape, ambientColor = Color(0x14121833), spotColor = Color(0x1A1E1B4B)))
-        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.surface, washBottom)), shape)
+        .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(washBottom, washBottom)), shape)
         .border(1.dp, frameColor, shape)
         .padding(horizontal = 15.dp, vertical = 14.dp)
         .semantics(mergeDescendants = true) {}
     Column(cardMod) {
         if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
-        Text(title, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+        Text(title, color = t.text.copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Spacer(Modifier.height(3.dp))
         if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
@@ -220,7 +220,7 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
                     modifier = Modifier.weight(1f, fill = false),
                     onTextLayout = { r -> if (r.hasVisualOverflow && sz > 8f) sz -= 1f })
                 Spacer(Modifier.width(6.dp))
-                Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                Text(if (big) app.qayyid.S.currencyName(cur) else app.qayyid.S.currencyShort(cur), color = t.text.copy(alpha = 0.82f), fontSize = 11.sp, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -327,4 +327,23 @@ fun FitAmountText(txt: String, color: Color, startSp: Float, weight: FontWeight,
         modifier = modifier,
         onTextLayout = { r -> if (r.hasVisualOverflow && sz > minSp) sz -= 1f },
     )
+}
+
+/** Amount plus currency name. At big font sizes the name goes under the amount, so it cannot take width the amount needs. */
+@Composable
+fun AmountWithCurrency(
+    txt: String, color: Color, startSp: Float, currencyName: String, nameColor: Color, nameSp: Float,
+    nameWeight: FontWeight = FontWeight.SemiBold, modifier: Modifier = Modifier,
+) {
+    if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+        Column(modifier.fillMaxWidth()) {
+            FitAmountText(txt, color, startSp, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+            Text(currencyName, color = nameColor, fontSize = nameSp.sp, fontWeight = nameWeight, maxLines = 1, softWrap = false)
+        }
+    } else {
+        Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+            FitAmountText(txt, color, startSp, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+            Text(currencyName, color = nameColor, fontSize = nameSp.sp, fontWeight = nameWeight, maxLines = 1, softWrap = false)
+        }
+    }
 }

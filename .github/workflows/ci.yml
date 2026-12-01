@@ -28,10 +28,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+      - name: Cache the Android jars Robolectric downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: robolectric-${{ runner.os }}-${{ hashFiles('**/build.gradle.kts') }}
+          restore-keys: robolectric-${{ runner.os }}-
+      # Robolectric fetches its Android jar at test time with its own HTTP client, which does not honour Gradle's repository
+      # retries, so a dropped connection fails tests that never ran. One retry of the same command covers that; a real
+      # failure fails both times.
       - name: Unit tests (domain, backup format, database; JVM)
-        run: ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
+        run: |
+          ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace ||
+          ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
       - name: App unit tests (JVM)
-        run: ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --stacktrace || ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Lint and debug build (app)
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Release build without signing variables (unsigned, R8 + resource shrinking)

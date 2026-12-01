@@ -253,6 +253,19 @@ class LedgerRepositoryTest {
         } catch (_: SQLiteException) { }
     }
 
+    @Test fun voidingAnAllocationTwiceReturnsADomainErrorInsteadOfADatabaseAbort() {
+        val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(50), "2026-01-02").ok()
+        val a = repo.allocate(p.id, d.id, Minor(50)).ok()
+        repo.voidAllocation(a).ok()
+        // Second void: the voided_at pre-check answers with a normal domain error, so the caller never
+        // reaches the alloc_only_void trigger's raw SQLiteException. No UI path exists today; defensive only.
+        assertEquals(LedgerError.AllocationAlreadyVoided, repo.voidAllocation(a).error())
+        assertEquals(LedgerError.UnknownEntry, repo.voidAllocation("no-such-allocation").error())
+        assertEquals(50L, repo.balance(cust, R, "YER")) // 100 debt - 50 voided allocation
+        assertTrue(repo.verifyAll().isEmpty())
+    }
+
     @Test fun identityHoldsAfterReversalsAndVoidedAllocations() {
         val d1 = (repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(10_000), "2026-01-01") as Result.Ok).value
         val d2 = (repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(3_000), "2026-01-02") as Result.Ok).value

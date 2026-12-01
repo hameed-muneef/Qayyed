@@ -48,7 +48,14 @@ object FxEstimate {
             if (v == 0L) continue
             val r = if (cur == base) SCALE else rates[cur]
             if (r == null) { missing += cur; continue }
-            sum = Math.addExact(sum, if (cur == base) v else convert(v, r))
+            // An estimate that cannot be represented in a Long is not clamped to a made-up number:
+            // that currency degrades to the same unavailable state a missing rate produces.
+            sum = try {
+                Math.addExact(sum, if (cur == base) v else convert(v, r))
+            } catch (_: ArithmeticException) {
+                missing += cur
+                continue
+            }
         }
         return Result(sum, missing)
     }

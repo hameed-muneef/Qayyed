@@ -183,6 +183,9 @@ object S {
     const val callWord = "اتصال"
     const val statementSaved = "تم حفظ كشف الحساب"
     const val statementFailed = "تعذر حفظ كشف الحساب"
+    /** Nothing to export: this party has no currency to report at all (no movements), so no statement can be built.
+     *  An empty period is not this case: it still produces a file with the opening balance. */
+    const val statementEmpty = "لا توجد حركات لتصديرها"
     const val whatsappWord = "واتساب"
     const val statementWord = "كشف حساب"
     const val statementXlsxWord = "كشف (Excel)"

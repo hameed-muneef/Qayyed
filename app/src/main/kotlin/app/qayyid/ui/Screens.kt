@@ -304,14 +304,14 @@ fun HomeScreen(
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         val rec = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
-        var openNet by remember { mutableStateOf(false) }
-        var openRec by remember { mutableStateOf(false) }
-        var openPay by remember { mutableStateOf(false) }
-        var openMonth by remember { mutableStateOf(false) }
-        var openCash by remember { mutableStateOf(false) }
-        var openEst by remember { mutableStateOf(false) }
-        var openAging by remember { mutableStateOf(false) }
-        var openWeek by remember { mutableStateOf(false) }
+        var openNet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openRec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openPay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openMonth by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openCash by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openEst by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openAging by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+        var openWeek by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val c0 = curs.firstOrNull().orEmpty()
         val c0Short = if (c0.isNotEmpty()) S.currencyShort(c0) else ""
         val custDebtCount = snap.customersWithBalance()
@@ -332,7 +332,7 @@ fun HomeScreen(
                     } else {
                         listOf(Color(0xFF271562), Color(0xFF3C2194), Color(0xFF1E3F8F))
                     }
-                    val netMuted = Color(0xCCE8EEFF)
+                    val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(
                         title = S.netLabel,
                         subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
@@ -346,9 +346,10 @@ fun HomeScreen(
                         expanded = openNet,
                         onToggle = { openNet = !openNet },
                         modifier = mod.testTag("card_net"),
+                        pageTag = "page_card_net",
                     ) {
                         net.forEachIndexed { i, (c, v) ->
-                            val amtCol = if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5)
+                            val amtCol = onCardColor(if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5))
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                                     FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
@@ -362,8 +363,8 @@ fun HomeScreen(
                         }
                         if (r0 + p0 > 0) {
                             val share = r0.toFloat() / (r0 + p0)
-                            Row(Modifier.fillMaxWidth().height(7.dp).background(Color(0x80FCA5A5), RoundedCornerShape(99.dp)).testTag("split_bar")) {
-                                Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(Color(0xFF6EE7B7), RoundedCornerShape(99.dp)))
+                            Row(Modifier.fillMaxWidth().height(7.dp).background(onCardColor(Color(0xFFFCA5A5)).copy(alpha = 0.5f), RoundedCornerShape(99.dp)).testTag("split_bar")) {
+                                Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(onCardColor(Color(0xFF6EE7B7)), RoundedCornerShape(99.dp)))
                                 Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -383,7 +384,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalCustomerDebt,
-                    subtitle = "$custDebtCount ${S.customersWithDebt}",
+                    subtitle = "$custDebtCount ${S.customersWithDebt.keepLastWordsTogether()}",
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -396,13 +397,11 @@ fun HomeScreen(
                     expanded = openRec,
                     onToggle = { openRec = !openRec },
                     modifier = mod.testTag("card_receivable"),
+                    pageTag = "page_card_receivable",
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            FitAmountText(formatMinor(v), t.teal, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -415,7 +414,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalSupplierDebt,
-                    subtitle = "$supDebtCount ${S.suppliersWithDebt}",
+                    subtitle = "$supDebtCount ${S.suppliersWithDebt.keepLastWordsTogether()}",
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -428,13 +427,11 @@ fun HomeScreen(
                     expanded = openPay,
                     onToggle = { openPay = !openPay },
                     modifier = mod.testTag("card_payable"),
+                    pageTag = "page_card_payable",
                 ) {
                     val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            FitAmountText(formatMinor(v), t.rust, 20f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                            Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -572,7 +569,7 @@ fun HomeScreen(
                     onClick = onBackup,
                     modifier = mod.testTag("home_backup"),
                 ) {
-                    NavGlyph("backup", Color.White, false)
+                    NavGlyph("backup", if (t.isDark) Color.White else t.navy, false)
                 }
             })
         }
@@ -1238,11 +1235,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var pFrom by remember(partyId, side) { mutableStateOf("") }
         var pTo by remember(partyId, side) { mutableStateOf("") }
         var logFilter by remember(partyId, side) { mutableStateOf("all") }
-        var openBalance by remember(partyId, side) { mutableStateOf(false) }
-        var openTx by remember(partyId, side) { mutableStateOf(false) }
-        var openContact by remember(partyId, side) { mutableStateOf(false) }
-        var openStatement by remember(partyId, side) { mutableStateOf(false) }
-        var openLog by remember(partyId, side) { mutableStateOf(false) }
+        var openBalance by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openTx by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openContact by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openStatement by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openLog by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         val presets = remember(todayIso) {
             listOf(
                 Triple("all", S.periodAll, "" to ""),
@@ -1352,7 +1349,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 buildStatementFileFor(cur, stmtFmt, isAllShare, per)
                             }
                             val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
-                            if (f == null) { msg = S.whatsappShareFailed } else {
+                            if (f == null) { msg = S.statementEmpty } else {
                                 try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
                                 catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
                                 catch (_: Exception) { msg = S.whatsappShareFailed }
@@ -1413,10 +1410,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FitAmountText(formatMinor(v), accent, 32f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyName(c), color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, modifier = Modifier.padding(bottom = 5.dp))
-                            }
+                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
@@ -1518,7 +1512,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         glyphColor = t.amber,
                         expanded = openStatement,
                         onToggle = { openStatement = !openStatement },
-                        modifier = mod,
+                        modifier = mod.testTag("prof_statement"),
                     ) {
                         Text(S.statementPeriodHint, color = t.textSecondary, fontSize = 12.sp)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1673,7 +1667,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                                 "txt" -> txtSaver.launch(f.fileName)
                                                 else -> pdfSaver.launch(f.fileName)
                                             }
-                                        }
+                                        } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
                                     } finally { stmtBusy = false } }
                                 }
                                 SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
@@ -1687,7 +1681,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                         if (f != null) {
                                             clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
                                             msg = S.statementCopied
-                                        }
+                                        } else msg = S.statementEmpty // nothing copied, so never say it was
                                     } finally { stmtBusy = false } }
                                 }
                             }
@@ -2027,7 +2021,7 @@ fun AddEntryScreen(
                 enabled = !busy && partyId != null && currency.isNotEmpty()) {
                 val a = amount
                 val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
-                if (a == null) { error = if (wholeDigits.length > 11) S.errTooBig else S.errAmount; return@BigButton }
+                if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                 if (a <= 0) { error = S.errAmount; return@BigButton }
                 busy = true
                 save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
@@ -2122,8 +2116,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
             dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
             content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
     }
-    var openRemind by remember { mutableStateOf(false) }
-    var openAllDebtors by remember { mutableStateOf(false) }
+    var openRemind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openAllDebtors by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val remindCount = remindGroups.sumOf { it.rows.size }
     val collectionTiles = listOf(
         SquareTileItem("col_remind", openRemind) { mod ->
@@ -2401,4 +2395,10 @@ internal fun PeriodDatePickerDialog(
     ) {
         DatePicker(state = state)
     }
+}
+
+/** Joins the last two words with a no-break space so a short tail like "دين" does not sit alone; earlier spaces still wrap. */
+private fun String.keepLastWordsTogether(): String {
+    val i = lastIndexOf(' ')
+    return if (i <= 0) this else substring(0, i) + '\u00A0' + substring(i + 1)
 }

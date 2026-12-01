@@ -4,6 +4,7 @@ import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.MiniJson
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
+import app.qayyid.domain.Ledger
 import app.qayyid.domain.Side
 import java.io.InputStream
 import java.io.OutputStream
@@ -153,12 +154,42 @@ class BackupService(private val db: QayyidDatabase) {
                              SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (bad != 0L) fail("entries break the ledger rules")
+                // The app's own amount cap (Ledger refuses an entry above MAX_UNITS), so no backup this app wrote can hold one.
+                val overCap = staging.openHelper.writableDatabase.query(
+                    "SELECT COUNT(*) FROM ledger_entry WHERE amount_minor > " + Ledger.MAX_UNITS,
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (overCap != 0L) fail("an amount is above the app limit")
                 val badAlloc = staging.openHelper.writableDatabase.query(
                     """SELECT COUNT(*) FROM payment_allocation a WHERE amount_minor <= 0
                        OR payment_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='PAYMENT')
                        OR debt_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='DEBT')""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (badAlloc != 0L) fail("allocations break the ledger rules")
+                // The same rules the alloc_rules trigger applies to new allocations. Staging gets its triggers only after the
+                // rows are inserted, so restored rows must be held to them here: one account per allocation, and the active
+                // allocations of a payment / of a debt never add up to more than that payment / debt.
+                val wrongAccount = staging.openHelper.writableDatabase.query(
+                    """SELECT COUNT(*) FROM payment_allocation a
+                       JOIN ledger_entry p ON p.id = a.payment_entry_id JOIN ledger_entry d ON d.id = a.debt_entry_id
+                       WHERE NOT (p.party_id = d.party_id AND p.side = d.side AND p.currency = d.currency)""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (wrongAccount != 0L) fail("allocations join different accounts")
+                val overAllocated = staging.openHelper.writableDatabase.query(
+                    """SELECT (SELECT COUNT(*) FROM ledger_entry e WHERE e.type = 'PAYMENT' AND
+                                (SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a WHERE a.payment_entry_id = e.id AND a.voided_at IS NULL) > e.amount_minor)
+                            + (SELECT COUNT(*) FROM ledger_entry e WHERE e.type = 'DEBT' AND
+                                (SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a WHERE a.debt_entry_id = e.id AND a.voided_at IS NULL) > e.amount_minor)""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (overAllocated != 0L) fail("allocations are larger than their payment or debt")
+                // A counter at or behind an existing reference would hand out a duplicate reference on the next entry.
+                val counters = d.allCounters().associate { it.kind to it.nextValue }
+                val highest = HashMap<String, Long>()
+                for (e in d.allEntries()) {
+                    val dash = e.reference.lastIndexOf('-')
+                    val n = if (dash > 0) e.reference.substring(dash + 1).toLongOrNull() else null
+                    if (n != null) highest.merge(e.reference.substring(0, dash), n, ::maxOf)
+                }
+                for ((kind, top) in highest) if ((counters[kind] ?: 1L) <= top) fail("a reference counter is behind existing references")
 
                 val repo = LedgerRepository(staging)
                 if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")

@@ -9,11 +9,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +36,7 @@ import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,17 +111,29 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
         val right = tiles.getOrNull(i + 1)
         if (right != null) {
             item(key = "pair_${left.key}_${right.key}") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    left.content(Modifier.weight(1f))
-                    right.content(Modifier.weight(1f))
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                    // Big phone font: one tile per row, so an amount gets the full width.
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.fillMaxWidth())
+                        right.content(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        right.content(Modifier.weight(1f))
+                    }
                 }
             }
             i += 2
         } else {
             item(key = "single_${left.key}") {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    left.content(Modifier.weight(1f))
-                    Spacer(Modifier.weight(1f))
+                if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
+                    left.content(Modifier.fillMaxWidth())
+                } else {
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
+                    }
                 }
             }
             i++
@@ -137,11 +157,14 @@ fun SquareActionTile(
     iconContent: @Composable () -> Unit,
 ) {
     val t = LocalTokens.current
-    val isHero = heroGradient != null
+    val valueColor = valueColor?.let { onCardColor(it) }
+    val iconBg = if (!t.isDark && iconBg == Color(0x29FFFFFF)) null else iconBg
+    val isHero = false
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = borderColor ?: if (isHero) Color(0x3DFFFFFF) else t.border
     val cardMod = modifier
-        .aspectRatio(1f)
+        .defaultMinSize(minHeight = 150.dp)
+        .fillMaxHeight()
         .then(
             if (isHero) {
                 Modifier
@@ -154,8 +177,8 @@ fun SquareActionTile(
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
                     .then(
-                        if (tint != null) Modifier.background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
-                        else Modifier.background(t.surface, shape)
+                        if (tint != null) Modifier.background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
+                        else Modifier.background(quietCardColor(), shape)
                     )
                     .border(1.dp, resolvedBorder, shape)
             }
@@ -163,7 +186,7 @@ fun SquareActionTile(
         .clickable(onClick = onClick)
         .padding(16.dp)
     val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
-    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.text.copy(alpha = 0.82f)
     val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
     val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
     val indFg = if (isHero) Color(0xE6FFFFFF) else t.navy
@@ -185,12 +208,12 @@ fun SquareActionTile(
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, color = titleColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (!valueText.isNullOrBlank()) {
-                Text(valueText, color = valueColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(valueText, color = valueColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2)
             }
             if (!subtitle.isNullOrBlank()) {
-                Text(subtitle, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -201,12 +224,33 @@ fun SquareActionTile(
  * its detailed content inside a smooth native Material3 ModalBottomSheet when opened.
  */
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The pale colours that were chosen for the dark hero gradients (mint, rose, sky, lilac, sand) are unreadable on the pale card in light mode (1.3 to 1.7:1).
+ * In light mode map each one to the theme colour of the same hue family (teal, rust, navy, amber); dark mode keeps it unchanged.
+ */
+@Composable
+internal fun onCardColor(c: Color): Color {
+    val t = LocalTokens.current
+    if (t.isDark) return c
+    return when {
+        c.red > c.green && c.red > c.blue && c.green < 0.75f -> t.rust
+        c.red > 0.9f && c.green > 0.75f && c.red > c.blue && c.green > c.blue -> t.amber
+        c.blue > c.green && c.blue > 0.9f -> t.navy
+        else -> t.teal
+    }
+}
+
+/** One calm, light card colour for every card (replaces the per-card tints and hero gradients). */
+@Composable
+internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
+
 @Composable
 fun CollapsibleCard(
     title: String,
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    pageTag: String? = null,
     subtitle: String? = null,
     glyph: String? = null,
     glyphBg: Color? = null,
@@ -224,8 +268,13 @@ fun CollapsibleCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalTokens.current
-    val isHero = heroGradient != null
-    val useHeroSheet = isHero && heroSheet
+    // White glyphs and pale summary colours were made for the old dark hero faces; on the pale card in light mode they are invisible.
+    val whiteGlyph = !t.isDark && glyphColor == Color.White
+    val glyphBg = if (whiteGlyph) null else glyphBg
+    val glyphColor = if (whiteGlyph) null else glyphColor
+    val summaryColor = summaryColor?.let { onCardColor(it) }
+    val isHero = false
+    val useHeroSheet = false
     val shape = RoundedCornerShape(22.dp)
     val resolvedBorder = when {
         expanded && !isHero -> t.navy
@@ -234,7 +283,8 @@ fun CollapsibleCard(
         else -> t.border
     }
     val cardMod = modifier
-        .aspectRatio(1f)
+        .defaultMinSize(minHeight = 150.dp)
+        .fillMaxHeight()
         .then(
             if (isHero) {
                 Modifier
@@ -246,18 +296,18 @@ fun CollapsibleCard(
                 Modifier
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
-                    .background(Brush.verticalGradient(listOf(tint.copy(alpha = 0.65f), t.surface)), shape)
+                    .background(Brush.verticalGradient(listOf(quietCardColor(), quietCardColor())), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
             } else {
                 Modifier
                     .then(if (t.isDark) Modifier else Modifier.shadow(4.dp, shape, ambientColor = Color(0x146B17CD), spotColor = Color(0x1C6B17CD)))
                     .clip(shape)
-                    .background(t.surface, shape)
+                    .background(quietCardColor(), shape)
                     .border(if (expanded) 1.5.dp else 1.dp, resolvedBorder, shape)
             }
         )
     val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
-    val subColor = if (isHero) Color(0xCCE8EEFF) else t.textSecondary
+    val subColor = if (isHero) Color(0xCCE8EEFF) else t.text.copy(alpha = 0.82f)
     val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
     val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
 
@@ -297,18 +347,24 @@ fun CollapsibleCard(
                 color = titleColor,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 2,
+                maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!summaryText.isNullOrBlank()) {
-                Text(
-                    summaryText,
-                    color = summaryColor ?: titleColor,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.
+                val amountLike = summaryText.firstOrNull { it !in "+-\u2212\u2066\u2068" }?.isDigit() == true
+                if (amountLike) {
+                    FitAmountText(summaryText, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                } else {
+                    Text(
+                        summaryText,
+                        color = summaryColor ?: titleColor,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -316,7 +372,7 @@ fun CollapsibleCard(
                     color = subColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -324,7 +380,6 @@ fun CollapsibleCard(
     }
 
     if (expanded) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         val dividerColor = if (useHeroSheet) Color(0x28FFFFFF) else t.border
         val closeBg = if (useHeroSheet) Color(0x24FFFFFF) else t.bg
@@ -333,28 +388,32 @@ fun CollapsibleCard(
         val handleColor = if (useHeroSheet) Color(0x4DFFFFFF) else t.border
         val sheetSubColor = if (useHeroSheet) Color(0xCCE8EEFF) else t.textSecondary
 
-        ModalBottomSheet(
-            onDismissRequest = onToggle,
-            sheetState = sheetState,
-            shape = sheetShape,
-            containerColor = if (useHeroSheet) Color.Transparent else t.surface,
-            scrimColor = Color(0x7A0B1020),
-            dragHandle = null,
+        // Close once: a second Back/tap during the exit cannot toggle the page open again.
+        val closed = remember { booleanArrayOf(false) }
+        // With the keyboard up the header shrinks (title one line, no subtitle) so the field and its results keep the room.
+        val closeOnce: () -> Unit = { if (!closed[0]) { closed[0] = true; onToggle() } }
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = closeOnce,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false, decorFitsSystemWindows = false),
         ) {
             val containerMod = if (useHeroSheet) {
                 Modifier
-                    .fillMaxWidth()
-                    .clip(sheetShape)
-                    .background(Brush.linearGradient(heroGradient!!), sheetShape)
+                    .fillMaxSize()
+                    .background(Brush.linearGradient(heroGradient!!))
             } else {
                 Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .background(t.surface)
             }
-            Column(containerMod.navigationBarsPadding()) {
-                Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.width(40.dp).height(4.dp).background(handleColor, RoundedCornerShape(99.dp)))
-                }
+            // Insets handle the keyboard; stop the window itself from panning up (that hid the header on API 36).
+            val dialogView = androidx.compose.ui.platform.LocalView.current
+            SideEffect {
+                (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                    ?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            }
+            val imeOpen = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+            Column((if (pageTag != null) containerMod.testTag(pageTag) else containerMod).statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Spacer(Modifier.height(6.dp))
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -362,6 +421,18 @@ fun CollapsibleCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    Box(
+                        Modifier
+                            .size(48.dp)
+                            .testTag("page_back").clickable(onClick = closeOnce)
+                            .padding(5.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(closeBg, RoundedCornerShape(12.dp))
+                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("→", color = closeFg, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
                     if (glyph != null) {
                         Box(
                             Modifier
@@ -378,36 +449,26 @@ fun CollapsibleCard(
                             color = if (useHeroSheet) Color.White else t.text,
                             fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
+                            maxLines = if (imeOpen) 1 else 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (!subtitle.isNullOrBlank()) {
+                        if (!subtitle.isNullOrBlank() && !imeOpen) {
                             Text(
                                 subtitle,
                                 color = sheetSubColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(closeBg, RoundedCornerShape(12.dp))
-                            .border(1.dp, closeBorder, RoundedCornerShape(12.dp))
-                            .clickable(onClick = onToggle),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("✕", color = closeFg, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Box(Modifier.fillMaxWidth().height(1.dp).background(dividerColor))
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .weight(1f)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

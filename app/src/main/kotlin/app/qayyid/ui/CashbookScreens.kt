@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.qayyid.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -110,11 +113,11 @@ private fun rememberCashTokens(): CashTokens {
     return remember(dark) {
         if (dark) {
             CashTokens(
-                bg = Color(0xFF162036),
-                bgEnd = Color(0xFF0F1726),
-                surface = Color(0xFF1C273F),
-                surface2 = Color(0xFF253351),
-                recessed = Color(0xFF151E32),
+                bg = Color(0xFF15201B),
+                bgEnd = Color(0xFF101914),
+                surface = Color(0xFF1F3029),
+                surface2 = Color(0xFF273D34),
+                recessed = Color(0xFF17251F),
                 border = Color(0x29B0C2E2),
                 text = Color(0xFFEAF0FA),
                 text2 = Color(0xFFA7B6D0),
@@ -135,35 +138,36 @@ private fun rememberCashTokens(): CashTokens {
             )
         } else {
             CashTokens(
-                bg = Color(0xFFECF0F7),
-                bgEnd = Color(0xFFDFE6F1),
-                surface = Color(0xFFFCFDFE),
-                surface2 = Color(0xFFF4F7FC),
-                recessed = Color(0xFFDDE4F0),
+                bg = Color(0xFFF6F8F3),
+                bgEnd = Color(0xFFEDF2EA),
+                surface = Color(0xFFEAF4EC),
+                surface2 = Color(0xFFF3F9F4),
+                recessed = Color(0xFFDCE9DF),
                 border = Color(0x1F16223E),
                 text = Color(0xFF141D33),
                 text2 = Color(0xFF46536E),
                 text3 = Color(0xFF5C6A85),
-                accent = Color(0xFF4338CA),
-                accentFill = Color(0xFF4338CA),
+                accent = Color(0xFF3A7684),
+                accentFill = Color(0xFF3A7684),
                 accentOn = Color(0xFFF8FAFC),
-                accentTint = Color(0xFFEEF2FF),
-                accentBorder = Color(0x3D4338CA),
-                inc = Color(0xFF147A5E),
-                incTint = Color(0xFFE8F6F1),
-                incBorder = Color(0x38147A5E),
-                incBar = Color(0xFF1D8A6B),
-                exp = Color(0xFFB85049),
-                expTint = Color(0xFFFBF0EF),
-                expBorder = Color(0x38B85049),
-                expBar = Color(0xFFC25F58),
+                accentTint = Color(0xFFE6F1F3),
+                accentBorder = Color(0x3D3A7684),
+                inc = Color(0xFF2F7A5F),
+                incTint = Color(0xFFEAF5EF),
+                incBorder = Color(0x382F7A5F),
+                incBar = Color(0xFF2F8A68),
+                exp = Color(0xFFA85A4E),
+                expTint = Color(0xFFFCF1EC),
+                expBorder = Color(0x38A85A4E),
+                expBar = Color(0xFFBE6A5C),
             )
         }
     }
 }
 
 /**
- * Normalizes Arabic/Eastern digits and enforces up to 11 integer digits + 2 decimal places.
+ * Normalizes Arabic/Eastern digits and enforces up to 15 integer digits + 2 decimal places. A typed amount is kept as typed
+ * (the ledger cap needs 12 whole digits); the cap itself is enforced when the entry is saved, with the "amount too large" message.
  * Shared across Add Income/Expense and Add Debt/Payment direct numeric inputs.
  */
 internal fun sanitizeAmountInput(raw: String): String {
@@ -189,7 +193,7 @@ internal fun sanitizeAmountInput(raw: String): String {
                     if (sb.length == 1 && sb[0] == '0') {
                         sb.setCharAt(0, mapped)
                         intLen = 1
-                    } else if (intLen < 11) {
+                    } else if (intLen < 15) {
                         sb.append(mapped)
                         intLen++
                     }
@@ -492,7 +496,12 @@ private fun CashSummaryHeroCard(
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                maxItemsInEachRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 1 else 2,
+            ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = c.recessed,
@@ -536,14 +545,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        Text(
-                            "+" + formatMoney(incomeMinor, currency),
-                            color = c.inc,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        FitAmountText(formatMoneySigned(incomeMinor, currency, "+"), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
                 Surface(
@@ -589,14 +591,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        Text(
-                            "−" + formatMoney(expenseMinor, currency),
-                            color = c.exp,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        FitAmountText(formatMoneySigned(expenseMinor, currency, "−"), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -743,7 +738,7 @@ fun CashbookHomeCardBody(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(S.cashTopExpenses, color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     summary.expenseBreakdown.take(3).forEachIndexed { idx, b ->
                         CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -806,21 +801,36 @@ private fun CashDateGroupedLedger(
         grouped.forEach { (dateIso, dayItems) ->
             val dayNet = dayItems.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
+                val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                val dayLabel: @Composable (Modifier) -> Unit = { m ->
+                    Row(m.testTag("cash_day_label"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                         Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
                     }
+                }
+                val dayTotal: @Composable () -> Unit = {
                     Text(
                         formatMoney(dayNet, currency, signed = true),
                         color = if (dayNet >= 0L) c.inc else c.exp,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.ExtraBold,
                     )
+                }
+                if (bigHeader) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        dayLabel(Modifier.fillMaxWidth())
+                        dayTotal()
+                    }
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        dayLabel(Modifier.weight(1f))
+                        dayTotal()
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -841,46 +851,47 @@ private fun CashDateGroupedLedger(
                             val subLine = listOfNotNull(item.partyName, sourceMeta, item.note)
                                 .joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        val linked = item.linkedEntryId
-                                        if (linked != null) onOpenLinkedEntry(linked) else onInspect(item)
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
+                            val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+                            val rowMod = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val linked = item.linkedEntryId
+                                    if (linked != null) onOpenLinkedEntry(linked) else onInspect(item)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                            val iconBox: @Composable () -> Unit = {
                                 Box(
                                     Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(if (isInc) "↓" else "↑", color = accent, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
                                 }
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            }
+                            val textCol: @Composable (Modifier) -> Unit = { m ->
+                                Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,
                                         color = c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
+                                        maxLines = if (big) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
                                         subLine,
                                         color = c.text2,
                                         fontSize = 12.sp,
-                                        maxLines = 1,
+                                        maxLines = if (big) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Text(
-                                        (if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency),
-                                        color = accent,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.ExtraBold,
+                            }
+                            val amountCol: @Composable (Modifier) -> Unit = { m ->
+                                Column(m, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    // Sign inside the same left-to-right unit as the number and code; one line, shrinks when long.
+                                    FitAmountText(
+                                        formatMoney(if (isInc) item.amountMinor else -item.amountMinor, item.currency, signed = true),
+                                        accent, 14f, FontWeight.ExtraBold,
                                     )
                                     if (item.source == CashSource.MANUAL) {
                                         Text(
@@ -891,6 +902,21 @@ private fun CashDateGroupedLedger(
                                             modifier = Modifier.clickable { onDelete(item) }.padding(horizontal = 4.dp, vertical = 1.dp),
                                         )
                                     }
+                                }
+                            }
+                            if (big) {
+                                Column(rowMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        iconBox()
+                                        textCol(Modifier.weight(1f))
+                                    }
+                                    amountCol(Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    iconBox()
+                                    textCol(Modifier.weight(1f))
+                                    amountCol(Modifier.widthIn(max = 150.dp))
                                 }
                             }
                             if (idx < dayItems.lastIndex) {
@@ -925,16 +951,17 @@ fun CashbookScreen(
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
+    androidx.activity.compose.BackHandler(enabled = searchQuery.isNotEmpty()) { searchQuery = "" }
     var confirmDelete by remember { mutableStateOf<CashItem?>(null) }
     var inspectItem by remember { mutableStateOf<CashItem?>(null) }
 
     // Home-style jewel card sheet states
-    var openBalance by remember { mutableStateOf(false) }
-    var openIncomes by remember { mutableStateOf(false) }
-    var openExpenses by remember { mutableStateOf(false) }
-    var openLedger by remember { mutableStateOf(false) }
-    var openAnalytics by remember { mutableStateOf(false) }
-    var openExport by remember { mutableStateOf(false) }
+    var openBalance by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openIncomes by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openExpenses by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openLedger by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openAnalytics by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var openExport by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     // Export sheet state
     var exportCur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
@@ -1100,6 +1127,7 @@ fun CashbookScreen(
                 expanded = openBalance,
                 onToggle = { openBalance = !openBalance },
                 modifier = mod.testTag("cash_card_balance"),
+                pageTag = "page_cash_card_balance",
             ) {
                 CashSummaryHeroCard(
                     c = c,
@@ -1179,13 +1207,14 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.incTint,
                 sheetGlyphColor = c.inc,
-                summaryText = "+" + formatMoney(summary.incomeMinor, activeCur),
+                summaryText = formatMoneySigned(summary.incomeMinor, activeCur, "+"),
                 summaryColor = Color(0xFF8CE6CE),
                 heroGradient = pineGrad,
                 borderColor = Color(0x428CE6CE),
                 expanded = openIncomes,
                 onToggle = { openIncomes = !openIncomes },
                 modifier = mod.testTag("cash_card_incomes"),
+                pageTag = "page_cash_card_incomes",
             ) {
                 CashCard(c) {
                     // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
@@ -1196,7 +1225,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1212,7 +1241,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.incomeBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
@@ -1241,13 +1270,14 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.expTint,
                 sheetGlyphColor = c.exp,
-                summaryText = "−" + formatMoney(summary.expenseMinor, activeCur),
+                summaryText = formatMoneySigned(summary.expenseMinor, activeCur, "−"),
                 summaryColor = Color(0xFFF3B3AD),
                 heroGradient = plumGrad,
                 borderColor = Color(0x42F3B3AD),
                 expanded = openExpenses,
                 onToggle = { openExpenses = !openExpenses },
                 modifier = mod.testTag("cash_card_expenses"),
+                pageTag = "page_cash_card_expenses",
             ) {
                 CashCard(c) {
                     // FlowRow: at large font sizes the add button drops under the text instead of squeezing it into one letter per line.
@@ -1258,7 +1288,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1274,7 +1304,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.expenseBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -1310,8 +1340,13 @@ fun CashbookScreen(
                 expanded = openLedger,
                 onToggle = { openLedger = !openLedger },
                 modifier = mod.testTag("cash_card_ledger"),
+                pageTag = "page_cash_card_ledger",
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     val typeOptions = listOf(
                         Triple<CashKind?, String, Int>(null, S.periodAll, summary.items.size),
                         Triple<CashKind?, String, Int>(CashKind.INCOME, S.cashIncomesPlural, incCount),
@@ -1414,6 +1449,7 @@ fun CashbookScreen(
                 expanded = openAnalytics,
                 onToggle = { openAnalytics = !openAnalytics },
                 modifier = mod.testTag("cash_card_analytics"),
+                pageTag = "page_cash_card_analytics",
             ) {
                 if (summary.expenseBreakdown.isEmpty() && summary.incomeBreakdown.isEmpty()) {
                     CashCard(c) {
@@ -1439,8 +1475,8 @@ fun CashbookScreen(
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 listOf(
-                                    Triple("${S.cashIncomesPlural} ($incCount)", "+" + formatMoney(summary.incomeMinor, activeCur), c.inc),
-                                    Triple("${S.cashExpensesPlural} ($expCount)", "−" + formatMoney(summary.expenseMinor, activeCur), c.exp),
+                                    Triple("${S.cashIncomesPlural} ($incCount)", formatMoneySigned(summary.incomeMinor, activeCur, "+"), c.inc),
+                                    Triple("${S.cashExpensesPlural} ($expCount)", formatMoneySigned(summary.expenseMinor, activeCur, "−"), c.exp),
                                     Triple(S.cashNetTitle, formatMoney(summary.netMinor, activeCur, signed = true), if (summary.netMinor >= 0L) c.inc else c.exp),
                                 ).forEach { (lbl, value, col) ->
                                     Surface(
@@ -1463,7 +1499,7 @@ fun CashbookScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("−" + formatMoney(summary.expenseMinor, activeCur), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                                 }
                                 summary.expenseBreakdown.forEachIndexed { idx, b ->
                                     CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -1476,7 +1512,7 @@ fun CashbookScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                    Text("+" + formatMoney(summary.incomeMinor, activeCur), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                    Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                                 }
                                 summary.incomeBreakdown.forEachIndexed { idx, b ->
                                     CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
@@ -1852,6 +1888,11 @@ fun AddCashEntryScreen(
     var renamingCat by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var catHint by remember { mutableStateOf<String?>(null) }
+    // Back first closes the category editor (rename box, add box, edit mode), then leaves the screen.
+    androidx.activity.compose.BackHandler(enabled = renamingCat != null || addingCat || editingCats) {
+        if (renamingCat != null) renamingCat = null else if (addingCat) { addingCat = false; newCatName = "" } else editingCats = false
+        catHint = null
+    }
     var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
     val semanticColor = if (kind == CashKind.INCOME) c.inc else c.exp
     val amountFocus = remember { FocusRequester() }
@@ -1961,7 +2002,7 @@ fun AddCashEntryScreen(
                         Text(S.currencyShort(cur), color = c.text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = c.text3, fontSize = 11.5.sp)
-                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("cash_error")) }
                 }
             }
 
@@ -2211,6 +2252,9 @@ fun AddCashEntryScreen(
                 val minor = whole * 100L + frac
                 if (minor <= 0L) {
                     error = S.errAmount
+                } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
+                    // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
+                    error = S.errTooBig
                 } else if (!saving) {
                     saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })

@@ -16,8 +16,9 @@ class QayyidApp : Application() {
 
     @Synchronized fun store(): Store {
         store?.let { return it }
-        // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6).
-        if (!recovered) { recovered = true; app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME, companion = keyCompanion()) }
+        // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6). The flag is set only
+        // after a successful recovery, so a recovery that throws is retried on the next call in this process.
+        if (!recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME, companion = keyCompanion()); recovered = true }
         val key = DatabaseKeyStore(this).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
         db = d

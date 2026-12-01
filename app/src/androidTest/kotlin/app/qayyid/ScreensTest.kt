@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,6 +36,14 @@ import app.qayyid.domain.ReminderSettings
 import app.qayyid.data.Reminders
 import app.qayyid.data.BackupController
 import app.qayyid.domain.Side
+import app.qayyid.database.QayyidDatabaseFactory
+import app.qayyid.database.LedgerRepository
+import app.qayyid.database.BackupService
+import app.qayyid.database.AllocationEntity
+import app.qayyid.database.RestoreFailedException
+import app.qayyid.domain.Minor
+import app.qayyid.domain.Result as DomainResult
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -80,8 +89,9 @@ class ScreensTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
+    /** Absent from the unmerged tree means absent everywhere, which is what "gone" has to mean for a tag on a row inside a merged node. */
     private fun waitGone(tag: String, ms: Long = 10_000) =
-        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
 
     private fun waitText(tag: String, text: String, ms: Long = 10_000) = rule.waitUntil(ms) {
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -130,8 +140,20 @@ class ScreensTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
     }
 
-    private fun waitTag(tag: String, ms: Long = 30_000) =
-        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: Throwable) {
+            // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
+            try { shot("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
+            try { dumpTree("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
+            try {
+                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
+                saveFile("logcat_wait_$tag.txt", bytes)
+            } catch (_: Throwable) {}
+            throw e
+        }
+    }
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
     private fun waitTagScroll(tag: String) {
@@ -142,20 +164,73 @@ class ScreensTest {
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
     /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
     private fun reveal(tag: String) {
-        if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+        // A composed node is NOT a visible node: a lazy list also composes (prefetches) items it has not placed yet, and their bounds are meaningless.
+        // So never return early because the node exists: ask the scroll containers to bring it into layout, and log when none could.
         val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
+        var done = false
+        val errs = mutableListOf<String>()
         for (i in 0 until n) {
-            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } catch (_: Throwable) {}
-            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)); done = true; break }
+            catch (t: Throwable) { errs += "[" + i + "] " + t.javaClass.simpleName }
         }
+        if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
+        settle()
     }
+
+    /** With the IME up the visible area shrinks and a button below it can be neither tapped nor scrolled to (the focused field keeps the view on itself): hide it first. ESC hides the IME and is a no-op for the screen. */
+    private fun hideKeyboard() {
+        sh("input keyevent 111"); settle(); Thread.sleep(400)
+    }
+    /** How much of the node is inside the root, or -1 when it cannot be measured (several roots, several matches): then the caller keeps the old behaviour. */
+    private fun visibleFraction(tag: String): Float {
+        return try {
+            val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val r = rule.onRoot().fetchSemanticsNode().boundsInRoot
+            if (b.width <= 0f || b.height <= 0f) 0f
+            else { val vis = b.intersect(r); (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) }
+        } catch (_: Throwable) { -1f }
+    }
+
     private fun click(tag: String) {
         reveal(tag)
         waitTag(tag)
-        try { rule.onNodeWithTag(tag).performScrollTo() } catch (_: Throwable) {}
+        try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
+        settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
+        try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
+        // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
+        // So wait, bounded, until it is placed on screen; anything unmeasurable (-1) keeps the old behaviour.
+        var waited = 0L
+        while (true) {
+            val frac = visibleFraction(tag)
+            if (frac != 0f) break
+            if (waited >= 15_000L) { android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag); break }
+            if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
+            Thread.sleep(100); waited += 100; settle()
+        }
+        if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
+
+    /**
+     * Types into a field and then checks the field really holds the text. An input connection that is not ready yet can drop what
+     * was typed, and the save then refuses the form for a reason that has nothing to do with the behaviour under test. So: type,
+     * settle, read the field back; if it differs, tap the field, clear it, type again, and assert the result.
+     */
+    private fun typeChecked(tag: String, text: String) {
+        type(tag, text); settle()
+        var got = fieldText(tag)
+        if (got != text) {
+            android.util.Log.w("QAYYID_CLICK", "type: the field did not take the text, retrying: tag=" + tag + " got=" + got)
+            waitTag(tag)
+            rule.onNodeWithTag(tag).performClick()
+            rule.onNodeWithTag(tag).performTextClearance()
+            rule.onNodeWithTag(tag).performTextInput(text)
+            settle()
+            got = fieldText(tag)
+        }
+        check(got == text) { "the field " + tag + " does not hold the typed text: got '" + got + "' wanted '" + text + "'" }
+    }
     /** The amount is now a text field (no on-screen keypad): type the digits into it. */
     private fun pad(digits: String) {
         // PIN screens still have a keypad (key_N); amount screens have the text field.
@@ -179,8 +254,722 @@ class ScreensTest {
         }
     }
 
+    // ---------- coverage: amount boundaries, currency separation, supplier flow ----------
+
+    /**
+     * A clean book for one test: the open database is released first (the app caches it for the process), the file is deleted,
+     * settings are cleared, then onboarding is done. Lands on the empty Home. Each test resets, so the order tests run in cannot matter.
+     */
+    private fun freshApp(): ActivityScenario<MainActivity> {
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        val reached = runCatching {
+            rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
+        }.isSuccess
+        check(reached) { "the app reached neither the welcome nor the empty home" }
+        if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
+            click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
+        }
+        waitTag("add_first")
+        return sc
+    }
+
+    /** Types an amount into the field: cleared first, because performTextInput appends to what is already there. */
+    private fun amount(text: String) {
+        waitTag("amount_text")
+        rule.onNodeWithTag("amount_text").performTextClearance()
+        if (text.isNotEmpty()) rule.onNodeWithTag("amount_text").performTextInput(text)
+        settle()
+    }
+
+    // ---------- exact-value assertions ----------
+    // Every expected amount below is a constant worked out by hand from the amounts this test types. None of them comes from
+    // formatMinor or from an app constant, and none is compared as a substring: an amount is either exactly what is expected
+    // or the test fails.
+
+    /** 50.00 + 99,999,999,999.99 + 100,000,000,000.00 = 200,000,000,049.99 (minor: 5,000 + 9,999,999,999,999 + 10,000,000,000,000). */
+    private val SHOWN_AFTER_THREE = "200,000,000,049.99"
+    /** The same 200,000,000,049.99 plus 100 more debts of 100,000,000,000.00 = 10,200,000,000,049.99. */
+    private val SHOWN_TILE_14 = "10,200,000,000,049.99"
+    /** The base currency's short form in the fixture (YER), as the tile appends it to the summary. */
+    private val YER_SHORT = "ر.ي"
+
+    /** A text field's text exactly as the person can edit it (an exact comparison, never a substring). */
+    private fun fieldText(tag: String): String =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+
+    private fun amountText(): String = fieldText("amount_text")
+
+    /** Types a cashbook amount: cleared first, because performTextInput appends to what is already there. */
+    private fun cashAmount(text: String) {
+        waitTag("cash_amount_input")
+        rule.onNodeWithTag("cash_amount_input").performTextClearance()
+        rule.onNodeWithTag("cash_amount_input").performTextInput(text)
+        settle()
+    }
+
+    private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
+
+    /** Every text inside a tagged node, its own and its children's, with the isolate marks the app wraps numbers in removed. */
+    private fun textsUnder(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+            if (n.config.contains(k)) n.config[k].forEach { out += plain(it.text) }
+            n.children.forEach { walk(it) }
+        }
+        walk(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+        return out
+    }
+
+    /**
+     * The balance tile opens its rows in a sheet (its own window) and Back both closes the sheet and collapses the tile, so a
+     * later click reopens it. These two keep the open/close steps out of the assertions.
+     */
+    private fun rowsPresent(rowTag: String) = rule.onAllNodesWithTag(rowTag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun openBalanceSheet(rowTag: String) {
+        if (!rowsPresent(rowTag)) { click("profile_balance"); settle() }
+        rule.waitUntil(10_000) { rowsPresent(rowTag) }
+        settle()
+    }
+
+    /** The refusal is what the user sees: assert the exact message on screen. The rendered text is looked up in the unmerged tree, because a tag inside this card is merged away. */
+    private fun assertCashRefused(what: String) {
+        val shown = runCatching {
+            rule.waitUntil(10_000) {
+                rule.onAllNodes(androidx.compose.ui.test.hasText(S.errTooBig), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }
+        }.isSuccess
+        check(shown) { what + ": the cashbook did not show \"" + S.errTooBig + "\"" }
+    }
+
+    private fun checkAmount(expected: String, what: String) {
+        val got = amountText()
+        check(got == expected) { what + ": the field holds \"" + got + "\", expected exactly \"" + expected + "\"" }
+    }
+
+    private fun checkTextsUnder(tag: String, expected: List<String>, what: String) {
+        val got = textsUnder(tag)
+        check(got == expected) { what + ": expected " + expected + ", the UI shows " + got }
+    }
+
+    /**
+     * The node whose whole text (isolate marks ignored) is exactly [text], looked for inside [cardTag] only: two tiles can show the
+     * same number (the net card and the receivable card in this fixture), and the one that matters is the card's own.
+     */
+    private fun nodeWithPlainText(text: String, cardTag: String): androidx.compose.ui.semantics.SemanticsNode {
+        val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+        fun find(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.SemanticsNode? {
+            if (n.config.contains(k) && n.config[k].any { plain(it.text) == text } && n.boundsInRoot.width > 0f) return n
+            for (c in n.children) find(c)?.let { return it }
+            return null
+        }
+        return find(rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode())
+            ?: error("\"" + text + "\" is not laid out inside " + cardTag)
+    }
+
+    /**
+     * A number the person reads must be laid out in full: inside its card, and not clipped. Clipping is the defect under test, so
+     * this fails on visual overflow, not only on a wrong string.
+     */
+    private fun assertTextFits(text: String, parentTag: String) {
+        val node = nodeWithPlainText(text, parentTag)
+        val b = node.boundsInRoot
+        val card = rule.onNodeWithTag(parentTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        check(b.width > 0f && b.height > 0f) { "\"" + text + "\" is not laid out at all: " + b }
+        check(b.left >= card.left - 0.5f && b.right <= card.right + 0.5f && b.top >= card.top - 0.5f && b.bottom <= card.bottom + 0.5f) {
+            "\"" + text + "\" does not fit its card: text " + b + ", card " + card
+        }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        val layoutKey = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        if (node.config.contains(layoutKey)) node.config[layoutKey].action?.invoke(layouts)
+        val lr = layouts.firstOrNull() ?: error("no text layout for \"" + text + "\"")
+        check(!lr.hasVisualOverflow) { "\"" + text + "\" is clipped: " + lr.lineCount + " line(s) with visual overflow" }
+    }
+
+    /**
+     * The new-transaction button floats over the Home list, so at the end of the list it must not sit on any tile's amount:
+     * an amount the person cannot read because a button covers it is the same defect as a clipped one.
+     */
+    private fun assertNoAmountUnderTheNewTransactionButton() {
+        val fab = rule.onNodeWithTag("new_tx", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val amounts = rule.onAllNodes(
+            androidx.compose.ui.test.SemanticsMatcher("a number on its own") { n ->
+                val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+                n.config.contains(k) && n.config[k].any { a ->
+                    val t = plain(a.text)
+                    t.isNotEmpty() && t.any { it.isDigit() } && t.none { it.isLetter() }
+                }
+            }, useUnmergedTree = true
+        ).fetchSemanticsNodes().filter { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+        val covered = amounts.filter { val i = it.boundsInRoot.intersect(fab); i.width > 0.5f && i.height > 0.5f }
+        check(covered.isEmpty()) {
+            "the new-transaction button covers " + covered.size + " amount(s): " +
+                covered.map { n -> plain(n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(" ") { it.text }) } +
+                ", button " + fab
+        }
+    }
+
+    /**
+     * The amount boundaries a person can reach through the field: zero, a pasted sign, an eleven-digit amount with decimals, the
+     * cap, one above it and a fourteen-digit entry. The field keeps what was typed; the cap is enforced when the entry is saved.
+     * Then a fourteen-digit total on the Home tile, light and dark, font1 and font2, with the exact text and no clipping.
+     */
+    @Test fun amountBoundariesThroughTheUi() {
+        var sc = freshApp()
+        try {
+            click("add_first"); waitTag("party_name"); type("party_name", "علي محمد"); click("save"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val cid = st.snapshot().parties.first { it.isCustomer }.id
+            // zero is refused with its own message and nothing is saved
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
+            amount("0"); shot("bound_zero_typed"); click("save"); waitTag("error")
+            rule.onNodeWithTag("error").assertTextContains("اكتب مبلغًا أكبر من صفر", substring = true)
+            check(st.snapshot().entries.isEmpty()) { "a zero amount was saved" }
+            shot("bound_zero_refused")
+            // a pasted sign is dropped by the field itself: it holds exactly 50 and a 50.00 debt is saved
+            amount("-50"); shot("bound_negative_typed")
+            checkAmount("50", "a pasted sign")
+            click("save"); waitTag("saved_title"); shot("bound_negative_saved")
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 50 " + YER_SHORT)) {
+                "the saved balance is not exactly 50 " + YER_SHORT + ": " + textsUnder("saved_balance")
+            }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 5_000L) { "the saved amount is not 50.00" }
+            click("done"); waitTag("profile_balance")
+            // an eleven-digit amount with two decimals: kept as typed, saved, and 50.00 + 99,999,999,999.99 = 100,000,000,049.99
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
+            amount("99999999999.99"); shot("bound_max_typed")
+            checkAmount("99999999999.99", "eleven digits and two decimals")
+            click("save"); waitTag("saved_title"); shot("bound_max_saved")
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 100,000,000,049.99 " + YER_SHORT)) {
+                "the saved balance is not exactly 100,000,000,049.99: " + textsUnder("saved_balance")
+            }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 10_000_000_004_999L) { "the eleven-digit amount did not save as 99,999,999,999.99" }
+            click("done"); waitTag("profile_balance")
+            // exactly the cap (100,000,000,000.00) is kept as typed and saves: the total becomes 200,000,000,049.99
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
+            amount("100000000000"); shot("bound_cap_typed")
+            checkAmount("100000000000", "exactly the cap")
+            click("save"); waitTag("saved_title"); shot("bound_cap_saved")
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
+                "the saved balance is not exactly " + SHOWN_AFTER_THREE + ": " + textsUnder("saved_balance")
+            }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "exactly the cap did not save" }
+            click("done"); waitTag("profile_balance")
+            // one above the cap is kept as typed and refused at save with the existing message; nothing is stored
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
+            amount("100000000001"); shot("bound_cap_plus_one_typed")
+            checkAmount("100000000001", "one above the cap")
+            click("save"); waitTag("error"); shot("bound_cap_plus_one_refused")
+            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "an amount above the cap was stored" }
+            // fourteen digits are kept as typed (not cut to eleven) and refused at save
+            amount("12345678901234"); shot("bound_fourteen_digits_typed")
+            checkAmount("12345678901234", "fourteen digits")
+            click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
+            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
+            click("back"); waitTag("profile_balance")
+            // a fourteen-digit total on the Home tile: 100 more debts at the cap, then the exact total as one string
+            repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
+            check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            reveal("card_receivable"); settle()   // a composed card below the fold has no usable bounds
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            shot("tile14_light_font1")
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            shot("tile14_dark_font1")
+            sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
+            waitTag("card_receivable"); settle(); reveal("card_receivable"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            shot("tile14_dark_font2")
+            // the end of the Home list: the floating button must not cover any amount there
+            reveal("home_cashbook"); settle()
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle()
+            assertNoAmountUnderTheNewTransactionButton()
+            shot("tile14_dark_font2_end_of_list")
+            click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            shot("tile14_light_font2")
+        } finally { sh("settings put system font_scale 1.0"); runCatching { sc.close() } }
+    }
+
+    /**
+     * Two currencies on one customer: the profile shows each balance in its own row with its own currency (a swapped label fails),
+     * never adds them into one number, offers the statement choice per currency, and a base-currency change takes effect without
+     * moving any recorded balance.
+     */
+    @Test fun currencySeparationInTheUi() { currencySeparationBody() }
+
+    /**
+     * The same body four times in one run. The failure seen in CI was intermittent (one API30 job of one run), and one pass cannot
+     * tell a harness timing problem from a slow or failed save: four repetitions give four chances and four sets of evidence.
+     */
+    @Test fun currencySeparationRepeated() {
+        repeat(4) { i ->
+            android.util.Log.i("qscreens", "currencySeparation repetition " + (i + 1) + " of 4")
+            currencySeparationBody()
+        }
+    }
+
+    private fun currencySeparationBody() {
+        var sc = freshApp()
+        try {
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val cid = st.snapshot().parties.first { it.isCustomer }.id
+            check(st.addDebt(cid, Side.RECEIVABLE, "YER", 125_000L, null) is app.qayyid.domain.Result.Ok) { "YER debt refused" }
+            check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            shot("cur_home_two_currencies")
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
+            // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row")
+            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row")
+            check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
+            // no added-together number anywhere on the profile
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
+            closeSheet("bal_YER")
+            // the statement offers a chip per currency and a combined one
+            click("prof_statement"); waitTag("stmt_cur_ALL"); settle(); shot("cur_statement_choices")
+            waitTag("stmt_cur_YER"); waitTag("stmt_cur_SAR")
+            click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
+            click("prof_statement"); settle()
+            // changing the base currency must take effect and must not move any recorded balance
+            click("back"); waitTagScroll("party_سالم")
+            click("tab_4"); click("menu_settings"); waitTag("base_SAR"); shot("cur_base_before"); click("base_SAR")
+            waitTag("base_confirm"); shot("cur_base_confirm"); click("base_confirm"); settle()
+            check((ctx as QayyidApp).prefs.chosenBase == "SAR") { "the base currency change was not stored: " + (ctx as QayyidApp).prefs.chosenBase }
+            click("back"); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
+            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row after the base change")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A supplier from end to end: add, record a payable debt, take a payment, cancel it. Every balance is read exactly from its own
+     * row (750 must not pass for 1,750), and the run ends by reading the allocations and the ledger invariants.
+     */
+    @Test fun supplierPayableEndToEnd() {
+        var sc = freshApp()
+        try {
+            click("tab_2"); waitTag("add_party"); click("add_party")
+            waitTag("party_name"); type("party_name", "مورد الأمل"); click("save"); waitTag("profile_balance")
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("1250"); click("save")
+            waitTag("saved_title"); shot("sup_debt_saved"); click("done"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val sid = st.snapshot().parties.first { it.isSupplier }.id
+            check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
+            openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after the debt")
+            closeSheet("bal_YER")
+            openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
+            waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
+            check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
+            openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
+            checkTextsUnder("bal_YER", listOf("750", "ريال يمني"), "the payable row after the payment")
+            closeSheet("bal_YER")
+            // cancel the payment: the debt comes back to exactly 1,250
+            openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
+            shot("sup_entry_details"); click("cancel_entry"); waitTag("confirm_cancel"); click("confirm_cancel")
+            waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
+            check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
+            openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
+            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after cancelling the payment")
+            closeSheet("bal_YER")
+            // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
+            val db = (ctx as QayyidApp).db()
+            val pay = st.snapshot().entries.first { it.type == "PAYMENT" }
+            check(db.ledgerDao().activeAllocationsOfPayment(pay.id).isEmpty()) { "the cancelled payment still has an active allocation" }
+            check(LedgerRepository(db).verifyAll().isEmpty()) { "the ledger invariants do not hold after cancelling: " + LedgerRepository(db).verifyAll() }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The cashbook amount field: it keeps what was typed (twelve and fourteen digits are not cut to eleven, which would silently
+     * turn the typed number into a different one), and an amount above the ledger cap is refused with the existing message.
+     */
+    @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
+        var sc = freshApp()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("cashbook_add_income"); waitTag("cash_amount_input")
+            val cb = (ctx as QayyidApp).cashbook
+            val before = cb.snapshot().entries.size
+            // exactly the cap (twelve whole digits) is kept as typed
+            cashAmount("100000000000")
+            check(fieldText("cash_amount_input") == "100000000000") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000000" }
+            shot("cash_cap_typed")
+            // one above the cap is kept as typed and refused, with the same message the ledger uses
+            cashAmount("100000000001")
+            check(fieldText("cash_amount_input") == "100000000001") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000001" }
+            click("save_cash_entry"); settle(); shot("cash_cap_plus_one_refused")
+            assertCashRefused("an amount one above the cap")
+            check(cb.snapshot().entries.size == before) { "an amount above the cap was written to the cashbook" }
+            // fourteen digits are kept as typed too, and refused the same way
+            cashAmount("12345678901234")
+            check(fieldText("cash_amount_input") == "12345678901234") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 12345678901234" }
+            shot("cash_fourteen_digits_typed")
+            click("save_cash_entry"); settle(); shot("cash_fourteen_digits_refused")
+            assertCashRefused("a fourteen-digit amount")
+            check(cb.snapshot().entries.size == before) { "a fourteen-digit amount was written to the cashbook" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    // ---------- process death: two instrumentation invocations with a host force-stop between them ----------
+
+    /**
+     * Export is never silent. A customer with movements opens the system save dialog when the download button is pressed, so the
+     * export really starts rather than doing nothing. A customer with no movements has no statement control at all: the statement
+     * tile is only added when the party has at least one currency with movements (Screens.kt, "if (curs.isNotEmpty())"), which is
+     * why the sheet's "nothing to export" message guards a code path rather than a screen a user can reach today.
+     */
+    @Test fun statementExportOpensTheSaveDialogAndIsNeverSilent() {
+        var sc = freshApp()
+        try {
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            // no movements, so no statement tile: there is no control to press that could do nothing
+            check(rule.onAllNodesWithTag("prof_statement").fetchSemanticsNodes().isEmpty()) { "a party with no movements shows a statement control" }
+
+            val st = (ctx as QayyidApp).store()
+            val cid = st.snapshot().parties.first { it.isCustomer }.id
+            check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            reveal("prof_statement"); click("prof_statement"); settle()
+            waitTag("profile_download_SAR")
+            click("profile_download_SAR"); settle()
+            // the system save dialog is a different app: prove it is in front, so neither a crash nor a click that does nothing passes
+            check(systemPickerShown("stmt_save")) { "the download button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The cashbook download button goes through the same launcher path, so it gets the same proof: the system save dialog in front. */
+    @Test fun cashbookExportOpensTheSaveDialog() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            waitTag("cash_download_file"); click("cash_download_file"); settle()
+            check(systemPickerShown("cash_save")) { "the cashbook download button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The backup export button (choose_location) goes through the same launcher path. */
+    @Test fun backupExportOpensTheSaveDialog() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now")
+            click("backup_now"); type("bk_pw", RESTORE_PW); type("bk_pw2", RESTORE_PW); click("bk_next")
+            waitTag("recovery_key"); click("key_saved"); settle()
+            reveal("choose_location"); click("choose_location"); settle()
+            check(systemPickerShown("backup_save")) { "the backup export button did not open the system save dialog; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The restore screen's file button goes through the same launcher path (OpenDocument rather than CreateDocument). */
+    @Test fun restoreFileButtonOpensTheSystemPicker() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
+            click("open_restore"); waitTag("choose_file")
+            click("choose_file"); settle()
+            check(systemPickerShown("restore_open")) { "the restore file button did not open the system picker; window focus: " + focusedWindow() }
+            closeSystemPicker()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The backup password used by the restore-screen pass. */
+    private val RESTORE_PW = "كلمة-سر-قوية-1"
+
+    /** Runs a shell command and returns what it printed. */
+    private fun readShell(cmd: String): String = try {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { String(it.readBytes()) }
+    } catch (_: Throwable) { "" }
+
+    /**
+     * Dumps the system UI (not the app's semantics tree) and saves it as evidence. Two ways, because on some builds the dump
+     * writes nothing to a file: to a file and read back, else printed to stdout. When both are empty the dump's own message is
+     * saved instead, so the run says why rather than leaving an empty file.
+     */
+    private fun dumpUi(name: String): String {
+        // These commands run WITHOUT a shell: a pipe or a redirection is handed to the tool as another argument, which is why every
+        // dump came back empty ("uiautomator dump <path> 2>&1" gave uiautomator an argument it does not take, and "cat <path> 2>&1"
+        // made cat look for a file named 2>&1). So: no 2>&1, no 2>/dev/null, no grep, and filter the text here instead.
+        val path = "/data/local/tmp/ui_" + name + ".xml"
+        val said = readShell("uiautomator dump " + path)
+        val read = readShell("cat " + path)
+        var xml = if (read.trimStart().startsWith("<")) read else ""
+        val evidence = if (xml.isBlank()) "EMPTY UI DUMP. uiautomator said: " + said.take(300) + " / cat said: " + read.take(160) else xml
+        saveFile("ui_" + name + ".xml", evidence.toByteArray())
+        if (xml.isBlank()) android.util.Log.w("qscreens", "system UI dump empty: " + said.take(200))
+        return xml
+    }
+
+    /**
+     * What is in front, as the device itself reports it, read from the top resumed activity (the window focus is the fallback).
+     * Filtered here rather than with grep: these commands run without a shell.
+     */
+    private fun focusedWindow(): String {
+        val act = readShell("dumpsys activity activities")
+        val top = act.lineSequence().firstOrNull { (it.contains("topResumedActivity") || it.contains("mResumedActivity")) && it.contains("ActivityRecord") }
+        if (top != null) return top.trim()
+        val win = readShell("dumpsys window")
+        val focus = win.lineSequence().firstOrNull { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+        return (focus ?: ("activity dump: " + act.take(160) + " / window dump: " + win.take(160))).trim()
+    }
+
+    /**
+     * True when the system file picker is in front, proven from the device's window state (the UI dump is a fallback). A crash, or a
+     * click that launches nothing, leaves our own app in front, so neither can pass this.
+     */
+    private fun systemPickerShown(name: String, waitMs: Long = 30_000): Boolean {
+        val deadline = System.currentTimeMillis() + waitMs
+        var last = ""
+        var i = 0
+        while (System.currentTimeMillis() < deadline) {
+            last = focusedWindow()
+            if (last.contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", last.toByteArray()); return true }
+            if (i % 3 == 0) {
+                val d = dumpUi(name)
+                if (d.contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", ("dump showed the picker; front: " + last).toByteArray()); return true }
+            }
+            i++
+            Thread.sleep(1000)
+        }
+        saveFile("picker_" + name + ".txt", ("NOT SHOWN. last front: " + last).toByteArray())
+        android.util.Log.w("qscreens", "system picker not seen for " + name + ": " + last)
+        return false
+    }
+
+    /** Leaves the system picker, so a later step sees our own screen again. */
+    private fun closeSystemPicker() {
+        sh("input keyevent 4")
+        Thread.sleep(1500)
+    }
+
+    /** Taps the first system-UI node whose text or content description contains one of [needles]; false when none appeared. */
+    private fun tapSystem(name: String, vararg needles: String): Boolean {
+        repeat(10) {
+            val xml = dumpUi(name)
+            for (needle in needles) {
+                val m = Regex("(?:text|content-desc)=\"[^\"]*" + Regex.escape(needle) + "[^\"]*\"[^>]*bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"").find(xml)
+                if (m != null) {
+                    val (x1, y1, x2, y2) = m.destructured
+                    sh("input tap " + ((x1.toInt() + x2.toInt()) / 2) + " " + ((y1.toInt() + y2.toInt()) / 2))
+                    Thread.sleep(900)
+                    return true
+                }
+            }
+            Thread.sleep(700)
+        }
+        android.util.Log.w("qscreens", "system UI node not found: " + needles.joinToString())
+        return false
+    }
+
+    /**
+     * The restore flow's screens. The file step goes through the system picker, which a Compose test cannot drive directly, so the
+     * picker is walked at the device level: dump the system UI, tap the drawer, tap Downloads, tap the backup file. The pick screen is
+     * always captured. If this API level's picker cannot be walked that way the test skips after saving what the picker showed, so a
+     * picture can never turn the suite red.
+     */
+    @Test fun restoreFlowScreens() {
+        var sc = freshApp()
+        try {
+            val application = ctx as QayyidApp
+            val ctl = app.qayyid.data.BackupController(application)
+            val out = java.io.ByteArrayOutputStream()
+            ctl.export({ out }, RESTORE_PW.toCharArray(), ctl.newRecoveryKey(), { null })
+            // the picker lists the real Downloads folder, so the file is written there through the shell (the test process cannot)
+            val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val pfds = ua.executeShellCommandRw("dd of=/sdcard/Download/qayyid-restore-test.qyb")
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toByteArray()) }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup")
+            waitTag("open_restore"); click("open_restore"); waitTag("choose_file"); shot("restore_pick")
+            click("choose_file")
+            Thread.sleep(2500)
+            tapSystem("roots", "Show roots", "roots")
+            tapSystem("downloads", "Downloads", "Downloads")
+            tapSystem("file", "qayyid-restore-test", "qayyid-restore-test")
+            var reached = false
+            for (i in 0 until 200) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { reached = true; break }; Thread.sleep(100); settle() }
+            org.junit.Assume.assumeTrue("the system picker could not be walked on this API level", reached)
+            shot("restore_secret")
+            type("rs_secret", RESTORE_PW); settle()
+            click("rs_go")
+            var shown = false
+            for (i in 0 until 400) { if (runCatching { onScreen("restore_counts") }.getOrDefault(false)) { shown = true; break }; Thread.sleep(100); settle() }
+            check(shown) { "the restore summary did not appear for a real backup file" }
+            shot("restore_summary")
+            click("back") // leaves the restore, which discards the staged copy
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
+    private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
+
+    /** True when [tag] is on screen right now (merged tree, like the waits). */
+    private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    /** Every root's semantics tree, best effort: the evidence for a step that timed out. */
+    private fun dumpTree(name: String) {
+        try {
+            val sb = StringBuilder()
+            rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach { r ->
+                fun walk(n: androidx.compose.ui.semantics.SemanticsNode, d: Int) {
+                    sb.append(" ".repeat(d)).append(n.config).append(' ').append(n.boundsInRoot).append('\n')
+                    n.children.forEach { walk(it, d + 1) }
+                }
+                walk(r, 0)
+            }
+            saveFile(name + "_tree.txt", sb.toString().toByteArray())
+        } catch (_: Throwable) {}
+    }
+
+    /** The tail of logcat, best effort: what the taps and the save path logged before the step timed out. */
+    private fun dumpLogcat(name: String) {
+        try {
+            val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+            saveFile(name + "_logcat.txt", android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -t 600")).use { it.readBytes() })
+        } catch (_: Throwable) {}
+    }
+
+    /** What is on screen right now, as evidence: a picture, the semantics tree and the tail of logcat. Best effort, never a pass. */
+    private fun dumpScreen(name: String) {
+        try { shot(name) } catch (_: Throwable) {}
+        dumpTree(name)
+        dumpLogcat(name)
+    }
+
+    /**
+     * Phase one of the process-death check: writes a customer and one debt through the store the app itself uses, and records what
+     * was stored plus this process's id. It writes through the store rather than the screens because a separate instrumentation
+     * invocation does not always get the app's screen composed, and the claim under test is that the data survives the process,
+     * not that a particular screen renders. ci/emulator.sh then force-stops the app and runs phase two in a new process.
+     */
+    @Test fun persistencePhaseOne() {
+        deathMarker().delete()
+        val st = (ctx as QayyidApp).store()
+        var snap = st.snapshot()
+        if (snap.business == null) { st.setup("بقالة الأمل", "YE", listOf("YER")); snap = st.snapshot() }
+        val cur = snap.currencies.firstOrNull() ?: "YER"
+        // unique to this run, so the second process finds exactly this customer and not a namesake an earlier test left behind
+        val name = "سالم " + android.os.Process.myPid()
+        // a supplier, not a customer: the free plan caps customers, and this write is about the process, not the plan
+        val addParty = st.addParty(name, null, customer = false, supplier = true)
+        check(addParty is DomainResult.Ok) { "the store refused the supplier: " + addParty }
+        val p = st.snapshot().parties.first { it.name == name }
+        val addDebt = st.addDebt(p.id, Side.PAYABLE, cur, 125_000L, null)
+        check(addDebt is DomainResult.Ok) { "the store refused the debt: " + addDebt }
+        val e = st.snapshot().entries.first { it.partyId == p.id }
+        deathMarker().writeText(listOf(android.os.Process.myPid(), p.id, p.name, e.side, e.currency, e.amountMinor, e.effectMinor).joinToString("\n"))
+    }
+
+    /**
+     * Phase two of the process-death check: a new process opens the app's store and reads back what phase one wrote.
+     * ci/emulator.sh runs it with -e death host after `adb shell app force-stop app.qayyid`, and then a same-process run fails
+     * loudly. Inside the ordinary connected run (one process, no force-stop) it skips instead of pretending to prove anything.
+     * It also tries to show the same amount on the profile and records what it saw either way.
+     */
+    @Test fun persistencePhaseTwo() {
+        val host = InstrumentationRegistry.getArguments().getString("death") == "host"
+        val saved = if (deathMarker().exists()) deathMarker().readLines() else emptyList()
+        if (host) check(saved.size == 7) { "phase one left no record: run persistencePhaseOne first" }
+        else assumeTrue("phase one did not run in an earlier process", saved.size == 7)
+        val oldPid = saved[0].toInt()
+        if (host) check(android.os.Process.myPid() != oldPid) { "still process " + oldPid + ": the app was not restarted, so this proves nothing" }
+        else assumeTrue("the same process is not a restart", android.os.Process.myPid() != oldPid)
+        val snap = (ctx as QayyidApp).store().snapshot()
+        val found = snap.parties.firstOrNull { it.id == saved[1] }
+        check(found != null) { "the customer phase one created is gone after the restart" }
+        val p = found!!
+        check(p.name == saved[2]) { "the customer came back as " + p.name + ", expected " + saved[2] }
+        val entry = snap.entries.firstOrNull { it.partyId == p.id }
+        check(entry != null) { "the entry phase one recorded is gone after the restart" }
+        val e = entry!!
+        check(e.side == saved[3] && e.currency == saved[4] && e.amountMinor == saved[5].toLong() && e.effectMinor == saved[6].toLong()) {
+            "the entry came back as " + e.side + "/" + e.currency + "/" + e.amountMinor + "/" + e.effectMinor + ", expected " + saved[3] + "/" + saved[4] + "/" + saved[5] + "/" + saved[6]
+        }
+        val side = Side.valueOf(saved[3])
+        check(snap.balance(p.id, side, saved[4]) == saved[6].toLong()) { "the balance after the restart is " + snap.balance(p.id, side, saved[4]) + ", expected " + saved[6] }
+        // what the app shows in this process, as evidence for the report: recorded either way, never turned into a pass
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            // a cold start with a PIN set opens the lock screen first: the same PIN the rest of the suite uses
+            if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
+            val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
+            if (home) {
+                click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                openBalanceSheet("bal_" + saved[4]); settle()
+                checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
+                shot("persist_phase2_after_force_stop")
+            } else {
+                android.util.Log.w("QAYYID_CLICK", "persistencePhaseTwo: the app screen did not come up in this process; the store checks above still hold")
+                dumpScreen("persist_phase2_no_screen")
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The system Back key, then idle: what a person presses, not the app's own arrow. */
+    private fun pressBack() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(400); settle()
+    }
+
+    /**
+     * The Back matrix: from every place a person can be, Back lands on the screen it came from, and only Home leaves the app.
+     * Every step names the screen it must land on by that screen's own tag, so a Back that goes nowhere, or one step too far,
+     * fails here instead of passing as "no crash".
+     */
+    @Test fun backMatrix() {
+        var sc = freshApp()
+        try {
+            // a customer, so the list and the profile both exist
+            click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            pressBack(); waitTag("new_tx")                       // profile -> home
+            // each tab returns to the home grid
+            for (t in listOf("tab_1", "tab_2", "tab_3", "tab_4")) { click(t); settle(); pressBack(); waitTag("new_tx") }
+            // the more menu and every page under it
+            click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
+            click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
+            click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
+            click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
+            pressBack(); waitTag("new_tx")                       // more -> home
+            // the customer list, a profile, and the screen under the profile
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
+            pressBack(); waitTag("profile_balance")              // amount screen -> profile
+            pressBack(); waitTagScroll("party_سالم")             // profile -> customer list
+            pressBack(); waitTag("new_tx")                       // list -> home
+            // adding a customer, then Back out of it
+            click("tab_1"); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            pressBack(); waitTag("add_party")                    // add screen -> list
+            pressBack(); waitTag("new_tx")
+            // and only Home leaves the app
+            pressBack()
+            rule.waitUntil(10_000) { sc.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        } finally { runCatching { sc.close() } }
+    }
+
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
+        // The app caches the open database for the process: release it first, or a test that ran earlier in this process
+        // leaves a store whose snapshot still shows the shop, and the welcome screen this flow starts from never appears.
+        (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         // clean settings; screenshots must be allowed or the emulator returns a blank picture
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
@@ -466,16 +1255,81 @@ class ScreensTest {
         cb.addEntry(CashKind.INCOME, incCat, "YER", 12_500_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
+        // a 12-digit receivable in SAR so the Home tile shows a long amount (test data only)
+        run { val st = app.store(); st.addDebt(st.snapshot().parties.first().id, Side.RECEIVABLE, "SAR", 98_765_432_100L, null, today) }
+        // long Arabic labels and long amounts on two different days (test data only)
+        val yesterday = LocalClock.today().minusDays(1).toString()
+        cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "SAR", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
+        cb.addEntry(CashKind.EXPENSE, "مصاريف النقل والشحن والتخليص الجمركي للبضائع المستوردة", "SAR", 76_543_210_900L, yesterday, "مواد شحن حاوية كاملة من الميناء إلى المخزن الرئيسي مع رسوم التخليص")
         fun back() { InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK); settle(); Thread.sleep(700); settle() }
+        fun pageOpen() = rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().isNotEmpty()
+        // Open a full page only from a clean state, and prove it opened: no clicks on tiles hidden under another page.
+        fun openPage(tag: String, label: String) {
+            check(!pageOpen()) { "$label: a page is still open before opening $tag (Back did not close it)" }
+            var attempt = 0
+            while (true) {
+                attempt++
+                try { shot("cardlook_${label}_preclick_${tag}_a$attempt") } catch (_: Throwable) {}
+                click(tag)
+                try { rule.waitUntil(4_000) { pageOpen() }; break } catch (e: Throwable) {
+                    // evidence first, then one retry at most twice: a missed tap must be visible in the artifacts, not hidden
+                    try { shot("cardlook_${label}_open_${tag}_attempt$attempt") } catch (_: Throwable) {}
+                    if (attempt >= 3) throw IllegalStateException("$label: $tag did not open a page after $attempt taps", e)
+                }
+            }
+            settle(); Thread.sleep(500)
+            val want = "page_$tag"
+            if (rule.onAllNodesWithTag(want).fetchSemanticsNodes().isEmpty()) { try { shot("cardlook_${label}_WRONG_PAGE_for_$tag") } catch (_: Throwable) {}; throw IllegalStateException("$label: tapping $tag opened a different page (no $want)") }
+        }
+        // Close with Back and prove it closed (and that the app is still in front) before anything else is touched.
+        fun closePage(label: String, why: String) {
+            back()
+            try { rule.waitUntil(10_000) { !pageOpen() } } catch (e: Throwable) { try { shot("cardlook_${label}_back_did_not_close_$why") } catch (_: Throwable) {}; throw IllegalStateException("$label: Back did not close the page ($why)", e) }
+        }
+        fun dumpLogcat(label: String) {
+            try {
+                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -t 600")).use { it.readBytes() }
+                saveFile("logcat_$label.txt", bytes)
+            } catch (_: Throwable) {}
+        }
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try {
                 waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                for (tag in listOf("card_net", "card_receivable", "card_payable")) {
+                    reveal(tag); settle(); shot("cardlook_${label}_tile_$tag")
+                    openPage(tag, label); shot("cardlook_${label}_page_$tag"); closePage(label, tag)
+                    check(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) { "Home must be showing again after Back from $tag" }
+                }
                 reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
-                    click(tag); settle(); Thread.sleep(500); shot("cardlook_${label}_sheet_$nm"); back()
+                    openPage(tag, label); shot("cardlook_${label}_sheet_$nm"); closePage(label, nm)
                 }
+                // keyboard on a full page: the search field must stay visible above the keyboard
+                openPage("cash_card_ledger", label)
+                waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("مواد")
+                settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
+                back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
+                check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
+                shot("cardlook_${label}_page_keyboard_rows")
+                // the day header label must keep a readable width (it was squeezed to one glyph per line at font 2 by the day total beside it)
+                val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
+                check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
+                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
+                // populated rows below the search field: scroll the page and capture what a user would see
+                repeat(2) { n -> rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
+                // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
+                repeat(3) { rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
+                shot("cardlook_${label}_page_rows_back_at_top")
+                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
+                closePage(label, "ledger")
+                check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
+            } catch (e: Throwable) {
+                try { shot("cardlook_${label}_FAILED") } catch (_: Throwable) {}
+                dumpLogcat(label)
+                throw e
             } finally { sc.close() }
         }
         fun theme(t: String) {
@@ -618,8 +1472,19 @@ class ScreensTest {
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
         click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")
-        type("license_token", "not.a.token"); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
+        // The IME shrinks the visible area and the Activate button sits below it, so hide the keyboard before tapping.
+        type("license_token", "not.a.token"); hideKeyboard(); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
         rule.onNodeWithTag("license_status").assertTextContains("المجانية", substring = true)
+        // The test screen is 320x640, which cannot answer whether Activate is reachable on a real phone: capture the same screen at a realistic size.
+        sh("wm size 1080x2280"); sh("wm density 440")
+        try {
+            ActivityScenario.launch(MainActivity::class.java)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
+            click("tab_4"); click("menu_license"); waitTag("license_status"); settle(); Thread.sleep(1000)
+            shot("license_real_size_keyboard_closed")
+            click("license_token"); settle(); Thread.sleep(1500)
+            shot("license_real_size_keyboard_open")
+        } finally { hideKeyboard(); sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */
@@ -641,6 +1506,27 @@ class ScreensTest {
         // wrong secret is refused and changes nothing
         try { ctl.stage(buf.toByteArray(), Secret.Password("wrong-password".toCharArray())); error("accepted a wrong password") } catch (_: app.qayyid.backup.WrongSecretException) {}
         check(app.store().snapshot().entries.size == before.entries.size + 1)
+        // a malformed backup (one payment over-allocated) is refused by the controller, the staging file is disposed of, and the live data is untouched
+        run {
+            val srcName = "malformed-source.db"
+            ctx.deleteDatabase(srcName)
+            val sdb = QayyidDatabaseFactory.openEncrypted(ctx, srcName, ByteArray(32) { 9 })
+            val sr = LedgerRepository(sdb)
+            sr.setupBusiness("Shop", "YE", listOf("YER"))
+            val sp = (sr.addParty("Bob", null, true, false) as DomainResult.Ok).value
+            val sd = (sr.recordDebt(sp, Side.RECEIVABLE, "YER", Minor(1000), "2026-01-01") as DomainResult.Ok).value
+            val spay = (sr.recordPayment(sp, Side.RECEIVABLE, "YER", Minor(400), "2026-01-02") as DomainResult.Ok).value
+            check(sr.allocate(spay.id, sd.id, Minor(300)) is DomainResult.Ok)
+            sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
+            sdb.ledgerDao().insertAllocation(AllocationEntity("A2", spay.id, sd.id, 300, 9_999L, null))
+            val bad = java.io.ByteArrayOutputStream()
+            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000)
+            sdb.close(); ctx.deleteDatabase(srcName)
+            val liveBefore = app.store().snapshot().entries.size
+            try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: RestoreFailedException) {}
+            check(!ctx.getDatabasePath(QayyidApp.STAGING_NAME).exists()) { "staging file must be disposed of after a refused restore" }
+            check(app.store().snapshot().entries.size == liveBefore) { "a refused restore must not change the live data" }
+        }
         // restore with the recovery key
         val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
         check(s.counts["ledger_entry"] == before.entries.size.toLong())

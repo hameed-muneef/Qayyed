@@ -28,7 +28,14 @@ object DatabaseSwap {
     class Companion(val active: File, val staged: File, val previous: File) {
         val older: File get() = File(previous.parentFile, "older-" + previous.name)
     }
+    /** Marker written when the swap moves the database key and the database it replaces had one: the key is put back on rollback. */
     private const val KEY_FLAG = "key"
+    /**
+     * Marker written when the swap moves a staged key into place while there was NO active key: the lost-key recovery. Rollback
+     * must then take the new key out again instead of looking for a previous key that never existed, so the next start comes back
+     * to the key-missing state (restore or start over) rather than a database no key can open.
+     */
+    private const val KEY_FLAG_NEW = "key-new"
 
     /**
      * How long the replaced files stay on disk after a restore that succeeded (BACKUP_AND_RESTORE_DESIGN section 6:
@@ -73,22 +80,33 @@ object DatabaseSwap {
             val o = File(dir, "older-$previous" + s)
             o.exists() && !move(o, File(dir, previous + s))
         }
-        val keyOk = rollbackKey(companion, withKey = markerHasKey(dir))
+        val keyOk = rollbackKey(companion, markerFlag(dir))
+        val ok = failed.isEmpty() && olderFailed.isEmpty() && keyOk
+        // Nothing is pending once the undo is complete, so the marker goes with it. A marker left here would be inherited by the
+        // next swap in this process (an existing marker is not rewritten), and a stale "key-new" would then move the working key aside.
+        if (ok) File(dir, MARKER).delete()
         syncDir(dir)
-        check(failed.isEmpty() && olderFailed.isEmpty() && keyOk) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
+        check(ok) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
     }
 
-    /** True when the swap marker says the swap moved the database key too. Read before the marker is deleted. */
-    private fun markerHasKey(dir: File): Boolean = try { File(dir, MARKER).readText().trim() == KEY_FLAG } catch (_: Exception) { false }
+    /** The swap marker's value ("", "key" or "key-new"), or null when it cannot be read. Read before the marker is deleted. */
+    private fun markerFlag(dir: File): String? = try { File(dir, MARKER).readText().trim() } catch (_: Exception) { null }
 
     /**
-     * Key part of a rollback. The active key is deleted only when an undo key exists to take its place, so a swap that died before
-     * it touched the key leaves the working key alone. [withKey] false (a swap that never moved the key) only puts the older undo key back.
+     * Key part of a rollback, decided by what the marker says the interrupted swap was doing.
+     *  - "key": a normal restore that moved the key. The active key is deleted only when an undo key exists to take its place.
+     *  - "key-new": the lost-key recovery, which had no active key before it ran. The key it put in place is moved back to [Companion.staged]
+     *    (never deleted: it is the only copy of that key), so the start comes back to "no key" and the recovery screen offers restore and
+     *    start over. Without this the new key would sit on the old database, which it cannot open: a dead end with no way forward.
+     *  - "" or null (a swap that never moved the key): only puts the older undo key back.
      */
-    private fun rollbackKey(c: Companion?, withKey: Boolean): Boolean {
+    private fun rollbackKey(c: Companion?, marker: String?): Boolean {
         if (c == null) return true
         var ok = true
-        if (withKey && c.previous.exists()) {
+        if (marker == KEY_FLAG_NEW) {
+            // The staged key is already where the pre-restore state wants it: nothing to undo, and nothing may be deleted.
+            if (c.active.exists() && !c.staged.exists()) ok = move(c.active, c.staged) && ok
+        } else if (marker == KEY_FLAG && c.previous.exists()) {
             c.active.delete()
             ok = move(c.previous, c.active)
         }
@@ -155,13 +173,16 @@ object DatabaseSwap {
     ): Boolean {
         var rolledBack = false
         if (File(dir, MARKER).exists()) {
-            val withKey = companion != null && markerHasKey(dir)
+            val marker = markerFlag(dir)
             if (File(dir, previous).exists()) { rollback(dir, active, previous, companion); rolledBack = true }
             else {
                 (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
                     val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
                 }
-                if (companion != null) { rollbackKey(companion, withKey); rolledBack = rolledBack || withKey }
+                if (companion != null) {
+                    rollbackKey(companion, marker)
+                    rolledBack = rolledBack || marker == KEY_FLAG || marker == KEY_FLAG_NEW
+                }
             }
             File(dir, MARKER).delete()
         } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
@@ -178,7 +199,9 @@ object DatabaseSwap {
         val withKey = companion != null && companion.staged.exists()
         val older = "older-$previous"
         (suffixes + GRACE).forEach { File(dir, older + it).delete() }
-        check(File(dir, MARKER).createNewFile() || File(dir, MARKER).exists()) { "cannot write swap marker" }
+        // Written empty rather than merely created: a marker left by a swap that never finished must not be inherited by this one,
+        // or its "key-new" would apply to a rollback that never touched the key.
+        try { java.io.FileOutputStream(File(dir, MARKER)).use { it.fd.sync() } } catch (e: Exception) { throw IllegalStateException("cannot write swap marker", e) }
         syncDir(dir)
         val moved = mutableListOf<Pair<File, File>>()
         val restoredAt = System.currentTimeMillis()
@@ -192,7 +215,8 @@ object DatabaseSwap {
                 check(move(companion.previous, companion.older)) { "cannot move ${companion.previous}" }; moved += companion.older to companion.previous
             }
             // The marker says "key" only now, after any earlier undo key is aside: from here on previous-key can only be the one this swap makes.
-            if (withKey) java.io.FileOutputStream(File(dir, MARKER)).use { it.write(KEY_FLAG.toByteArray()); it.fd.sync() }
+            // "key" when the database had a key to put aside, "key-new" when it had none (lost-key recovery): the rollback differs.
+            if (withKey) java.io.FileOutputStream(File(dir, MARKER)).use { it.write((if (companion!!.active.exists()) KEY_FLAG else KEY_FLAG_NEW).toByteArray()); it.fd.sync() }
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
                 if (a.exists()) {
