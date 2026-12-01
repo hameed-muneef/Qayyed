@@ -1349,7 +1349,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 buildStatementFileFor(cur, stmtFmt, isAllShare, per)
                             }
                             val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
-                            if (f == null) { msg = S.whatsappShareFailed } else {
+                            if (f == null) { msg = S.statementEmpty } else {
                                 try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
                                 catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
                                 catch (_: Exception) { msg = S.whatsappShareFailed }
@@ -1667,7 +1667,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                                 "txt" -> txtSaver.launch(f.fileName)
                                                 else -> pdfSaver.launch(f.fileName)
                                             }
-                                        }
+                                        } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
                                     } finally { stmtBusy = false } }
                                 }
                                 SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
@@ -1681,7 +1681,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                         if (f != null) {
                                             clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
                                             msg = S.statementCopied
-                                        }
+                                        } else msg = S.statementEmpty // nothing copied, so never say it was
                                     } finally { stmtBusy = false } }
                                 }
                             }
