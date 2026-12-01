@@ -705,36 +705,51 @@ class ScreensTest {
      * saved instead, so the run says why rather than leaving an empty file.
      */
     private fun dumpUi(name: String): String {
-        val said = readShell("uiautomator dump /data/local/tmp/ui_" + name + ".xml 2>&1")
-        // no 2>&1 here: when the dump wrote no file, cat's error text is non-blank and would be saved as if it were the dump
-        val read = readShell("cat /data/local/tmp/ui_" + name + ".xml 2>/dev/null")
+        // These commands run WITHOUT a shell: a pipe or a redirection is handed to the tool as another argument, which is why every
+        // dump came back empty ("uiautomator dump <path> 2>&1" gave uiautomator an argument it does not take, and "cat <path> 2>&1"
+        // made cat look for a file named 2>&1). So: no 2>&1, no 2>/dev/null, no grep, and filter the text here instead.
+        val path = "/data/local/tmp/ui_" + name + ".xml"
+        val said = readShell("uiautomator dump " + path)
+        val read = readShell("cat " + path)
         var xml = if (read.trimStart().startsWith("<")) read else ""
-        if (xml.isBlank()) xml = readShell("uiautomator dump /dev/tty 2>/dev/null")
-        val evidence = if (xml.isBlank()) "EMPTY UI DUMP. the command said: " + said.take(300) else xml
+        val evidence = if (xml.isBlank()) "EMPTY UI DUMP. uiautomator said: " + said.take(300) + " / cat said: " + read.take(160) else xml
         saveFile("ui_" + name + ".xml", evidence.toByteArray())
         if (xml.isBlank()) android.util.Log.w("qscreens", "system UI dump empty: " + said.take(200))
         return xml
     }
 
-    /** The window manager's idea of what is in front. Read from the device, so it says nothing about our own activity's state. */
-    private fun focusedWindow(): String = readShell("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'").trim()
+    /**
+     * What is in front, as the device itself reports it, read from the top resumed activity (the window focus is the fallback).
+     * Filtered here rather than with grep: these commands run without a shell.
+     */
+    private fun focusedWindow(): String {
+        val act = readShell("dumpsys activity activities")
+        val top = act.lineSequence().firstOrNull { (it.contains("topResumedActivity") || it.contains("mResumedActivity")) && it.contains("ActivityRecord") }
+        if (top != null) return top.trim()
+        val win = readShell("dumpsys window")
+        val focus = win.lineSequence().firstOrNull { it.contains("mCurrentFocus") || it.contains("mFocusedApp") }
+        return (focus ?: ("activity dump: " + act.take(160) + " / window dump: " + win.take(160))).trim()
+    }
 
     /**
      * True when the system file picker is in front, proven from the device's window state (the UI dump is a fallback). A crash, or a
      * click that launches nothing, leaves our own app in front, so neither can pass this.
      */
-    private fun systemPickerShown(name: String, waitMs: Long = 25_000): Boolean {
+    private fun systemPickerShown(name: String, waitMs: Long = 30_000): Boolean {
         val deadline = System.currentTimeMillis() + waitMs
         var last = ""
         var i = 0
         while (System.currentTimeMillis() < deadline) {
             last = focusedWindow()
             if (last.contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", last.toByteArray()); return true }
-            if (i % 4 == 3 && dumpUi(name).contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", ("dump showed the picker; window focus: " + last).toByteArray()); return true }
+            if (i % 3 == 0) {
+                val d = dumpUi(name)
+                if (d.contains("com.android.documentsui")) { saveFile("picker_" + name + ".txt", ("dump showed the picker; front: " + last).toByteArray()); return true }
+            }
             i++
-            Thread.sleep(500)
+            Thread.sleep(1000)
         }
-        saveFile("picker_" + name + ".txt", ("NOT SHOWN. last window focus: " + last).toByteArray())
+        saveFile("picker_" + name + ".txt", ("NOT SHOWN. last front: " + last).toByteArray())
         android.util.Log.w("qscreens", "system picker not seen for " + name + ": " + last)
         return false
     }
