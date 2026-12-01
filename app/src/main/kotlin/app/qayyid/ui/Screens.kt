@@ -1819,16 +1819,16 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
 
 @Composable
 fun AddEntryScreen(
-    snap: Snapshot, isDebt: Boolean, presetParty: String?, presetSide: Side,
-    save: (partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
+    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
     cashbookEnabled: Boolean = false,
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var side by remember { mutableStateOf(presetSide) }
-    var partyId by remember { mutableStateOf(presetParty) }
+    var side by remember(presetSide) { mutableStateOf(presetSide) }
+    var partyId by remember(presetParty) { mutableStateOf(presetParty) }
     val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
     var currency by remember { mutableStateOf(defaultCur) }
     var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
@@ -1838,6 +1838,8 @@ fun AddEntryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
+    var isDebt by remember(initialDebt) { mutableStateOf(initialDebt) }
     val customers = side == Side.RECEIVABLE
     val accent = if (!isDebt) t.blue else if (customers) t.teal else t.rust
     val btnAccent = if (!isDebt) t.btnBlue else if (customers) t.btnTeal else t.btnRust
@@ -1939,6 +1941,12 @@ fun AddEntryScreen(
                 confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
                 dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
             )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(isDebt, { isDebt = true }, label = { Text(S.debtWord(customers)) }, shape = RoundedCornerShape(12.dp),
+                    colors = qChipColors(), border = qChipBorder(isDebt), modifier = Modifier.weight(1f).testTag("act_debt"))
+                FilterChip(!isDebt, { isDebt = false }, label = { Text(S.paymentWord(customers)) }, shape = RoundedCornerShape(12.dp),
+                    colors = qChipColors(), border = qChipBorder(!isDebt), modifier = Modifier.weight(1f).testTag("act_payment"))
+            }
             val amountFocus = remember { FocusRequester() }
             val focusManager = LocalFocusManager.current
             Box(
@@ -2024,7 +2032,7 @@ fun AddEntryScreen(
                 if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                 if (a <= 0) { error = S.errAmount; return@BigButton }
                 busy = true
-                save(partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
+                save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
                     busy = false
                     when (r) {
                         is Result.Ok -> { saved = r.value }

@@ -377,8 +377,8 @@ fun QayyidRoot(
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
-            save = { pid, side, cur, amt, note, dateIso, done ->
-                io({ if (r.debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
+            save = { debt, pid, side, cur, amt, note, dateIso, done ->
+                io({ if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },
             undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             snapshotNow = { snap ?: sn }, onClose = { pop() },
