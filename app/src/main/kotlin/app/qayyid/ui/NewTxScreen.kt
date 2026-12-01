@@ -22,7 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,7 +40,25 @@ private object LayoutDiag {
     fun hit(k: String) { counts.merge(k, 1) { a, b -> a + b } }
     fun drain(): String = counts.entries.sortedBy { it.key }.joinToString(" ") { it.key + "=" + it.value }.also { counts.clear() }
 }
-private fun Modifier.diag(k: String): Modifier = this.onGloballyPositioned { LayoutDiag.hit(k) }
+// Counts MEASURE passes, not placement changes: a node re-measured to the same bounds never fires onGloballyPositioned.
+private fun Modifier.diag(k: String): Modifier = this.layout { measurable, constraints ->
+    LayoutDiag.hit(k)
+    val p = measurable.measure(constraints)
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+// Does the view that hosts this screen still report a pending measure/layout, and is it still being drawn?
+private fun pendOf(v: android.view.View): String = try {
+    val m = v.javaClass.methods.firstOrNull { it.name.contains("PendingMeasureOrLayout") }
+    if (m != null) { m.isAccessible = true; m.invoke(v).toString() } else {
+        val f = v.javaClass.declaredFields.firstOrNull { it.name.contains("measureAndLayoutDelegate") }
+        if (f == null) "no-field" else {
+            f.isAccessible = true
+            val dg = f.get(v)
+            val dm = dg!!.javaClass.methods.firstOrNull { it.name.contains("PendingMeasureOrLayout") }
+            if (dm == null) "no-delegate-method" else { dm.isAccessible = true; dm.invoke(dg).toString() }
+        }
+    }
+} catch (t: Throwable) { "err:" + t.javaClass.simpleName + ":" + (t.message ?: "").take(40) }
 
 /**
  * New transaction, one screen: search and pick the person, then the amount screen.
@@ -83,7 +101,19 @@ fun NewTxScreen(
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.newTx.removePrefix("＋ "), onBack)
         Column(Modifier.weight(1f).padding(16.dp).diag("root_col"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); android.util.Log.w("QAYYID_LAYOUT", "1s " + LayoutDiag.drain()) } }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                val v = androidx.compose.ui.platform.LocalView.current
+                var draws = 0
+                v.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener { override fun onDraw() { draws++ } })
+                var i = 0
+                while (true) {
+                    kotlinx.coroutines.delay(100)
+                    i++
+                    val d = LayoutDiag.drain()
+                    if (d.isNotEmpty()) android.util.Log.w("QAYYID_LAYOUT", "100ms " + d)
+                    if (i % 10 == 0) android.util.Log.w("QAYYID_LAYOUT", "1s pend=" + pendOf(v) + " draws=" + draws + " attached=" + v.isAttachedToWindow + " shown=" + v.isShown + " size=" + v.width + "x" + v.height)
+                }
+            }
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().diag("search").testTag("person_search"))
