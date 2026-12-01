@@ -145,6 +145,7 @@ class ScreensTest {
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
             try { shot("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
+            try { dumpTree("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
                 val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
@@ -210,6 +211,26 @@ class ScreensTest {
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
+
+    /**
+     * Types into a field and then checks the field really holds the text. An input connection that is not ready yet can drop what
+     * was typed, and the save then refuses the form for a reason that has nothing to do with the behaviour under test. So: type,
+     * settle, read the field back; if it differs, tap the field, clear it, type again, and assert the result.
+     */
+    private fun typeChecked(tag: String, text: String) {
+        type(tag, text); settle()
+        var got = fieldText(tag)
+        if (got != text) {
+            android.util.Log.w("QAYYID_CLICK", "type: the field did not take the text, retrying: tag=" + tag + " got=" + got)
+            waitTag(tag)
+            rule.onNodeWithTag(tag).performClick()
+            rule.onNodeWithTag(tag).performTextClearance()
+            rule.onNodeWithTag(tag).performTextInput(text)
+            settle()
+            got = fieldText(tag)
+        }
+        check(got == text) { "the field " + tag + " does not hold the typed text: got '" + got + "' wanted '" + text + "'" }
+    }
     /** The amount is now a text field (no on-screen keypad): type the digits into it. */
     private fun pad(digits: String) {
         // PIN screens still have a keypad (key_N); amount screens have the text field.
@@ -484,10 +505,23 @@ class ScreensTest {
      * never adds them into one number, offers the statement choice per currency, and a base-currency change takes effect without
      * moving any recorded balance.
      */
-    @Test fun currencySeparationInTheUi() {
+    @Test fun currencySeparationInTheUi() { currencySeparationBody() }
+
+    /**
+     * The same body four times in one run. The failure seen in CI was intermittent (one API30 job of one run), and one pass cannot
+     * tell a harness timing problem from a slow or failed save: four repetitions give four chances and four sets of evidence.
+     */
+    @Test fun currencySeparationRepeated() {
+        repeat(4) { i ->
+            android.util.Log.i("qscreens", "currencySeparation repetition " + (i + 1) + " of 4")
+            currencySeparationBody()
+        }
+    }
+
+    private fun currencySeparationBody() {
         var sc = freshApp()
         try {
-            click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
             val st = (ctx as QayyidApp).store()
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "YER", 125_000L, null) is app.qayyid.domain.Result.Ok) { "YER debt refused" }
@@ -598,9 +632,8 @@ class ScreensTest {
     /** True when [tag] is on screen right now (merged tree, like the waits). */
     private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
-    /** What is on screen right now, as evidence: a picture, the semantics tree and the tail of logcat. Best effort, never a pass. */
-    private fun dumpScreen(name: String) {
-        try { shot(name) } catch (_: Throwable) {}
+    /** Every root's semantics tree, best effort: the evidence for a step that timed out. */
+    private fun dumpTree(name: String) {
         try {
             val sb = StringBuilder()
             rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach { r ->
@@ -612,10 +645,21 @@ class ScreensTest {
             }
             saveFile(name + "_tree.txt", sb.toString().toByteArray())
         } catch (_: Throwable) {}
+    }
+
+    /** The tail of logcat, best effort: what the taps and the save path logged before the step timed out. */
+    private fun dumpLogcat(name: String) {
         try {
             val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
             saveFile(name + "_logcat.txt", android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -t 600")).use { it.readBytes() })
         } catch (_: Throwable) {}
+    }
+
+    /** What is on screen right now, as evidence: a picture, the semantics tree and the tail of logcat. Best effort, never a pass. */
+    private fun dumpScreen(name: String) {
+        try { shot(name) } catch (_: Throwable) {}
+        dumpTree(name)
+        dumpLogcat(name)
     }
 
     /**
