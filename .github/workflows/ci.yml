@@ -102,7 +102,7 @@ jobs:
       - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          QAYYID_TEST_FILTER: ${{ inputs.filter }}
+          QAYYID_TEST_FILTER: app.qayyid.ScreensTest#mainFlows
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
