@@ -1051,23 +1051,36 @@ class ScreensTest {
         homeWithData()
     }
 
-    /** Layout A flow: kind, action, live search, amount; inline add; currency default and the Pro prompt. */
+    /**
+     * One-screen flow: search and pick the person (the side follows from the person), then the amount screen with the kind
+     * preset to debt; inline add of a new supplier from the same screen; currency default and the Pro prompt.
+     * Every step from Home to saved is photographed.
+     */
     private fun newTransactionFlow() {
-        click("new_tx"); waitTag("kind_customer"); shot("newtx_1_kind")
-        click("kind_customer"); waitTag("act_debt"); shot("newtx_2_action")
-        click("act_debt"); type("person_search", "علي"); waitTag("person_علي محمد"); shot("newtx_3_search_name")
+        waitTag("new_tx"); shot("newtx_0_home")
+        click("new_tx"); waitTag("person_search"); settle(); shot("newtx_1_pick")
+        // no side step and no kind step: the search covers both sides at once
+        type("person_search", "علي"); waitTag("person_علي محمد"); settle(); shot("newtx_2_search_name")
         rule.onNodeWithTag("person_search").performTextClearance()
-        type("person_search", "7712"); waitTag("person_علي محمد"); shot("newtx_3b_search_phone")
-        click("person_علي محمد")
-        pad("100"); waitTag("cur_EGP"); shot("newtx_4_amount")
+        type("person_search", "7712"); waitTag("person_علي محمد"); settle(); shot("newtx_2b_search_phone")
+        click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_3_amount")
+        // the kind arrives preset: a customer picked from the list opens as a debt, in the customer's own words
+        rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true)
+        click("act_payment"); settle(); shot("newtx_3b_kind_payment")
+        rule.onNodeWithTag("save").assertTextContains("دفع لي", substring = true)
+        click("act_debt"); settle()
+        pad("100"); waitTag("cur_EGP"); shot("newtx_3c_amount_typed")
         click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
-        click("save"); waitTag("saved_title"); shot("newtx_saved")
+        click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
         rule.onNodeWithTag("saved_balance").assertTextContains("ر.س", substring = true)
         click("done")
-        // inline add of a new supplier
-        waitTag("new_tx"); click("new_tx"); click("kind_supplier"); click("act_debt")
-        type("person_search", "مورد الجملة"); waitTag("add_new_person"); shot("newtx_add_inline"); click("add_new_person")
-        waitTag("amount_text"); pad("500"); click("save"); waitTag("saved_title"); click("done")
+        // inline add of a new supplier, still from the same screen: one chip picks the side
+        waitTag("new_tx"); click("new_tx"); waitTag("person_search")
+        type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_4_add_inline")
+        click("new_side_supplier"); settle(); shot("newtx_4b_add_supplier")
+        click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_5_new_supplier_amount")
+        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        pad("500"); click("save"); waitTag("saved_title"); settle(); shot("newtx_saved_supplier"); click("done")
         waitTag("card_receivable")
     }
 
