@@ -231,7 +231,9 @@ async function runMove(from, to, pw) {
   nr.history.push({ at: date(t), plan: 'move', label: 'نقل', from, exp: date(nr.exp), seq: nr.seq, note: opt('note', '') }); old.moved = to;
   led.devices[to] = nr; saveLedger(led);
   show({ token, exp: nr.exp, plan: { label: 'نقل الباقي لهاتف جديد', price: 0 }, life: isLife(nr, t) });
-  console.log('ملحوظة: الهاتف القديم يفضل شغال لحد الانتهاء (مفيش إلغاء من غير إنترنت).');
+  // --json means stdout is the machine-readable result and nothing else: the human note goes to stderr.
+  const moveNote = 'ملحوظة: الهاتف القديم يفضل شغال لحد الانتهاء (مفيش إلغاء من غير إنترنت).';
+  if (args.includes('--json')) console.error(moveNote); else console.log(moveNote);
 }
 
 async function main() {
