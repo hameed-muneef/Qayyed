@@ -77,6 +77,29 @@ class SnapshotLookupTest {
         assertEquals(snap2.balance("c1", Side.RECEIVABLE, "YER"), snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
     }
 
+    @Test fun legacyPaymentWithZeroRowsReadsExactlyAsTheOldEstimate() {
+        // Owner-ratified rule: old data written before rows existed is not a special case. Here the OLD
+        // algorithm is re-implemented independently (pure FIFO over (date, amount) pairs, same-date ties
+        // by amount, as it was at base) and the new read must match it pair for pair.
+        val es = listOf(
+            entry("d1", "DEBT", 1000, "2026-01-05"), entry("d2", "DEBT", 700, "2026-01-05"),
+            entry("d3", "DEBT", 400, "2026-02-01"),
+            entry("p1", "PAYMENT", 1500, "2026-03-01"), entry("p2", "PAYMENT", 300, "2026-03-10"),
+        )
+        // The old estimate, verbatim: sort by (date, amount), take payments off the oldest first.
+        var left = 1800L
+        val oldEstimate = es.filter { it.type == "DEBT" }
+            .map { it.entryDate to it.amountMinor }
+            .sortedWith(compareBy<Pair<String, Long>> { it.first }.thenBy { it.second })
+            .mapNotNull { (date, amt) ->
+                val applied = minOf(left, amt); left -= applied
+                if (amt - applied > 0) date to amt - applied else null
+            }
+        val snap = Snapshot(null, listOf("YER"), parties, es, emptyList())
+        assertEquals(oldEstimate, snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(listOf("2026-02-01" to 300L), snap.openDebts("c1", Side.RECEIVABLE, "YER"))
+    }
+
     @Test fun voidedAllocationRowsAreIgnored() {
         val es = listOf(entry("d1", "DEBT", 500, "2026-01-01"), entry("p1", "PAYMENT", 500, "2026-01-02"))
         val snap = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 500, voided = 2L)))
