@@ -88,8 +88,9 @@ class ScreensTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
+    /** Absent from the unmerged tree means absent everywhere, which is what "gone" has to mean for a tag on a row inside a merged node. */
     private fun waitGone(tag: String, ms: Long = 10_000) =
-        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
+        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
 
     private fun waitText(tag: String, text: String, ms: Long = 10_000) = rule.waitUntil(ms) {
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
@@ -274,10 +275,20 @@ class ScreensTest {
     /** The base currency's short form in the fixture (YER), as the tile appends it to the summary. */
     private val YER_SHORT = "ر.ي"
 
-    /** The amount field's text exactly as the person can edit it (an exact comparison, never a substring). */
-    private fun amountText(): String =
-        rule.onNodeWithTag("amount_text", useUnmergedTree = true).fetchSemanticsNode()
+    /** A text field's text exactly as the person can edit it (an exact comparison, never a substring). */
+    private fun fieldText(tag: String): String =
+        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
             .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+
+    private fun amountText(): String = fieldText("amount_text")
+
+    /** Types a cashbook amount: cleared first, because performTextInput appends to what is already there. */
+    private fun cashAmount(text: String) {
+        waitTag("cash_amount_input")
+        rule.onNodeWithTag("cash_amount_input").performTextClearance()
+        rule.onNodeWithTag("cash_amount_input").performTextInput(text)
+        settle()
+    }
 
     private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
 
@@ -297,9 +308,12 @@ class ScreensTest {
      * The balance tile opens its rows in a sheet (its own window) and Back both closes the sheet and collapses the tile, so a
      * later click reopens it. These two keep the open/close steps out of the assertions.
      */
+    private fun rowsPresent(rowTag: String) = rule.onAllNodesWithTag(rowTag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun openBalanceSheet(rowTag: String) {
-        if (rule.onAllNodesWithTag(rowTag).fetchSemanticsNodes().isEmpty()) { click("profile_balance"); settle() }
-        waitTag(rowTag)
+        if (!rowsPresent(rowTag)) { click("profile_balance"); settle() }
+        rule.waitUntil(10_000) { rowsPresent(rowTag) }
+        settle()
     }
 
     private fun checkAmount(expected: String, what: String) {
@@ -312,16 +326,19 @@ class ScreensTest {
         check(got == expected) { what + ": expected " + expected + ", the UI shows " + got }
     }
 
-    /** The laid-out node whose whole text (isolate marks ignored) is exactly [text]. */
-    private fun nodeWithPlainText(text: String): androidx.compose.ui.semantics.SemanticsNode {
-        val all = rule.onAllNodes(
-            androidx.compose.ui.test.SemanticsMatcher("whole text is exactly \"" + text + "\"") { n ->
-                val k = androidx.compose.ui.semantics.SemanticsProperties.Text
-                n.config.contains(k) && n.config[k].any { plain(it.text) == text }
-            }, useUnmergedTree = true
-        ).fetchSemanticsNodes()
-        return all.firstOrNull { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
-            ?: error("\"" + text + "\" is not laid out anywhere (" + all.size + " matching node(s), none with bounds)")
+    /**
+     * The node whose whole text (isolate marks ignored) is exactly [text], looked for inside [cardTag] only: two tiles can show the
+     * same number (the net card and the receivable card in this fixture), and the one that matters is the card's own.
+     */
+    private fun nodeWithPlainText(text: String, cardTag: String): androidx.compose.ui.semantics.SemanticsNode {
+        val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+        fun find(n: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.semantics.SemanticsNode? {
+            if (n.config.contains(k) && n.config[k].any { plain(it.text) == text } && n.boundsInRoot.width > 0f) return n
+            for (c in n.children) find(c)?.let { return it }
+            return null
+        }
+        return find(rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode())
+            ?: error("\"" + text + "\" is not laid out inside " + cardTag)
     }
 
     /**
@@ -329,7 +346,7 @@ class ScreensTest {
      * this fails on visual overflow, not only on a wrong string.
      */
     private fun assertTextFits(text: String, parentTag: String) {
-        val node = nodeWithPlainText(text)
+        val node = nodeWithPlainText(text, parentTag)
         val b = node.boundsInRoot
         val card = rule.onNodeWithTag(parentTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         check(b.width > 0f && b.height > 0f) { "\"" + text + "\" is not laid out at all: " + b }
@@ -341,6 +358,29 @@ class ScreensTest {
         if (node.config.contains(layoutKey)) node.config[layoutKey].action?.invoke(layouts)
         val lr = layouts.firstOrNull() ?: error("no text layout for \"" + text + "\"")
         check(!lr.hasVisualOverflow) { "\"" + text + "\" is clipped: " + lr.lineCount + " line(s) with visual overflow" }
+    }
+
+    /**
+     * The new-transaction button floats over the Home list, so at the end of the list it must not sit on any tile's amount:
+     * an amount the person cannot read because a button covers it is the same defect as a clipped one.
+     */
+    private fun assertNoAmountUnderTheNewTransactionButton() {
+        val fab = rule.onNodeWithTag("new_tx", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val amounts = rule.onAllNodes(
+            androidx.compose.ui.test.SemanticsMatcher("a number on its own") { n ->
+                val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+                n.config.contains(k) && n.config[k].any { a ->
+                    val t = plain(a.text)
+                    t.isNotEmpty() && t.any { it.isDigit() } && t.none { it.isLetter() }
+                }
+            }, useUnmergedTree = true
+        ).fetchSemanticsNodes().filter { it.boundsInRoot.width > 0f && it.boundsInRoot.height > 0f }
+        val covered = amounts.filter { val i = it.boundsInRoot.intersect(fab); i.width > 0.5f && i.height > 0.5f }
+        check(covered.isEmpty()) {
+            "the new-transaction button covers " + covered.size + " amount(s): " +
+                covered.map { n -> plain(n.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString(" ") { it.text }) } +
+                ", button " + fab
+        }
     }
 
     /**
@@ -407,14 +447,21 @@ class ScreensTest {
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            reveal("card_receivable"); settle()   // a composed card below the fold has no usable bounds
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font1")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); settle()
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font1")
             sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
-            waitTag("card_receivable"); settle(); assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
+            waitTag("card_receivable"); settle(); reveal("card_receivable"); settle()
+            assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font2")
+            // the end of the Home list: the floating button must not cover any amount there
+            reveal("home_cashbook"); settle()
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle()
+            assertNoAmountUnderTheNewTransactionButton()
+            shot("tile14_dark_font2_end_of_list")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0"); settle()
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font2")
@@ -498,6 +545,37 @@ class ScreensTest {
             val pay = st.snapshot().entries.first { it.type == "PAYMENT" }
             check(db.ledgerDao().activeAllocationsOfPayment(pay.id).isEmpty()) { "the cancelled payment still has an active allocation" }
             check(LedgerRepository(db).verifyAll().isEmpty()) { "the ledger invariants do not hold after cancelling: " + LedgerRepository(db).verifyAll() }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The cashbook amount field: it keeps what was typed (twelve and fourteen digits are not cut to eleven, which would silently
+     * turn the typed number into a different one), and an amount above the ledger cap is refused with the existing message.
+     */
+    @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
+        var sc = freshApp()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("cashbook_add_income"); waitTag("cash_amount_input")
+            val cb = (ctx as QayyidApp).cashbook
+            val before = cb.snapshot().entries.size
+            // exactly the cap (twelve whole digits) is kept as typed
+            cashAmount("100000000000")
+            check(fieldText("cash_amount_input") == "100000000000") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000000" }
+            shot("cash_cap_typed")
+            // one above the cap is kept as typed and refused, with the same message the ledger uses
+            cashAmount("100000000001")
+            check(fieldText("cash_amount_input") == "100000000001") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000001" }
+            click("save_cash_entry"); settle(); shot("cash_cap_plus_one_refused")
+            rule.onNodeWithTag("cash_error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(cb.snapshot().entries.size == before) { "an amount above the cap was written to the cashbook" }
+            // fourteen digits are kept as typed too, and refused the same way
+            cashAmount("12345678901234")
+            check(fieldText("cash_amount_input") == "12345678901234") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 12345678901234" }
+            shot("cash_fourteen_digits_typed")
+            click("save_cash_entry"); settle(); shot("cash_fourteen_digits_refused")
+            rule.onNodeWithTag("cash_error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            check(cb.snapshot().entries.size == before) { "a fourteen-digit amount was written to the cashbook" }
         } finally { runCatching { sc.close() } }
     }
 

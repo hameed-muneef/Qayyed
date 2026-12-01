@@ -166,10 +166,11 @@ private fun rememberCashTokens(): CashTokens {
 }
 
 /**
- * Normalizes Arabic/Eastern digits and enforces up to 11 integer digits + 2 decimal places.
+ * Normalizes Arabic/Eastern digits and enforces up to 15 integer digits + 2 decimal places. A typed amount is kept as typed
+ * (the ledger cap needs 12 whole digits); the cap itself is enforced when the entry is saved, with the "amount too large" message.
  * Shared across Add Income/Expense and Add Debt/Payment direct numeric inputs.
  */
-internal fun sanitizeAmountInput(raw: String, maxWholeDigits: Int = 15): String {
+internal fun sanitizeAmountInput(raw: String): String {
     val sb = StringBuilder()
     var hasDot = false
     var intLen = 0
@@ -192,7 +193,7 @@ internal fun sanitizeAmountInput(raw: String, maxWholeDigits: Int = 15): String 
                     if (sb.length == 1 && sb[0] == '0') {
                         sb.setCharAt(0, mapped)
                         intLen = 1
-                    } else if (intLen < maxWholeDigits) {
+                    } else if (intLen < 15) {
                         sb.append(mapped)
                         intLen++
                     }
@@ -1960,7 +1961,7 @@ fun AddCashEntryScreen(
                             BasicTextField(
                                 value = text,
                                 onValueChange = { raw ->
-                                    text = sanitizeAmountInput(raw, 11)
+                                    text = sanitizeAmountInput(raw)
                                     error = null
                                 },
                                 singleLine = true,
@@ -2001,7 +2002,7 @@ fun AddCashEntryScreen(
                         Text(S.currencyShort(cur), color = c.text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = c.text3, fontSize = 11.5.sp)
-                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("cash_error")) }
                 }
             }
 
@@ -2251,6 +2252,9 @@ fun AddCashEntryScreen(
                 val minor = whole * 100L + frac
                 if (minor <= 0L) {
                     error = S.errAmount
+                } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
+                    // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
+                    error = S.errTooBig
                 } else if (!saving) {
                     saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
