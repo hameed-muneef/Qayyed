@@ -59,8 +59,55 @@ class ScreensTest {
     private val dir = File(ctx.getExternalFilesDir(null), "screens").also { it.mkdirs() }
     private var n = 0
 
+    /**
+     * A step that stops moving must fail the run, not hang it.
+     *
+     * Espresso's idle wait has no timeout, so a screen whose layout keeps requesting measure leaves waitForIdle spinning until
+     * the job's own timeout kills the test: that cost two whole evenings, and the report it left named the suite, not the step.
+     * Every helper here names the step it is on, and a step that overruns ends the run with that name in logcat and in the
+     * artifact folder. It cannot turn a hang into a pass: the process is halted, so the run goes red and the screen stays an
+     * open defect until it is actually fixed.
+     */
+    private object Step {
+        @Volatile var name: String = "start"
+        @Volatile var since: Long = android.os.SystemClock.uptimeMillis()
+        fun begin(n: String) { name = n; since = android.os.SystemClock.uptimeMillis() }
+    }
+    @Volatile private var watchdogUp = false
+
+    /** One step may not run longer than [limitMs]; past that the UI has stopped moving and the run is failed on purpose. */
+    private fun startWatchdog(limitMs: Long = 120_000) {
+        if (watchdogUp) return
+        watchdogUp = true
+        Step.begin("the start of the test")
+        val th = Thread {
+            while (true) {
+                val waited = android.os.SystemClock.uptimeMillis() - Step.since
+                if (waited > limitMs) {
+                    val main = android.os.Looper.getMainLooper().thread
+                    val stack = main.stackTrace.joinToString("\n") { "    at " + it }
+                    val msg = "the UI stopped moving for " + waited + "ms at step '" + Step.name + "': the screen never became idle. " +
+                        "This is a red run on purpose, not a slow step. main thread " + main.name + " (" + main.state + "):\n" + stack
+                    android.util.Log.e("QAYYID_HANG", msg)
+                    try {
+                        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+                        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/HANG.txt")
+                        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(msg.toByteArray()) }
+                        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+                    } catch (_: Throwable) {}
+                    android.util.Log.e("QAYYID_HANG", "halting the process: the step named above is where the UI stopped moving")
+                    Runtime.getRuntime().halt(3)
+                }
+                Thread.sleep(250)
+            }
+        }
+        th.isDaemon = true
+        th.start()
+    }
+
     /** Android 13+ asks for the notification permission when the first person is added; the dialog would cover the flow under test, so it is granted here. */
     @org.junit.Before fun grantNotifications() {
+        startWatchdog()
         if (android.os.Build.VERSION.SDK_INT >= 33)
             InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
     }
@@ -110,6 +157,7 @@ class ScreensTest {
     }
 
     private fun shot(name: String) {
+        Step.begin("shot " + name)
         settle(); Thread.sleep(250)
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         saveBitmap(name, bmp)
@@ -142,6 +190,7 @@ class ScreensTest {
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) {
+        Step.begin("waitTag " + tag)
         try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
@@ -165,6 +214,7 @@ class ScreensTest {
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
     /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
     private fun reveal(tag: String) {
+        Step.begin("reveal " + tag + " (looking for a scroll container)")
         // A composed node is NOT a visible node: a lazy list also composes (prefetches) items it has not placed yet, and their bounds are meaningless.
         // So never return early because the node exists: ask the scroll containers to bring it into layout, and log when none could.
         val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
@@ -193,9 +243,11 @@ class ScreensTest {
     }
 
     private fun click(tag: String) {
+        Step.begin("click " + tag)
         reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
+        Step.begin("click " + tag + " (settling after the scroll)")
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
         try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
         // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
@@ -206,9 +258,11 @@ class ScreensTest {
             if (frac != 0f) break
             if (waited >= 15_000L) { android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag); break }
             if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
+            Step.begin("click " + tag + " (waiting for it to be placed)")
             Thread.sleep(100); waited += 100; settle()
         }
         if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
+        Step.begin("click " + tag + " (tapping)")
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
