@@ -74,7 +74,10 @@ class SnapshotLookupTest {
         // a partial stored row on the payment: 400 allocated, 500 remainder covers the debt exactly
         val snap2 = Snapshot(null, listOf("YER"), parties, es, listOf(alloc("a1", "p1", "d1", 400)))
         assertEquals(emptyList<Pair<String, Long>>(), snap2.openDebts("c1", Side.RECEIVABLE, "YER"))
-        assertEquals(snap2.balance("c1", Side.RECEIVABLE, "YER"), snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
+        // An overpayment is a credit, not an open debt: nothing stays open, so the sum of open debts is 0
+        // while the balance is -400. The two only coincide when the payments do not exceed the debts.
+        assertEquals(-400L, snap2.balance("c1", Side.RECEIVABLE, "YER"))
+        assertEquals(0L, snap2.openDebts("c1", Side.RECEIVABLE, "YER").sumOf { it.second })
     }
 
     @Test fun legacyPaymentWithZeroRowsReadsExactlyAsTheOldEstimate() {
