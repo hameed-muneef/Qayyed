@@ -632,9 +632,12 @@ class ScreensTest {
         val cur = snap.currencies.firstOrNull() ?: "YER"
         // unique to this run, so the second process finds exactly this customer and not a namesake an earlier test left behind
         val name = "سالم " + android.os.Process.myPid()
-        check(st.addParty(name, null, customer = true, supplier = false) is DomainResult.Ok) { "the store refused the customer" }
+        // a supplier, not a customer: the free plan caps customers, and this write is about the process, not the plan
+        val addParty = st.addParty(name, null, customer = false, supplier = true)
+        check(addParty is DomainResult.Ok) { "the store refused the supplier: " + addParty }
         val p = st.snapshot().parties.first { it.name == name }
-        check(st.addDebt(p.id, Side.RECEIVABLE, cur, 125_000L, null) is DomainResult.Ok) { "the store refused the debt" }
+        val addDebt = st.addDebt(p.id, Side.PAYABLE, cur, 125_000L, null)
+        check(addDebt is DomainResult.Ok) { "the store refused the debt: " + addDebt }
         val e = st.snapshot().entries.first { it.partyId == p.id }
         deathMarker().writeText(listOf(android.os.Process.myPid(), p.id, p.name, e.side, e.currency, e.amountMinor, e.effectMinor).joinToString("\n"))
     }
@@ -671,7 +674,7 @@ class ScreensTest {
         try {
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
-                click("tab_1"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
                 checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
