@@ -116,7 +116,7 @@ class AllocationRuleTest {
         val s = snap()
         val open = s.openDebts(c, Side.RECEIVABLE, cur)
         assertEquals(1, open.size)
-        assertEquals(d, open[0].first)
+        assertEquals(day(120), open[0].first)
         assertEquals(6_900_000L, open[0].second)
 
         // reminder input: the customer's oldest open debt is now 120 days
@@ -211,7 +211,9 @@ class AllocationRuleTest {
             out, "pw 123".toCharArray(), ByteArray(32) { (it * 3).toByte() }, "old-build",
             now = 5L, iterations = 1000, formatVersion = 2,
         )
-        val restored = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        // the staging factory, without triggers: two in-memory databases in one test share a name under Robolectric, and
+        // the first one's triggers then collide on create. The restore installs triggers itself once the data verifies.
+        val restored = QayyidDatabaseFactory.inMemoryStagingForTests(ApplicationProvider.getApplicationContext())
         try {
             app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()))
             assertEquals("the old rows must not survive the restore", 0, restored.ledgerDao().allocationCount())
