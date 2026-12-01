@@ -4,17 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,8 +32,13 @@ import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.Side
 
 /**
- * New transaction (owner, Telegram 33042889, 33044961, 33047908):
- * 1) customer or supplier, 2) the two actions that fit, 3) pick the person with live search or add one, then the amount screen.
+ * New transaction, one screen: search and pick the person, then the amount screen.
+ *
+ * The side is not asked any more: it follows from the person that was picked, so the app answers a question it can answer
+ * itself. The kind (debt or payment) is asked on the amount screen, where the side is already known and the words can be the
+ * right ones for a customer or a supplier ("دين عنده" / "دين له عندي"), instead of a neutral word that fits neither.
+ * A person who is both a customer and a supplier appears once per side, labelled, rather than being guessed at.
+ * A new person is added from the same screen, with the side chosen right there. Cash entries keep their place at the bottom.
  */
 @Composable
 fun NewTxScreen(
@@ -48,125 +51,94 @@ fun NewTxScreen(
     onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
 ) {
     val t = LocalTokens.current
-    var side by remember { mutableStateOf<Side?>(null) }
-    var debt by remember { mutableStateOf<Boolean?>(null) }
     var query by remember { mutableStateOf("") }
+    var newSide by remember { mutableStateOf(Side.RECEIVABLE) }
     var busy by remember { mutableStateOf(false) }
-    fun back() { when { debt != null -> { debt = null; busy = false }; side != null -> { side = null; busy = false }; else -> onBack() } }
-    androidx.activity.compose.BackHandler(enabled = side != null) { back() }
+    val q = query.trim()
+    // archived people are not offered, and a person with neither role is not a party for this screen
+    val all = snap.parties.filter { it.archivedAt == null && (it.isCustomer || it.isSupplier) }
+    val shown = all.filter { PersonSearch.matches(it.name, it.phone, q) }.take(8)
+    val digits = PersonSearch.digits(q)
+    val numeric = digits.isNotEmpty() && digits.length == PersonSearch.normalize(q).replace(" ", "").replace("+", "").replace("-", "").length
+    val exactExists = all.any { PersonSearch.normalize(it.name) == PersonSearch.normalize(q) }
+    // when the results mix customers and suppliers, every row says which one it is, so the side is never a guess
+    val mixed = shown.any { it.isCustomer } && shown.any { it.isSupplier }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.newTx.removePrefix("＋ "), ::back)
-        val sd = side
-        val d = debt
-        when {
-            sd == null -> Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (cashbookEnabled && onCashKind != null) {
-                    Text(S.newTxDebtsSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CompactChoice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint, Modifier.weight(1f)) { side = Side.RECEIVABLE }
-                        CompactChoice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint, Modifier.weight(1f)) { side = Side.PAYABLE }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CompactChoice(S.cashIncomeWord, "↓", "kind_cash_income", t.teal, t.tealTint, Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
-                        CompactChoice(S.cashExpenseWord, "↑", "kind_cash_expense", t.rust, t.rustTint, Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
-                    }
-                } else {
-                    Choice(S.kindCustomer, "☺", "kind_customer", t.teal, t.tealTint) { side = Side.RECEIVABLE }
-                    Choice(S.kindSupplier, "▣", "kind_supplier", t.lav, t.lavTint) { side = Side.PAYABLE }
-                }
-            }
-            d == null -> {
-                val cust = sd == Side.RECEIVABLE
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Choice(S.debtWord(cust), "＋", "act_debt", if (cust) t.teal else t.rust, if (cust) t.tealTint else t.rustTint) { debt = true }
-                    Choice(S.paymentWord(cust), "↓", "act_payment", t.blue, t.blueTint) { debt = false }
-                }
-            }
-            else -> {
-                val cust = sd == Side.RECEIVABLE
-                val all = snap.partiesOf(sd)
-                val shown = all.filter { PersonSearch.matches(it.name, it.phone, query) }.take(6)
-                val q = query.trim()
-                val digits = PersonSearch.digits(q)
-                val numeric = digits.isNotEmpty() && digits.length == PersonSearch.normalize(q).replace(" ", "").replace("+", "").replace("-", "").length
-                val pillFg = if (!d) t.blue else if (cust) t.teal else t.rust
-                val pillBg = if (!d) t.blueTint else if (cust) t.tealTint else t.rustTint
-                Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text((if (cust) S.kindCustomer else S.kindSupplier) + " · " + (if (d) S.debtWord(cust) else S.paymentWord(cust)), color = pillFg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.background(pillBg, RoundedCornerShape(99.dp)).padding(horizontal = 10.dp, vertical = 3.dp))
-                    OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
-                        leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth().testTag("person_search"))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (shown.isNotEmpty()) item { Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp) }
-                        items(shown, key = { it.id }) { p ->
+        TopBar(S.newTx.removePrefix("＋ "), onBack)
+        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
+                leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().testTag("person_search"))
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (shown.isNotEmpty()) item { Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp) }
+                items(shown, key = { it.id }) { p ->
+                    // A person can be a customer, a supplier, or both; both means one row per side, never a guess.
+                    val sides = listOfNotNull(
+                        if (p.isCustomer) Side.RECEIVABLE else null,
+                        if (p.isSupplier) Side.PAYABLE else null,
+                    ).ifEmpty { listOf(Side.RECEIVABLE) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        sides.forEach { sd ->
+                            val cust = sd == Side.RECEIVABLE
+                            val tag = if (sides.size == 1) "person_" + p.name
+                            else "person_" + p.name + "_" + (if (cust) "customer" else "supplier")
                             Row(
                                 Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
-                                    .clickable { onPicked(d, p.id, sd) }.padding(14.dp).testTag("person_${p.name}"),
+                                    .clickable { onPicked(true, p.id, sd) }.padding(14.dp).testTag(tag),
                                 horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 14.sp) }
                                 }
-                                snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
-                                    Text(formatMoney(v, c), color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (sides.size > 1 || mixed) Text(if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
+                                    snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
+                                        Text(formatMoney(v, c), color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
                                 }
                             }
                         }
-                        // inline add: always offered once something is typed and no person has exactly that name
-                        if (q.isNotEmpty() && all.none { PersonSearch.normalize(it.name) == PersonSearch.normalize(q) }) item {
-                            Row(
-                                Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
-                                    if (numeric) onAddByPhone(sd, q)
-                                    else {
-                                        busy = true
-                                        onAddNamed(q, sd, d) { busy = false }
-                                    }
-                                }.padding(14.dp).testTag("add_new_person"),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    if (numeric) S.addNewByPhone + " " + isolate(q)
-                                    else (if (cust) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
-                                    color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                )
-                            }
-                        }
-                        if (all.isEmpty() && q.isEmpty()) item { Text(if (cust) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary) }
                     }
+                }
+                // inline add: offered once something is typed and no person has exactly that name
+                if (q.isNotEmpty() && !exactExists) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
+                                shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
+                                modifier = Modifier.testTag("new_side_customer"))
+                            FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(S.kindSupplier) },
+                                shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.PAYABLE),
+                                modifier = Modifier.testTag("new_side_supplier"))
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
+                                if (numeric) onAddByPhone(newSide, q)
+                                else {
+                                    busy = true
+                                    onAddNamed(q, newSide, true) { busy = false }
+                                }
+                            }.padding(14.dp).testTag("add_new_person"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (numeric) S.addNewByPhone + " " + isolate(q)
+                                else (if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
+                                color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+                if (all.isEmpty() && q.isEmpty()) item { Text(S.emptyCustomers, color = t.textSecondary) }
+            }
+            if (cashbookEnabled && onCashKind != null) {
+                Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SoftButton(S.cashIncomeWord, "kind_cash_income", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
+                    SoftButton(S.cashExpenseWord, "kind_cash_expense", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Choice(title: String, glyph: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    val shape = RoundedCornerShape(26.dp)
-    Column(
-        Modifier.fillMaxWidth().height(150.dp).background(tint, shape).border(1.dp, accent.copy(alpha = 0.18f), shape).clickable(onClick = onClick).testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        IconBadge(glyph, t.surface.copy(alpha = 0.92f), accent, 56)
-        Spacer(Modifier.height(10.dp))
-        Text(title, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun CompactChoice(title: String, glyph: String, tag: String, accent: androidx.compose.ui.graphics.Color, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val t = LocalTokens.current
-    val shape = RoundedCornerShape(22.dp)
-    Column(
-        modifier.height(126.dp).background(tint, shape).border(1.dp, accent.copy(alpha = 0.2f), shape).clickable(onClick = onClick).testTag(tag),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-    ) {
-        IconBadge(glyph, t.surface.copy(alpha = 0.92f), accent, 46)
-        Spacer(Modifier.height(8.dp))
-        Text(title, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
