@@ -728,9 +728,14 @@ class ScreensTest {
     }
 
     /**
-     * Walks the system file picker with key events and photographs every step, because uiautomator dump returns nothing on these
-     * images. Nothing is parsed: the pictures are the evidence, read by eye. If the walk does not land, the test skips after saving
+     * Walks the system file picker and photographs every step, because uiautomator dump returns nothing on these images.
+     * Nothing is parsed: the pictures are the evidence, read by eye. If the walk does not land, the test skips after saving
      * what it saw, so it can never turn the suite red on a picture-taking errand.
+     *
+     * The first attempt failed for a reason that had nothing to do with keys: the picker opens on "Recent", Recent is fed by
+     * MediaStore, and a file written straight to /sdcard/Download is not in it, so the opening view held no items at all and
+     * no key or tap could pick anything. The file is indexed first now, and the walk falls back from keys to taps only if the
+     * keys leave the picker where it was.
      */
     @Test fun restorePickerWalkCaptures() {
         var sc = freshApp()
@@ -741,31 +746,62 @@ class ScreensTest {
             ctl.export({ out }, RESTORE_PW.toCharArray(), ctl.newRecoveryKey(), { null })
             // the picker lists the real Downloads folder, so the file is written there through the shell (the test process cannot)
             val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-            val pfds = ua.executeShellCommandRw("dd of=/sdcard/Download/qayyid-restore-test.qyb")
+            val pfds = ua.executeShellCommandRw("dd of=" + PICK_FILE)
             android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toByteArray()) }
             android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+            android.media.MediaScannerConnection.scanFile(ctx, arrayOf(PICK_FILE), null, null)
+            var indexed = false
+            for (i in 0 until 40) {
+                if (readShell("content query --uri content://media/external/file --projection _display_name").contains("qayyid-restore-test")) { indexed = true; break }
+                Thread.sleep(250)
+            }
+            saveFile("walk_indexed.txt", ("indexed=" + indexed + " file=" + PICK_FILE).toByteArray())
 
             click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
             click("open_restore"); waitTag("choose_file"); shot("walk_00_restore_screen")
-            click("choose_file"); Thread.sleep(3000); shot("walk_01_picker_opened")
-            for (i in 1..6) { key(android.view.KeyEvent.KEYCODE_TAB); Thread.sleep(600); shot("walk_tab_" + i) }
-            key(android.view.KeyEvent.KEYCODE_ENTER); Thread.sleep(1500); shot("walk_02_after_enter")
-            for (i in 1..5) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(500); shot("walk_down_" + i) }
-            key(android.view.KeyEvent.KEYCODE_ENTER); Thread.sleep(2000); shot("walk_03_after_pick")
-            var atSecret = false
-            for (i in 0 until 60) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { atSecret = true; break }; Thread.sleep(250) }
+            click("choose_file"); Thread.sleep(3500); shot("walk_01_picker_opened")
+            // 1) keys: TAB moves focus into the list, DPAD_DOWN steps through it, ENTER opens the focused file
+            for (i in 1..4) { if (atSecret()) break; key(android.view.KeyEvent.KEYCODE_TAB); Thread.sleep(700); shot("walk_tab_" + i) }
+            for (i in 1..2) { if (atSecret()) break; key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(700); shot("walk_down_" + i) }
+            if (!atSecret()) { key(android.view.KeyEvent.KEYCODE_ENTER); Thread.sleep(2500); shot("walk_02_after_enter") }
+            // 2) taps on the cell the file sits in, if the keys left the picker where it was
+            var n = 0
+            for ((x, y) in listOf(70 to 300, 70 to 360, 160 to 300, 70 to 430, 240 to 300)) {
+                if (atSecret()) break
+                n++; tapAt(x, y); Thread.sleep(2200); shot("walk_tap_" + n)
+            }
+            // 3) the drawer, then each location in it, then the file cell
+            if (!atSecret()) {
+                tapAt(24, 57); Thread.sleep(1500); shot("walk_03_drawer")
+                var d = 0
+                for ((x, y) in listOf(90 to 150, 90 to 210, 90 to 270, 90 to 330)) {
+                    if (atSecret()) break
+                    d++; tapAt(x, y); Thread.sleep(2000); shot("walk_04_drawer_item_" + d)
+                    if (!atSecret()) { tapAt(70, 300); Thread.sleep(2200); shot("walk_05_drawer_file_" + d) }
+                }
+            }
+            val atSecret = atSecret()
             assumeTrue("the picker walk did not reach the password screen on this API level", atSecret)
-            shot("walk_04_password_screen")
+            shot("walk_06_password_screen")
             type("rs_secret", RESTORE_PW); settle(); click("rs_go")
             var shown = false
             for (i in 0 until 240) { if (runCatching { onScreen("restore_counts") }.getOrDefault(false)) { shown = true; break }; Thread.sleep(250) }
             assumeTrue("the picker walk reached the password screen but not the summary", shown)
-            shot("walk_05_summary_screen")
+            shot("walk_07_summary_screen")
         } finally {
             runCatching { sh("input keyevent 4") }; runCatching { sh("input keyevent 4") }
             runCatching { sc.close() }
         }
     }
+
+    /** The backup file the picker walk opens, in the folder the system picker lists. */
+    private val PICK_FILE = "/sdcard/Download/qayyid-restore-test.qyb"
+
+    /** True when the app is showing the restore password field, which means the picker returned a file. */
+    private fun atSecret() = runCatching { onScreen("rs_secret") }.getOrDefault(false)
+
+    /** A raw tap at screen coordinates: the system picker has no readable tree here, so the picture is the only map. */
+    private fun tapAt(x: Int, y: Int) { sh("input tap " + x + " " + y) }
 
     /** The backup password used by the restore-screen pass. */
     private val RESTORE_PW = "كلمة-سر-قوية-1"
