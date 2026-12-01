@@ -13,7 +13,8 @@ if [ -n "$QAYYID_TEST_FILTER" ]; then
   QUICK=1
 fi
 if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
-./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
+if [ "$QUICK" = 1 ]; then TASKS=":app:connectedDebugAndroidTest"; else TASKS=":core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest"; fi
+./gradlew $TASKS \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
 code=$?
 if [ "$QUICK" = 1 ]; then

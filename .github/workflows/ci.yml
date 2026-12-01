@@ -86,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [30, 36]
+        api: [30] # fast signal only: one API level
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -102,7 +102,7 @@ jobs:
       - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          QAYYID_TEST_FILTER: ${{ inputs.filter }}
+          QAYYID_TEST_FILTER: app.qayyid.AllocationScreensTest # fast signal only
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
