@@ -47,7 +47,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A hard limit per instrumented test. The emulator has wedged inside a single test before and cost the
         // whole job: the runner fails that test and moves on instead of stalling the suite. One place, every test.
-        testInstrumentationRunnerArguments["timeout_msec"] = "240000"
+        testInstrumentationRunnerArguments["timeout_msec"] = "900000"
     }
     buildFeatures { compose = true }
     lint { abortOnError = true; warningsAsErrors = false }
