@@ -13,9 +13,18 @@ if [ -n "$QAYYID_TEST_FILTER" ]; then
   QUICK=1
 fi
 if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
-./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+if [ "$QUICK" = 1 ]; then
+  ./gradlew :app:connectedDebugAndroidTest \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+else
+  ./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+fi
 code=$?
+# DIAG: what the device says when a flow stops moving. Main-thread stack, ANRs, and the app's own click log.
+adb logcat -d -v threadtime > screens/logcat.txt 2>/dev/null || true
+adb shell "cat /data/anr/traces.txt 2>/dev/null" > screens/anr_traces.txt 2>/dev/null || true
+adb shell dumpsys activity processes > screens/processes.txt 2>/dev/null || true
 if [ "$QUICK" = 1 ]; then
   adb pull /data/local/tmp/qscreens/. screens/ || true
   exit $code
