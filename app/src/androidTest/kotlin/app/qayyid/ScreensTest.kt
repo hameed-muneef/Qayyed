@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -556,6 +557,10 @@ class ScreensTest {
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
+                // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
+                repeat(3) { rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
+                shot("cardlook_${label}_page_rows_back_at_top")
+                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")
                 check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
             } catch (e: Throwable) {
