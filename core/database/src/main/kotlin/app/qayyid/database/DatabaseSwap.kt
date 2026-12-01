@@ -81,8 +81,12 @@ object DatabaseSwap {
             o.exists() && !move(o, File(dir, previous + s))
         }
         val keyOk = rollbackKey(companion, markerFlag(dir))
+        val ok = failed.isEmpty() && olderFailed.isEmpty() && keyOk
+        // Nothing is pending once the undo is complete, so the marker goes with it. A marker left here would be inherited by the
+        // next swap in this process (an existing marker is not rewritten), and a stale "key-new" would then move the working key aside.
+        if (ok) File(dir, MARKER).delete()
         syncDir(dir)
-        check(failed.isEmpty() && olderFailed.isEmpty() && keyOk) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
+        check(ok) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
     }
 
     /** The swap marker's value ("", "key" or "key-new"), or null when it cannot be read. Read before the marker is deleted. */
@@ -195,7 +199,9 @@ object DatabaseSwap {
         val withKey = companion != null && companion.staged.exists()
         val older = "older-$previous"
         (suffixes + GRACE).forEach { File(dir, older + it).delete() }
-        check(File(dir, MARKER).createNewFile() || File(dir, MARKER).exists()) { "cannot write swap marker" }
+        // Written empty rather than merely created: a marker left by a swap that never finished must not be inherited by this one,
+        // or its "key-new" would apply to a rollback that never touched the key.
+        try { java.io.FileOutputStream(File(dir, MARKER)).use { it.fd.sync() } } catch (e: Exception) { throw IllegalStateException("cannot write swap marker", e) }
         syncDir(dir)
         val moved = mutableListOf<Pair<File, File>>()
         val restoredAt = System.currentTimeMillis()

@@ -206,6 +206,52 @@ class DatabaseKeyRecoveryTest {
         assertEquals("new", d("a.db").readText()); assertEquals("K2", k("db_key.bin").readText())
     }
 
+    /**
+     * A lost-key restore that is rolled back (its database would not open) must not leave the "key-new" marker on disk. The marker
+     * is what tells a later rollback which key rule to apply, so a stale one is inherited by the next swap in the same process.
+     */
+    @Test fun rollbackAfterALostKeySwapRemovesTheMarkerAndKeepsTheKeyStaged() {
+        setLostKey()
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.rollback(db, "a.db", companion = comp())
+        assertEquals("old", d("a.db").readText())
+        assertEquals("K2", k("db_key.new").readText()) // the only copy of that key goes back to staging, never deleted
+        assertFalse(k("db_key.bin").exists())
+        assertFalse(d("swap.pending").exists())
+    }
+
+    /**
+     * A normal restore must write its own marker, never inherit "key-new" from an earlier swap that failed. With the stale value the
+     * rollback of the next interrupted restore moves the working key aside, and recover() then deletes the staging it was moved to:
+     * a database nothing can open.
+     */
+    @Test fun aNormalRestoreNeverInheritsAStaleKeyMarker() {
+        set(false) // a keyed database and no staged key: a normal restore
+        put(d("swap.pending"), "key-new") // what a failed lost-key restore left behind
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        assertEquals("", d("swap.pending").readText()) // this swap's own marker, not the old one
+        assertTrue(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp())) // the process died before the restore was verified
+        assertEquals("old", d("a.db").readText())
+        assertEquals("K1", k("db_key.bin").readText()) // the working key was never moved aside
+        assertFalse(k("db_key.new").exists())
+    }
+
+    /** The whole chain in one process: a lost-key restore fails and is rolled back, a key is made again, then a normal restore is interrupted. */
+    @Test fun aNormalRestoreAfterAFailedLostKeyRestoreKeepsTheWorkingKey() {
+        setLostKey()
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.rollback(db, "a.db", companion = comp()) // its database would not open
+        assertEquals("K2", k("db_key.new").readText())
+        assertFalse(d("swap.pending").exists())
+        // back on "no key": a key is made and the book starts empty, then the person restores a normal backup
+        k("db_key.new").delete()
+        put(k("db_key.bin"), "K1"); put(d("a.db"), "old"); put(d("s.db"), "new")
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp()) // killed before it was verified
+        assertTrue(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp()))
+        assertEquals("old", d("a.db").readText())
+        assertEquals("K1", k("db_key.bin").readText())
+    }
+
     @Test fun normalRestoreRollbackIsUnchangedByTheNewMarker() {
         set(true) // a database that has a key
         DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
