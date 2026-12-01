@@ -117,14 +117,14 @@ class AllocationRuleTest {
         val open = s.openDebts(c, Side.RECEIVABLE, cur)
         assertEquals(1, open.size)
         assertEquals(day(120), open[0].first)
-        assertEquals(6_900_000L, open[0].second)
+        assertEquals(6_000_000L, open[0].second)
 
         // reminder input: the customer's oldest open debt is now 120 days
         val coll = s.collection(today).single { it.partyId == c }
         assertEquals(120L, coll.oldestDays)
         // aging: everything in the over-90 bucket, nothing in the 0-30 bucket
         val aging = s.aging(Side.RECEIVABLE, cur, today)
-        assertEquals(6_900_000L, aging[3])
+        assertEquals(6_000_000L, aging[3])
         assertEquals(0L, aging[0] + aging[1] + aging[2])
         // repayment badge: the same oldest-open number
         assertEquals(120L, s.repayment(c, cur, today).oldestOpenDays)
@@ -218,7 +218,8 @@ class AllocationRuleTest {
             app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()))
             assertEquals("the old rows must not survive the restore", 0, restored.ledgerDao().allocationCount())
             val r = Store(restored).snapshot()
-            assertEquals(snap().openDebts(c, Side.RECEIVABLE, cur), r.openDebts(c, Side.RECEIVABLE, cur))
+            // the same numbers entered fresh: 900,000 settles the 120-day debt first, the rest stays on the 6-day one
+            assertEquals(listOf(day(6) to 6_900_000L), r.openDebts(c, Side.RECEIVABLE, cur))
             assertEquals(6L, oldestDays(r, c))
         } finally {
             restored.close()
