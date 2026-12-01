@@ -173,6 +173,11 @@ class ScreensTest {
         if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
         settle()
     }
+
+    /** With the IME up the visible area shrinks and a button below it can be neither tapped nor scrolled to (the focused field keeps the view on itself): hide it first. ESC hides the IME and is a no-op for the screen. */
+    private fun hideKeyboard() {
+        sh("input keyevent 111"); settle(); Thread.sleep(400)
+    }
     /** How much of the node is inside the root, or -1 when it cannot be measured (several roots, several matches): then the caller keeps the old behaviour. */
     private fun visibleFraction(tag: String): Float {
         return try {
@@ -730,8 +735,19 @@ class ScreensTest {
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
         click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")
-        type("license_token", "not.a.token"); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
+        // The IME shrinks the visible area and the Activate button sits below it, so hide the keyboard before tapping.
+        type("license_token", "not.a.token"); hideKeyboard(); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
         rule.onNodeWithTag("license_status").assertTextContains("المجانية", substring = true)
+        // The test screen is 320x640, which cannot answer whether Activate is reachable on a real phone: capture the same screen at a realistic size.
+        sh("wm size 1080x2280"); sh("wm density 440")
+        try {
+            ActivityScenario.launch(MainActivity::class.java)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable")
+            click("tab_4"); click("menu_license"); waitTag("license_status"); settle(); Thread.sleep(1000)
+            shot("license_real_size_keyboard_closed")
+            click("license_token"); settle(); Thread.sleep(1500)
+            shot("license_real_size_keyboard_open")
+        } finally { hideKeyboard(); sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
     }
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */
