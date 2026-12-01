@@ -31,6 +31,8 @@ data class CashItem(
     val note: String? = null,
     val partyName: String? = null,
     val linkedEntryId: String? = null,
+    /** A ledger payment that was later cancelled: it stays in the feed, marked, and counts nothing in the totals. */
+    val cancelled: Boolean = false,
 )
 
 data class CashbookSnapshot(
@@ -103,7 +105,11 @@ object ReservedCategories {
     fun isReserved(name: String): Boolean = name.trim().let { it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS }
 }
 
-/** Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments. */
+/**
+ * Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments.
+ * A cancelled payment stays in the feed with [CashItem.cancelled] set: the person sees that something was cancelled
+ * instead of just finding it missing, and [summarize] leaves it out of every total so the numbers stay honest.
+ */
 object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
         val out = ArrayList<CashItem>(cash.entries.size + 32)
@@ -121,7 +127,7 @@ object CashbookAggregator {
         }
         val rev = ledger.reversedIds
         for (e in ledger.entries) {
-            if (e.type != "PAYMENT" || e.id in rev) continue
+            if (e.type != "PAYMENT") continue
             if (!CashPolicy.moves(e.id, cash)) continue
             val isCustomer = e.side == Side.RECEIVABLE.name
             val partyName = ledger.party(e.partyId)?.name
@@ -136,6 +142,7 @@ object CashbookAggregator {
                 note = e.description,
                 partyName = partyName,
                 linkedEntryId = e.id,
+                cancelled = e.id in rev,
             )
         }
         return out.sortedWith(compareByDescending<CashItem> { it.dateIso }.thenByDescending { it.id })
@@ -162,6 +169,7 @@ object CashbookAggregator {
         val expMap = LinkedHashMap<String, Pair<Long, Boolean>>()
         val incMap = LinkedHashMap<String, Pair<Long, Boolean>>()
         for (it in filtered) {
+            if (it.cancelled) continue // shown in the feed, but a cancelled payment moved no money: it counts nothing
             val isAuto = it.source != CashSource.MANUAL
             if (it.kind == CashKind.INCOME) {
                 inc += it.amountMinor
