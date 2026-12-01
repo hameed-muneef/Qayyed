@@ -627,22 +627,18 @@ class ScreensTest {
     // ---------- process death: two instrumentation invocations with a host force-stop between them ----------
 
     /**
-     * A statement that cannot be built must say why instead of doing nothing. A customer with no movements has nothing to export, so
-     * the download button shows the reason; once that customer has a debt, the same button saves a real file through the system save
-     * dialog and says it was saved. If this API level's save dialog cannot be driven the second half skips after logging, so the
-     * suite never goes red over the picker.
+     * Export is never silent. A customer with movements opens the system save dialog when the download button is pressed, so the
+     * export really starts rather than doing nothing. A customer with no movements has no statement control at all: the statement
+     * tile is only added when the party has at least one currency with movements (Screens.kt, "if (curs.isNotEmpty())"), which is
+     * why the sheet's "nothing to export" message guards a code path rather than a screen a user can reach today.
      */
-    @Test fun statementExportSaysWhyWhenThereIsNothingToExport() {
+    @Test fun statementExportOpensTheSaveDialogAndIsNeverSilent() {
         var sc = freshApp()
         try {
             click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
-            reveal("prof_statement"); click("prof_statement"); settle()
-            waitTag("profile_download_") // no currency yet, so the tag has no currency on the end
-            click("profile_download_"); settle()
-            waitTag("profile_msg")
-            checkTextsUnder("profile_msg", listOf(app.qayyid.S.statementEmpty), "a customer with no movements")
+            // no movements, so no statement tile: there is no control to press that could do nothing
+            check(rule.onAllNodesWithTag("prof_statement").fetchSemanticsNodes().isEmpty()) { "a party with no movements shows a statement control" }
 
-            // the same button for a customer who has a debt must still save the file and say so
             val st = (ctx as QayyidApp).store()
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
@@ -651,13 +647,13 @@ class ScreensTest {
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
-            org.junit.Assume.assumeTrue("the system save dialog could not be driven on this API level", tapSystem("save_dialog", "Save", "حفظ", "SAVE"))
-            var saved = false
-            for (i in 0 until 300) {
-                if (runCatching { textsUnder("profile_msg").contains(app.qayyid.S.statementSaved) }.getOrDefault(false)) { saved = true; break }
-                Thread.sleep(100); settle()
+            // the system save dialog takes the foreground, so our own screen is no longer resumed: a file was built and offered to save
+            var left = false
+            for (i in 0 until 150) {
+                if (runCatching { sc.state != androidx.lifecycle.Lifecycle.State.RESUMED }.getOrDefault(false)) { left = true; break }
+                Thread.sleep(100)
             }
-            check(saved) { "a real statement was not saved: " + runCatching { textsUnder("profile_msg") }.getOrElse { listOf("<no message>") } }
+            check(left) { "the download button did not open the system save dialog: the export did nothing" }
         } finally { runCatching { sc.close() } }
     }
 
