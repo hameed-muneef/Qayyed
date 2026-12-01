@@ -110,14 +110,12 @@ class RestoreInvariantTest {
         refused("counter is behind")
     }
 
-    /** PENDING DECISION (not a repair): restore does not apply the app's amount cap today. This pins current behaviour only; see the owner decision on a hard refusal. */
-    @Test fun amountAboveTheAppCapIsCurrentlyRestoredPendingDecision() {
+    @Test fun amountAboveTheAppCapIsRefused() {
         val c = repo.addParty("C1", null, true, false).ok()
         assertTrue(repo.recordDebt(c, R, "YER", Minor(10_000_000_000_001L), "2026-01-01") is Result.Err) // the app refuses it
         src.ledgerDao().insertEntry(LedgerEntryEntity("big", "D-BIG", "DEBT", c, "RECEIVABLE", "YER", 10_000_000_000_001L,
             10_000_000_000_001L, "2026-01-01", null, null, ++tick, null, null, "owner"))
-        val (dst, _) = restore()
-        assertEquals(10_000_000_000_001L, dst.ledgerDao().allEntries().first { it.id == "big" }.amountMinor)
+        refused("above the app limit")
     }
 
     @Test fun validBoundariesStillRoundTrip() {

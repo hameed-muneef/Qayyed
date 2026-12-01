@@ -173,12 +173,33 @@ class ScreensTest {
         if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
         settle()
     }
+    /** How much of the node is inside the root, or -1 when it cannot be measured (several roots, several matches): then the caller keeps the old behaviour. */
+    private fun visibleFraction(tag: String): Float {
+        return try {
+            val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            val r = rule.onRoot().fetchSemanticsNode().boundsInRoot
+            if (b.width <= 0f || b.height <= 0f) 0f
+            else { val vis = b.intersect(r); (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) }
+        } catch (_: Throwable) { -1f }
+    }
+
     private fun click(tag: String) {
         reveal(tag)
         waitTag(tag)
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
         try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
+        // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
+        // So wait, bounded, until it is placed on screen; anything unmeasurable (-1) keeps the old behaviour.
+        var waited = 0L
+        while (true) {
+            val frac = visibleFraction(tag)
+            if (frac != 0f) break
+            if (waited >= 15_000L) { android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag); break }
+            if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
+            Thread.sleep(100); waited += 100; settle()
+        }
+        if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
         rule.onNodeWithTag(tag).performClick()
     }
     private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
