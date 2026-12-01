@@ -135,6 +135,9 @@ class ScreensTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
     }
 
+    /** One key event on the device. No shell here, so the command is a plain argument list. */
+    private fun key(code: Int) { sh("input keyevent " + code) }
+
     private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
         android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
@@ -688,6 +691,80 @@ class ScreensTest {
             check(systemPickerShown("restore_open")) { "the restore file button did not open the system picker; window focus: " + focusedWindow() }
             closeSystemPicker()
         } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * Produces real .xlsx statements from known data through the app's own export code and hands them to CI as artifacts, so the
+     * workbook can be opened in Excel outside the emulator. Known data: one party, two currencies, a debt and a payment in each,
+     * and a debt dated before the period so the period statement carries an opening balance.
+     */
+    @Test fun produceStatementWorkbooks() {
+        val sc = freshApp()
+        try {
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", "سالم"); click("save"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val pid = st.snapshot().parties.first { it.isCustomer }.id
+            // SAR: opening debt before the period, then a debt and a payment inside it
+            check(st.addDebt(pid, Side.RECEIVABLE, "SAR", 100_000L, "بضاعة أكتوبر", "2026-10-15") is DomainResult.Ok) { "SAR opening debt refused" }
+            check(st.addDebt(pid, Side.RECEIVABLE, "SAR", 250_000L, "بضاعة نوفمبر", "2026-11-10") is DomainResult.Ok) { "SAR debt refused" }
+            check(st.addPayment(pid, Side.RECEIVABLE, "SAR", 150_000L, "دفعة", "2026-11-20") is DomainResult.Ok) { "SAR payment refused" }
+            // EGP: its own debt and payment, so the combined workbook has two currencies
+            check(st.addDebt(pid, Side.RECEIVABLE, "EGP", 80_000L, "بضاعة أكتوبر", "2026-10-20") is DomainResult.Ok) { "EGP debt refused" }
+            check(st.addPayment(pid, Side.RECEIVABLE, "EGP", 30_000L, "دفعة", "2026-11-25") is DomainResult.Ok) { "EGP payment refused" }
+            val snap = st.snapshot()
+            val today = "2026-12-01"
+            val period = app.qayyid.domain.StatementPeriod.Period("2026-11-01", "2026-12-01")
+            for (cur in listOf("SAR", "EGP")) {
+                val f = StatementExport.xlsx(snap, pid, Side.RECEIVABLE, cur, today, period)
+                check(f != null) { "no period workbook built for " + cur }
+                saveFile("workbook-statement-" + cur + ".xlsx", f!!.bytes)
+                val full = StatementExport.xlsx(snap, pid, Side.RECEIVABLE, cur, today, null)
+                if (full != null) saveFile("workbook-statement-" + cur + "-full.xlsx", full.bytes)
+            }
+            val combined = StatementExport.xlsxCombined(snap, pid, Side.RECEIVABLE, listOf("SAR", "EGP"), today, period)
+            check(combined != null) { "no combined workbook built" }
+            saveFile("workbook-statement-ALL.xlsx", combined!!.bytes)
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * Walks the system file picker with key events and photographs every step, because uiautomator dump returns nothing on these
+     * images. Nothing is parsed: the pictures are the evidence, read by eye. If the walk does not land, the test skips after saving
+     * what it saw, so it can never turn the suite red on a picture-taking errand.
+     */
+    @Test fun restorePickerWalkCaptures() {
+        var sc = freshApp()
+        try {
+            val application = ctx as QayyidApp
+            val ctl = BackupController(application)
+            val out = java.io.ByteArrayOutputStream()
+            ctl.export({ out }, RESTORE_PW.toCharArray(), ctl.newRecoveryKey(), { null })
+            // the picker lists the real Downloads folder, so the file is written there through the shell (the test process cannot)
+            val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+            val pfds = ua.executeShellCommandRw("dd of=/sdcard/Download/qayyid-restore-test.qyb")
+            android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toByteArray()) }
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
+            click("open_restore"); waitTag("choose_file"); shot("walk_00_restore_screen")
+            click("choose_file"); Thread.sleep(3000); shot("walk_01_picker_opened")
+            for (i in 1..6) { key(android.view.KeyEvent.KEYCODE_TAB); Thread.sleep(600); shot("walk_tab_" + i) }
+            key(android.view.KeyEvent.KEYCODE_ENTER); Thread.sleep(1500); shot("walk_02_after_enter")
+            for (i in 1..5) { key(android.view.KeyEvent.KEYCODE_DPAD_DOWN); Thread.sleep(500); shot("walk_down_" + i) }
+            key(android.view.KeyEvent.KEYCODE_ENTER); Thread.sleep(2000); shot("walk_03_after_pick")
+            var atSecret = false
+            for (i in 0 until 60) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { atSecret = true; break }; Thread.sleep(250) }
+            assumeTrue("the picker walk did not reach the password screen on this API level", atSecret)
+            shot("walk_04_password_screen")
+            type("rs_secret", RESTORE_PW); settle(); click("rs_go")
+            var shown = false
+            for (i in 0 until 240) { if (runCatching { onScreen("restore_counts") }.getOrDefault(false)) { shown = true; break }; Thread.sleep(250) }
+            assumeTrue("the picker walk reached the password screen but not the summary", shown)
+            shot("walk_05_summary_screen")
+        } finally {
+            runCatching { sh("input keyevent 4") }; runCatching { sh("input keyevent 4") }
+            runCatching { sc.close() }
+        }
     }
 
     /** The backup password used by the restore-screen pass. */
