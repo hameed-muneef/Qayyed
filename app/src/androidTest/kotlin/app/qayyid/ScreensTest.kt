@@ -333,52 +333,63 @@ class ScreensTest {
         } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
         if (placed(tag)) return
         val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
-        val n = stableScrollableCount()
-        for (c in 0 until n) {
-            // the set can shrink under us when a page finishes closing
-            if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
-            var moves = 0
-            // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
-            // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
-            // scrollable's own height instead, which is the same gesture on a tall list and an actually-moving one on a short list.
-            val started = range(c)
-            while (moves < 16 && !placed(tag)) {
-                try {
-                    containers[c].performTouchInput {
-                        val span = bottom - top
-                        swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+        var n = stableScrollableCount()
+        var sweep = 0
+        while (sweep < 3 && !placed(tag)) {
+            sweep++
+            for (c in 0 until n) {
+                // the set can shrink under us when a page finishes closing
+                if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
+                var moves = 0
+                // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
+                // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
+                // scrollable's own height instead, which is the same gesture on a tall list and an actually-moving one on a short list.
+                val started = range(c)
+                while (moves < 16 && !placed(tag)) {
+                    try {
+                        containers[c].performTouchInput {
+                            val span = bottom - top
+                            swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+                        }
+                    } catch (t: Throwable) {
+                        android.util.Log.w("QAYYID_CLICK", "reveal: swipe up on container " + c + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(160))
                     }
-                } catch (t: Throwable) {
-                    android.util.Log.w("QAYYID_CLICK", "reveal: swipe up on container " + c + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(160))
+                    settle()
+                    moves++
+                    if (moves == 1 || moves == 16) android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " after " + moves + " swipe(s) " + range(c) + " (started " + started + ") placed=" + placed(tag))
                 }
-                settle()
-                moves++
-                if (moves == 1 || moves == 16) android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " after " + moves + " swipe(s) " + range(c) + " (started " + started + ") placed=" + placed(tag))
-            }
-            if (!placed(tag)) {
-                // Not a gesture: the list's own scroll action. If this moves the range, the list can scroll and the swipe is the
-                // problem; if it moves nothing, the page cannot scroll at all and that is the app's.
-                val byAction = runCatching {
-                    containers[c].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 600f) }
+                if (!placed(tag)) {
+                    // Not a gesture: the list's own scroll action. If this moves the range, the list can scroll and the swipe is the
+                    // problem; if it moves nothing, the page cannot scroll at all and that is the app's.
+                    val byAction = runCatching {
+                        containers[c].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 600f) }
+                    }
+                    settle()
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " programmatic ScrollBy " + (if (byAction.isSuccess) "ran" else "threw " + byAction.exceptionOrNull()?.javaClass?.simpleName) + ", range now " + range(c))
+                    // A range that moves and then returns to where it started means the page is rebuilding its scroll state, which
+                    // is a different fault from a gesture that never arrived.
+                    Thread.sleep(1200)
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " one second after the ScrollBy " + range(c))
                 }
-                settle()
-                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " programmatic ScrollBy " + (if (byAction.isSuccess) "ran" else "threw " + byAction.exceptionOrNull()?.javaClass?.simpleName) + ", range now " + range(c))
-                // A range that moves and then returns to where it started means the page is rebuilding its scroll state, which
-                // is a different fault from a gesture that never arrived.
-                Thread.sleep(1200)
-                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " one second after the ScrollBy " + range(c))
+                if (placed(tag)) return
+                // the item may be above where the list started: walk it back up before giving up on this container
+                while (moves < 26 && !placed(tag)) {
+                    runCatching { containers[c].performTouchInput {
+                        val span = bottom - top
+                        swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f)
+                    } }
+                    settle()
+                    moves++
+                }
+                if (placed(tag)) return
             }
-            if (placed(tag)) return
-            // the item may be above where the list started: walk it back up before giving up on this container
-            while (moves < 26 && !placed(tag)) {
-                runCatching { containers[c].performTouchInput {
-                    val span = bottom - top
-                    swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f)
-                } }
-                settle()
-                moves++
-            }
-            if (placed(tag)) return
+            // The count taken before the sweep is not the count during it: a page finishing its close leaves its own scrollable in
+            // the tree for a few frames, and the page underneath can gain its own a moment later. If the set changed, sweep again
+            // on the set that is actually there now instead of reporting the tile as unreachable.
+            val now = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(n)
+            if (now == n) break
+            android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " scrollable set changed " + n + " -> " + now + ", sweeping again")
+            n = now
         }
         logScrollRanges("gave_up_" + tag)
         android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s)")
@@ -1880,6 +1891,9 @@ class ScreensTest {
             var attempt = 0
             while (true) {
                 attempt++
+                // The cashbook screen is a lazy list: at font 2.0 the tiles below the fold are not composed, so they are not in
+                // the tree and click() can only wait out its timeout. Scroll to the tile first, then click it.
+                reveal(tag)
                 try { shot("cardlook_${label}_preclick_${tag}_a$attempt") } catch (_: Throwable) {}
                 click(tag)
                 try { rule.waitUntil(4_000) { pageOpen() }; break } catch (e: Throwable) {
