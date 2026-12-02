@@ -366,14 +366,9 @@ class ScreensTest {
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        // A deleted database and cleared prefs are not a fresh app: if the process is still alive it can hand the previous
-        // book back (a lock screen, or the last screen it was on) and the first wait then fails on a state the test never
-        // created. Three cases in one run died exactly there. So the process goes first.
-        runCatching {
-            InstrumentationRegistry.getInstrumentation().uiAutomation
-                .executeShellCommand("am force-stop " + ctx.packageName).close()
-        }
-        Thread.sleep(600)
+        // Do NOT force-stop the package here: the instrumentation runs inside this app's process, so force-stopping it kills
+        // the test run itself (the whole suite died with one test recorded when that was tried). Clearing the state is the
+        // job of closeForSwap, the database delete and the prefs clear above.
         val sc = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching {
             rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
