@@ -2,7 +2,6 @@ package app.qayyid
 
 import app.qayyid.data.StatementExport
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performScrollToNode
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertTextContains
@@ -255,20 +254,44 @@ class ScreensTest {
     }
 
     /** With the keyboard open the screen is shorter (ime padding), so a button can sit below the visible part: scroll it into view first (nodes outside a scrollable just skip this). */
-    /** Lazy lists only compose what is on screen: ask every scrollable container to bring the tag into view. */
+    /**
+     * Lazy lists only compose what is on screen: bring the tag into view by scrolling the way a person does.
+     *
+     * performScrollToNode used to do this, and it cost us the run: on the Home LazyColumn it could leave the tile out of
+     * composition (the card was on screen before the call and gone after), and in the transaction search on API 36 it wedged
+     * the interrogation so the screen never went idle again and every later test in that job died with it. A bounded series
+     * of swipes cannot do either: it only moves the list, and it looks at the tree between moves. Nothing is thrown here; the
+     * caller's waitTag or assertion fails with the tree, the screenshot and the step at the point of failure.
+     */
     private fun reveal(tag: String) {
-        Step.begin("reveal " + tag + " (looking for a scroll container)")
-        // A composed node is NOT a visible node: a lazy list also composes (prefetches) items it has not placed yet, and their bounds are meaningless.
-        // So never return early because the node exists: ask the scroll containers to bring it into layout, and log when none could.
-        val n = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size
-        var done = false
-        val errs = mutableListOf<String>()
-        for (i in 0 until n) {
-            try { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[i].performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)); done = true; break }
-            catch (t: Throwable) { errs += "[" + i + "] " + t.javaClass.simpleName }
+        Step.begin("reveal " + tag)
+        if (placed(tag)) return
+        val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
+        val n = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0)
+        for (c in 0 until n) {
+            var moves = 0
+            while (moves < 10 && !placed(tag)) {
+                runCatching { containers[c].performTouchInput { swipeUp(startY = bottom - 120f, endY = top + 120f) } }
+                settle()
+                moves++
+            }
+            if (placed(tag)) return
+            // the item may be above where the list started: walk it back up before giving up on this container
+            while (moves < 20 && !placed(tag)) {
+                runCatching { containers[c].performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) } }
+                settle()
+                moves++
+            }
+            if (placed(tag)) return
         }
-        if (!done) android.util.Log.w("QAYYID_CLICK", "reveal: no scroll container brought " + tag + " into view (" + errs.joinToString() + ")")
-        settle()
+        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s)")
+    }
+
+    /** The node exists AND at least part of it is on screen: a lazy list also composes items it has not placed, whose bounds are meaningless. */
+    private fun placed(tag: String): Boolean {
+        if (!onScreen(tag)) return false
+        val f = visibleFraction(tag)
+        return f < 0f || f > 0.05f
     }
 
     /** With the IME up the visible area shrinks and a button below it can be neither tapped nor scrolled to (the focused field keeps the view on itself): hide it first. ESC hides the IME and is a no-op for the screen. */
@@ -982,7 +1005,8 @@ class ScreensTest {
                 check(r is app.qayyid.domain.Result.Ok) { "fixture party " + i + " refused: " + r }
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
-            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
+            waitTag("card_receivable"); settle()
             click("tab_1"); waitTag("add_party"); settle(); shot("cust_list_top")
             val last = "party_عميل رقم 24 من قائمة طويلة"
             waitTagScroll(last)
