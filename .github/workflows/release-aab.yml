@@ -1,0 +1,86 @@
+name: Release AAB
+
+# Builds a SIGNED Play bundle (.aab) from the repository secrets. Runs only for a version tag or a manual run.
+# Secrets used (create them under Settings > Secrets and variables > Actions; never paste them anywhere else):
+#   QAYYID_KEYSTORE_BASE64   the upload keystore (.jks), base64 of the whole file
+#   QAYYID_KEYSTORE_PASSWORD
+#   QAYYID_KEY_ALIAS
+#   QAYYID_KEY_PASSWORD
+# The branch push below exists ONLY so this file can be tested on feature/release-aab with a throwaway keystore that
+# the job generates itself. On that branch, and nowhere else, missing secrets are replaced by throwaway values and the
+# artifact name says so. A tag or manual run with missing secrets fails; it never falls back to throwaway values.
+on:
+  push:
+    tags: ["v*"]
+    branches: ["feature/release-aab"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-aab-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SIGN_B64: ${{ secrets.QAYYID_KEYSTORE_BASE64 }}
+      SIGN_STORE_PW: ${{ secrets.QAYYID_KEYSTORE_PASSWORD }}
+      SIGN_ALIAS: ${{ secrets.QAYYID_KEY_ALIAS }}
+      SIGN_KEY_PW: ${{ secrets.QAYYID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+      - name: Licence public key must be set
+        run: bash ci/check_release_key.sh
+      - name: Prepare signing material (never printed)
+        id: sign
+        run: |
+          set -eu
+          umask 077
+          ks="$RUNNER_TEMP/upload.jks"
+          if [ -n "$SIGN_B64" ] && [ -n "$SIGN_STORE_PW" ] && [ -n "$SIGN_ALIAS" ] && [ -n "$SIGN_KEY_PW" ]; then
+            printf '%s' "$SIGN_B64" | base64 -d > "$ks"
+            echo "throwaway=false" >> "$GITHUB_OUTPUT"
+            { echo "QAYYID_KEYSTORE_PASSWORD=$SIGN_STORE_PW"; echo "QAYYID_KEY_PASSWORD=$SIGN_KEY_PW"; echo "QAYYID_KEY_ALIAS=$SIGN_ALIAS"; } >> "$GITHUB_ENV"
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF" = "refs/heads/feature/release-aab" ]; then
+            # test branch only: a throwaway keystore made here, for proving the pipeline, never uploadable to Play
+            SIGN_STORE_PW=$(openssl rand -hex 16); SIGN_KEY_PW="$SIGN_STORE_PW"; SIGN_ALIAS=throwaway
+            echo "::add-mask::$SIGN_STORE_PW"
+            keytool -genkeypair -keystore "$ks" -alias "$SIGN_ALIAS" -keyalg RSA -keysize 2048 -validity 1 \
+              -storepass "$SIGN_STORE_PW" -keypass "$SIGN_KEY_PW" -dname "CN=throwaway" >/dev/null 2>&1
+            { echo "QAYYID_KEYSTORE_PASSWORD=$SIGN_STORE_PW"; echo "QAYYID_KEY_PASSWORD=$SIGN_KEY_PW"; echo "QAYYID_KEY_ALIAS=$SIGN_ALIAS"; } >> "$GITHUB_ENV"
+            echo "throwaway=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "One or more of the four signing secrets is missing; refusing to build an unsigned bundle." >&2
+            exit 1
+          fi
+          echo "QAYYID_KEYSTORE_FILE=$ks" >> "$GITHUB_ENV"
+      - name: Build the signed bundle
+        run: ./gradlew :app:bundleRelease --stacktrace
+      - name: Check the bundle is signed
+        run: |
+          set -eu
+          f=app/build/outputs/bundle/release/app-release.aab
+          ls -l "$f"
+          jarsigner -verify "$f" | head -3 | grep -q 'jar verified' || { echo "bundle is not signed or not verified"; exit 1; }
+          echo "jarsigner: jar verified"
+      - name: Remove the keystore from the runner
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks"
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.sign.outputs.throwaway == 'true' && 'qayyid-aab-THROWAWAY-test-only' || 'qayyid-release-aab' }}
+          path: app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
