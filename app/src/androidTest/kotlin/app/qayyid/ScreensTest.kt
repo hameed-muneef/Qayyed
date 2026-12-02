@@ -892,6 +892,35 @@ class ScreensTest {
      * always captured. If this API level's picker cannot be walked that way the test skips after saving what the picker showed, so a
      * picture can never turn the suite red.
      */
+    /**
+     * The customer list on a real device: open it, scroll it the way a person does, and reach a party that starts far below
+     * the fold. A run on the API 36 image reported the UI as never going idle while revealing a party on this list, which a
+     * merchant feels as the app freezing. This case is the evidence either way: it names the step, and the watchdog dumps the
+     * main-thread stack, the tree and logcat if the screen never settles.
+     */
+    @Test fun customerListReachesTheLastParty() {
+        var sc = freshApp()
+        try {
+            val st = (ctx as QayyidApp).store()
+            for (i in 1..24) {
+                val r = st.addParty("عميل رقم " + i + " من قائمة طويلة", "77000" + (1000 + i), true, false)
+                check(r is app.qayyid.domain.Result.Ok) { "fixture party " + i + " refused: " + r }
+            }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTag("add_party"); settle(); shot("cust_list_top")
+            val last = "party_عميل رقم 24 من قائمة طويلة"
+            waitTagScroll(last)
+            shot("cust_list_last")
+            check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
+            // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
+            // back up the list too: scrolling up must settle as well, not only down
+            repeat(2) { rule.onRoot().performTouchInput { swipeDown(startY = top + 150f, endY = bottom - 150f) }; settle() }
+            waitTag("add_party")
+            shot("cust_list_back_up")
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun restoreFlowScreens() {
         var sc = freshApp()
         try {
