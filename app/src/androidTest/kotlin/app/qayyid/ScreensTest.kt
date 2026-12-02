@@ -1248,6 +1248,18 @@ class ScreensTest {
             }
             check(said) { "a rate over the ceiling was accepted without saying anything" }
             shot("rate_too_high")
+            // Arabic-Indic digits in the rate field: the same mapping the cash amount field uses. ١٢٣ first, so the check is
+            // not passing on a rate that was already stored, then ٥٣٠, which is the case main asked for.
+            rule.onNodeWithTag("rate_USD").performTextClearance()
+            type("rate_USD", "\u0661\u0662\u0663"); click("rate_save_USD")
+            var stored: Long? = null
+            for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 123_000_000L) break; Thread.sleep(100) }
+            check(stored == 123_000_000L) { "Arabic-Indic ١٢٣ did not store 123, the stored rate is " + stored }
+            rule.onNodeWithTag("rate_USD").performTextClearance()
+            type("rate_USD", "\u0665\u0663\u0660"); click("rate_save_USD")
+            for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 530_000_000L) break; Thread.sleep(100) }
+            check(stored == 530_000_000L) { "Arabic-Indic ٥٣٠ did not store 530, the stored rate is " + stored }
+            shot("rate_arabic_digits")
         } finally { runCatching { sc.close() } }
     }
 

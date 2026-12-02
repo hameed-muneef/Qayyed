@@ -6,6 +6,17 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class FxEstimateTest {
+    /**
+     * A merchant on an Arabic keyboard types Arabic-Indic digits. The cash amount field always mapped them; the rate field
+     * did not, so the same digits were refused two rows above the field that accepted them.
+     */
+    @Test fun arabicIndicAndPersianDigitsAreRatesToo() {
+        assertEquals(530_000_000L, FxEstimate.parseRate("\u0665\u0663\u0660"))          // ٥٣٠
+        assertEquals(530_000_000L, FxEstimate.parseRate("\u06F5\u06F3\u06F0"))          // ۵۳۰
+        assertEquals(530_500_000L, FxEstimate.parseRate("\u0665\u0663\u0660\u066B\u0665")) // ٥٣٠٫٥
+        assertEquals(530_000_000L, FxEstimate.parseRate("  \u0665\u0663\u0660  "))       // padded
+    }
+
     @Test fun ownerExample110000() {
         val rate = FxEstimate.parseRate("500")!!
         val r = FxEstimate.total("YER", listOf("YER" to 1_000_000L, "USD" to 20_000L), mapOf("USD" to rate))

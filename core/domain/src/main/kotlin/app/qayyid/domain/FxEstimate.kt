@@ -28,7 +28,9 @@ object FxEstimate {
 
     /** "500" -> 500_000_000, "0.0001" -> 100. At most 18 digits before the point and 6 after, positive; checked against the ceiling. */
     fun parseRateChecked(text: String): Parsed {
-        val t = text.trim()
+        // Arabic-Indic and Persian digits, the same mapping the cash amount field uses: the rate field used to refuse what the
+        // field two rows above accepted, which is inconsistent behaviour rather than a preference.
+        val t = Digits.toAscii(text.trim())
         // The digit bound must not be tighter than MAX_RATE_SCALED, or the ceiling is unreachable and does nothing.
         Regex("""^(\d{1,18})(?:\.(\d{1,6}))?$""").matchEntire(t) ?: return Parsed.Invalid
         val v = try { BigDecimal(t).movePointRight(6).setScale(0, RoundingMode.UNNECESSARY).toBigInteger() } catch (_: ArithmeticException) { return Parsed.Invalid }

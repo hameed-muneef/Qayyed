@@ -175,13 +175,8 @@ internal fun sanitizeAmountInput(raw: String): String {
     var hasDot = false
     var intLen = 0
     var fracLen = 0
-    for (ch in raw) {
-        val mapped = when (ch) {
-            in '\u0660'..'\u0669' -> ('0'.code + (ch.code - '\u0660'.code)).toChar()
-            in '\u06F0'..'\u06F9' -> ('0'.code + (ch.code - '\u06F0'.code)).toChar()
-            '\u066B' -> '.'
-            else -> ch
-        }
+    // The digit mapping is shared with the exchange-rate field (app.qayyid.domain.Digits), so the two cannot drift apart.
+    for (mapped in app.qayyid.domain.Digits.toAscii(raw)) {
         when {
             mapped in '0'..'9' -> {
                 if (hasDot) {
