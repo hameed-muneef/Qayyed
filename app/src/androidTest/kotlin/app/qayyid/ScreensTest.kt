@@ -1697,7 +1697,54 @@ class ScreensTest {
     @Test fun statementFilesAndTotals() = runPart("statement") {
         val qApp = seedShop()
         val st = qApp.store()
-        try { statements(st) } finally { setPro(false) }
+        try { statements(st); csvInjection(qApp) } finally { setPro(false) }
+    }
+
+    private fun sheetXml(bytes: ByteArray): String {
+        java.util.zip.ZipInputStream(bytes.inputStream()).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                if (e.name == "xl/worksheets/sheet1.xml") return String(z.readBytes(), Charsets.UTF_8)
+            }
+        }
+        throw AssertionError("no sheet1.xml in the workbook")
+    }
+
+    /**
+     * A party named =1+1 and a note reading -5 paid, through all four writers (statement CSV and workbook, cashbook CSV and
+     * workbook). In a CSV the cell must read back as text (leading apostrophe) and no cell may start with a formula character;
+     * in a workbook the text must sit in a string cell and never in a formula element. Fixed names, so it re-runs alone.
+     */
+    private fun csvInjection(qApp: QayyidApp) {
+        val st = qApp.store()
+        val today = LocalClock.today().toString()
+        val pid = (st.addParty("=1+1", null, true, false) as app.qayyid.domain.Result.Ok).value
+        check(st.addDebt(pid, Side.RECEIVABLE, "YER", 5_000L, "-5 paid", today) is app.qayyid.domain.Result.Ok) { "injection fixture debt refused" }
+        qApp.cashbook.addEntry(CashKind.EXPENSE, "بضاعة", "YER", 700L, today, "=1+1")
+        qApp.cashbook.addEntry(CashKind.INCOME, "مبيعات", "YER", 900L, today, "@SUM(A1)")
+        val snap = st.snapshot()
+        val cashSnap = qApp.cashbook.snapshot()
+
+        val csv = app.qayyid.data.StatementExport.csvCombined(snap, pid, Side.RECEIVABLE, listOf("YER"), today)!!
+        val csvText = String(csv.bytes, Charsets.UTF_8)
+        check(csvText.contains(",'-5 paid")) { "statement csv: the note cell does not read back as text: " + csvText.lines().firstOrNull { it.contains("paid") } }
+        check(!csvText.lines().any { l -> l.split(",").any { it.startsWith("-5 paid") || it.startsWith("=") } }) { "statement csv: a cell still starts with a formula character" }
+
+        val cc = app.qayyid.data.CashbookExport.csv(snap, cashSnap, "YER", "", null, null, today)
+        val cashText = String(cc.bytes, Charsets.UTF_8)
+        check(cashText.contains("'=1+1") && cashText.contains("'@SUM(A1)")) { "cashbook csv: a note does not read back as text" }
+        check(!cashText.lines().any { l -> l.split(",").any { it.startsWith("=") || it.startsWith("@") } }) { "cashbook csv: a cell still starts with a formula character" }
+
+        val sx = sheetXml(app.qayyid.data.StatementExport.xlsxCombined(snap, pid, Side.RECEIVABLE, listOf("YER"), today)!!.bytes)
+        check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>=1\+1</t>""").containsMatchIn(sx)) { "statement workbook: the party name is not a string cell" }
+        check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>-5 paid</t>""").containsMatchIn(sx)) { "statement workbook: the note is not a string cell" }
+        check(!sx.contains("<f>=") && !sx.contains("<f>-5")) { "statement workbook: text landed in a formula element" }
+        val sx1 = sheetXml(app.qayyid.data.StatementExport.xlsx(snap, pid, Side.RECEIVABLE, "YER", today)!!.bytes)
+        check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>=1\+1</t>""").containsMatchIn(sx1) && !sx1.contains("<f>=1")) { "single-currency statement workbook: the party name is not a string cell" }
+
+        val cx = sheetXml(app.qayyid.data.CashbookExport.xlsx(snap, cashSnap, "YER", "", null, null, today).bytes)
+        check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>=1\+1</t>""").containsMatchIn(cx)) { "cashbook workbook: the note is not a string cell" }
+        check(!cx.contains("<f>=")) { "cashbook workbook: text landed in a formula element" }
     }
 
     /** Currencies: the rates screen, the display-currency row, the base-currency chips, and the rate store behind them. */

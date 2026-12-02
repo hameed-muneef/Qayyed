@@ -65,13 +65,29 @@ object CashbookExport {
         CashSource.AUTO_SUPPLIER -> "تلقائي · مورد"
     }
 
+    private fun xmlClean(t: String): String = buildString {
+        var i = 0
+        while (i < t.length) {
+            val c = t[i]
+            when {
+                Character.isHighSurrogate(c) -> if (i + 1 < t.length && Character.isLowSurrogate(t[i + 1])) { append(c).append(t[i + 1]); i++ }
+                Character.isLowSurrogate(c) -> {}
+                c.code < 0x20 && c != '\t' && c != '\n' && c != '\r' -> {}
+                c == '\uFFFE' || c == '\uFFFF' -> {}
+                else -> append(c)
+            }
+            i++
+        }
+    }
+
     /** CSV injection guard for user text (category, note, party name): a cell Excel could read as a formula gets a leading apostrophe. Numbers are not passed through here. */
     private fun guardText(t: String): String = if (t.isNotEmpty() && t[0] in "=+-@\t\r") "'" + t else t
 
     private fun csvCell(v: String): String =
         if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
 
-    private fun xmlEsc(v: String): String = v
+    /** XML 1.0 forbids C0 controls (except tab, LF, CR), lone surrogates and U+FFFE/U+FFFF: one in a note would make the whole .xlsx unreadable, so they are dropped. */
+    private fun xmlEsc(v: String): String = xmlClean(v)
         .replace("&", "&amp;")
         .replace("<", "&lt;")
         .replace(">", "&gt;")

@@ -130,7 +130,8 @@ object StatementCsv {
     }
 
     /** CSV injection guard: a text cell that Excel could read as a formula gets a leading apostrophe. */
-    private fun guarded(t: String): String = if (t.isNotEmpty() && t[0] in "=+-@\t\r") "'" + t else t
+    /** A text cell Excel could read as a formula (leading = + - @, tab or CR) gets a leading apostrophe. Numbers never pass through here. */
+    fun guarded(t: String): String = if (t.isNotEmpty() && t[0] in "=+-@\t\r") "'" + t else t
 
     private fun String.escaped(): String =
         if (any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + replace("\"", "\"\"") + "\"" else this
