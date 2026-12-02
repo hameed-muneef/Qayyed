@@ -141,7 +141,8 @@ class LedgerRepository(
      */
     fun setFxRate(code: String, scaled: Long, date: String, countryCurrency: String): Result<Unit> = tx {
         val c = code.trim().uppercase()
-        if (c.isEmpty() || scaled <= 0L) return@tx err(LedgerError.UnknownEntry)
+        // The same ceiling the screen enforces: a future caller must not be able to book a rate the backup would refuse.
+        if (c.isEmpty() || scaled <= 0L || scaled > app.qayyid.domain.FxEstimate.MAX_RATE_SCALED) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business()
         if (b != null && b.fxBase.isEmpty() && countryCurrency.isNotEmpty()) dao.setFxBase(countryCurrency)
         val before = dao.allFxRates().firstOrNull { it.code == c }?.scaledRate
@@ -187,11 +188,15 @@ class LedgerRepository(
      * holds a rate, so a second run can never overwrite a number the merchant has since set by hand.
      */
     fun importFxIfEmpty(rates: Map<String, Long>, dates: Map<String, String>, base: String): Boolean {
+        val nb = base.trim().uppercase()
+        // A rate with no base was never usable, and inventing a base the merchant never chose would put a number in his
+        // book he did not enter. Worse, such a book would then fail this app's own "rates without a display currency"
+        // check when its own backup is restored. So nothing is imported without a stated base.
+        if (nb.isEmpty()) return false
         if (rates.isEmpty() || dao.fxRateCount() > 0) return false
         db.runInTransaction {
-            val nb = base.trim().uppercase()
             for ((c, r) in rates) if (r > 0L) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
-            if (nb.isNotEmpty()) dao.setFxBase(nb)
+            dao.setFxBase(nb)
             audit("fx.import", "fx_rate", "all", null, json("count" to rates.size.toString()))
         }
         return true

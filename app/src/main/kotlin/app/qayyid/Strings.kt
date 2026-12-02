@@ -193,7 +193,6 @@ object S {
     const val reminderSwitch = "تذكير التحصيل"
     const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
-    /** Period picker field labels (owner-approved: "من" / "إلى"). */
     // Currency and display-currency copy, supplied by Main at 02:50 as the owner's words. Use these exactly; nothing else
     // in the app uses them, and no purchase or Pro wording may be added to these screens while the licensing decision is open.
     const val currenciesTitle = "العملات"
@@ -219,6 +218,7 @@ object S {
     const val baseChangeCancel = "إلغاء"
     const val dateInvalid = "تاريخ غير صحيح، اكتبه هكذا"
     const val dateReversed = "تاريخ البداية بعد تاريخ النهاية"
+    /** Period picker field labels (owner-approved: "من" / "إلى"). */
     const val periodFrom = "من"
     const val periodTo = "إلى"
     const val periodFromLabel = "من تاريخ"
