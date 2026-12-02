@@ -196,6 +196,7 @@ class ScreensTest {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
             try { shot("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
             try { dumpTree("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
+            try { saveFile("WAIT_TIMEOUT_${tag}_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
                 val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
@@ -203,6 +204,24 @@ class ScreensTest {
             } catch (_: Throwable) {}
             throw e
         }
+    }
+
+    /**
+     * Leaves the settings stack back to Home, where the bottom bar exists again, and fails if Home is not reached.
+     *
+     * The currency screens sit two deep (Settings, then the screen), so the number of backs is a property of the app's
+     * navigation, not of the test: hardcoding it is what left a run on Settings waiting for a tab bar that is not there.
+     * Home is still asserted, and how many backs it took is recorded, so a screen that swallows Back cannot pass.
+     */
+    private fun backToHome(maxBacks: Int = 3) {
+        var backs = 0
+        while (backs <= maxBacks) {
+            if (onScreen("tab_0")) { saveFile("back_to_home.txt", ("reached Home after " + backs + " back(s)").toByteArray()); return }
+            if (backs == maxBacks) break
+            pressBack(); settle(); backs++
+        }
+        val front = try { rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size } catch (_: Throwable) { -1 }
+        throw AssertionError("Home was not reached after " + maxBacks + " backs; roots on screen: " + front + "; step: " + Step.name)
     }
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
@@ -540,7 +559,7 @@ class ScreensTest {
             reveal("card_receivable"); settle()   // a composed card below the fold has no usable bounds
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font1")
-            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); settle()
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); settle()
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font1")
             sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
@@ -552,7 +571,7 @@ class ScreensTest {
             rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle()
             assertNoAmountUnderTheNewTransactionButton()
             shot("tile14_dark_font2_end_of_list")
-            click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0"); settle()
+            click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome(); settle()
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font2")
         } finally { sh("settings put system font_scale 1.0"); runCatching { sc.close() } }
@@ -608,7 +627,7 @@ class ScreensTest {
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            click("back"); click("back"); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
             checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row after the base change")
@@ -1364,9 +1383,9 @@ class ScreensTest {
                 rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
             }
         }
-        click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle(); shot("dark_home")
+        click("theme_dark"); backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
         click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
-        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
+        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
         // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 50-day debt shows the add-number line.
         val old = id(st.addParty("عميل قديم للتذكير", "770000555", true, false))
         check(st.addDebt(old, Side.RECEIVABLE, "YER", 5_000_000L, null, day(40)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
@@ -1441,7 +1460,7 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         val big = id(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
         check(st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, day(1)) is app.qayyid.domain.Result.Ok) { "largest amount refused" }
-        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); click("back"); click("tab_0"); waitTag("card_receivable"); settle()
+        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); waitTag("card_receivable"); settle()
         sh("settings put system font_scale 2.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle(); shot("font2_dark_home")
@@ -1454,7 +1473,7 @@ class ScreensTest {
         sh("settings put system font_scale 1.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); click("back"); click("tab_0")
+        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
         sh("settings put system font_scale 1.0")
         // a roomier screen
         sh("wm size 1080x2280"); sh("wm density 440")
