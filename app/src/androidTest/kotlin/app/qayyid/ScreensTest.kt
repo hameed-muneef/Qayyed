@@ -366,6 +366,14 @@ class ScreensTest {
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        // A deleted database and cleared prefs are not a fresh app: if the process is still alive it can hand the previous
+        // book back (a lock screen, or the last screen it was on) and the first wait then fails on a state the test never
+        // created. Three cases in one run died exactly there. So the process goes first.
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .executeShellCommand("am force-stop " + ctx.packageName).close()
+        }
+        Thread.sleep(600)
         val sc = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching {
             rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
@@ -584,6 +592,7 @@ class ScreensTest {
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font1")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); settle()
+            homeCardIntoView("card_receivable")
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font1")
             sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
@@ -596,6 +605,7 @@ class ScreensTest {
             assertNoAmountUnderTheNewTransactionButton()
             shot("tile14_dark_font2_end_of_list")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome(); settle()
+            homeCardIntoView("card_receivable")
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font2")
         } finally { sh("settings put system font_scale 1.0"); runCatching { sc.close() } }
@@ -910,7 +920,9 @@ class ScreensTest {
             val cb = qapp.cashbook
             cb.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة", "USD", 500L, java.time.LocalDate.now().toString(), "صرف")
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
-            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            // No PIN in this book: it opens straight onto Home, so wait for the card rather than for a lock screen that
+            // was never set.
+            waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
             shot("cashbook_signed_equivalent")
             // the expense card is where the summary line is drawn
@@ -1384,7 +1396,11 @@ class ScreensTest {
         // has no row to type into. Asserted, not skipped: the note is the whole screen here, and the typing path (rate_USD,
         // the equivalent it produces) is asserted by currencyScreenScenarios.
         click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
-        org.junit.Assert.assertFalse("a rate row exists for the currency being displayed", onScreen("rate_YER"))
+        // The screen lists a row per currency that is NOT the one being displayed, and by this point in the flow the
+        // display currency is whatever the book says, not necessarily YER. Asking about YER was wrong: it is a foreign
+        // currency here, so a row for it is correct.
+        val shownBase = st.snapshot().business?.fxBase.orEmpty()
+        org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
         click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); settle(); shot("collection"); click("tab_0")
         click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); settle(); shot("supplier_profile"); click("back")
