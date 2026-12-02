@@ -84,7 +84,7 @@ class BackupController(private val app: QayyidApp) {
      */
     fun commit(backupCreatedAt: Long = 0L): Boolean {
         app.closeForSwap()
-        val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
+        val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile ?: throw IllegalStateException("database directory is unavailable")
         DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME, companion = keyCompanion())
         try {
             app.store().snapshot()

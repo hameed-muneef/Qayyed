@@ -373,7 +373,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 }
             },
             confirmButton = {
-                TextButton(enabled = chosen != null && chosen != country, onClick = { onCountry(chosen!!); pick = false; chosen = null },
+                TextButton(enabled = chosen != null && chosen != country, onClick = { chosen?.let(onCountry); pick = false; chosen = null },
                     modifier = Modifier.testTag("country_confirm")) { Text(S.save) }
             },
             dismissButton = { TextButton(onClick = { pick = false; chosen = null }) { Text(S.back) } },

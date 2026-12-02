@@ -78,7 +78,7 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
                         val ok = withContext(Dispatchers.IO) {
                             try {
                                 app.closeForSwap()
-                                val dir = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
+                                val dir = checkNotNull(app.getDatabasePath(QayyidApp.DB_NAME).parentFile) { "database directory is unavailable" }
                                 DatabaseSwap.setAside(dir, QayyidApp.DB_NAME, app.keyCompanion().active) // moved aside, never deleted
                                 runCatching { app.prefs.clearReminderStates() }
                                 true

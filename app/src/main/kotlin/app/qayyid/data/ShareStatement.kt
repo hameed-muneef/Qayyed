@@ -41,7 +41,7 @@ object ShareStatement {
     /** Starts the share straight into WhatsApp (or WhatsApp Business) only, never the all-apps chooser. Throws ActivityNotFoundException when neither is installed. */
     fun startWhatsapp(ctx: Context, f: StatementFile, text: String?) {
         val chooser = intent(ctx, f, "", text)
-        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: throw android.content.ActivityNotFoundException()
         var last: android.content.ActivityNotFoundException? = null
         for (pkg in WA_PACKAGES) {
             try { ctx.startActivity(Intent(send).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { ctx !is android.app.Activity } ?: 0)); return }

@@ -191,7 +191,7 @@ fun PaymentAllocationScreen(
                     typed[id] = minorToTyped(fill)
                 }
                 BigButton(S.save, "alloc_save", Modifier.weight(1f), enabled = valid) {
-                    onSave(parsedAll.mapNotNull { (id, v) -> if ((v ?: 0L) > 0) id to v!! else null }.toMap())
+                    onSave(parsedAll.mapNotNull { (id, v) -> if (v != null && v > 0L) id to v else null }.toMap())
                 }
             }
         }
