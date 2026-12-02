@@ -48,6 +48,11 @@ jobs:
           ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
       - name: App unit tests (JVM)
         run: ./gradlew :app:testDebugUnitTest --stacktrace || ./gradlew :app:testDebugUnitTest --stacktrace
+      # The instrumented job is the only place the androidTest sources compile today, so a missing import there costs a
+      # whole cycle to discover while this job still reports green. Compiling them here makes an androidTest compile error
+      # fail the job that says the app builds, not the job that is supposed to be running tests.
+      - name: Compile the instrumented sources without running them
+        run: ./gradlew :app:compileDebugAndroidTestKotlin :core:database:compileDebugAndroidTestKotlin --stacktrace
       - name: Lint and debug build (app)
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Release build without signing variables (unsigned, R8 + resource shrinking)
