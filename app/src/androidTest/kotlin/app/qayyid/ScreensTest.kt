@@ -365,6 +365,20 @@ class ScreensTest {
         dir.listFiles()?.forEach { it.delete() }
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
+        // A delete that does not take is worse than no delete: the app then comes back with the previous book and the test
+        // asserts on state it never created. That is what happened in two runs (Home with the earlier test's parties, so no
+        // empty state and no add_first). Retry briefly, then fail here, where the cause is obvious, instead of 30s later on
+        // a tag that will never appear.
+        var tries = 0
+        while (ctx.getDatabasePath(QayyidApp.DB_NAME).exists() && tries < 5) {
+            android.os.SystemClock.sleep(300)
+            ctx.deleteDatabase(QayyidApp.DB_NAME)
+            tries++
+        }
+        if (ctx.getDatabasePath(QayyidApp.DB_NAME).exists()) {
+            dumpScreen("fresh_app_book_survived_delete")
+            throw AssertionError("the book file survived " + tries + " deletes; this test would run on the previous book. Step: " + Step.name)
+        }
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
         // Do NOT force-stop the package here: the instrumentation runs inside this app's process, so force-stopping it kills
         // the test run itself (the whole suite died with one test recorded when that was tried). Clearing the state is the
