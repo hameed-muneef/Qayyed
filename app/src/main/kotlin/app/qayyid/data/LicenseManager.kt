@@ -14,7 +14,7 @@ import java.security.MessageDigest
  */
 object LicenseKeys {
     /** Paste the owner's PUBLIC key here (base64, the line printed by `qayyid-issuer public`). Never a private key. Empty = no licence works. */
-    private const val K1_PUBLIC_SPKI_B64 = ""
+    private const val K1_PUBLIC_SPKI_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfhW4PJ7hrCxhiyaOJcidRlxI2B8fub3VLbjbHY92NkwbZ8QfT7kUnGH33x+zaeH3eOxARNSeudd5r+/wVvge2w=="
     val PUBLIC_KEYS: Map<String, ByteArray> =
         if (K1_PUBLIC_SPKI_B64.isBlank()) emptyMap() else mapOf("k1" to java.util.Base64.getDecoder().decode(K1_PUBLIC_SPKI_B64))
 }
