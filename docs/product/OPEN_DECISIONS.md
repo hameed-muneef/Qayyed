@@ -49,7 +49,7 @@ Prices (OD-9),  the final license server host (OD-13); distribution beyond the f
 | OD-6 | Overpayment display. | Remainder stays an unallocated credit on that account (shown "رصيد لصالح العميل"); never auto-converted to a payable. | Ledger rules |
 | OD-7 | Are write-offs, discounts or manual adjustments in v1? | Not in v1. Schema reserves `ADJUSTMENT` entry type. | Scope |
 | OD-8 | Currency conversion: UI in v1, or schema-only? Names of "market contexts" (e.g. Aden vs Sana'a rates)? | Schema and domain rules in v1; no UI until the owner defines the workflow and context names. | Scope |
-| OD-28 | Spelling and ids: product text "QAYYID", legacy repo/app used "Qayyed". Application id. | Application id `app.qayyid` (placeholder; permanent once published). | Foundation |
+| OD-28 | Spelling and ids: product text "QAYYID", legacy repo/app used "Qayyed". Application id. | Application id `app.qayyed` (owner decision 2026-12-02; permanent once published). Source package stays `app.qayyid`. | Foundation |
 | OD-31 | Single business profile in v1. | Yes (multi-branch is BUSINESS, future). | Scope |
 
 ## Needs an answer before Stage F/H (security, backup, licensing)

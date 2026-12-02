@@ -39,4 +39,4 @@ Every item the owner has agreed to, with its state. Rule from the owner (Telegra
 - [~] Repayment badge: domain logic and unit tests only, no UI and no strings applied yet. Numbers (3 paid debts, floor 7 days, x1/x2, cap 90, grace 3) are draft judgment, not owner decisions.
 - [ ] Reports page hidden in release 1. Credit limit (needs Room v2 and a migration) not started; risk assessment owed.
 - Release 2 only: backup to Drive or any destination (paid), restore stays free. Nothing of it is in release 1.
-- Unverified: AA contrast, real Excel, fingerprint prompt on an emulator, reboot on a device, release signing, applicationId app.qayyid placeholder.
+- Unverified: AA contrast, real Excel, fingerprint prompt on an emulator, reboot on a device, release signing, applicationId app.qayyed (owner decision; permanent once published).
