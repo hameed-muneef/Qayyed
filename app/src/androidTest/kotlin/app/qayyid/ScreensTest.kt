@@ -329,7 +329,7 @@ class ScreensTest {
         // being guesses. App-side and harness-side look the same until this number is read.
         fun range(c: Int): String = try {
             val v = containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-            if (v == null) "no vertical range" else "value=" + v.value + " max=" + v.maxValue
+            if (v == null) "no vertical range" else "value=" + v.value() + " max=" + v.maxValue()
         } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
         if (placed(tag)) return
         val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
@@ -361,6 +361,10 @@ class ScreensTest {
                 }
                 settle()
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " programmatic ScrollBy " + (if (byAction.isSuccess) "ran" else "threw " + byAction.exceptionOrNull()?.javaClass?.simpleName) + ", range now " + range(c))
+                // A range that moves and then returns to where it started means the page is rebuilding its scroll state, which
+                // is a different fault from a gesture that never arrived.
+                Thread.sleep(1200)
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " one second after the ScrollBy " + range(c))
             }
             if (placed(tag)) return
             // the item may be above where the list started: walk it back up before giving up on this container
@@ -374,10 +378,26 @@ class ScreensTest {
             }
             if (placed(tag)) return
         }
+        logScrollRanges("gave_up_" + tag)
         android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s)")
     }
 
     private fun containersOf(c: Int) = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[c]
+
+    /**
+     * Every scrollable container's vertical range, labelled. The same screen measured at 1.0 and at 2.0 in one run says whether
+     * a page that will not scroll at large text is the app's or the test's: at 2.0 the cashbook tiles go one per row, so its
+     * content is taller and its range must be larger, never zero.
+     */
+    private fun logScrollRanges(label: String) {
+        try {
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().forEachIndexed { i, n ->
+                val v = n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                android.util.Log.w("QAYYID_CLICK", "ranges " + label + " #" + i + " bounds=" + n.boundsInRoot +
+                    " vertical=" + (if (v == null) "none" else "value=" + v.value() + " max=" + v.maxValue()))
+            }
+        } catch (_: Throwable) {}
+    }
 
     /** The node exists AND at least part of it is on screen: a lazy list also composes items it has not placed, whose bounds are meaningless. */
     private fun placed(tag: String): Boolean {
@@ -1801,6 +1821,7 @@ class ScreensTest {
                 }
                 reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
+                logScrollRanges(label + "_cashbook")
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
                     openPage(tag, label); shot("cardlook_${label}_sheet_$nm"); closePage(label, nm)
                 }
