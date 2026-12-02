@@ -48,7 +48,14 @@ class QayyidApp : Application() {
 
     val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
     val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
-    val cashbook: app.qayyid.data.CashbookStore by lazy { app.qayyid.data.CashbookStore(this) }
+    val cashbook: app.qayyid.data.CashbookStore by lazy {
+        app.qayyid.data.CashbookStore(this).also { c ->
+            // The write path asks the picker's own question (CashbookStore.currencies), so a caller that is not the chip cannot
+            // write an entry in a currency the book does not offer. A book that cannot be read skips the check instead of
+            // blocking the cashbook: the cashbook has to stay usable when the ledger does not open.
+            c.acceptedCurrencies = { runCatching { c.currencies(store().snapshot(), c.snapshot()) }.getOrNull() }
+        }
+    }
     val pin: app.qayyid.data.PinManager by lazy { app.qayyid.data.PinManager(prefs, bootId = { android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1).toLong() }) }
 
     @Synchronized fun db(): QayyidDatabase { store(); return db!! }

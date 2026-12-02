@@ -298,6 +298,13 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
 
+    /**
+     * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([currencies]), so the
+     * picker and the write path hold one notion of what the book accepts. The app sets this from the open book. Null means
+     * there is no book to ask (a store over a bare file, as in a test): the check is skipped rather than guessed.
+     */
+    @Volatile var acceptedCurrencies: (() -> List<String>?)? = null
+
     /** Key wrapper for the cashbook, used to hold a restored cashbook aside until the restore is committed. */
     fun wrapperForStaging(): app.qayyid.database.KeyWrapper = wrapper
 
@@ -322,6 +329,9 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
         require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
         require(dateIso <= LocalClock.today().toString()) { "cash entry date is in the future" }
         require(currency.isNotBlank()) { "cash entry currency is empty" }
+        acceptedCurrencies?.invoke()?.let { ok ->
+            require(currency in ok) { "cash entry currency is not one this book offers: " + currency }
+        }
         return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
     }
 
