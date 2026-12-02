@@ -32,6 +32,7 @@ import app.qayyid.backup.Secret
 import app.qayyid.data.Store
 import app.qayyid.data.LocalClock
 import app.qayyid.data.CashKind
+import app.qayyid.data.CashbookSnapshot
 import app.qayyid.data.Entitlement
 import app.qayyid.data.ReminderPlanner
 import app.qayyid.domain.CollectionReminders
@@ -1664,7 +1665,7 @@ class ScreensTest {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-            val opening = app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT
+            val opening = CashbookSnapshot.OPENING_BALANCE_CAT
             fun count() = app.cashbook.snapshot().entries.count { it.category == opening && it.currency == "YER" }
             fun openAdd() {
                 backToHome()
