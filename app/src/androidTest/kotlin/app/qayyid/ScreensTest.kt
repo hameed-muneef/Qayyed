@@ -890,6 +890,67 @@ class ScreensTest {
     private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
 
     /** True when [tag] is on screen right now (merged tree, like the waits). */
+    /**
+     * The currency screens on a real app, in the order a merchant meets them: nothing converted before a rate exists,
+     * an equivalent once it does, a refusal for a currency holding records, and a locked row that says why.
+     */
+    @Test fun currencyScreenScenarios() {
+        var sc = freshApp()
+        try {
+            val application = ctx as QayyidApp
+            val st = application.store()
+            val cid = (st.addParty("سالم", null, true, false) as DomainResult.Ok).value
+            check(st.addDebt(cid, Side.RECEIVABLE, "USD", 100_000L, null) is DomainResult.Ok) { "the USD sale was refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+
+            // No rate anywhere: no equivalent anywhere. Not a zero, not a one-to-one guess.
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("≈", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                "an equivalent appeared with no rate set"
+            }
+            shot("cur_no_rate")
+
+            // A display currency and a rate: the amounts carry their equivalent.
+            check(st.setFxBase("YER") is DomainResult.Ok) { "the display currency was refused" }
+            check(st.setFxRate("USD", 530_000_000L, LocalClock.today().toString()) is DomainResult.Ok) { "the rate was refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("≈", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                "no equivalent appeared after a rate was set"
+            }
+            shot("cur_with_rate")
+
+            // The two screens, from Settings.
+            click("tab_4"); click("menu_settings"); waitTag("settings_currencies"); click("settings_currencies")
+            waitTag("cur_switch_USD")
+            // A locked row says why on the row itself, not only on tap.
+            check(onScreen("cur_locked_YER")) { "the country currency row does not say why it is locked" }
+            shot("currencies_screen")
+            // A currency that holds records is refused, with the owner's sentence.
+            click("cur_switch_USD")
+            waitTag("cur_refusal")
+            check(onScreen("cur_refusal")) { "the refusal dialog carried no message" }
+            shot("currency_refusal")
+            click("cur_refusal_ok")
+            // The display currency screen: the note, and a rate over the ceiling says so instead of staying silent.
+            click("back"); waitTag("settings_rates"); click("settings_rates")
+            waitTag("rate_USD")
+            shot("display_currency_screen")
+            rule.onNodeWithTag("rate_USD").performTextClearance()
+            type("rate_USD", "99999999999")
+            click("rate_save_USD")
+            // Over the ceiling is its own message, not silence and not "not a number".
+            var said = false
+            for (i in 0 until 100) {
+                val hit = runCatching {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.rateTooHigh, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+                if (hit) { said = true; break }
+                Thread.sleep(100)
+            }
+            check(said) { "a rate over the ceiling was accepted without saying anything" }
+            shot("rate_too_high")
+        } finally { runCatching { sc.close() } }
+    }
+
     private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
 
     /** Every root's semantics tree, best effort: the evidence for a step that timed out. */
