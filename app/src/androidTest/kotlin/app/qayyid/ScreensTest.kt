@@ -1482,7 +1482,7 @@ class ScreensTest {
 
         // The journey ends here: the backup, settings, security, cashbook, statement and licence screens are their own
         // cases below, so a failure in one of them cannot hide the journey and the journey cannot hide them.
-        click("back"); waitTag("card_receivable"); settle(); shot("journey_end_home")
+        waitTag("add_party"); settle(); shot("journey_end_suppliers")
     }
 
     /**
