@@ -652,7 +652,7 @@ private fun CashBreakdownBarRow(
             )
             Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMoney(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                Text(formatMoneyEquivalent(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 Text("·", color = c.text3, fontSize = 11.sp)
                 Text("\u2066$pct%\u2069", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
@@ -1049,7 +1049,7 @@ fun CashbookScreen(
                 TextButton(onClick = { confirmDelete = null }) { Text(S.baseChangeCancel) }
             },
         ) {
-            Text("${item.category} · ${formatMoney(item.amountMinor, item.currency)}")
+            Text("${item.category} · ${formatMoneyEquivalent(item.amountMinor, item.currency)}")
         }
     }
 
@@ -1084,7 +1084,7 @@ fun CashbookScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.total, color = c.text2, fontSize = 13.sp)
-                    Text((if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency), color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    Text((if (isInc) "+" else "−") + formatMoneyEquivalent(item.amountMinor, item.currency), color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.date, color = c.text2, fontSize = 13.sp)

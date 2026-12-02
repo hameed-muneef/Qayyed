@@ -148,12 +148,18 @@ object CashbookAggregator {
         return out.sortedWith(compareByDescending<CashItem> { it.dateIso }.thenByDescending { it.id })
     }
 
+    /**
+     * What the cashbook bar offers: the book's currencies, the ones the cashbook already holds (so a switched-off
+     * currency's expenses never disappear), and USD. USD is not invented here: it is the free foreign currency in
+     * [app.qayyid.domain.CurrencyPolicy], asked the same question the transaction chips ask.
+     */
     fun currencies(ledger: Snapshot, cash: CashbookSnapshot): List<String> {
         val set = LinkedHashSet<String>()
         for (c in ledger.activeCurrencies()) set += c
         for (e in cash.entries) set += e.currency
         for (c in ledger.currencies) set += c
-        set += "USD"
+        if (app.qayyid.domain.CurrencyPolicy.allowed(app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN, ledger.countryCurrencyCode,
+                ledger.inUseCurrencies.toSet(), Entitlement.pro)) set += app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN
         return set.toList()
     }
 

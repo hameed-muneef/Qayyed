@@ -112,7 +112,7 @@ fun PaymentAllocationScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(remainingLabel, color = t.textSecondary, fontSize = 13.sp)
                 Text(
-                    formatMoney(remaining, view.payment.currency),
+                    formatMoneyEquivalent(remaining, view.payment.currency),
                     color = if (remaining < 0) t.rust else t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("alloc_remaining_value"),
                 )
@@ -161,7 +161,7 @@ fun PaymentAllocationScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(debtOpenLabel, color = t.textSecondary, fontSize = 13.sp)
-                        Text(formatMoney(room(line), view.payment.currency), color = t.textSecondary, fontSize = 13.sp)
+                        Text(formatMoneyEquivalent(room(line), view.payment.currency), color = t.textSecondary, fontSize = 13.sp)
                     }
                 }
             }

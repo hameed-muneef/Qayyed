@@ -1011,7 +1011,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
             Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
-            formatMoney(e.effectMinor, e.currency, signed = true),
+            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
             color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1146,8 +1146,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
-                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoney(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
+                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoneyEquivalent(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        else Text(formatMoneyEquivalent(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
@@ -1808,7 +1808,7 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
             Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
-            formatMoney(e.effectMinor, e.currency, signed = true),
+            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
             color = color, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1861,9 +1861,9 @@ fun AddEntryScreen(
             Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
-            Text("$txWord: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
+            Text("${S.newBalance}: " + formatMoneyEquivalent(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
             BigButton(
@@ -2079,7 +2079,7 @@ fun EntryDetailsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(word + if (cancelled) " (${S.cancelled})" else "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(snap.party(e.partyId)?.name ?: "", color = t.textSecondary, fontSize = 16.sp)
-                    Text(formatMoney(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                    Text(formatMoneyEquivalent(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         textDecoration = if (cancelled) TextDecoration.LineThrough else null)
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
                     // Note and date are editable on any entry that is not itself a reversal (D-3); the repo audits both.
@@ -2170,7 +2170,7 @@ fun EntryDetailsScreen(
                     // a plain for loop, not forEach: the body calls composables, and a forEach lambda is not composable
                     for (p in blockedBy) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${p.reference} · ${p.entryDate} · ${formatMoney(p.amountMinor, p.currency)}", color = t.text, fontSize = 14.sp)
+                            Text("${p.reference} · ${p.entryDate} · ${formatMoneyEquivalent(p.amountMinor, p.currency)}", color = t.text, fontSize = 14.sp)
                             TextButton(enabled = !busy, onClick = {
                                 busy = true
                                 onCancelEntry(p.id) { r ->
