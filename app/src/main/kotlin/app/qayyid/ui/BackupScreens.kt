@@ -249,6 +249,11 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                         Spacer(Modifier.height(4.dp))
                         Text(S.verifiedBadge, color = heroTeal())
                     }
+                    // A file written before the rates moved into the book carries none, and the current rates are in the
+                    // book: restoring replaces it, so they go. Said before the confirm, in the owner's words.
+                    if (s.formatVersion < app.qayyid.backup.Qyb.FORMAT_VERSION) {
+                        Text(S.restoreNoRates, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
+                    }
                     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
                     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
                         step = RStep.WORKING

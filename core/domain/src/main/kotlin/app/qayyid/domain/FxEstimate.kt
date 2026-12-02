@@ -19,14 +19,25 @@ object FxEstimate {
      */
     const val MAX_RATE_SCALED = 1_000_000_000L * SCALE
 
-    /** "500" -> 500_000_000, "0.0001" -> 100. At most 10 integer digits and 6 decimals, positive, within bounds; otherwise null. */
-    fun parseRate(text: String): Long? {
-        // The digit bound must match MAX_RATE_SCALED, or the cap is unreachable and the ceiling does nothing.
-        val m = Regex("""^(\d{1,10})(?:\.(\d{1,6}))?$""").matchEntire(text.trim()) ?: return null
-        val v = BigDecimal(text.trim()).movePointRight(6).setScale(0, RoundingMode.UNNECESSARY).toBigInteger()
-        if (v.signum() <= 0 || v > BigInteger.valueOf(MAX_RATE_SCALED)) return null
-        return v.toLong()
+    /** What a typed rate turned out to be. A number above the ceiling is not the same message as "not a number". */
+    sealed interface Parsed {
+        data class Ok(val scaled: Long) : Parsed
+        data object Invalid : Parsed
+        data object TooHigh : Parsed
     }
+
+    /** "500" -> 500_000_000, "0.0001" -> 100. At most 18 digits before the point and 6 after, positive; checked against the ceiling. */
+    fun parseRateChecked(text: String): Parsed {
+        val t = text.trim()
+        // The digit bound must not be tighter than MAX_RATE_SCALED, or the ceiling is unreachable and does nothing.
+        Regex("""^(\d{1,18})(?:\.(\d{1,6}))?$""").matchEntire(t) ?: return Parsed.Invalid
+        val v = try { BigDecimal(t).movePointRight(6).setScale(0, RoundingMode.UNNECESSARY).toBigInteger() } catch (_: ArithmeticException) { return Parsed.Invalid }
+        if (v.signum() <= 0) return Parsed.Invalid
+        if (v > BigInteger.valueOf(MAX_RATE_SCALED)) return Parsed.TooHigh
+        return Parsed.Ok(v.toLong())
+    }
+
+    fun parseRate(text: String): Long? = (parseRateChecked(text) as? Parsed.Ok)?.scaled
 
     /** Converts minor units of a foreign currency into minor units of the base currency. Half away from zero. */
     fun convert(amountMinor: Long, rateScaled: Long): Long {

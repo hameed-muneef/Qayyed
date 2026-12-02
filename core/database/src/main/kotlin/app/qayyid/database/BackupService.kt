@@ -16,7 +16,14 @@ class RestoreFailedException(val reason: String) : Exception(reason)
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
 
 /** What a restore found, shown to the merchant before anything replaces the current data. */
-data class RestoreSummary(val createdAt: Long, val counts: Map<String, Long>, val accounts: Int, val cashbook: Map<String, Any?>? = null)
+data class RestoreSummary(
+    val createdAt: Long,
+    val counts: Map<String, Long>,
+    val accounts: Int,
+    val cashbook: Map<String, Any?>? = null,
+    /** The container version the file was written with. Below 4 means it carries no rates, and the restore flow says so. */
+    val formatVersion: Int = Qyb.FORMAT_VERSION,
+)
 
 /**
  * Logical backup (ADR-007): rows as canonical JSON lines inside the encrypted `.qyb` container, never the raw
@@ -59,11 +66,14 @@ class BackupService(private val db: QayyidDatabase) {
         alo.forEach { line("payment_allocation", Rows.toMap(it)) }
         cnt.forEach { line("reference_counter", Rows.toMap(it)) }
         aud.forEach { line("audit_log", Rows.toMap(it)) }
-        fx.forEach { line("fx_rate", Rows.toMap(it)) }
+        // Only a version 4 file carries rates: writing them into a file labelled 3 would be a file no build ever made,
+        // and the test that proves an old backup still restores has to see the shape an old build actually wrote.
+        if (formatVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
-            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(), "fx_rate" to fx.size.toLong())
+            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(),
+            "fx_rate" to (if (formatVersion >= 4) fx.size.toLong() else 0L))
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
@@ -72,7 +82,7 @@ class BackupService(private val db: QayyidDatabase) {
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, formatVersion)
     }
 
     companion object {
@@ -95,11 +105,12 @@ class BackupService(private val db: QayyidDatabase) {
             ) fail("staging database is not empty")
             val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
             val createdAt = (header["created_at"] as? Long) ?: 0L
+            val fileVersion = (header["format_version"] as? Long)?.toInt() ?: 1
             // A file written before version 3 has no allocation origin, and every allocation row in it came from the old
             // write-time FIFO spread. Restoring those rows as they are would read as "the merchant placed this by hand"
             // and freeze the spread where it was, which is the defect the origin column exists to remove. So they are
             // counted and dropped: the debts and payments come across, and FIFO recomputes the spread at read time.
-            val dropLegacyAllocations = ((header["format_version"] as? Long)?.toInt() ?: 1) < 3
+            val dropLegacyAllocations = fileVersion < 3
             val plain = Qyb.decrypt(java.io.ByteArrayInputStream(file), secret)
             val reader = plain.bufferedReader(Charsets.UTF_8)
             val md = MessageDigest.getInstance("SHA-256")
@@ -217,7 +228,7 @@ class BackupService(private val db: QayyidDatabase) {
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
-                RestoreSummary(createdAt, mCounts, balances.size, cashbook)
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash

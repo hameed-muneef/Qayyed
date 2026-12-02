@@ -1829,7 +1829,9 @@ fun AddEntryScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var side by remember(presetSide) { mutableStateOf(presetSide) }
     var partyId by remember(presetParty) { mutableStateOf(presetParty) }
-    val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
+    // What a new entry starts in: the book's default currency, else the country currency.
+    val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
+        ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
     var currency by remember { mutableStateOf(defaultCur) }
     var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
     var proPrompt by remember { mutableStateOf(false) }
@@ -1926,14 +1928,14 @@ fun AddEntryScreen(
                     }
                 }
             } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            // Currency is chosen per transaction; default is the country currency (owner, Telegram 33058559).
-            // Free plan: country currency and currencies the books already use. Others show a Pro prompt.
-            val allowed = (listOf(defaultCur, "USD") + snap.activeCurrencies()).toSet()
+            // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
+            // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
+            // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items((S.countries.map { it.third } + snap.activeCurrencies() + "USD").distinct()) { c ->
-                    FilterChip(currency == c, {
-                        if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
-                    }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
+                items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
+                    val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
+                    FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
+                        label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                 }
             }
             if (proPrompt) QayyidDialog(

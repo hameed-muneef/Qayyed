@@ -30,7 +30,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
+import app.qayyid.data.Entitlement
 import app.qayyid.data.Snapshot
+import app.qayyid.domain.CurrencyPolicy
 import app.qayyid.domain.LedgerError
 
 /**
@@ -55,29 +57,39 @@ fun CurrenciesScreen(
     val country = snap.countryCurrencyCode
     val display = snap.displayBase
     val default = snap.business?.defaultCurrency?.ifEmpty { country }.orEmpty()
-    // Records, not a flag: the refusal names how many, and the count is the ledger's plus the cashbook's.
+    // Records, ledger plus cashbook: a currency holding either is never switched off.
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
     val codes = snap.allCurrencies.map { it.code }.distinct()
         .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
-    val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct().filter { it.isNotEmpty() && it !in codes }
+    // Gated silently: the plan decides what is offered, and no purchase wording appears while the licensing decision is open.
+    val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct()
+        .filter { it.isNotEmpty() && it !in codes && CurrencyPolicy.allowed(it, country, emptySet(), Entitlement.pro) }
     var adding by remember { mutableStateOf(false) }
+    var pendingOff by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.allCurrenciesWord, onBack)
+        TopBar(S.currenciesTitle, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            HeroCard { Text(S.currenciesAbout, color = heroMuted(), fontSize = 13.sp) }
             GroupCard {
                 codes.forEach { code ->
                     val on = snap.currencies.contains(code)
                     val n = records[code] ?: 0
+                    // The country currency, the default and the display currency are not switched off at all: the control
+                    // says so by being locked, which needs no sentence.
+                    val locked = code == country || code == default || code == display
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(S.currencyName(code), color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 Text(isolate(code), color = t.textSecondary, fontSize = 12.sp)
                             }
+                            if (locked) Text("🔒", fontSize = 15.sp, modifier = Modifier.testTag("cur_lock_$code"))
                             Switch(
                                 checked = on,
-                                onCheckedChange = { want -> onToggle(code, want) },
+                                enabled = !locked,
+                                onCheckedChange = { want ->
+                                    // Off a currency that holds records: the write path refuses and the reason is shown.
+                                    if (!want && n > 0) onToggle(code, false) else if (!want) pendingOff = code else onToggle(code, true)
+                                },
                                 colors = androidx.compose.material3.SwitchDefaults.colors(
                                     checkedTrackColor = t.teal, checkedThumbColor = t.onTeal,
                                     uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary,
@@ -86,21 +98,16 @@ fun CurrenciesScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (code == country) Mark(S.currencyCountryMark, "cur_mark_country_$code")
-                            if (code == default) Mark(S.defaultCurrencyWord, "cur_mark_default_$code")
-                            if (code == display) Mark(S.baseTitle, "cur_mark_display_$code")
-                            if (!on) Mark(S.currencyStopped, "cur_mark_off_$code")
-                            if (n > 0) Mark(if (n == 1) S.currencyInUseMark + " 1" else S.currencyInUseMark + " " + isolate(n.toString()), "cur_mark_used_$code")
+                            if (code == default) Mark(S.currencyDefaultMark, "cur_mark_default_$code")
+                            if (code == display) Mark(S.displayCurrencyTitle, "cur_mark_display_$code")
                         }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
                 SoftButton(S.currencyAddTitle, "currency_add", Modifier.fillMaxWidth(), enabled = addable.isNotEmpty()) { adding = true }
             }
-            SectionTitle(S.defaultCurrencyWord)
+            SectionTitle(S.currencyDefaultMark)
             GroupCard {
-                Text(S.defaultCurrencyNote, color = t.textSecondary, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     codes.forEach { code ->
                         FilterChip(default == code, { if (code != default) onSetDefault(code) }, label = { Text(S.currencyName(code)) },
@@ -116,7 +123,6 @@ fun CurrenciesScreen(
             onDismiss = { adding = false }, title = S.currencyAddTitle,
             content = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (addable.isEmpty()) Text(S.currencyNoneToAdd, fontSize = 14.sp)
                     addable.forEach { code ->
                         Row(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).clickable { onAdd(code); adding = false }
                             .padding(12.dp).testTag("cur_add_$code")) {
@@ -130,22 +136,21 @@ fun CurrenciesScreen(
             dismissButton = { TextButton({ adding = false }, modifier = Modifier.testTag("cur_add_cancel")) { Text(S.back) } },
         )
     }
-    refusal?.let { err ->
+    pendingOff?.let { code ->
         QayyidDialog(
-            onDismiss = onDismissRefusal, title = S.allCurrenciesWord,
-            content = {
-                Text(
-                    when (err) {
-                        is LedgerError.CurrencyInUse -> S.currencyInUseMsg(err.records)
-                        LedgerError.CurrencyIsCountry -> S.currencyCountryMsg
-                        LedgerError.CurrencyIsDefault -> S.currencyDefaultMsg
-                        LedgerError.CurrencyIsDisplay -> S.currencyDisplayMsg
-                        LedgerError.CurrencyNeedsPro -> S.proText
-                        else -> S.errGeneric
-                    },
-                    modifier = Modifier.testTag("cur_refusal"),
-                )
+            onDismiss = { pendingOff = null }, title = S.currencyDisable, content = { Text(S.currencyName(code)) },
+            confirmButton = {
+                TextButton(onClick = { onToggle(code, false); pendingOff = null }, modifier = Modifier.testTag("cur_off_confirm")) { Text(S.currencyDisable) }
             },
+            dismissButton = { TextButton({ pendingOff = null }, modifier = Modifier.testTag("cur_off_cancel")) { Text(S.back) } },
+        )
+    }
+    // Only two refusals can reach the merchant from this screen. A plan refusal is not shown: the currency is simply not
+    // offered, because the licensing wording is still an open decision.
+    if (refusal is LedgerError.CurrencyInUse) {
+        QayyidDialog(
+            onDismiss = onDismissRefusal, title = S.currenciesTitle,
+            content = { Text(S.currencyInUseRefusal, modifier = Modifier.testTag("cur_refusal")) },
             confirmButton = { TextButton(onClick = onDismissRefusal, modifier = Modifier.testTag("cur_refusal_ok")) { Text(S.ok) } },
             dismissButton = {},
         )

@@ -181,15 +181,15 @@ fun RatesScreen(
     val curs = allCurs.filter { it != base }
     var pendingBase by remember(base, allCurs) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.ratesTitle, onBack)
+        TopBar(S.displayCurrencyTitle, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The line under the picker, and the one under the rows, are the owner's words: display only, nothing changes.
             HeroCard {
-                Text(S.rateAbout, color = heroMuted(), fontSize = 13.sp)
+                Text(S.displayCurrencyNote, color = heroMuted(), fontSize = 13.sp)
             }
             // The display currency. A change rewrites or drops the saved rates, so it asks first.
             GroupCard {
-                Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
-                Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
+                Text(S.displayCurrencyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     allCurs.forEach { c ->
@@ -218,6 +218,13 @@ fun RatesScreen(
             curs.forEach { c ->
                 key(c, base) { RateRow(c, base, snap.fxRates[c], snap.fxDates[c], onSetRate, onRemoveRate) }
             }
+            // Named, not guessed: a currency with no rate shows no equivalent, and this says which ones those are.
+            val missing = curs.filter { snap.fxRates[it] == null }
+            if (missing.isNotEmpty()) {
+                Text(S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) }, color = t.textSecondary, fontSize = 12.sp,
+                    modifier = Modifier.testTag("rates_missing"))
+            }
+            GroupCard { Text(S.displayRateNote, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("rates_note")) }
         }
     }
 }
@@ -234,22 +241,27 @@ private fun RateRow(
     val t = LocalTokens.current
     var text by remember(cur, base) { mutableStateOf(saved?.let { fmt(it) } ?: "") }
     var savedDate by remember(cur, base) { mutableStateOf(savedOn) }
-    var err by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth().softCard(t).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(S.rateLabel(cur, base), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-        OutlinedTextField(text, { text = it; err = false }, singleLine = true, isError = err, shape = RoundedCornerShape(14.dp),
-            supportingText = { if (err) Text(S.rateInvalid) }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
+        OutlinedTextField(text, { text = it; err = null }, singleLine = true, isError = err != null, shape = RoundedCornerShape(14.dp),
+            supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("rate_date_$cur"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A rate is a display estimate, so removing one is not a destructive act on the books: it just stops the equivalent showing.
                 if (saved != null) SoftButton(S.clearDate, "rate_clear_$cur") { onRemoveRate(cur); savedDate = null }
                 SoftButton(S.rateSave, "rate_save_$cur") {
-                    val v = FxEstimate.parseRate(text.replace('٫', '.').replace(',', '.'))
-                    if (v == null) err = true else {
-                        val d = LocalClock.today().toString()
-                        onSetRate(cur, v, d)
-                        savedDate = d
+                    // Three outcomes, three messages: over the ceiling is not the same as unreadable, and neither is silent.
+                    when (val p = FxEstimate.parseRateChecked(text.replace('٫', '.').replace(',', '.'))) {
+                        is FxEstimate.Parsed.Ok -> {
+                            val d = LocalClock.today().toString()
+                            onSetRate(cur, p.scaled, d)
+                            savedDate = d
+                            err = null
+                        }
+                        FxEstimate.Parsed.TooHigh -> err = S.rateTooHigh
+                        FxEstimate.Parsed.Invalid -> err = S.rateInvalid
                     }
                 }
             }

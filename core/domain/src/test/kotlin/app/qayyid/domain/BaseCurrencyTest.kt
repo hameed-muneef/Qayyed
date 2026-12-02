@@ -45,9 +45,10 @@ class BaseCurrencyTest {
         // 1 USD = 1,000,000 YER, 1 EUR = 0.000001 YER: EUR derives to 1e-12 USD, rounds to 0 and is dropped; YER = 0.000001 USD stays.
         val z = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1_000_000L * 1_000_000L, "EUR" to 1L))
         assertNull(z["EUR"]); assertEquals(1L, z["YER"])
-        // 1 USD = 0.000001 YER: old base would be 1e12 USD-millionths = exactly the cap and stays; a rate above the cap is dropped.
-        val big = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1L, "SAR" to 5_000_000L))
-        assertNull(big["SAR"]); assertEquals(FxEstimate.MAX_RATE_SCALED, big["YER"])
+        // 1 USD = 0.000001 YER: the old base derives to 1e12 and stays; a rate that derives above the ceiling is dropped.
+        // The ceiling is 10^9 base per foreign unit, so the dropped one has to be above that, not merely above 10^6.
+        val big = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 1L, "SAR" to FxEstimate.MAX_RATE_SCALED + 1L))
+        assertNull(big["SAR"]); assertEquals(1_000_000_000_000L, big["YER"])
     }
     @Test fun derivedRateRoundsHalfAway() {
         val r = BaseCurrency.ratesAfterBaseChange("YER", "USD", mapOf("USD" to 3_000_000L, "SAR" to 1_000_000L))

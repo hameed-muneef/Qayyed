@@ -602,9 +602,11 @@ class ScreensTest {
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
             click("back"); waitTagScroll("party_سالم")
-            click("tab_4"); click("menu_settings"); waitTag("base_SAR"); shot("cur_base_before"); click("base_SAR")
-            waitTag("base_confirm"); shot("cur_base_confirm"); click("base_confirm"); settle()
-            check((ctx as QayyidApp).prefs.chosenBase == "SAR") { "the base currency change was not stored: " + (ctx as QayyidApp).prefs.chosenBase }
+            // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
+            click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
+            waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
+            waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
+            check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             click("back"); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
