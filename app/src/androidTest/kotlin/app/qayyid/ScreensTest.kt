@@ -841,6 +841,33 @@ class ScreensTest {
     }
 
     /**
+     * Walks the system file picker to a file in Downloads and back into the app, at the device level.
+     *
+     * Shell taps and UI dumps only: no Compose call is made while the picker is in front, because Espresso then waits on a window
+     * it cannot see and the run dies on the watchdog instead of failing a step. Every step is a real tap on a node the device
+     * reports, so a walk that does not reach the file returns false rather than passing quietly.
+     */
+    private fun pickDownloadsFile(fileName: String): Boolean {
+        if (!systemPickerShown("walk_open", 20_000)) return false
+        // The drawer ("Show roots") is the only way to Downloads on these images; the second tap selects Downloads, the third
+        // the file itself. Any of the three missing means this image's picker is laid out differently and the walk stops.
+        if (!tapSystem("walk_roots", "Show roots", "Show Roots", "roots")) return false
+        if (!tapSystem("walk_downloads", "Downloads", "التنزيلات")) return false
+        if (!tapSystem("walk_file", fileName, fileName.replace(".qyb", ""))) return false
+        // The picker closes itself once a file is chosen; the app's own window has to be in front before anything looks at it.
+        val deadline = System.currentTimeMillis() + 20_000
+        while (System.currentTimeMillis() < deadline) {
+            if (!focusedWindow().contains("com.android.documentsui")) {
+                saveFile("walk_done.txt", focusedWindow().toByteArray())
+                return true
+            }
+            Thread.sleep(500)
+        }
+        saveFile("walk_done.txt", ("picker still in front after the file tap: " + focusedWindow()).toByteArray())
+        return false
+    }
+
+    /**
      * The restore flow's screens. The file step goes through the system picker, which a Compose test cannot drive directly, so the
      * picker is walked at the device level: dump the system UI, tap the drawer, tap Downloads, tap the backup file. The pick screen is
      * always captured. If this API level's picker cannot be walked that way the test skips after saving what the picker showed, so a
@@ -861,21 +888,21 @@ class ScreensTest {
 
             click("tab_4"); waitTag("menu_backup"); click("menu_backup")
             waitTag("open_restore"); click("open_restore"); waitTag("choose_file"); shot("restore_pick")
-            // The system file picker is not app code and cannot be driven reliably from here: on the API 30 and 36 images the
-            // walk below leaves Espresso waiting on a window the test cannot see, and the run dies on the watchdog with the
-            // suite's name rather than a step. So the picker walk is skipped on purpose and named as skipped, and the restore
-            // itself is verified through the same controller the screen calls - staging, the summary, the commit - which is
-            // what the screen does once a file is chosen. What is NOT covered here is the OS dialog itself.
+            // The picker walk runs on its own thread under a hard budget. It makes no Compose call while the picker is in front,
+            // so a walk that stalls on this image leaves a named skip and the dumps that show what the picker displayed, instead
+            // of a run that dies on the watchdog with no step named.
+            val walked = java.util.concurrent.atomic.AtomicBoolean(false)
+            val walker = Thread { walked.set(runCatching { pickDownloadsFile("qayyid-restore-test.qyb") }.getOrDefault(false)) }
+            walker.isDaemon = true
+            walker.start()
+            walker.join(120_000)
             org.junit.Assume.assumeTrue(
-                "the system file picker is not walked in this suite; the restore path is covered through BackupController",
-                false,
+                "the system picker was not walked on this API level; see ui_walk_*.xml and walk_done.txt in the screenshot artifact",
+                walked.get(),
             )
-            tapSystem("roots", "Show roots", "roots")
-            tapSystem("downloads", "Downloads", "Downloads")
-            tapSystem("file", "qayyid-restore-test", "qayyid-restore-test")
             var reached = false
             for (i in 0 until 200) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { reached = true; break }; Thread.sleep(100) }
-            org.junit.Assume.assumeTrue("the system picker could not be walked on this API level", reached)
+            check(reached) { "the picker closed but the restore screen did not come back; front window: " + focusedWindow() }
             shot("restore_secret")
             type("rs_secret", RESTORE_PW); settle()
             click("rs_go")

@@ -38,15 +38,18 @@ fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
  * [formatMoney] itself is unchanged on purpose. Statements, exports, PDFs, shares and backups keep using it, so the
  * equivalent cannot reach a document by accident: the wrapper only exists in the UI layer.
  */
-fun formatMoneyEquivalent(minor: Long, currency: String, signed: Boolean = false): String {
-    val plain = formatMoney(minor, currency, signed)
-    val eq = DisplayRates.equivalentMinor(minor, currency) ?: return plain
-    return plain + " ≈ " + formatMoney(eq, DisplayRates.base)
-}
+fun formatMoneyEquivalent(minor: Long, currency: String, signed: Boolean = false): String =
+    withEquivalent(formatMoney(minor, currency, signed), minor, currency)
 
-/** The same equivalent, for a value shown with an explicit sign ("+", "−"). One conversion, same helper. */
-fun formatMoneySignedEquivalent(minor: Long, currency: String, sign: String): String {
-    val plain = formatMoneySigned(minor, currency, sign)
+/** The same equivalent, for a value shown with an explicit sign ("+", "−"): the sign rides outside the one conversion. */
+fun formatMoneySignedEquivalent(minor: Long, currency: String, sign: String): String =
+    withEquivalent(formatMoneySigned(minor, currency, sign), minor, currency)
+
+/**
+ * The one place an equivalent is produced: convert the exact stored minor units once, round once, format the result.
+ * Both wrappers call this, so a credit and a debit of the same size can never disagree by a unit.
+ */
+private fun withEquivalent(plain: String, minor: Long, currency: String): String {
     val eq = DisplayRates.equivalentMinor(minor, currency) ?: return plain
     return plain + " ≈ " + formatMoney(eq, DisplayRates.base)
 }
