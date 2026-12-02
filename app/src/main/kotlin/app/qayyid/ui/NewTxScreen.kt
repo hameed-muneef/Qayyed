@@ -139,6 +139,9 @@ fun NewTxScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (sides.size > 1 || mixed) Text(if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
                                     snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
+                                        // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks
+                                        // the currency and types the amount, and a second converted figure beside each balance
+                                        // competes with the number about to be entered. Do not wrap this as a tidy-up.
                                         Text(formatMoney(v, c), color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     }
                                 }

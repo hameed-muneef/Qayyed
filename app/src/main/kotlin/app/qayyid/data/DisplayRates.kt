@@ -23,12 +23,17 @@ object DisplayRates {
 
     /**
      * The amount in the display currency, or null when there is nothing honest to show: no display currency, the amount
-     * is already in it, the amount is zero, or that currency has no rate. A null renders as no equivalent at all.
+     * is already in it, the amount is zero, that currency has no rate, or the conversion rounds to zero. A null renders
+     * as no equivalent at all.
+     *
+     * The zero check is here, not in a formatting wrapper, so every caller inherits it: a nonzero amount that converts
+     * below the smallest unit of the display currency would otherwise show "≈ 0.00", which reads as worth nothing.
      */
     fun equivalentMinor(amountMinor: Long, currency: String): Long? {
         val b = baseCode
         if (b.isEmpty() || amountMinor == 0L || currency.trim().uppercase() == b) return null
         val r = ratesByCode[currency.trim().uppercase()] ?: return null
-        return runCatching { FxEstimate.convert(amountMinor, r) }.getOrNull()
+        val converted = runCatching { FxEstimate.convert(amountMinor, r) }.getOrNull() ?: return null
+        return if (converted == 0L) null else converted
     }
 }

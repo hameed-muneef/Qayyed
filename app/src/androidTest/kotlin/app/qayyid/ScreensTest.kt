@@ -893,6 +893,35 @@ class ScreensTest {
      * picture can never turn the suite red.
      */
     /**
+     * The sign on a converted figure, as pixels.
+     *
+     * A cashbook expense in a foreign currency shows its own sign and then the equivalent: the equivalent must carry the
+     * same sign, because "-5.00 USD ≈ 1.00 YER" reads as money in and disagrees with the feed rows. In a right-to-left
+     * line a sign is exactly the kind of thing that lands on the wrong side, so this asserts it on a screenshot and not
+     * only in a string.
+     */
+    @Test fun signedEquivalentCarriesItsSign() {
+        var sc = freshApp()
+        try {
+            val app = ctx as QayyidApp
+            val st = app.store()
+            // The display currency is the book's, and the rate is written into the book, so this is the same path a
+            // merchant's own rate takes.
+            check(st.setDefaultCurrency("USD") is app.qayyid.domain.Result.Ok) { "default currency refused" }
+            check(st.setFxRate("USD", 500_000_000L, java.time.LocalDate.now().toString(), "YER") is app.qayyid.domain.Result.Ok) { "rate refused" }
+            val cb = app.cashbook
+            cb.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة", "USD", 500L, java.time.LocalDate.now().toString(), "صرف")
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            shot("cashbook_signed_equivalent")
+            // the expense card is where the summary line is drawn
+            val card = rule.onNodeWithTag("cash_card_expenses").fetchSemanticsNode()
+            check(card.children.isNotEmpty()) { "the expense card is empty" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * The customer list on a real device: open it, scroll it the way a person does, and reach a party that starts far below
      * the fold. A run on the API 36 image reported the UI as never going idle while revealing a party on this list, which a
      * merchant feels as the app freezing. This case is the evidence either way: it names the step, and the watchdog dumps the

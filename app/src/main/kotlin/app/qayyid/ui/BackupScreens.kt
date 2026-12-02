@@ -187,6 +187,11 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCom
         Text(S.partiesCount(summary.counts["party"] ?: 0L) + " · " + S.entriesCount(summary.counts["ledger_entry"] ?: 0L), color = t.text, fontSize = 20.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
         Spacer(Modifier.height(4.dp))
+        // The rates are part of the book now, so the count is shown with the other counts: a restore that brings fewer
+        // rates than the phone holds is visible here, before the confirm, not only a restore that clears them.
+        Text(S.ratesTitle + " · " + (summary.counts["fx_rate"] ?: 0L), color = t.text, fontSize = 14.sp,
+            modifier = Modifier.testTag("restore_rate_count"))
+        Spacer(Modifier.height(4.dp))
         Text(S.verifiedBadge, color = heroTeal())
     }
     // A file written before the rates moved into the book carries none, and the current rates are in the book:
