@@ -1652,6 +1652,44 @@ class ScreensTest {
     @Test fun cashbookEntriesAndTiles() = runPart("cashbook") {
         val app = seedShop()
         cashbookScreens(app)
+        openingBalanceTwice(app)
+    }
+
+    /**
+     * A second opening balance for a currency the book already has one for: the screen asks first, رجوع saves nothing and keeps
+     * the amount in the field, and كمّل saves exactly one entry. A merchant who records it twice without noticing doubles the
+     * opening figure and never finds out.
+     */
+    private fun openingBalanceTwice(app: QayyidApp) {
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            val opening = app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT
+            fun count() = app.cashbook.snapshot().entries.count { it.category == opening && it.currency == "YER" }
+            fun openAdd() {
+                backToHome()
+                click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+                click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
+                click("cat_" + opening); settle()
+                cashAmount("100")
+            }
+            fun waitCount(want: Int): Int {
+                var now = count()
+                for (i in 0 until 40) { now = count(); if (now == want) break; Thread.sleep(150) }
+                return now
+            }
+            val before = count()
+            openAdd(); click("save_cash_entry"); settle()
+            check(waitCount(before + 1) == before + 1) { "the first opening balance was not saved" }
+            openAdd(); click("save_cash_entry")
+            waitTag("cash_opening_yes"); shot("cash_opening_warning")
+            click("cash_opening_no"); waitGone("cash_opening_no"); settle()
+            check(count() == before + 1) { "رجوع must save nothing" }
+            check(fieldText("cash_amount_input").contains("100")) { "رجوع must leave the amount in the field, got " + fieldText("cash_amount_input") }
+            click("save_cash_entry"); waitTag("cash_opening_yes"); settle(); shot("cash_opening_warning_again")
+            click("cash_opening_yes"); settle()
+            check(waitCount(before + 2) == before + 2) { "كمّل must save exactly one more entry" }
+        } finally { sc.close() }
     }
 
     /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period. */

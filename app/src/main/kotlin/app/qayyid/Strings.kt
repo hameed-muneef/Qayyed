@@ -272,6 +272,11 @@ object S {
     const val cashAddExpenseTitle = "إضافة مصروف"
     const val cashSaveIncome = "حفظ المدخول"
     const val cashSaveExpense = "حفظ المصروف"
+    /** A second opening balance for the same currency doubles the opening figure and nothing shows it. Warn, do not block. */
+    const val cashOpeningAgainTitle = "رصيد افتتاحي"
+    const val cashOpeningAgainBody = "عندك رصيد افتتاحي بالفعل للعملة دي. اللي هتضيفه هيزود الرصيد. تحب تكمل؟"
+    const val cashOpeningAgainYes = "كمّل"
+    const val cashOpeningAgainNo = "رجوع"
     const val cashOpenFull = "عرض سجل الصندوق الكامل"
     const val cashAutoSyncBadge = "شامل دفعات العملاء والموردين تلقائيًا"
     const val cashTopExpenses = "أبرز المصروفات"

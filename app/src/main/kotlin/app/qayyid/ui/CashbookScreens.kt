@@ -1872,6 +1872,18 @@ fun AddCashEntryScreen(
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
+    // costs him nothing and "كمّل" saves exactly what the button would have saved.
+    var openingAgain by remember { mutableStateOf(false) }
+    fun typedMinor(): Long {
+        val parts = text.split('.')
+        val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
+        val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
+        return whole * 100L + frac
+    }
+    fun openingBalanceExists(): Boolean = cash.entries.any {
+        it.kind == CashKind.INCOME && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
+    }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
     var selectedCat by remember(kind, categories) {
@@ -2134,7 +2146,7 @@ fun AddCashEntryScreen(
                                 shape = RoundedCornerShape(11.dp),
                                 color = if (isRenaming) c.accentTint else if (!editingCats && sel) selBg else c.recessed,
                                 border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.testTag("cat_$cat").clickable {
                                     if (editingCats) {
                                         if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
                                         renamingCat = cat
@@ -2244,15 +2256,16 @@ fun AddCashEntryScreen(
                 heightDp = 50,
             ) {
                 focusManager.clearFocus()
-                val parts = text.split('.')
-                val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
-                val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
-                val minor = whole * 100L + frac
+                val minor = typedMinor()
                 if (minor <= 0L) {
                     error = S.errAmount
                 } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                     // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
                     error = S.errTooBig
+                } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
+                    // A second opening balance for a currency the book already has one for silently doubles the opening figure,
+                    // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
+                    openingAgain = true
                 } else if (!saving) {
                     saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
@@ -2260,6 +2273,24 @@ fun AddCashEntryScreen(
             }
         }
     }
+    if (openingAgain) {
+        QayyidDialog(
+            onDismiss = { openingAgain = false },
+            title = S.cashOpeningAgainTitle,
+            confirmButton = {
+                TextButton(onClick = {
+                    openingAgain = false
+                    if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
+                }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { openingAgain = false }, modifier = Modifier.testTag("cash_opening_no")) { Text(S.cashOpeningAgainNo) }
+            },
+        ) {
+            Text(S.cashOpeningAgainBody)
+        }
+    }
+
 }
 
 /** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */
