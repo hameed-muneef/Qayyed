@@ -43,6 +43,7 @@ import app.qayyid.database.AllocationEntity
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result as DomainResult
+import org.junit.After
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -138,6 +139,39 @@ class ScreensTest {
     private fun settle() {
         rule.waitForIdle()
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    /**
+     * Every case hands the device back as it found it. A case that sets a large system font and then fails before its own
+     * reset would otherwise leave the whole rest of the run at that font: two other cases then failed on layouts they never
+     * asked for, which reads as app defects and is not.
+     */
+    @After fun resetDeviceTextScale() {
+        try { sh("settings put system font_scale 1.0") } catch (_: Throwable) {}
+    }
+
+    /**
+     * Where a node really is, for the case where the tree says the node exists and the assertion says it is not displayed.
+     * Placement, size and both coordinate spaces in one file, so the next run answers the question instead of guessing.
+     */
+    private fun probe(tag: String) {
+        try {
+            val nodes = rule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+            val root = rule.onRoot().fetchSemanticsNode()
+            val sb = StringBuilder()
+            sb.append("tag=").append(tag).append(" matches=").append(nodes.size)
+                .append(" root=").append(root.size).append(" rootInRoot=").append(root.boundsInRoot).append('\n')
+            nodes.forEachIndexed { i, n ->
+                sb.append("#").append(i)
+                    .append(" placed=").append(n.layoutInfo.isPlaced)
+                    .append(" size=").append(n.size)
+                    .append(" inRoot=").append(n.boundsInRoot)
+                    .append(" inWindow=").append(n.boundsInWindow)
+                    .append(" parent=").append(n.parent?.config?.toString()?.take(200))
+                    .append('\n')
+            }
+            saveFile("probe_" + tag + ".txt", sb.toString().toByteArray())
+        } catch (_: Throwable) {}
     }
 
     /** Absent from the unmerged tree means absent everywhere, which is what "gone" has to mean for a tag on a row inside a merged node. */
@@ -1575,8 +1609,10 @@ class ScreensTest {
         click("tab_3"); settle(); shot("font2_dark_collection")
         click("tab_1"); settle(); shot("font2_dark_customers")
         // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-        waitTagScroll("party_علي محمد"); rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
-        waitTagScroll("add_party"); rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
+        waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد"); shot("font2_dark_customers_row_before")
+        rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
+        waitTagScroll("add_party"); settle(); probe("add_party"); shot("font2_dark_customers_add_before")
+        rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
         sh("settings put system font_scale 1.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
