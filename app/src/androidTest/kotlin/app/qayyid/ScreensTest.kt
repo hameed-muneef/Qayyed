@@ -152,25 +152,33 @@ class ScreensTest {
 
     /**
      * Where a node really is, for the case where the tree says the node exists and the assertion says it is not displayed.
-     * Placement, size and both coordinate spaces in one file, so the next run answers the question instead of guessing.
+     * Existence in the merged and the unmerged tree are recorded separately, because "not in the tree at all" and "in the
+     * tree but not displayed" are different bugs; placement, size, both coordinate spaces and the parent are recorded so
+     * the next run answers the question instead of guessing. [phase] names the run conditions (font scale) in the file.
      */
-    private fun probe(tag: String) {
+    private fun probe(tag: String, phase: String = "") {
         try {
-            val nodes = rule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+            val merged = rule.onAllNodesWithTag(tag).fetchSemanticsNodes()
+            val unmerged = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
             val root = rule.onRoot().fetchSemanticsNode()
             val sb = StringBuilder()
-            sb.append("tag=").append(tag).append(" matches=").append(nodes.size)
-                .append(" root=").append(root.size).append(" rootInRoot=").append(root.boundsInRoot).append('\n')
-            nodes.forEachIndexed { i, n ->
+            sb.append("tag=").append(tag).append(" phase=").append(phase)
+                .append(" existsMerged=").append(merged.size)
+                .append(" existsUnmerged=").append(unmerged.size)
+                .append(" root=").append(root.size).append(" rootInWindow=").append(root.boundsInWindow).append('\n')
+            merged.forEachIndexed { i, n ->
+                val w = n.boundsInWindow
+                val shown = n.layoutInfo.isPlaced && n.size.width > 0 && n.size.height > 0 && w.width > 0f && w.height > 0f
                 sb.append("#").append(i)
                     .append(" placed=").append(n.layoutInfo.isPlaced)
                     .append(" size=").append(n.size)
                     .append(" inRoot=").append(n.boundsInRoot)
-                    .append(" inWindow=").append(n.boundsInWindow)
+                    .append(" inWindow=").append(w)
+                    .append(" displayedByBounds=").append(shown)
                     .append(" parent=").append(n.parent?.config?.toString()?.take(200))
                     .append('\n')
             }
-            saveFile("probe_" + tag + ".txt", sb.toString().toByteArray())
+            saveFile("probe_" + phase + "_" + tag + ".txt", sb.toString().toByteArray())
         } catch (_: Throwable) {}
     }
 
@@ -1602,6 +1610,9 @@ class ScreensTest {
         val big = id(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
         check(st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, day(1)) is app.qayyid.domain.Result.Ok) { "largest amount refused" }
         click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); waitTag("card_receivable"); settle()
+        // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
+        // a difference is the large font or the list itself, instead of the two being argued about from one observation.
+        click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
         sh("settings put system font_scale 2.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle(); shot("font2_dark_home")
@@ -1609,9 +1620,9 @@ class ScreensTest {
         click("tab_3"); settle(); shot("font2_dark_collection")
         click("tab_1"); settle(); shot("font2_dark_customers")
         // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-        waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد"); shot("font2_dark_customers_row_before")
+        waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
         rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
-        waitTagScroll("add_party"); settle(); probe("add_party"); shot("font2_dark_customers_add_before")
+        waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
         rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
         sh("settings put system font_scale 1.0")
         sc.close(); ActivityScenario.launch(MainActivity::class.java)
