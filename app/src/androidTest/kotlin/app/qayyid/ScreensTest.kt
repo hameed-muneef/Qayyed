@@ -1318,11 +1318,11 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         shot("home_rich_top")
         // exchange-rate estimate: rates screen, then the Home card with a rate set (display only)
-        // The display-currency screen lists a row per currency other than the display currency, so with only YER in the book
-        // there is no row to type into; the screen itself is what this step checks, and a saved rate is covered by the
-        // currency scenarios test.
+        // The display-currency screen lists a row per currency other than the display currency, so a book holding only YER
+        // has no row to type into. Asserted, not skipped: the note is the whole screen here, and the typing path (rate_USD,
+        // the equivalent it produces) is asserted by currencyScreenScenarios.
         click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
-        if (onScreen("rate_YER")) { type("rate_YER", "0.007"); click("rate_save_YER"); settle(); shot("rates_saved") }
+        org.junit.Assert.assertFalse("a rate row exists for the currency being displayed", onScreen("rate_YER"))
         click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
         click("tab_3"); waitTag("collection_list"); settle(); shot("collection"); click("tab_0")
         click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); settle(); shot("supplier_profile"); click("back")

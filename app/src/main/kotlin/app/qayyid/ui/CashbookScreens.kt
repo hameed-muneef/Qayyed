@@ -545,7 +545,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        FitAmountText(formatMoneySigned(incomeMinor, currency, "+"), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        FitAmountText(formatMoneySignedEquivalent(incomeMinor, currency, "+"), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
                 Surface(
@@ -591,7 +591,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        FitAmountText(formatMoneySigned(expenseMinor, currency, "−"), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        FitAmountText(formatMoneySignedEquivalent(expenseMinor, currency, "−"), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -738,7 +738,7 @@ fun CashbookHomeCardBody(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(S.cashTopExpenses, color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     summary.expenseBreakdown.take(3).forEachIndexed { idx, b ->
                         CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -1210,7 +1210,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.incTint,
                 sheetGlyphColor = c.inc,
-                summaryText = formatMoneySigned(summary.incomeMinor, activeCur, "+"),
+                summaryText = formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"),
                 summaryColor = Color(0xFF8CE6CE),
                 heroGradient = pineGrad,
                 borderColor = Color(0x428CE6CE),
@@ -1228,7 +1228,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1244,7 +1244,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.incomeBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
@@ -1273,7 +1273,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.expTint,
                 sheetGlyphColor = c.exp,
-                summaryText = formatMoneySigned(summary.expenseMinor, activeCur, "−"),
+                summaryText = formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"),
                 summaryColor = Color(0xFFF3B3AD),
                 heroGradient = plumGrad,
                 borderColor = Color(0x42F3B3AD),
@@ -1291,7 +1291,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1307,7 +1307,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.expenseBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)

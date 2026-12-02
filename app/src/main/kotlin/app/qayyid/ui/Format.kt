@@ -44,6 +44,13 @@ fun formatMoneyEquivalent(minor: Long, currency: String, signed: Boolean = false
     return plain + " ≈ " + formatMoney(eq, DisplayRates.base)
 }
 
+/** The same equivalent, for a value shown with an explicit sign ("+", "−"). One conversion, same helper. */
+fun formatMoneySignedEquivalent(minor: Long, currency: String, sign: String): String {
+    val plain = formatMoneySigned(minor, currency, sign)
+    val eq = DisplayRates.equivalentMinor(minor, currency) ?: return plain
+    return plain + " ≈ " + formatMoney(eq, DisplayRates.base)
+}
+
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
 fun groupTyped(text: String): String {
     if (text.isEmpty()) return "0"
