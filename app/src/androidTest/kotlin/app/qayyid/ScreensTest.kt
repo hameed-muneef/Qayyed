@@ -903,13 +903,13 @@ class ScreensTest {
     @Test fun signedEquivalentCarriesItsSign() {
         var sc = freshApp()
         try {
-            val app = ctx as QayyidApp
-            val st = app.store()
+            val qapp = ctx as QayyidApp
+            val st = qapp.store()
             // The display currency is the book's, and the rate is written into the book, so this is the same path a
             // merchant's own rate takes.
             check(st.setDefaultCurrency("USD") is app.qayyid.domain.Result.Ok) { "default currency refused" }
             check(st.setFxRate("USD", 500_000_000L, java.time.LocalDate.now().toString()) is app.qayyid.domain.Result.Ok) { "rate refused" }
-            val cb = app.cashbook
+            val cb = qapp.cashbook
             cb.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة", "USD", 500L, java.time.LocalDate.now().toString(), "صرف")
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
