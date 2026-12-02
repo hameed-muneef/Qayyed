@@ -60,6 +60,8 @@ class LedgerRepositoryTest {
         assertEquals(LedgerError.PartyNameInvalid, repo.addParty("   ", null, true, false).error())
         assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\nمحمد", null, true, false).error())
         assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\u0000محمد", null, true, false).error())
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\u2028محمد", null, true, false).error())
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\u2029محمد", null, true, false).error())
         val ok = repo.addParty("  علي محمد  ", null, true, false).ok()
         assertEquals("علي محمد", db.ledgerDao().allParties().first { it.id == ok }.name)   // trimmed, then kept as typed
     }

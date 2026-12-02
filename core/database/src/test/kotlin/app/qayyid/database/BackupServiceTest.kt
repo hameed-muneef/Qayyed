@@ -262,6 +262,15 @@ class BackupServiceTest {
         catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
     }
 
+    /** U+2028 is above 0x7F, so a plain control-character filter lets it through, and it breaks a text header like a newline. */
+    @Test fun aLineSeparatorInAPartyNameIsRefused() {
+        for (sep in listOf("\u2028", "\u2029", "\u0085")) {
+            val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali" + sep + "Hassan"))
+            try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("line separator accepted") }
+            catch (e: CorruptBackupException) { assertTrue(e.message!!.contains("name")) }
+        }
+    }
+
     /** A reversal whose target is not in the file: its effect would count while nothing shows as cancelled. */
     @Test fun aReversalPointingAtNothingIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),

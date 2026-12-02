@@ -270,7 +270,7 @@ internal object Rows {
     private fun nm(m: Map<String, Any?>, k: String): String {
         val t = s(m, k).trim()
         if (t.isEmpty()) throw CorruptBackupException("$k is empty")
-        if (t.any { it < ' ' || it == '\u007F' }) throw CorruptBackupException("$k has a control character")
+        if (t.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) throw CorruptBackupException("$k has a control character")
         return t
     }
 

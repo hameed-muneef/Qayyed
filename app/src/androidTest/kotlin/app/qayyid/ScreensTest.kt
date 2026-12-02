@@ -1709,7 +1709,7 @@ class ScreensTest {
 
     /**
      * Right-to-left on the screens the owner looks at. Asserted, not only photographed: the configuration is RTL, and on a
-     * full page the Back button sits in the right half of the screen and the title is to its left.
+     * full page the Back button sits in the right half of the screen. The title position is NOT asserted; it is in the screenshots only.
      */
     @Test fun rtlScreens() = runPart("rtl") {
         val qApp = seedShop()

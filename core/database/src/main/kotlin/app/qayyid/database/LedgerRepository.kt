@@ -219,7 +219,7 @@ class LedgerRepository(
         // a control character (a newline in particular) breaks the statement header it is written into. The store trimmed
         // the name and never checked what was left, so this was a UI rule rather than a book rule.
         val clean = name.trim()
-        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' }) return@tx err(LedgerError.PartyNameInvalid)
+        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return@tx err(LedgerError.PartyNameInvalid)
         val id = newId()
         dao.insertParty(PartyEntity(id, clean, phone, isCustomer, isSupplier, null, clock()))
         audit("party.create", "party", id, null, json("name" to clean))
