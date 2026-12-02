@@ -57,6 +57,7 @@ import app.qayyid.ui.RestoreScreen
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
+import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen

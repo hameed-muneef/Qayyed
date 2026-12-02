@@ -44,6 +44,7 @@ import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.RecoveryKey
+import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
 import app.qayyid.data.BackupController
@@ -251,7 +252,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     }
                     // A file written before the rates moved into the book carries none, and the current rates are in the
                     // book: restoring replaces it, so they go. Said before the confirm, in the owner's words.
-                    if (s.formatVersion < app.qayyid.backup.Qyb.FORMAT_VERSION) {
+                    if (s.formatVersion < Qyb.FORMAT_VERSION) {
                         Text(S.restoreNoRates, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
                     }
                     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
