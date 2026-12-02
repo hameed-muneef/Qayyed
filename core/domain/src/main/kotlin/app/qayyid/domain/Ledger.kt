@@ -52,6 +52,8 @@ sealed interface LedgerError {
     data object InvalidDate : LedgerError
     data object InvalidCorrection : LedgerError
     data object PartyNeedsRole : LedgerError
+    /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
+    data object PartyNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
     data object FreeLimitReached : LedgerError
 }

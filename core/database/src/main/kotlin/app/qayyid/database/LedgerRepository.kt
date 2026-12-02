@@ -144,6 +144,10 @@ class LedgerRepository(
         // The same ceiling the screen enforces: a future caller must not be able to book a rate the backup would refuse.
         if (c.isEmpty() || scaled <= 0L || scaled > app.qayyid.domain.FxEstimate.MAX_RATE_SCALED) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business()
+        // A rate on the display currency itself is inert (the equivalent is null for the same currency) but it would sit in
+        // the book and in every backup as a number nobody can use, so it is refused at the write path.
+        val display = b?.fxBase?.ifEmpty { countryCurrency } ?: countryCurrency
+        if (display.isNotEmpty() && c == display.trim().uppercase()) return@tx err(LedgerError.UnknownEntry)
         if (b != null && b.fxBase.isEmpty() && countryCurrency.isNotEmpty()) dao.setFxBase(countryCurrency)
         val before = dao.allFxRates().firstOrNull { it.code == c }?.scaledRate
         dao.putFxRate(FxRateEntity(c, scaled, date))
@@ -194,19 +198,31 @@ class LedgerRepository(
         // check when its own backup is restored. So nothing is imported without a stated base.
         if (nb.isEmpty()) return false
         if (rates.isEmpty() || dao.fxRateCount() > 0) return false
+        // The same ceiling a typed rate and a restored rate are held to. A legacy prefs value above it used to be imported
+        // as it stood, and the app's own restore then refused every backup made afterwards with "rate out of range": a book
+        // whose backup will not restore, which is the one failure a merchant cannot recover from. Such a value is skipped,
+        // never clamped (clamping would invent a rate he never set), and it shows as a missing rate on the rates screen,
+        // which is the state the app already has for a currency with no rate.
+        val usable = rates.filterValues { it >= 1L && it <= app.qayyid.domain.FxEstimate.MAX_RATE_SCALED }
+        val skipped = rates.size - usable.size
         db.runInTransaction {
-            for ((c, r) in rates) if (r > 0L) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
+            for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
             dao.setFxBase(nb)
-            audit("fx.import", "fx_rate", "all", null, json("count" to rates.size.toString()))
+            audit("fx.import", "fx_rate", "all", null, json("count" to usable.size.toString(), "skipped" to skipped.toString()))
         }
         return true
     }
 
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
         if (!isCustomer && !isSupplier) return@tx err(LedgerError.PartyNeedsRole)
+        // A name is what every list, statement, reminder and file name shows. A blank one would render as an empty row, and
+        // a control character (a newline in particular) breaks the statement header it is written into. The store trimmed
+        // the name and never checked what was left, so this was a UI rule rather than a book rule.
+        val clean = name.trim()
+        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' }) return@tx err(LedgerError.PartyNameInvalid)
         val id = newId()
-        dao.insertParty(PartyEntity(id, name, phone, isCustomer, isSupplier, null, clock()))
-        audit("party.create", "party", id, null, json("name" to name))
+        dao.insertParty(PartyEntity(id, clean, phone, isCustomer, isSupplier, null, clock()))
+        audit("party.create", "party", id, null, json("name" to clean))
         Result.Ok(id)
     }
 

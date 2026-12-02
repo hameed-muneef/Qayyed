@@ -177,6 +177,16 @@ class BackupService(private val db: QayyidDatabase) {
                              SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (bad != 0L) fail("entries break the ledger rules")
+                // The rule reverse() applies to a new reversal, applied to a restored one: the target exists, it is in the same
+                // account, and it is not itself a reversal. The shape check above only says the row has a target; without
+                // this, a hand-built file can carry a reversal pointing at nothing or at another account, and the row's effect
+                // counts while nothing shows as cancelled - a silent wrong number.
+                val badReversal = staging.openHelper.writableDatabase.query(
+                    """SELECT COUNT(*) FROM ledger_entry r WHERE r.type='REVERSAL' AND NOT EXISTS (
+                         SELECT 1 FROM ledger_entry t WHERE t.id = r.reverses_entry_id
+                           AND t.party_id = r.party_id AND t.side = r.side AND t.currency = r.currency AND t.type <> 'REVERSAL')""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (badReversal != 0L) fail("a reversal points at no usable entry")
                 // The app's own amount cap (Ledger refuses an entry above MAX_UNITS), so no backup this app wrote can hold one.
                 val overCap = staging.openHelper.writableDatabase.query(
                     "SELECT COUNT(*) FROM ledger_entry WHERE amount_minor > " + Ledger.MAX_UNITS,
@@ -251,18 +261,31 @@ internal object Rows {
     private fun ln(m: Map<String, Any?>, k: String) = m[k] as Long?
     private fun bo(m: Map<String, Any?>, k: String) = m[k] as? Boolean ?: throw CorruptBackupException("missing $k")
 
+    /**
+     * A name a file carries: blank and control characters are refused here, not accepted because the reader only wanted a
+     * string. A blank name renders as an empty row, and a newline breaks the statement header and the file name the name is
+     * written into. Refusing the file is deliberate: a restore that quietly renamed or dropped a party would be a lying
+     * restore, and the merchant would find out from a wrong balance.
+     */
+    private fun nm(m: Map<String, Any?>, k: String): String {
+        val t = s(m, k).trim()
+        if (t.isEmpty()) throw CorruptBackupException("$k is empty")
+        if (t.any { it < ' ' || it == '\u007F' }) throw CorruptBackupException("$k has a control character")
+        return t
+    }
+
     fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country,
         "created_at" to e.createdAt, "default_currency" to e.defaultCurrency, "fx_base" to e.fxBase)
     // A version 3 file has no currency keys. Absent reads as empty, and empty means "the country currency", which is
     // what those books used - never a guessed code.
-    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), s(m, "name"), s(m, "country"), l(m, "created_at"),
+    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), nm(m, "name"), s(m, "country"), l(m, "created_at"),
         sn(m, "default_currency") ?: "", sn(m, "fx_base") ?: "")
     fun toMap(e: CurrencyEntity) = linkedMapOf<String, Any?>("code" to e.code, "minor_exponent" to e.minorExponent.toLong(),
         "display_decimals" to e.displayDecimals.toLong(), "enabled" to e.enabled)
     fun currency(m: Map<String, Any?>) = CurrencyEntity(s(m, "code"), l(m, "minor_exponent").toInt(), l(m, "display_decimals").toInt(), bo(m, "enabled"))
     fun toMap(e: PartyEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "phone" to e.phone,
         "is_customer" to e.isCustomer, "is_supplier" to e.isSupplier, "archived_at" to e.archivedAt, "created_at" to e.createdAt)
-    fun party(m: Map<String, Any?>) = PartyEntity(s(m, "id"), s(m, "name"), sn(m, "phone"), bo(m, "is_customer"), bo(m, "is_supplier"), ln(m, "archived_at"), l(m, "created_at"))
+    fun party(m: Map<String, Any?>) = PartyEntity(s(m, "id"), nm(m, "name"), sn(m, "phone"), bo(m, "is_customer"), bo(m, "is_supplier"), ln(m, "archived_at"), l(m, "created_at"))
     fun toMap(e: LedgerEntryEntity) = linkedMapOf<String, Any?>("id" to e.id, "reference" to e.reference, "type" to e.type,
         "party_id" to e.partyId, "side" to e.side, "currency" to e.currency, "amount_minor" to e.amountMinor, "effect_minor" to e.effectMinor,
         "entry_date" to e.entryDate, "due_date" to e.dueDate, "description" to e.description, "created_at" to e.createdAt,

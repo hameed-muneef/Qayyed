@@ -51,6 +51,19 @@ class LedgerRepositoryTest {
         assertTrue(repo.identityHolds(cust, R, "YER"))
     }
 
+    /**
+     * A name the book will not take: blank, or carrying a control character. The store trimmed and accepted both, so a
+     * blank party (an empty row in every list, and a file name built from it) or a name with a newline (which breaks the
+     * statement header) could be written by any caller that skipped the screen.
+     */
+    @Test fun aBlankOrControlCharacterNameIsRefusedByTheBook() {
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("   ", null, true, false).error())
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\nمحمد", null, true, false).error())
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\u0000محمد", null, true, false).error())
+        val ok = repo.addParty("  علي محمد  ", null, true, false).ok()
+        assertEquals("علي محمد", db.ledgerDao().allParties().first { it.id == ok }.name)   // trimmed, then kept as typed
+    }
+
     @Test fun referencesAreSequential() {
         val d1 = repo.recordDebt(cust, R, "YER", Minor(1), "2026-01-01").ok()
         val d2 = repo.recordDebt(cust, R, "YER", Minor(1), "2026-01-01").ok()

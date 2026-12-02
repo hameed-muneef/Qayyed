@@ -143,6 +143,33 @@ class BackupServiceTest {
         assertEquals(snapshot(src), snapshot(dst))
     }
 
+    /**
+     * A rate above the ceiling sitting in the old prefs (the earlier rates feature wrote there): importing it as it stood
+     * made the book's own backup unrestorable, because the restore holds a rate to the ceiling a typed one is held to.
+     * The over-ceiling value is skipped, the usable one is imported, and a backup of that book restores.
+     */
+    @Test fun aLegacyRateAboveTheCeilingDoesNotPoisonTheBackup() {
+        val fresh = QayyidDatabaseFactory.inMemoryForTests(ctx).also { dbs += it }
+        val r = LedgerRepository(fresh, clock = { ++tick })
+        r.setupBusiness("متجر", "YE", listOf("YER", "USD", "SAR"))
+        val tooBig = app.qayyid.domain.FxEstimate.MAX_RATE_SCALED + 1L
+        assertTrue(r.importFxIfEmpty(mapOf("USD" to tooBig, "SAR" to 500_000L), emptyMap(), "YER"))
+        assertNull("an over-ceiling legacy rate must not reach the book", r.fxRates()["USD"])
+        assertEquals(500_000L, r.fxRates()["SAR"])
+        val out = ByteArrayOutputStream()
+        BackupService(fresh).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))   // the point of the test: this does not throw
+        assertEquals(500_000L, dst.ledgerDao().allFxRates().firstOrNull { it.code == "SAR" }?.scaledRate)
+    }
+
+    /** A rate on the display currency itself is inert but would travel in every backup, so the write path refuses it. */
+    @Test fun aRateOnTheDisplayCurrencyIsRefused() {
+        val base = src.ledgerDao().business()?.fxBase.orEmpty().ifEmpty { "SAR" }
+        assertTrue(repo.setFxRate(base, 500_000L, "2026-01-01", base) is Result.Err)
+        assertNull(repo.fxRates()[base])
+    }
+
     @Test fun wrongPasswordLeavesStagingEmpty() {
         val dst = staging()
         try { BackupService.restoreInto(dst, export(), Secret.Password("wrong".toCharArray())); fail() } catch (_: WrongSecretException) { }
@@ -211,6 +238,45 @@ class BackupServiceTest {
         """{"t":"ledger_entry","r":{"id":"$id","reference":"D-$id","type":"DEBT","party_id":"$party","side":"$side","currency":"$currency",""" +
         """"amount_minor":$amount,"effect_minor":$amount,"entry_date":"2026-01-01","due_date":null,"description":null,"created_at":1,""" +
         """"reverses_entry_id":null,"correction_of_id":null,"actor":"owner"}}"""
+
+    /** A JSON string for a row field, with the escapes a name can need. */
+    private fun jstr(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\u0000", "\\u0000") + "\""
+    private fun partyRowNamed(id: String, name: String, customer: Boolean = true, supplier: Boolean = false) =
+        """{"t":"party","r":{"id":"$id","name":${jstr(name)},"phone":null,"is_customer":$customer,"is_supplier":$supplier,"archived_at":null,"created_at":1}}"""
+    private fun reversalRow(id: String, party: String, side: String, currency: String, amount: Long, reverses: String) =
+        """{"t":"ledger_entry","r":{"id":"$id","reference":"R-$id","type":"REVERSAL","party_id":"$party","side":"$side","currency":"$currency",""" +
+        """"amount_minor":$amount,"effect_minor":${-amount},"entry_date":"2026-01-02","due_date":null,"description":null,"created_at":2,""" +
+        """"reverses_entry_id":"$reverses","correction_of_id":null,"actor":"owner"}}"""
+
+    /** A blank party name in a file: refused, not accepted because the reader only wanted a string. */
+    @Test fun aBlankPartyNameIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "   "))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("blank party name accepted") }
+        catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
+    }
+
+    /** A control character in a party name: it would break the statement header and the file name the name is written into. */
+    @Test fun aControlCharacterInAPartyNameIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali\nHassan"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("control character accepted") }
+        catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
+    }
+
+    /** A reversal whose target is not in the file: its effect would count while nothing shows as cancelled. */
+    @Test fun aReversalPointingAtNothingIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "no-such-entry"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("reversal with no target accepted") }
+        catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
+    }
+
+    /** A reversal of a reversal: reverse() refuses it, so a restored file must not carry one either. */
+    @Test fun aReversalOfAReversalIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "d1"), reversalRow("r2", "p1", "RECEIVABLE", "YER", 1000, "r1"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("reversal of a reversal accepted") }
+        catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
+    }
 
     @Test fun stagingGateSeesEveryTable() {
         val dst = staging()

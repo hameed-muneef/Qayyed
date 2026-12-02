@@ -326,6 +326,8 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
         require(amountMinor > 0L) { "cash entry amount must be positive" }
+        // The sheet refuses an amount above this, and so must the store: the cap belongs to the book, not to one screen.
+        require(amountMinor <= app.qayyid.domain.Ledger.MAX_UNITS) { "cash entry amount is above the limit" }
         require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
         require(dateIso <= LocalClock.today().toString()) { "cash entry date is in the future" }
         require(currency.isNotBlank()) { "cash entry currency is empty" }

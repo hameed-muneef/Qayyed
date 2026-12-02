@@ -54,14 +54,18 @@ object CashbookCodec {
             val o = raw as? Map<*, *> ?: fail("entry is not an object")
             fun str(k: String): String = (o[k] as? String)?.takeIf { it.isNotBlank() } ?: fail("entry field $k missing")
             val kind = when (o["kind"]) { "INCOME" -> CashKind.INCOME; "EXPENSE" -> CashKind.EXPENSE; else -> fail("entry kind missing or unknown") }
+            val id = str("id")
             val amount = o["amountMinor"] as? Long ?: fail("entry amount missing")
-            if (amount < 0L) fail("entry amount is negative")
+            // The same ceiling the sheet applies (Ledger.MAX_UNITS). It was a UI rule only, so a hand-built or edited file
+            // could carry an entry of 10^15 minor that the sheet would never accept and every screen would then show.
+            // The entry is named, so a refused restore says which row is wrong instead of looking like a damaged file.
+            if (amount <= 0L) fail("entry " + id + " amount is not positive")
+            if (amount > app.qayyid.domain.Ledger.MAX_UNITS) fail("entry " + id + " amount is above the limit")
             val currency = str("currency")
             if (currency.length > 8 || currency.any { it.isWhitespace() }) fail("entry currency is not a code")
             val date = str("dateIso")
             if (!IsoDate.isValid(date)) fail("entry date is not a valid date")
             val note = when (val n = o["note"]) { null -> null; is String -> n.takeIf { it.isNotBlank() }; else -> fail("entry note is not text") }
-            val id = str("id")
             if (!ids.add(id)) fail("duplicate entry id")
             CashEntry(id, kind, str("category"), currency, amount, date, note)
         }
