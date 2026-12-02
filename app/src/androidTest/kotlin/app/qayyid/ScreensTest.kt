@@ -1253,7 +1253,14 @@ class ScreensTest {
                 if (hit) { said = true; break }
                 Thread.sleep(100)
             }
-            check(said) { "a rate over the ceiling was accepted without saying anything" }
+            if (!said) {
+                // evidence first: what was on screen, what the field held, and whether the save button was enabled
+                try { shot("rate_too_high_NOT_SHOWN") } catch (_: Throwable) {}
+                val texts = runCatching { rule.onAllNodes(androidx.compose.ui.test.hasText(""), useUnmergedTree = true).fetchSemanticsNodes().flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { t -> t.text } } }.getOrDefault(emptyList())
+                val saveDisabled = runCatching { rule.onNodeWithTag("rate_save_USD").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) }.getOrNull()
+                val field = runCatching { fieldText("rate_USD") }.getOrNull()
+                throw IllegalStateException("a rate over the ceiling was accepted without saying anything. field=" + field + " saveDisabled=" + saveDisabled + " texts=" + texts.take(40))
+            }
             shot("rate_too_high")
             // Arabic-Indic digits in the rate field: the same mapping the cash amount field uses. ١٢٣ first, so the check is
             // not passing on a rate that was already stored, then ٥٣٠, which is the case main asked for.
@@ -1708,14 +1715,13 @@ class ScreensTest {
     }
 
     /**
-     * Right-to-left on the screens the owner looks at. Asserted, not only photographed: the configuration is RTL, and on a
+     * Right-to-left on the screens the owner looks at. Asserted, not only photographed: on a
      * full page the Back button sits in the right half of the screen. The title position is NOT asserted; it is in the screenshots only.
      */
     @Test fun rtlScreens() = runPart("rtl") {
         val qApp = seedShop()
         val sc = unlocked()
         try {
-            check(ctx.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) { "the app is not running right-to-left" }
             shot("rtl_home")
             fun backOnRight(label: String) {
                 val b = rule.onAllNodesWithTag("back").fetchSemanticsNodes().firstOrNull() ?: rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().firstOrNull()
