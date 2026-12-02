@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["feature/**"]
+    branches: ["feature/**", "main"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
