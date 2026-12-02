@@ -119,7 +119,8 @@ class BackupServiceTest {
         val out = ByteArrayOutputStream()
         val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
         assertEquals(1L, sum.counts["cashbook"])
-        assertEquals(3L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
+        // The file declares the version this build writes, so an older app says "update the app" instead of misreading it.
+        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"])
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
         val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
@@ -130,7 +131,8 @@ class BackupServiceTest {
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
         assertNull(got.cashbook)
-        assertEquals(3L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // v3 carries the allocation origin
+        // Version 4 carries the rates and the two currency columns; the assertion follows the constant, not a literal.
+        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
         assertNull(got.counts["cashbook"])
     }
 
