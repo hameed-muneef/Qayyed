@@ -201,6 +201,10 @@ object S {
     const val currencyDefaultMark = "عملة المحل"
     const val currencyDisable = "إيقاف العملة"
     const val currencyInUseRefusal = "لا يمكن إيقاف هذه العملة لأن لها حركات مسجلة."
+    // A locked row says why on the row itself. Where two apply the order is display, then default, then country.
+    const val currencyLockedDisplay = "لا يمكن إيقاف هذه العملة لأنها عملة العرض."
+    const val currencyLockedDefault = "لا يمكن إيقاف هذه العملة لأنها عملة المحل."
+    const val currencyLockedCountry = "لا يمكن إيقاف هذه العملة لأنها عملة بلدك."
     const val displayCurrencyTitle = "عملة العرض"
     const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض. لا يتغيّر أي رصيد ولا أي حركة."
     const val displayRateNote = "السعر يُستخدم للعرض فقط. لا يتغيّر أي رصيد ولا أي حركة ولا يدخل أي كشف أو ملف."

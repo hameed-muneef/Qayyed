@@ -73,9 +73,15 @@ fun CurrenciesScreen(
                 codes.forEach { code ->
                     val on = snap.currencies.contains(code)
                     val n = records[code] ?: 0
-                    // The country currency, the default and the display currency are not switched off at all: the control
-                    // says so by being locked, which needs no sentence.
-                    val locked = code == country || code == default || code == display
+                    // The country currency, the default and the display currency are not switched off at all, and the row
+                    // says why in the owner's words: display first, then default, then country when two apply.
+                    val lockedReason = when {
+                        code == display -> S.currencyLockedDisplay
+                        code == default -> S.currencyLockedDefault
+                        code == country -> S.currencyLockedCountry
+                        else -> null
+                    }
+                    val locked = lockedReason != null
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -101,6 +107,7 @@ fun CurrenciesScreen(
                             if (code == default) Mark(S.currencyDefaultMark, "cur_mark_default_$code")
                             if (code == display) Mark(S.displayCurrencyTitle, "cur_mark_display_$code")
                         }
+                        lockedReason?.let { Text(it, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("cur_locked_$code")) }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
