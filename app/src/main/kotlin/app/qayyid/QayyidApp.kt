@@ -29,7 +29,11 @@ class QayyidApp : Application() {
         val key = DatabaseKeyStore(this).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
         db = d
-        return Store(d).also { store = it }
+        val st = Store(d)
+        // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
+        // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
+        runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() }
+        return st.also { store = it }
     }
 
     /** The manual-allocation app path, over the same open database as [store]. */

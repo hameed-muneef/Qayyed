@@ -8,9 +8,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
-        AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class,
+        AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
@@ -30,6 +30,31 @@ abstract class QayyidDatabase : RoomDatabase() {
          * in the same unreleased batch, and the owner confirmed he never used it), so the migration voids them all
          * rather than guessing per row. Reads then treat each payment as automatic, which is what it was.
          */
+        /**
+         * 2 -> 3 adds the book's own currency settings: business.default_currency, business.fx_base, and the fx_rate table.
+         *
+         * Why the columns ride on the business row rather than in a new backup record: the backup already writes one
+         * business record, and an older build reading a newer file ignores keys it does not know, while a build that
+         * knows them reads an empty value as "the country currency". So an existing backup restores with exactly the
+         * behaviour it had, and no backup format bump is needed for the columns themselves. A new record type would have
+         * needed one, because restoreInto refuses a record type it does not know.
+         *
+         * The rates are display-only and never touch the ledger; the table starts empty here and the app imports any
+         * rate still sitting in SharedPreferences exactly once (see FxMigration), because a migration cannot read prefs.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE business ADD COLUMN default_currency TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE business ADD COLUMN fx_base TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS fx_rate (" +
+                        "code TEXT NOT NULL PRIMARY KEY, " +
+                        "scaled_rate INTEGER NOT NULL, " +
+                        "rate_date TEXT NOT NULL)"
+                )
+            }
+        }
+
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE payment_allocation ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")

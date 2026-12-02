@@ -28,6 +28,12 @@ class Snapshot(
      */
     val allocations: List<AllocationEntity> = emptyList(),
 ) {
+    /**
+     * Currencies that actually hold data, whatever the enabled list says. Every money surface reads this, so disabling a
+     * currency can never hide a balance: the enabled list decides what the pickers offer, and the data decides what is shown.
+     */
+    val inUseCurrencies: List<String> get() = entries.map { it.currency }.distinct().sorted()
+
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
     val isEmptyShop: Boolean get() = parties.isEmpty() && entries.isEmpty()
     val reversedIds: Set<String> = entries.mapNotNull { it.reversesEntryId }.toSet()
@@ -212,6 +218,26 @@ class Store(private val db: QayyidDatabase) {
     }
 
     fun setup(name: String, country: String, currencies: List<String>) = repo.setupBusiness(name, country, currencies)
+
+    // ---- currency settings and the display currency (book state, so it restores with the book) ----
+
+    /** [cashbookRecords] is the cashbook's count in that currency; the repository adds the ledger's own count itself. */
+    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int, countryCurrency: String) =
+        if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency)
+
+    fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
+    fun fxRates(): Map<String, Long> = repo.fxRates()
+    fun fxDates(): Map<String, String> = repo.fxDates()
+    fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date)
+    fun removeFxRate(code: String) = repo.removeFxRate(code)
+    fun setFxBase(base: String) = repo.setFxBase(base)
+
+    /**
+     * One-time move of the rates that used to live in SharedPreferences into the book. Returns true when it imported,
+     * so the caller can clear the prefs. Idempotent by construction: the repository refuses when the table is not empty,
+     * so a second run can never overwrite a rate the merchant has set since.
+     */
+    fun importFxFromPrefs(prefs: Prefs): Boolean = repo.importFxIfEmpty(prefs.allFxRates(), prefs.allFxDates(), prefs.fxBaseRaw ?: "")
 
     /** Free plan: the 31st customer is refused (D-11). Suppliers and existing customers are never blocked. */
     fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> {

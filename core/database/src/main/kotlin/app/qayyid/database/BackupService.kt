@@ -38,12 +38,12 @@ class BackupService(private val db: QayyidDatabase) {
     ): RestoreSummary {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
-        lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>
+        lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
         db.runInTransaction { // one consistent snapshot
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
-            alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll()
+            alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 2)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 3)
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
@@ -59,10 +59,11 @@ class BackupService(private val db: QayyidDatabase) {
         alo.forEach { line("payment_allocation", Rows.toMap(it)) }
         cnt.forEach { line("reference_counter", Rows.toMap(it)) }
         aud.forEach { line("audit_log", Rows.toMap(it)) }
+        fx.forEach { line("fx_rate", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
-            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong())
+            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(), "fx_rate" to fx.size.toLong())
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
@@ -90,7 +91,7 @@ class BackupService(private val db: QayyidDatabase) {
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
-                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0
+                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0
             ) fail("staging database is not empty")
             val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
             val createdAt = (header["created_at"] as? Long) ?: 0L
@@ -125,6 +126,7 @@ class BackupService(private val db: QayyidDatabase) {
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
+                            "fx_rate" -> d.putFxRate(Rows.fxRate(row))
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
@@ -146,7 +148,7 @@ class BackupService(private val db: QayyidDatabase) {
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", CASHBOOK)) {
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", CASHBOOK)) {
                     if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
                 }
                 if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
@@ -235,8 +237,12 @@ internal object Rows {
     private fun ln(m: Map<String, Any?>, k: String) = m[k] as Long?
     private fun bo(m: Map<String, Any?>, k: String) = m[k] as? Boolean ?: throw CorruptBackupException("missing $k")
 
-    fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country, "created_at" to e.createdAt)
-    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), s(m, "name"), s(m, "country"), l(m, "created_at"))
+    fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country,
+        "created_at" to e.createdAt, "default_currency" to e.defaultCurrency, "fx_base" to e.fxBase)
+    // A version 3 file has no currency keys. Absent reads as empty, and empty means "the country currency", which is
+    // what those books used - never a guessed code.
+    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), s(m, "name"), s(m, "country"), l(m, "created_at"),
+        sn(m, "default_currency") ?: "", sn(m, "fx_base") ?: "")
     fun toMap(e: CurrencyEntity) = linkedMapOf<String, Any?>("code" to e.code, "minor_exponent" to e.minorExponent.toLong(),
         "display_decimals" to e.displayDecimals.toLong(), "enabled" to e.enabled)
     fun currency(m: Map<String, Any?>) = CurrencyEntity(s(m, "code"), l(m, "minor_exponent").toInt(), l(m, "display_decimals").toInt(), bo(m, "enabled"))
@@ -258,6 +264,8 @@ internal object Rows {
         s(m, "origin").ifEmpty { AllocationEntity.ORIGIN_MANUAL })
     fun toMap(e: ReferenceCounterEntity) = linkedMapOf<String, Any?>("kind" to e.kind, "next_value" to e.nextValue)
     fun counter(m: Map<String, Any?>) = ReferenceCounterEntity(s(m, "kind"), l(m, "next_value"))
+    fun toMap(e: FxRateEntity) = linkedMapOf<String, Any?>("code" to e.code, "scaled_rate" to e.scaledRate, "rate_date" to e.rateDate)
+    fun fxRate(m: Map<String, Any?>) = FxRateEntity(s(m, "code"), l(m, "scaled_rate"), sn(m, "rate_date") ?: "")
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))

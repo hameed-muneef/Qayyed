@@ -2,6 +2,7 @@ package app.qayyid.database
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 
 @Dao
@@ -12,6 +13,16 @@ interface LedgerDao {
     @Query("UPDATE business SET country = :country WHERE id = 1") fun setCountry(country: String)
     @Insert fun insertCurrency(c: CurrencyEntity)
     @Query("SELECT * FROM currency WHERE code = :code") fun currency(code: String): CurrencyEntity?
+    @Query("UPDATE currency SET enabled = :enabled WHERE code = :code") fun setCurrencyEnabled(code: String, enabled: Boolean)
+    /** Every row in that currency, cancelled and reversed ones included: they are still statement and export records. */
+    @Query("SELECT COUNT(*) FROM ledger_entry WHERE currency = :code") fun entryCountInCurrency(code: String): Int
+    @Query("UPDATE business SET default_currency = :code WHERE id = 1") fun setDefaultCurrency(code: String)
+    @Query("UPDATE business SET fx_base = :code WHERE id = 1") fun setFxBase(code: String)
+    @Query("SELECT * FROM fx_rate ORDER BY code") fun allFxRates(): List<FxRateEntity>
+    @Query("SELECT COUNT(*) FROM fx_rate") fun fxRateCount(): Int
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun putFxRate(r: FxRateEntity)
+    @Query("DELETE FROM fx_rate WHERE code = :code") fun deleteFxRate(code: String)
+    @Query("DELETE FROM fx_rate") fun clearFxRates()
     @Insert fun insertParty(p: PartyEntity)
     @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
     @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)

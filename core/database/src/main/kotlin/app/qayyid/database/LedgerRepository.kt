@@ -1,5 +1,6 @@
 package app.qayyid.database
 
+import app.qayyid.domain.CurrencyPolicy
 import app.qayyid.domain.EntryType
 import app.qayyid.domain.IsoDate
 import app.qayyid.domain.Ledger
@@ -75,6 +76,119 @@ class LedgerRepository(
             audit("currency.enable", "currency", code, null, json("code" to code))
         }
         Result.Ok(Unit)
+    }
+
+    /**
+     * Switches a currency on, or adds it. Same effect as using it in a transaction, which is the other door.
+     * A currency is never deleted, only disabled: its entries stay readable, exportable and restorable.
+     */
+    fun enableCurrency(code: String): Result<Unit> = tx {
+        val c = code.trim().uppercase()
+        if (c.isEmpty()) return@tx err(LedgerError.UnknownEntry)
+        val existing = dao.currency(c)
+        if (existing == null) {
+            dao.insertCurrency(CurrencyEntity(c))
+            audit("currency.enable", "currency", c, null, json("code" to c))
+        } else if (!existing.enabled) {
+            dao.setCurrencyEnabled(c, true)
+            audit("currency.enable", "currency", c, json("enabled" to "false"), json("enabled" to "true"))
+        }
+        Result.Ok(Unit)
+    }
+
+    /**
+     * Switches a currency off. Refused when it holds anything, when it is the country currency, or when it is the
+     * default. [cashbookRecords] is the cashbook's own count in that currency and is added to the ledger count here, so a
+     * caller cannot pass a ledger-only total and disable a currency that still holds expenses.
+     */
+    fun disableCurrency(code: String, cashbookRecords: Int, countryCurrency: String): Result<Unit> = tx {
+        val c = code.trim().uppercase()
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        if (dao.currency(c) == null) return@tx err(LedgerError.UnknownEntry)
+        val records = dao.entryCountInCurrency(c) + cashbookRecords
+        when (val why = CurrencyPolicy.canDisable(c, countryCurrency, b.defaultCurrency, records)) {
+            CurrencyPolicy.Disable.Country -> return@tx err(LedgerError.CurrencyIsCountry)
+            CurrencyPolicy.Disable.Default -> return@tx err(LedgerError.CurrencyIsDefault)
+            is CurrencyPolicy.Disable.InUse -> return@tx err(LedgerError.CurrencyInUse(why.records))
+            CurrencyPolicy.Disable.Ok -> Unit
+        }
+        dao.setCurrencyEnabled(c, false)
+        audit("currency.disable", "currency", c, json("enabled" to "true"), json("enabled" to "false"))
+        Result.Ok(Unit)
+    }
+
+    /** What new entries start in. Empty means the country currency. The currency must be usable, so it is enabled here too. */
+    fun setDefaultCurrency(code: String): Result<Unit> = tx {
+        val c = code.trim().uppercase()
+        if (c.isEmpty()) return@tx err(LedgerError.UnknownEntry)
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        if (dao.currency(c) == null) { dao.insertCurrency(CurrencyEntity(c)); audit("currency.enable", "currency", c, null, json("code" to c)) }
+        else if (dao.currency(c)?.enabled == false) { dao.setCurrencyEnabled(c, true); audit("currency.enable", "currency", c, json("enabled" to "false"), json("enabled" to "true")) }
+        dao.setDefaultCurrency(c)
+        audit("currency.default", "business", "1", json("default_currency" to b.defaultCurrency.ifEmpty { null }), json("default_currency" to c))
+        Result.Ok(Unit)
+    }
+
+    // ---- display currency and rates (display only: these never touch an entry) ----
+
+    fun fxRates(): Map<String, Long> = dao.allFxRates().associate { it.code to it.scaledRate }
+    fun fxDates(): Map<String, String> = dao.allFxRates().associate { it.code to it.rateDate }
+
+    /** Sets one rate: 1 [code] = [scaled] / 10^6 of the display currency. */
+    fun setFxRate(code: String, scaled: Long, date: String): Result<Unit> = tx {
+        val c = code.trim().uppercase()
+        if (c.isEmpty() || scaled <= 0L) return@tx err(LedgerError.UnknownEntry)
+        val before = dao.allFxRates().firstOrNull { it.code == c }?.scaledRate
+        dao.putFxRate(FxRateEntity(c, scaled, date))
+        audit("fx.rate", "fx_rate", c, before?.let { json("scaled_rate" to it.toString()) }, json("scaled_rate" to scaled.toString(), "rate_date" to date))
+        Result.Ok(Unit)
+    }
+
+    fun removeFxRate(code: String): Result<Unit> = tx {
+        val c = code.trim().uppercase()
+        dao.deleteFxRate(c)
+        audit("fx.rate.remove", "fx_rate", c, json("scaled_rate" to "set"), null)
+        Result.Ok(Unit)
+    }
+
+    /**
+     * Changes the display currency and rewrites every stored rate against the new one, using the rule already agreed
+     * (BaseCurrency.ratesAfterBaseChange): rates that cannot be derived are dropped rather than guessed, and a dropped
+     * rate shows as missing instead of as a wrong number.
+     */
+    fun setFxBase(newBase: String): Result<Unit> = tx {
+        val nb = newBase.trim().uppercase()
+        if (nb.isEmpty()) return@tx err(LedgerError.UnknownEntry)
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        val oldBase = b.fxBase.ifEmpty { nb }
+        val before = dao.allFxRates().associate { it.code to it.scaledRate }
+        val dates = dao.allFxRates().associate { it.code to it.rateDate }
+        val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(oldBase, nb, before)
+        val today = java.time.LocalDate.now().toString()
+        dao.clearFxRates()
+        for ((c, r) in after) {
+            // A derived rate is as old as the older of its two sources, never newer than the older one.
+            val d = listOfNotNull(dates[c], dates[nb]).minOrNull() ?: today
+            dao.putFxRate(FxRateEntity(c, r, d))
+        }
+        dao.setFxBase(nb)
+        audit("fx.base", "business", "1", json("fx_base" to b.fxBase.ifEmpty { null }), json("fx_base" to nb))
+        Result.Ok(Unit)
+    }
+
+    /**
+     * One-time move of the rates that used to live in SharedPreferences into the book. Refused when the table already
+     * holds a rate, so a second run can never overwrite a number the merchant has since set by hand.
+     */
+    fun importFxIfEmpty(rates: Map<String, Long>, dates: Map<String, String>, base: String): Boolean {
+        if (rates.isEmpty() || dao.fxRateCount() > 0) return false
+        db.runInTransaction {
+            val nb = base.trim().uppercase()
+            for ((c, r) in rates) if (r > 0L) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
+            if (nb.isNotEmpty()) dao.setFxBase(nb)
+            audit("fx.import", "fx_rate", "all", null, json("count" to rates.size.toString()))
+        }
+        return true
     }
 
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {

@@ -12,6 +12,22 @@ data class BusinessEntity(
     /** ISO country code chosen at first run, changeable with a warning (OD-36 proposal). */
     val country: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** What new entries start in. Empty means the country currency, so a book that never chose one reads exactly as before. */
+    @ColumnInfo(name = "default_currency") val defaultCurrency: String = "",
+    /** The currency every amount is also shown in. Empty means the country currency. */
+    @ColumnInfo(name = "fx_base") val fxBase: String = "",
+)
+
+/**
+ * Display-only exchange rate: 1 [code] = [scaledRate] / 10^6 of the book's display currency, set on [rateDate].
+ * It lives in the book, not in prefs, because a restore has to bring it back: a rate that lives outside the backup is a
+ * rate the merchant has to type again on every new phone, and tonight he lost exactly that.
+ */
+@Entity(tableName = "fx_rate")
+data class FxRateEntity(
+    @PrimaryKey val code: String,
+    @ColumnInfo(name = "scaled_rate") val scaledRate: Long,
+    @ColumnInfo(name = "rate_date") val rateDate: String,
 )
 
 @Entity(tableName = "currency")

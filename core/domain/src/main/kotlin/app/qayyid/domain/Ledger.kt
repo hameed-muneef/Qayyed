@@ -30,6 +30,10 @@ sealed interface LedgerError {
     data object AmountTooLarge : LedgerError
     data object UnknownEntry : LedgerError
     data object CurrencyDisabled : LedgerError
+    /** A currency that holds records cannot be switched off; the count is what the settings screen shows. */
+    data class CurrencyInUse(val records: Int) : LedgerError
+    data object CurrencyIsCountry : LedgerError
+    data object CurrencyIsDefault : LedgerError
     data object AlreadyReversed : LedgerError
     data object CannotReverseReversal : LedgerError
     data object AllocationExceedsPayment : LedgerError
