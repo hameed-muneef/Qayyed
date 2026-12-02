@@ -21,6 +21,8 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -178,7 +180,7 @@ class ScreensTest {
                     .append(" parent=").append(n.parent?.config?.toString()?.take(200))
                     .append('\n')
             }
-            saveFile("probe_" + phase + "_" + tag + ".txt", sb.toString().toByteArray())
+            saveFile("probe_" + phase + "_" + slug(tag) + ".txt", sb.toString().toByteArray())
         } catch (_: Throwable) {}
     }
 
@@ -229,6 +231,15 @@ class ScreensTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
     }
 
+    /**
+     * A tag made safe for a file name. A tag with Arabic in it and spaces in it, like a party's, produced no file at all:
+     * the dump of the exact step that failed was silently lost twice. The tag itself still goes inside the file.
+     */
+    private fun slug(tag: String): String {
+        val ascii = tag.replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+        return (if (ascii.isEmpty()) "tag" else ascii) + "_" + Integer.toHexString(tag.hashCode())
+    }
+
     private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
         android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
@@ -239,13 +250,14 @@ class ScreensTest {
         try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
-            try { shot("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
-            try { dumpTree("WAIT_TIMEOUT_$tag") } catch (_: Throwable) {}
-            try { saveFile("WAIT_TIMEOUT_${tag}_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
+            val safe = slug(tag)
+            try { shot("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
+            try { dumpTree("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
+            try { saveFile("WAIT_TIMEOUT_" + safe + "_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
                 val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
-                saveFile("logcat_wait_$tag.txt", bytes)
+                saveFile("logcat_wait_" + safe + ".txt", bytes)
             } catch (_: Throwable) {}
             throw e
         }
@@ -316,15 +328,24 @@ class ScreensTest {
         val n = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0)
         for (c in 0 until n) {
             var moves = 0
-            while (moves < 10 && !placed(tag)) {
-                runCatching { containers[c].performTouchInput { swipeUp(startY = bottom - 120f, endY = top + 120f) } }
+            // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
+            // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
+            // scrollable's own height instead, which is the same gesture on a tall list and an actually-moving one on a short list.
+            while (moves < 16 && !placed(tag)) {
+                runCatching { containers[c].performTouchInput {
+                    val span = bottom - top
+                    swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+                } }
                 settle()
                 moves++
             }
             if (placed(tag)) return
             // the item may be above where the list started: walk it back up before giving up on this container
-            while (moves < 20 && !placed(tag)) {
-                runCatching { containers[c].performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) } }
+            while (moves < 26 && !placed(tag)) {
+                runCatching { containers[c].performTouchInput {
+                    val span = bottom - top
+                    swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f)
+                } }
                 settle()
                 moves++
             }
@@ -336,6 +357,13 @@ class ScreensTest {
     /** The node exists AND at least part of it is on screen: a lazy list also composes items it has not placed, whose bounds are meaningless. */
     private fun placed(tag: String): Boolean {
         if (!onScreen(tag)) return false
+        // A Lazy list also composes the item just past the fold and does not place it. It is in the tree, and its last bounds
+        // can look like they are inside the viewport, so existence plus geometry says "on screen" while the framework says
+        // "not displayed": that is exactly how the font-2.0 assertion failed with the node at Rect(0,300,280,508) inside a
+        // 0,300,320,572 viewport. Placement is the fact that settles it.
+        val node = runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() }.getOrNull() ?: return false
+        if (!node.layoutInfo.isPlaced) return false
+        if (node.size.width <= 0 || node.size.height <= 0) return false
         val f = visibleFraction(tag)
         return f < 0f || f > 0.05f
     }
@@ -1041,9 +1069,24 @@ class ScreensTest {
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
             shot("cashbook_signed_equivalent")
-            // the expense card is where the summary line is drawn
+            // The expense tile is a merged node: the line it draws lives in its own configuration and its semantics children
+            // are legitimately empty, so "the expense card is empty" was measuring the wrong thing and said nothing about the
+            // sign this case is about. The line itself is asserted instead: the figure, the equivalent, and both signs.
+            fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int = 0): List<String> =
+                n.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() +
+                    if (depth < 4) n.children.flatMap { textsOf(it, depth + 1) } else emptyList()
             val card = rule.onNodeWithTag("cash_card_expenses").fetchSemanticsNode()
-            check(card.children.isNotEmpty()) { "the expense card is empty" }
+            val shown = textsOf(card)
+            val line = shown.firstOrNull { it.contains("≈") }
+                ?: throw AssertionError("the expense card shows no equivalent line; it says " + shown)
+            // The figures are wrapped in bidi isolates (LRI ... PDI) so a right-to-left line cannot reorder them, so the
+            // marks come off before the sign is read; the sign is the first thing after them.
+            fun bare(t: String) = t.filter { it != '\u2066' && it != '\u2069' }.trim()
+            val sides = line.split("≈").map { bare(it) }
+            check(sides.size == 2) { "the equivalent line is not one figure and one equivalent: " + line }
+            val minus = listOf("−", "-")
+            check(minus.any { sides[0].startsWith(it) }) { "the expense lost its sign: " + line }
+            check(minus.any { sides[1].startsWith(it) }) { "the equivalent does not carry the sign of the expense: " + line }
         } finally { runCatching { sc.close() } }
     }
 
@@ -1609,7 +1652,11 @@ class ScreensTest {
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         val big = id(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
         check(st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, day(1)) is app.qayyid.domain.Result.Ok) { "largest amount refused" }
-        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); waitTag("card_receivable"); settle()
+        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
+        // A theme change can bring the app back through its lock screen (API 36 sat on the PIN screen here for the whole wait),
+        // so this relaunches and enters the PIN the way every other launch in this suite does instead of assuming Home.
+        sc.close(); ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
         // a difference is the large font or the list itself, instead of the two being argued about from one observation.
         click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
