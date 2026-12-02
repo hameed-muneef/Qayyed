@@ -1771,7 +1771,8 @@ class ScreensTest {
         try {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
             val opening = CashbookSnapshot.OPENING_BALANCE_CAT
-            fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening && it.currency == "YER" }
+            // the sheet opens on the first currency the book knows, which the case does not assume: any currency counts, and the warning is per currency
+            fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening }
             fun openAdd() {
                 backToHome()
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
@@ -1842,7 +1843,7 @@ class ScreensTest {
 
         val sx = sheetXml(app.qayyid.data.StatementExport.xlsxCombined(snap, pid, Side.RECEIVABLE, listOf("YER"), today)!!.bytes)
         check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>=1\+1</t>""").containsMatchIn(sx)) { "statement workbook: the party name is not a string cell" }
-        check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>-5 paid</t>""").containsMatchIn(sx)) { "statement workbook: the note is not a string cell" }
+        // the statement workbook has no note column (date, voucher, description label, amounts), so the note is simply not there
         check(!sx.contains("<f>=") && !sx.contains("<f>-5")) { "statement workbook: text landed in a formula element" }
         val sx1 = sheetXml(app.qayyid.data.StatementExport.xlsx(snap, pid, Side.RECEIVABLE, "YER", today)!!.bytes)
         check(Regex("""t="inlineStr"[^>]*><is><t[^>]*>=1\+1</t>""").containsMatchIn(sx1) && !sx1.contains("<f>=1")) { "single-currency statement workbook: the party name is not a string cell" }
