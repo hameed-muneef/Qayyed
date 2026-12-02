@@ -373,7 +373,16 @@ class ScreensTest {
         val reached = runCatching {
             rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
         }.isSuccess
-        check(reached) { "the app reached neither the welcome nor the empty home" }
+        if (!reached) {
+            // Say what the app actually showed, and whether the delete really removed the book: a database still on disk
+            // means the app came back with the previous book, which is a different problem from a screen that did not draw.
+            val dbLeft = ctx.getDatabasePath(QayyidApp.DB_NAME).exists()
+            dumpScreen("fresh_app_not_reached")
+            throw AssertionError(
+                "the app reached neither the welcome nor the empty home. The book file still exists after the delete: " + dbLeft +
+                    ". Step: " + Step.name,
+            )
+        }
         if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
             click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
         }
