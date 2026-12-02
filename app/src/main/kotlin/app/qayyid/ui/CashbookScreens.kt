@@ -2262,11 +2262,13 @@ fun AddCashEntryScreen(
                 } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                     // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
                     error = S.errTooBig
+                } else if (saving) {
+                    // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
                 } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
                     // A second opening balance for a currency the book already has one for silently doubles the opening figure,
                     // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
                     openingAgain = true
-                } else if (!saving) {
+                } else {
                     saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
                 }
