@@ -1,11 +1,15 @@
 package app.qayyid.data
 
+import app.qayyid.database.AllocationEntity
 import app.qayyid.database.BusinessEntity
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.PartyEntity
 import app.qayyid.database.QayyidDatabase
+import app.qayyid.database.CurrencyEntity
 import app.qayyid.domain.CollectionReminders
+import app.qayyid.domain.CurrencyPolicy
+import app.qayyid.domain.LedgerError
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
@@ -20,7 +24,39 @@ class Snapshot(
     val currencies: List<String>,
     val parties: List<PartyEntity>,
     val entries: List<LedgerEntryEntity>,
+    /**
+     * Stored payment allocations (active and voided; readers filter voidedAt). A row means a merchant placed that money on
+     * that debt by hand, and rows are never re-spread. Empty for an automatic payment (the normal case: it spreads FIFO on
+     * read) and on old data written before rows existed.
+     */
+    val allocations: List<AllocationEntity> = emptyList(),
+    /** Every currency row, enabled or not, so the currencies screen can show what was switched off. */
+    val allCurrencies: List<CurrencyEntity> = emptyList(),
+    /** The display currency as stored (empty = the country currency). Read [displayBase] for the code to use. */
+    val fxBase: String = "",
+    /** 1 [code] = value / 10^6 of the display currency. A currency missing here has no rate, and shows no equivalent. */
+    val fxRates: Map<String, Long> = emptyMap(),
+    val fxDates: Map<String, String> = emptyMap(),
 ) {
+    /**
+     * Currencies that actually hold data, whatever the enabled list says. Every money surface reads this, so disabling a
+     * currency can never hide a balance: the enabled list decides what the pickers offer, and the data decides what is shown.
+     */
+    val inUseCurrencies: List<String> get() = entries.map { it.currency }.distinct().sorted()
+
+    /** The country currency: what an empty choice means everywhere. */
+    val countryCurrencyCode: String get() = app.qayyid.S.countries.firstOrNull { it.first == business?.country }?.third.orEmpty()
+
+    /**
+     * The currency every amount is also shown in: the book's choice, else the country currency. A stored code the book no
+     * longer offers falls back to the country currency, so a display never points at something nothing converts to.
+     */
+    val displayBase: String
+        get() {
+            val chosen = fxBase.ifEmpty { countryCurrencyCode }
+            return if (chosen.isNotEmpty() && currencies.contains(chosen)) chosen else countryCurrencyCode
+        }
+
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
     val isEmptyShop: Boolean get() = parties.isEmpty() && entries.isEmpty()
     val reversedIds: Set<String> = entries.mapNotNull { it.reversesEntryId }.toSet()
@@ -34,6 +70,9 @@ class Snapshot(
     private val byPartySide: Map<Pair<String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { it.partyId to it.side } }
     private val byKind: Map<Triple<String, String, String>, List<LedgerEntryEntity>> by lazy { entries.groupBy { Triple(it.type, it.side, it.currency) } }
     private val partyById: Map<String, PartyEntity> by lazy { parties.associateBy { it.id } }
+    // Stored allocations, summed once per debt and per payment. Reads never re-derive which debt a payment covered.
+    private val allocToByDebt: Map<String, Long> by lazy { allocations.filter { it.voidedAt == null }.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } } }
+    private val allocFromByPayment: Map<String, Long> by lazy { allocations.filter { it.voidedAt == null }.groupBy { it.paymentEntryId }.mapValues { (_, v) -> v.sumOf { it.amountMinor } } }
 
     fun party(id: String) = partyById[id]
     fun balance(partyId: String, side: Side, currency: String) = sums[Triple(partyId, side.name, currency)] ?: 0L
@@ -111,10 +150,28 @@ class Snapshot(
         return AgingReport(details, amounts.sum(), distinctParties.size)
     }
 
-    /** What is still open per debt (date, amount) for one account: payments taken off the oldest debts first. One rule for aging, Collection and reminders. */
+    /**
+     * What is still open per debt (date, amount) for one account. One rule for aging, Collection, reminders and the overdue filter:
+     * a live allocation row says exactly which debt the merchant put that money on, and rows are never re-spread; a payment
+     * with NO live rows is automatic and its whole amount spreads over what stays open, oldest first by (entryDate, id).
+     * So an automatic payment follows the debt order as it is now, not as it was the day it was written: insert a debt dated
+     * earlier, or edit a debt's date, and the spread follows with nothing rewritten. A manual payment's unallocated part is
+     * credit: it does not spill onto other debts. Conservation still holds exactly: balance = open debts - credit, because
+     * every payment is either rows plus credit, or pool, and the pool is spent on the debts in front of it.
+     */
     fun openDebts(partyId: String, side: Side, currency: String): List<Pair<String, Long>> {
         val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
-        return CollectionReminders.fifoOpen(es.filter { it.type == "DEBT" }.map { it.entryDate to it.amountMinor }, es.filter { it.type == "PAYMENT" }.sumOf { it.amountMinor })
+        // A payment with live rows is the merchant's own instruction: those rows are its coverage, and whatever it has
+        // left over is credit, not money to spread elsewhere. A payment with no live rows is automatic: its whole amount
+        // joins the pool and spreads over the debts as they stand NOW, so a debt inserted later with an earlier date, or
+        // a debt whose date is edited, takes its place in the order without a single row being rewritten. Void the last
+        // live row of a payment and it is automatic again, because that is what the merchant withdrawing it means.
+        var pool = 0L
+        for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
+        val rows = es.filter { it.type == "DEBT" }.map {
+            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L))
+        }
+        return CollectionReminders.fifoOpen(rows, pool)
     }
 
     /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
@@ -122,8 +179,16 @@ class Snapshot(
 
     fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
         val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
-        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(safeDate(e.entryDate), e.amountMinor)
-        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), es.filter { it.type == "PAYMENT" }.map(::toEntry), today)
+        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor)
+        val ids = es.mapTo(HashSet()) { it.id }
+        val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
+            .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
+        // Same split as openDebts: a manual payment's rows are its whole story (its leftover is credit, so the replay
+        // gets no amount for it), an automatic payment replays in full, which is exactly how openDebts spreads it.
+        val payments = es.filter { it.type == "PAYMENT" }.map { p ->
+            if ((allocFromByPayment[p.id] ?: 0L) > 0L) app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L) else toEntry(p)
+        }
+        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
         val open = openDebts(partyId, Side.RECEIVABLE, currency)
         val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
@@ -146,6 +211,16 @@ class Snapshot(
         return out.sortedByDescending { it.oldestDays }
     }
 
+    /**
+     * The live payments that have a row on this debt. A debt with rows cannot be reversed (the ledger refuses it, because
+     * voiding it would leave money pointing at nothing), so this is the list a merchant has to deal with first: reverse
+     * the payment, and the debt becomes reversible. It is the data behind the refusal's way out.
+     */
+    fun paymentsAgainstDebt(debtId: String): List<LedgerEntryEntity> {
+        val ids = allocations.filter { it.voidedAt == null && it.debtEntryId == debtId }.mapTo(HashSet()) { it.paymentEntryId }
+        return entries.filter { it.id in ids && live(it) }
+    }
+
     fun recent(limit: Int): List<LedgerEntryEntity> = entries.asReversed().take(limit)
     fun entry(id: String) = entries.firstOrNull { it.id == id }
     fun reversalOf(id: String) = entries.firstOrNull { it.reversesEntryId == id }
@@ -159,13 +234,65 @@ class Store(private val db: QayyidDatabase) {
     fun snapshot(): Snapshot {
         lateinit var s: Snapshot
         db.runInTransaction {
-            s = Snapshot(dao.business(), dao.allCurrencies().filter { it.enabled }.map { it.code },
-                dao.allParties(), dao.allEntries())
+            val all = dao.allCurrencies()
+            val fx = dao.allFxRates()
+            s = Snapshot(dao.business(), all.filter { it.enabled }.map { it.code },
+                dao.allParties(), dao.allEntries(), dao.allAllocations(),
+                allCurrencies = all,
+                fxBase = dao.business()?.fxBase.orEmpty(),
+                fxRates = fx.associate { it.code to it.scaledRate },
+                fxDates = fx.associate { it.code to it.rateDate })
         }
+        // One place feeds the formatting wrapper, so every screen that shows an equivalent reads the same rates as the
+        // snapshot it is drawing. Display only: nothing here is written anywhere.
+        DisplayRates.set(s.displayBase, s.fxRates)
         return s
     }
 
     fun setup(name: String, country: String, currencies: List<String>) = repo.setupBusiness(name, country, currencies)
+
+    // ---- currency settings and the display currency (book state, so it restores with the book) ----
+
+    /**
+     * [cashbookRecords] is the cashbook's count in that currency; the repository adds the ledger's own count itself.
+     * The plan is checked here, on the write path, not only on the chip that asked: a currency the plan does not allow
+     * is refused even if some screen offers it. A currency the book already holds entries in is always allowed, so a
+     * lapsed plan can never make the merchant's own records unreachable.
+     */
+    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int, countryCurrency: String): Result<Unit> {
+        if (enabled) {
+            val c = code.trim().uppercase()
+            val inUse = if (dao.entryCountInCurrency(c) > 0) setOf(c) else emptySet()
+            if (!CurrencyPolicy.allowed(c, countryCurrency, inUse, Entitlement.pro)) return Result.Err(LedgerError.CurrencyNeedsPro)
+        }
+        return if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency)
+    }
+
+    fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
+    fun fxRates(): Map<String, Long> = repo.fxRates()
+    fun fxDates(): Map<String, String> = repo.fxDates()
+    fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date, countryCurrency())
+    fun setFxBase(base: String) = repo.setFxBase(base, countryCurrency())
+
+    /** The country currency of this book, from the same table the UI uses. */
+    fun countryCurrency(): String =
+        app.qayyid.S.countries.firstOrNull { it.first == dao.business()?.country }?.third.orEmpty()
+    fun removeFxRate(code: String) = repo.removeFxRate(code)
+
+    /**
+     * One-time move of the rates that used to live in SharedPreferences into the book.
+     *
+     * The guard is the prefs flag, and it is written only after the import commits. It cannot be a database fact: a
+     * restore replaces the database, so a database guard would be wiped by a restore and the stale prefs rates would be
+     * imported into the restored book, possibly against a base they were never set for. If the flag is already set
+     * nothing happens, whatever the database holds; if the book already has rates the prefs are simply retired.
+     */
+    fun importFxFromPrefs(prefs: Prefs): Boolean {
+        if (prefs.fxImported) return false
+        val imported = repo.importFxIfEmpty(prefs.allFxRates(), prefs.allFxDates(), prefs.fxBaseRaw ?: "")
+        prefs.fxImported = true // after the transaction, so a crash mid-import retries instead of losing the rates
+        return imported
+    }
 
     /** Free plan: the 31st customer is refused (D-11). Suppliers and existing customers are never blocked. */
     fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> {
@@ -179,24 +306,28 @@ class Store(private val db: QayyidDatabase) {
         return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
     }
 
-    /** Payment, allocated to the oldest open debts first (spec screen 12); the rest stays unallocated. */
+    /**
+     * Payment. Nothing is spread here, on purpose: a payment with no stored allocation rows is automatic, and an
+     * automatic payment spreads FIFO against the debts as they stand at read time ([Snapshot.openDebts]). Writing the
+     * spread now would freeze today's order into rows, and a debt added later with an earlier date (or a debt whose date
+     * is edited) would find the money already spent on a younger debt: that is how a 120-day debt stayed open while a
+     * 6-day one was paid. A manual placement ([LedgerRepository.allocate], [LedgerRepository.replaceAllocations]) writes
+     * rows, and stored rows always win over the FIFO spread. So: rows mean manual, no rows mean automatic.
+     */
     fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)
-        var left = amount
-        val allocs = LinkedHashMap<String, Minor>()
-        for (d in dao.activeEntries(partyId, side.name, currency, "DEBT").sortedWith(compareBy({ it.entryDate }, { it.id }))) { // oldest by date, not by insert order
-            if (left <= 0) break
-            val open = d.amountMinor - dao.allocatedToDebt(d.id)
-            if (open <= 0) continue
-            val take = minOf(open, left)
-            allocs[d.id] = Minor(take); left -= take
-        }
-        return repo.recordPayment(partyId, side, currency, Minor(amount), date, allocs, note?.trim()?.ifEmpty { null })
+        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null })
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)
 
     fun cancel(entryId: String) = repo.reverse(entryId, today())
+
+    /** Note edit (D-3): audited in the repo with old and new value. A blank note clears it. */
+    fun editNote(entryId: String, text: String?) = repo.editNote(entryId, text?.trim()?.ifEmpty { null })
+
+    /** Date edit (D-3): audited in the repo. Amount, currency and party can never be edited. */
+    fun editEntryDate(entryId: String, date: String) = repo.editEntryDate(entryId, date)
 
     private fun today() = LocalDate.now().toString()
 }

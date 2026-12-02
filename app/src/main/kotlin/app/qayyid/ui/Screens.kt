@@ -298,7 +298,7 @@ fun HomeScreen(
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
         val rawCurs = snap.activeCurrencies()
-        val baseCur = prefs?.let { baseCurrency(snap, it) }
+        val baseCur = baseCurrency(snap)
         val curs = if (baseCur != null && baseCur in rawCurs) listOf(baseCur) + rawCurs.filter { it != baseCur } else rawCurs
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
@@ -339,7 +339,9 @@ fun HomeScreen(
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
                         glyphColor = Color.White,
-                        summaryText = formatMinor(net0) + " " + c0Short,
+                        // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
+                        // card and the rows can never drift. No currency in play means nothing to convert: plain number.
+                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(net0, c0) else formatMinor(net0),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -390,7 +392,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = formatMinor(recPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(recPrimary, c0) else formatMinor(recPrimary),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -420,7 +422,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = formatMinor(payPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(payPrimary, c0) else formatMinor(payPrimary),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -450,7 +452,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = formatMinor(collPrimary) + if (c0Short.isNotEmpty()) " $c0Short" else "",
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(collPrimary, c0) else formatMinor(collPrimary),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -485,7 +487,7 @@ fun HomeScreen(
                         glyphColor = Color.White,
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
-                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else formatMoney(monthCash.netMinor, cashCur, signed = true),
+                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else formatMoneyEquivalent(monthCash.netMinor, cashCur, signed = true),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
@@ -1011,7 +1013,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
             Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
-            formatMoney(e.effectMinor, e.currency, signed = true),
+            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
             color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1146,8 +1148,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
-                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoney(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(formatMoney(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
+                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoneyEquivalent(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        else Text(formatMoneyEquivalent(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
@@ -1808,7 +1810,7 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
             Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
-            formatMoney(e.effectMinor, e.currency, signed = true),
+            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
             color = color, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1829,7 +1831,9 @@ fun AddEntryScreen(
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var side by remember(presetSide) { mutableStateOf(presetSide) }
     var partyId by remember(presetParty) { mutableStateOf(presetParty) }
-    val defaultCur = S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
+    // What a new entry starts in: the book's default currency, else the country currency.
+    val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
+        ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
     var currency by remember { mutableStateOf(defaultCur) }
     var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
     var proPrompt by remember { mutableStateOf(false) }
@@ -1859,9 +1863,9 @@ fun AddEntryScreen(
             Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
-            Text("$txWord: " + formatMoney(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
+            Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + formatMoney(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
+            Text("${S.newBalance}: " + formatMoneyEquivalent(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
             BigButton(
@@ -1926,14 +1930,14 @@ fun AddEntryScreen(
                     }
                 }
             } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            // Currency is chosen per transaction; default is the country currency (owner, Telegram 33058559).
-            // Free plan: country currency and currencies the books already use. Others show a Pro prompt.
-            val allowed = (listOf(defaultCur, "USD") + snap.activeCurrencies()).toSet()
+            // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
+            // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
+            // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items((S.countries.map { it.third } + snap.activeCurrencies() + "USD").distinct()) { c ->
-                    FilterChip(currency == c, {
-                        if (c in allowed || app.qayyid.data.Entitlement.pro) currency = c else proPrompt = true
-                    }, label = { Text(S.currencyName(c) + if (c !in allowed && !app.qayyid.data.Entitlement.pro) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
+                items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
+                    val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
+                    FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
+                        label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                 }
             }
             if (proPrompt) QayyidDialog(
@@ -2047,12 +2051,26 @@ fun AddEntryScreen(
 // ---------- transaction details ----------
 
 @Composable
-fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, (Result<LedgerEntryEntity>) -> Unit) -> Unit, onBack: () -> Unit) {
+fun EntryDetailsScreen(
+    snap: Snapshot, entryId: String,
+    onCancelEntry: (String, (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    onEditNote: (String, String?, (Result<Unit>) -> Unit) -> Unit,
+    onEditDate: (String, String, (Result<Unit>) -> Unit) -> Unit,
+    onAllocate: ((String) -> Unit)? = null,
+    onBack: () -> Unit,
+) {
     val t = LocalTokens.current
     val e = snap.entry(entryId)
     var confirm by remember { mutableStateOf(false) }
+    var editNote by remember { mutableStateOf(false) }
+    var editDate by remember { mutableStateOf(false) }
+    var noteDraft by remember { mutableStateOf("") }
+    var dateDraft by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
+    // A debt with payments against it cannot be reversed. Rather than a wall, the refusal names the payments and offers
+    // the one action that clears the way: reverse the payment, then the debt can go.
+    var blockedBy by remember { mutableStateOf<List<app.qayyid.database.LedgerEntryEntity>>(emptyList()) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.details, onBack)
         if (e == null) return@Column
@@ -2063,11 +2081,23 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(word + if (cancelled) " (${S.cancelled})" else "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     Text(snap.party(e.partyId)?.name ?: "", color = t.textSecondary, fontSize = 16.sp)
-                    Text(formatMoney(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
+                    Text(formatMoneyEquivalent(e.amountMinor, e.currency), color = t.text, fontSize = 28.sp, fontWeight = FontWeight.Bold,
                         textDecoration = if (cancelled) TextDecoration.LineThrough else null)
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
-                    Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary)
-                    e.description?.let { Text(it, color = t.text) }
+                    // Note and date are editable on any entry that is not itself a reversal (D-3); the repo audits both.
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary, modifier = Modifier.weight(1f))
+                        if (e.type != "REVERSAL") TextButton(onClick = { dateDraft = e.entryDate; editDate = true }, modifier = Modifier.testTag("edit_date")) { Text(S.changeKind) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(e.description ?: S.note, color = if (e.description != null) t.text else t.textSecondary, modifier = Modifier.weight(1f))
+                        if (e.type != "REVERSAL") TextButton(onClick = { noteDraft = e.description ?: ""; editNote = true }, modifier = Modifier.testTag("edit_note")) { Text(S.changeKind) }
+                    }
+                    // A payment's distribution is manual, and a cancelled payment's is read-only: the screen it opens says so
+                    // and refuses to save, and the affordance itself is disabled here.
+                    if (e.type == "PAYMENT" && onAllocate != null) {
+                        TextButton(onClick = { onAllocate.invoke(e.id) }, enabled = !cancelled, modifier = Modifier.testTag("allocate_payment")) { Text(S.allocTitle) }
+                    }
                 }
             }
             if (e.type != "REVERSAL" && !cancelled) {
@@ -2076,6 +2106,41 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
             }
             msg?.let { Text(it, color = t.rust, modifier = Modifier.testTag("error")) }
         }
+    }
+    if (editNote && e != null && e.type != "REVERSAL") {
+        QayyidDialog(
+            onDismiss = { editNote = false }, title = S.note,
+            content = {
+                OutlinedTextField(noteDraft, { noteDraft = it }, label = { Text(S.note) }, modifier = Modifier.fillMaxWidth().testTag("note_edit_input"))
+            },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    onEditNote(entryId, noteDraft) { r ->
+                        busy = false
+                        if (r is Result.Ok) editNote = false else msg = S.errGeneric
+                    }
+                }, modifier = Modifier.testTag("save_note")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editNote = false }) { Text(S.back) } },
+        )
+    }
+    if (editDate && e != null && e.type != "REVERSAL") {
+        QayyidDialog(
+            onDismiss = { editDate = false }, title = S.chooseDate,
+            content = { QuickEntryDatePicker(dateIso = dateDraft, onDateChange = { dateDraft = it }) },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    onEditDate(entryId, dateDraft) { r ->
+                        busy = false
+                        if (r is Result.Ok) editDate = false
+                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("2026-01-31") else S.errGeneric
+                    }
+                }, modifier = Modifier.testTag("save_date")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editDate = false }) { Text(S.back) } },
+        )
     }
     if (confirm) {
         QayyidDialog(
@@ -2086,11 +2151,41 @@ fun EntryDetailsScreen(snap: Snapshot, entryId: String, onCancelEntry: (String, 
                     busy = true
                     onCancelEntry(entryId) { r ->
                         busy = false
-                        if (r is Result.Err) msg = when (r.error) { LedgerError.DebtHasActiveAllocations -> S.errHasPayments; LedgerError.AlreadyReversed -> S.errAlreadyCancelled; else -> S.errGeneric }
+                        if (r is Result.Err) {
+                            msg = when (r.error) { LedgerError.DebtHasActiveAllocations -> S.errHasPayments; LedgerError.AlreadyReversed -> S.errAlreadyCancelled; else -> S.errGeneric }
+                            if (r.error == LedgerError.DebtHasActiveAllocations) blockedBy = snap.paymentsAgainstDebt(entryId)
+                        }
                     }
                 }, modifier = Modifier.testTag("confirm_cancel")) { Text(S.cancelEntry, color = t.rust) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(S.back) } },
+        )
+    }
+    if (blockedBy.isNotEmpty()) {
+        QayyidDialog(
+            onDismiss = { blockedBy = emptyList() }, title = S.cancelEntry,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(S.errHasPayments, color = t.text)
+                    // One row per payment still holding this debt: its reference, date and amount, and the action that
+                    // clears it. Reversing the payment voids its rows, which is what frees the debt.
+                    // a plain for loop, not forEach: the body calls composables, and a forEach lambda is not composable
+                    for (p in blockedBy) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${p.reference} · ${p.entryDate} · ${formatMoneyEquivalent(p.amountMinor, p.currency)}", color = t.text, fontSize = 14.sp)
+                            TextButton(enabled = !busy, onClick = {
+                                busy = true
+                                onCancelEntry(p.id) { r ->
+                                    busy = false
+                                    if (r is Result.Ok) { blockedBy = emptyList(); msg = null } else msg = S.errGeneric
+                                }
+                            }, modifier = Modifier.testTag("reverse_payment_" + p.id)) { Text(S.cancelEntry, color = t.rust) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { blockedBy = emptyList() }) { Text(S.back) } },
+            dismissButton = {},
         )
     }
 }

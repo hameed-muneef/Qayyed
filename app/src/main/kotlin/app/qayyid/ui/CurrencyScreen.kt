@@ -1,0 +1,173 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.data.Entitlement
+import app.qayyid.data.Snapshot
+import app.qayyid.domain.CurrencyPolicy
+import app.qayyid.domain.LedgerError
+
+/**
+ * Which currencies the book uses, what new entries start in, and which may be switched off.
+ *
+ * The screen never decides: it asks, and the write path answers with a typed refusal (the repository holds the guard, so
+ * the same rule applies to any other caller). A refusal is shown with the count it is about, because "you cannot" without
+ * a number reads like a bug.
+ */
+@Composable
+fun CurrenciesScreen(
+    snap: Snapshot,
+    cashCounts: Map<String, Int>,
+    refusal: LedgerError?,
+    onDismissRefusal: () -> Unit,
+    onToggle: (String, Boolean) -> Unit,
+    onAdd: (String) -> Unit,
+    onSetDefault: (String) -> Unit,
+    onBack: () -> Unit,
+) {
+    val t = LocalTokens.current
+    val country = snap.countryCurrencyCode
+    val display = snap.displayBase
+    val default = snap.business?.defaultCurrency?.ifEmpty { country }.orEmpty()
+    // Records, ledger plus cashbook: a currency holding either is never switched off.
+    val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
+    val codes = snap.allCurrencies.map { it.code }.distinct()
+        .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
+    // Gated silently: the plan decides what is offered, and no purchase wording appears while the licensing decision is open.
+    val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct()
+        .filter { it.isNotEmpty() && it !in codes && CurrencyPolicy.allowed(it, country, emptySet(), Entitlement.pro) }
+    var adding by remember { mutableStateOf(false) }
+    var pendingOff by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.currenciesTitle, onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            GroupCard {
+                codes.forEach { code ->
+                    val on = snap.currencies.contains(code)
+                    val n = records[code] ?: 0
+                    // The country currency, the default and the display currency are not switched off at all, and the row
+                    // says why in the owner's words: display first, then default, then country when two apply.
+                    val lockedReason = when {
+                        code == display -> S.currencyLockedDisplay
+                        code == default -> S.currencyLockedDefault
+                        code == country -> S.currencyLockedCountry
+                        else -> null
+                    }
+                    val locked = lockedReason != null
+                    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(S.currencyName(code), color = t.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                Text(isolate(code), color = t.textSecondary, fontSize = 12.sp)
+                            }
+                            if (locked) Text("🔒", fontSize = 15.sp, modifier = Modifier.testTag("cur_lock_$code"))
+                            Switch(
+                                checked = on,
+                                enabled = !locked,
+                                onCheckedChange = { want ->
+                                    // Off a currency that holds records: the write path refuses and the reason is shown.
+                                    if (!want && n > 0) onToggle(code, false) else if (!want) pendingOff = code else onToggle(code, true)
+                                },
+                                colors = androidx.compose.material3.SwitchDefaults.colors(
+                                    checkedTrackColor = t.teal, checkedThumbColor = t.onTeal,
+                                    uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary,
+                                ),
+                                modifier = Modifier.testTag("cur_switch_$code"),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (code == default) Mark(S.currencyDefaultMark, "cur_mark_default_$code")
+                            if (code == display) Mark(S.displayCurrencyTitle, "cur_mark_display_$code")
+                        }
+                        lockedReason?.let { Text(it, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("cur_locked_$code")) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                SoftButton(S.currencyAddTitle, "currency_add", Modifier.fillMaxWidth(), enabled = addable.isNotEmpty()) { adding = true }
+            }
+            SectionTitle(S.currencyDefaultMark)
+            GroupCard {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    codes.forEach { code ->
+                        FilterChip(default == code, { if (code != default) onSetDefault(code) }, label = { Text(S.currencyName(code)) },
+                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(default == code),
+                            modifier = Modifier.testTag("default_$code"))
+                    }
+                }
+            }
+        }
+    }
+    if (adding) {
+        QayyidDialog(
+            onDismiss = { adding = false }, title = S.currencyAddTitle,
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    addable.forEach { code ->
+                        Row(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).clickable { onAdd(code); adding = false }
+                            .padding(12.dp).testTag("cur_add_$code")) {
+                            Text(S.currencyName(code) + "  " + isolate(code), fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            },
+            // A tap on a currency is the choice; the dialog closes on it.
+            confirmButton = {},
+            dismissButton = { TextButton({ adding = false }, modifier = Modifier.testTag("cur_add_cancel")) { Text(S.back) } },
+        )
+    }
+    pendingOff?.let { code ->
+        QayyidDialog(
+            onDismiss = { pendingOff = null }, title = S.currencyDisable, content = { Text(S.currencyName(code)) },
+            confirmButton = {
+                TextButton(onClick = { onToggle(code, false); pendingOff = null }, modifier = Modifier.testTag("cur_off_confirm")) { Text(S.currencyDisable) }
+            },
+            dismissButton = { TextButton({ pendingOff = null }, modifier = Modifier.testTag("cur_off_cancel")) { Text(S.back) } },
+        )
+    }
+    // Only two refusals can reach the merchant from this screen. A plan refusal is not shown: the currency is simply not
+    // offered, because the licensing wording is still an open decision.
+    if (refusal is LedgerError.CurrencyInUse) {
+        QayyidDialog(
+            onDismiss = onDismissRefusal, title = S.currenciesTitle,
+            content = { Text(S.currencyInUseRefusal, modifier = Modifier.testTag("cur_refusal")) },
+            confirmButton = { TextButton(onClick = onDismissRefusal, modifier = Modifier.testTag("cur_refusal_ok")) { Text(S.ok) } },
+            dismissButton = {},
+        )
+    }
+}
+
+/** A small label under a currency row. */
+@Composable
+private fun Mark(text: String, tag: String) {
+    val t = LocalTokens.current
+    Text(text, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier
+        .background(t.lavTint, RoundedCornerShape(8.dp)).padding(horizontal = 7.dp, vertical = 2.dp).testTag(tag))
+}

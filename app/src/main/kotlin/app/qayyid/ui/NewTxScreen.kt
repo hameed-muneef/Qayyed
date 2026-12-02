@@ -2,6 +2,8 @@ package app.qayyid.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -9,8 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -107,9 +107,13 @@ fun NewTxScreen(
                     )
                 }
             }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (shown.isNotEmpty()) item { Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp) }
-                items(shown, key = { it.id }) { p ->
+            // At most eight rows, so this is a plain scrollable column rather than a lazy list. A lazy list disposes the items
+            // that leave the viewport, and on this screen the inline add row above takes height from the list every time the side
+            // flips: an item disposed while its re-measure is still pending leaves Compose reporting a pending measure for ever,
+            // and anything waiting for the UI to be idle then waits until it is killed. Eight rows never needed the recycling.
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (shown.isNotEmpty()) Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp)
+                shown.forEach { p ->
                     // A person can be a customer, a supplier, or both; both means one row per side, never a guess.
                     val sides = listOfNotNull(
                         if (p.isCustomer) Side.RECEIVABLE else null,
@@ -135,6 +139,9 @@ fun NewTxScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (sides.size > 1 || mixed) Text(if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
                                     snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
+                                        // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks
+                                        // the currency and types the amount, and a second converted figure beside each balance
+                                        // competes with the number about to be entered. Do not wrap this as a tidy-up.
                                         Text(formatMoney(v, c), color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     }
                                 }
@@ -142,7 +149,7 @@ fun NewTxScreen(
                         }
                     }
                 }
-                if (all.isEmpty() && q.isEmpty()) item {
+                if (all.isEmpty() && q.isEmpty()) {
                     // nothing recorded yet: the empty line follows the side the add chips are set to
                     Text(if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
                 }

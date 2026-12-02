@@ -48,18 +48,26 @@ jobs:
           ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
       - name: App unit tests (JVM)
         run: ./gradlew :app:testDebugUnitTest --stacktrace || ./gradlew :app:testDebugUnitTest --stacktrace
+      # The instrumented job is the only place the androidTest sources compile today, so a missing import there costs a
+      # whole cycle to discover while this job still reports green. Compiling them here makes an androidTest compile error
+      # fail the job that says the app builds, not the job that is supposed to be running tests.
+      - name: Compile the instrumented sources without running them
+        run: ./gradlew :app:compileDebugAndroidTestKotlin :core:database:compileDebugAndroidTestKotlin --stacktrace
       - name: Lint and debug build (app)
         run: ./gradlew :app:lintDebug :app:assembleDebug --stacktrace
       - name: Release build without signing variables (unsigned, R8 + resource shrinking)
-        run: ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+        # APKs only: with ABI splits the bundle task cannot pick one output ("Sequence contains more than one matching
+        # element"), and an AAB for Play would need a split-free variant anyway. The APKs are what ships tonight.
+        run: ./gradlew :app:assembleRelease --stacktrace
       - name: Permission check on the release APK (no network, location, contacts, camera, storage)
         run: bash ci/check_permissions.sh
       - name: 16 KB page-size alignment check on the release APK
         run: |
           ZA=$(ls $ANDROID_HOME/build-tools/*/zipalign | sort -V | tail -1)
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
-          echo "$ZA $APK"
-          "$ZA" -c -P 16 -v 4 "$APK" | tail -5
+          APKS=$(ls app/build/outputs/apk/release/*.apk)
+          COUNT=$(printf '%s\n' "$APKS" | wc -l | tr -d ' ')
+          [ "$COUNT" = "2" ] || { echo "expected 2 release APKs (arm64-v8a, armeabi-v7a), found $COUNT: $APKS"; exit 1; }
+          for APK in $APKS; do echo "$ZA $APK"; "$ZA" -c -P 16 -v 4 "$APK" | tail -5; done
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -68,12 +76,20 @@ jobs:
           path: |
             **/build/reports/
             **/build/test-results/
+            core/database/schemas/
           if-no-files-found: ignore
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: qayyid-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload release APKs (per ABI, unsigned without the signing variables)
+        uses: actions/upload-artifact@v4
+        with:
+          name: qayyid-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 7
 

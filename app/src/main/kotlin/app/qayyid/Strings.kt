@@ -117,8 +117,8 @@ object S {
     const val addNewCustomerNamed = "إضافة عميل جديد باسم"
     const val addNewSupplierNamed = "إضافة مورد جديد باسم"
     const val addNewByPhone = "إضافة بهذا الرقم"
-    const val proTitle = "عملة إضافية"
-    const val proText = "النسخة الحالية تعمل بعملة بلدك فقط."
+    const val proTitle = "عملة إضافية تحتاج تفعيل النسخة"
+    const val proText = "هذه النسخة تعمل بعملة بلدك، ومع أي عملة استخدمتها من قبل. لإضافة عملة جديدة يلزم تفعيل النسخة من شاشة حالة النسخة."
     const val ok = "حسنًا"
     const val agingTitle = "عمر الديون عند العملاء"
     const val agingNote = "كم مضى على الديون التي لم تُسدَّد بعد"
@@ -193,7 +193,23 @@ object S {
     const val reminderSwitch = "تذكير التحصيل"
     const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
-    /** Period picker field labels (owner-approved: "من" / "إلى"). */
+    // Currency and display-currency copy, supplied by Main at 02:50 as the owner's words. Use these exactly; nothing else
+    // in the app uses them, and no purchase or Pro wording may be added to these screens while the licensing decision is open.
+    const val currenciesTitle = "العملات"
+    const val currencyAddTitle = "إضافة عملة"
+    const val currencyDefaultMark = "عملة المحل"
+    const val currencyDisable = "إيقاف العملة"
+    const val currencyInUseRefusal = "لا يمكن إيقاف هذه العملة لأن لها حركات مسجلة."
+    // A locked row says why on the row itself. Where two apply the order is display, then default, then country.
+    const val currencyLockedDisplay = "لا يمكن إيقاف هذه العملة لأنها عملة العرض."
+    const val currencyLockedDefault = "لا يمكن إيقاف هذه العملة لأنها عملة المحل."
+    const val currencyLockedCountry = "لا يمكن إيقاف هذه العملة لأنها عملة بلدك."
+    const val displayCurrencyTitle = "عملة العرض"
+    const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض. لا يتغيّر أي رصيد ولا أي حركة."
+    const val displayRateNote = "السعر يُستخدم للعرض فقط. لا يتغيّر أي رصيد ولا أي حركة ولا يدخل أي كشف أو ملف."
+    const val rateTooHigh = "السعر أكبر من الحد المسموح"
+    /** Shown before a restore of a file written before the rates moved into the book. */
+    const val restoreNoRates = "هذه النسخة لا تحتوي أسعار صرف. أسعار الصرف الحالية على هذا الهاتف ستُحذف عند الاسترجاع."
     const val baseTitle = "العملة الأساسية"
     const val baseNote = "تُحسب بها الأرقام التقديرية في الرئيسية"
     const val baseChangeTitle = "تغيير العملة الأساسية؟"
@@ -202,6 +218,7 @@ object S {
     const val baseChangeCancel = "إلغاء"
     const val dateInvalid = "تاريخ غير صحيح، اكتبه هكذا"
     const val dateReversed = "تاريخ البداية بعد تاريخ النهاية"
+    /** Period picker field labels (owner-approved: "من" / "إلى"). */
     const val periodFrom = "من"
     const val periodTo = "إلى"
     const val periodFromLabel = "من تاريخ"
@@ -255,6 +272,11 @@ object S {
     const val cashAddExpenseTitle = "إضافة مصروف"
     const val cashSaveIncome = "حفظ المدخول"
     const val cashSaveExpense = "حفظ المصروف"
+    /** A second opening balance for the same currency doubles the opening figure and nothing shows it. Warn, do not block. */
+    const val cashOpeningAgainTitle = "رصيد افتتاحي"
+    const val cashOpeningAgainBody = "يوجد رصيد افتتاحي لهذه العملة بالفعل. المبلغ الذي تضيفه سيزيد الرصيد. هل تريد المتابعة؟"
+    const val cashOpeningAgainYes = "متابعة"
+    const val cashOpeningAgainNo = "رجوع"
     const val cashOpenFull = "عرض سجل الصندوق الكامل"
     const val cashAutoSyncBadge = "شامل دفعات العملاء والموردين تلقائيًا"
     const val cashTopExpenses = "أبرز المصروفات"
@@ -347,6 +369,14 @@ object S {
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
     const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا."
+
+    // Manual payment allocation: the distribution screen's own words. The remainder note reuses badgeInfoLines[4].
+    const val allocTitle = "توزيع الدفعة على الديون"
+    const val allocDistributed = "الموزع من الدفعة"
+    const val allocRemaining = "الباقي غير موزع"
+    const val allocDebtOpen = "الباقي من الدين"
+    const val errAllocExceedsPayment = "مجموع التوزيع أكبر من الدفعة"
+    const val errAllocExceedsDebt = "المبلغ أكبر من الباقي من الدين"
     const val details = "تفاصيل الحركة"
     const val reference = "الرقم"
     const val date = "التاريخ"

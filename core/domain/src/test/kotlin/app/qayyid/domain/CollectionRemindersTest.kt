@@ -11,6 +11,16 @@ import app.qayyid.domain.CollectionReminders.AgeBucket
 import app.qayyid.domain.CollectionReminders.OpenItem
 import app.qayyid.domain.CollectionReminders.ReminderState
 
+/** Test fixture: (date, amount) pairs become FifoDebts with a deterministic content id, so shuffling the input changes nothing.
+ *  File-level so both test classes in this file use one definition. */
+private fun fd(debts: List<Pair<String, Long>>): List<CollectionReminders.FifoDebt> {
+    val seen = HashMap<Pair<String, Long>, Int>()
+    return debts.map { p ->
+        val n = (seen[p] ?: 0).also { seen[p] = it + 1 }
+        CollectionReminders.FifoDebt("${p.first}#${p.second}#$n", p.first, p.second)
+    }
+}
+
 class CollectionRemindersTest {
     private fun item(date: String, minor: Long, currency: String = "YER", party: String = "p1", side: Side = Side.RECEIVABLE) =
         OpenItem(party, side, currency, date, minor)
@@ -37,22 +47,33 @@ class CollectionRemindersTest {
         assertEquals(29, CollectionReminders.ageInDays("2026-12-03", "2027-01-01")) // across year end
     }
 
+
     // ---- FIFO aging estimate (D-27: payments off the oldest debts first) ----
 
     @Test fun fifoTakesPaymentsOffOldestFirst() {
         val debts = listOf("2026-01-01" to 1_000L, "2026-02-01" to 2_000L, "2026-03-01" to 3_000L)
         assertEquals(
             listOf("2026-02-01" to 500L, "2026-03-01" to 3_000L),
-            CollectionReminders.fifoOpen(debts, 2_500),
+            CollectionReminders.fifoOpen(fd(debts), 2_500),
         )
-        assertEquals(debts, CollectionReminders.fifoOpen(debts, 0))
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, 6_000))
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, 9_999)) // overpayment opens nothing
+        assertEquals(debts, CollectionReminders.fifoOpen(fd(debts), 0))
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), 6_000))
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), 9_999)) // overpayment opens nothing
     }
 
     @Test fun fifoSortsUnsortedInputByDate() {
         val debts = listOf("2026-03-01" to 3_000L, "2026-01-01" to 1_000L)
-        assertEquals(listOf("2026-03-01" to 3_000L), CollectionReminders.fifoOpen(debts, 1_000))
+        assertEquals(listOf("2026-03-01" to 3_000L), CollectionReminders.fifoOpen(fd(debts), 1_000))
+    }
+
+    @Test fun fifoTieBreaksSameDateDebtsById() {
+        // Two debts on one date, passed newest-id first: the id decides which the payment covers first,
+        // the same order the write path allocates by (entryDate, id). 150 off leaves 50 of debt "a", all 300 of debt "b".
+        val debts = listOf(
+            CollectionReminders.FifoDebt("b", "2026-03-01", 300),
+            CollectionReminders.FifoDebt("a", "2026-03-01", 200),
+        )
+        assertEquals(listOf("2026-03-01" to 50L, "2026-03-01" to 300L), CollectionReminders.fifoOpen(debts, 150))
     }
 
     // ---- assessment rules ----
@@ -291,16 +312,16 @@ class CollectionRemindersEdgeTest {
 
     @Test fun overpaymentAndExactPaymentPaths() {
         val debts = listOf("2026-01-01" to 100L, "2026-02-01" to 200L)
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, 300)) // exact
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, 301)) // over by one minor unit
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, Long.MAX_VALUE)) // absurd overpayment
-        assertEquals(listOf("2026-02-01" to 1L), CollectionReminders.fifoOpen(debts, 299))
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), 300)) // exact
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), 301)) // over by one minor unit
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), Long.MAX_VALUE)) // absurd overpayment
+        assertEquals(listOf("2026-02-01" to 1L), CollectionReminders.fifoOpen(fd(debts), 299))
     }
 
     @Test fun fifoIgnoresNonPositiveDebtAmounts() {
         val debts = listOf("2026-01-01" to 0L, "2026-02-01" to -50L, "2026-03-01" to 100L)
-        assertEquals(listOf("2026-03-01" to 100L), CollectionReminders.fifoOpen(debts, 0))
-        assertEquals(emptyList(), CollectionReminders.fifoOpen(debts, 100))
+        assertEquals(listOf("2026-03-01" to 100L), CollectionReminders.fifoOpen(fd(debts), 0))
+        assertEquals(emptyList(), CollectionReminders.fifoOpen(fd(debts), 100))
     }
 
     @Test fun fifoStressMatchesReferenceOnThousandsOfDebts() {
@@ -311,7 +332,7 @@ class CollectionRemindersEdgeTest {
         val total = debts.sumOf { it.second }
         repeat(50) { round ->
             val payments = rnd.nextLong(0, total * 2)
-            val actual = CollectionReminders.fifoOpen(debts, payments)
+            val actual = CollectionReminders.fifoOpen(fd(debts), payments)
             // Independent reference: aggregate debts per date, then walk the dates with one running balance.
             var left = payments
             val expectedOpenByDate = debts.groupBy({ it.first }, { it.second })
@@ -337,7 +358,7 @@ class CollectionRemindersEdgeTest {
             LocalDate.parse("2025-06-01").plusDays(rnd.nextLong(0, 365)).toString() to rnd.nextLong(1, 100_000)
         }
         val payments = debts.sumOf { it.second } / 3
-        assertEquals(CollectionReminders.fifoOpen(debts, payments), CollectionReminders.fifoOpen(debts.shuffled(rnd), payments))
+        assertEquals(CollectionReminders.fifoOpen(fd(debts), payments), CollectionReminders.fifoOpen(fd(debts.shuffled(rnd)), payments))
     }
 
     // ---- degenerate open items ----
@@ -461,7 +482,7 @@ class CollectionRemindersEdgeTest {
         for (p in parties.take(20)) {
             val debts = items.filter { it.partyId == p && it.currency == "YER" && it.side == Side.RECEIVABLE }.map { it.date to it.outstandingMinor }
             val paid = debts.sumOf { it.second } / 2
-            val open = CollectionReminders.fifoOpen(debts, paid)
+            val open = CollectionReminders.fifoOpen(fd(debts), paid)
             assertEquals(debts.sumOf { it.second } - paid, open.sumOf { it.second })
         }
     }

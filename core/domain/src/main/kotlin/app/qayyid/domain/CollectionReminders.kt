@@ -90,23 +90,27 @@ object CollectionReminders {
         else -> AgeBucket.SEVERELY_OVERDUE
     }
 
+    /** One debt in the FIFO spread. The id breaks same-date ties, so the order is exactly the order payments were allocated at write time. */
+    class FifoDebt(val id: String, val date: String, val amountMinor: Long)
+
     /**
      * D-27 aging estimate: [paymentsMinor] is taken off the oldest debts first.
-     * [debts] are (date, amountMinor) pairs for one account; the result lists what is still open.
-     * Same-date debts tie-break by amount so the estimate is identical for any input order.
+     * The result lists what is still open as (date, amountMinor) pairs, one per debt still open.
+     * Same-date debts tie-break by id: the same order the write path allocates payments, so a stored
+     * allocation and this spread never disagree about which same-date debt a payment covered first.
      */
-    fun fifoOpen(debts: List<Pair<String, Long>>, paymentsMinor: Long): List<Pair<String, Long>> {
+    fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> {
         require(paymentsMinor >= 0)
         var remaining = paymentsMinor
         val open = ArrayList<Pair<String, Long>>()
-        for ((date, amount) in debts.sortedWith(compareBy<Pair<String, Long>> { it.first }.thenBy { it.second })) {
-            var left = amount
+        for (d in debts.sortedWith(compareBy({ it.date }, { it.id }))) {
+            var left = d.amountMinor
             if (remaining > 0) {
                 val applied = minOf(remaining, left)
                 left -= applied
                 remaining -= applied
             }
-            if (left > 0) open += date to left
+            if (left > 0) open += d.date to left
         }
         return open
     }

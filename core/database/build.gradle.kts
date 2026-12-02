@@ -10,6 +10,7 @@ android {
     defaultConfig {
         minSdk = 26
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunnerArguments["timeout_msec"] = "900000"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

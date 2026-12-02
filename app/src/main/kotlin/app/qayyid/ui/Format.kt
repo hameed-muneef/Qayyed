@@ -1,5 +1,7 @@
 package app.qayyid.ui
 
+import app.qayyid.data.DisplayRates
+
 private const val LRI = "\u2066"
 private const val PDI = "\u2069"
 
@@ -24,6 +26,38 @@ fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String 
 fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
     val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
+}
+
+/**
+ * The amount with its display-currency equivalent beside it, e.g. "5,000 ر.ي ≈ 1,000 دولار".
+ *
+ * Display only, and UI only. The rule is one conversion and nothing else: equivalent = convert(amountMinor, rate[currency]),
+ * never a conversion of a conversion, and a total is always converted from the exact stored sum rather than by adding up
+ * per-row equivalents. A currency with no rate returns the plain amount: no equivalent at all, never a guessed one.
+ *
+ * [formatMoney] itself is unchanged on purpose. Statements, exports, PDFs, shares and backups keep using it, so the
+ * equivalent cannot reach a document by accident: the wrapper only exists in the UI layer.
+ */
+fun formatMoneyEquivalent(minor: Long, currency: String, signed: Boolean = false): String =
+    withEquivalent(formatMoney(minor, currency, signed), minor, currency, null)
+
+/**
+ * The same equivalent, for a value shown with an explicit sign ("+", "−").
+ *
+ * The equivalent carries the same sign as the amount it sits beside: "-5.00 YER ≈ -1.00 USD", never a bare "1.00 USD"
+ * next to a debit, which reads as money coming in and disagrees with the feed rows where the sign is already there.
+ */
+fun formatMoneySignedEquivalent(minor: Long, currency: String, sign: String): String =
+    withEquivalent(formatMoneySigned(minor, currency, sign), minor, currency, sign)
+
+/**
+ * The one place an equivalent is produced: convert the exact stored minor units once, round once, format the result.
+ * Both wrappers call this, so a credit and a debit of the same size can never disagree by a unit.
+ */
+private fun withEquivalent(plain: String, minor: Long, currency: String, sign: String?): String {
+    val eq = DisplayRates.equivalentMinor(minor, currency) ?: return plain
+    val shown = if (sign == null) formatMoney(eq, DisplayRates.base) else formatMoneySigned(eq, DisplayRates.base, sign)
+    return plain + " ≈ " + shown
 }
 
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */

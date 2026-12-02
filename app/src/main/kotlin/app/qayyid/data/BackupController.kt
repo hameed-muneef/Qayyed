@@ -14,6 +14,7 @@ import app.qayyid.database.ExtraRecord
 import app.qayyid.database.DatabaseSwap
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
+import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreSummary
 import java.io.File
 import java.io.OutputStream
@@ -62,7 +63,11 @@ class BackupController(private val app: QayyidApp) {
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
             stagedCashbook.delete()
             summary.cashbook?.let { rec ->
-                val snap = CashbookCodec.fromMap(rec)
+                // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
+                // sees the normal "this file cannot be used" step and nothing is replaced.
+                val snap = try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) {
+                    throw RestoreFailedException("cashbook record: " + e.message)
+                }
                 java.io.FileOutputStream(stagedCashbook).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) }
             }
             return summary

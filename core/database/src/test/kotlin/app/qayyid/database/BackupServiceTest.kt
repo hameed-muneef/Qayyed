@@ -71,6 +71,29 @@ class BackupServiceTest {
             it.auditAll().map { a -> listOf(a.seq, a.at, a.action, a.entityId, a.beforeJson, a.afterJson, a.prevHash.toList(), a.hash.toList()) })
     }
 
+    /**
+     * A backup written by a build before the origin column: its allocation rows are the old write-time FIFO spread, and
+     * restoring them as they are would freeze the spread where it was. They must be counted and dropped, and the ledger
+     * must come across whole so FIFO recomputes at read time.
+     */
+    @Test fun aBackupFromBeforeTheOriginColumnRestoresWithoutItsAllocationRows() {
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rkBytes, "old-build", now = 5L, iterations = 1000, formatVersion = 2)
+        val dst = staging()
+        val s = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
+        assertTrue("the file did carry allocation rows", (s.counts["payment_allocation"] ?: 0L) > 0L)
+        assertEquals("none of them may be restored", 0, dst.ledgerDao().allocationCount())
+        assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
+        assertEquals(src.ledgerDao().allEntries().sumOf { it.amountMinor }, dst.ledgerDao().allEntries().sumOf { it.amountMinor })
+        // a file from this build keeps them, with their origin
+        val fresh = ByteArrayOutputStream()
+        BackupService(src).export(fresh, pw, rkBytes, "new-build", now = 5L, iterations = 1000)
+        val dst2 = staging()
+        BackupService.restoreInto(dst2, fresh.toByteArray(), Secret.Password(pw))
+        assertEquals(src.ledgerDao().allocationCount(), dst2.ledgerDao().allocationCount())
+        assertEquals(src.ledgerDao().allAllocations().map { it.origin }, dst2.ledgerDao().allAllocations().map { it.origin })
+    }
+
     @Test fun restoreReproducesEverythingAndActivatesTriggers() {
         val file = export()
         val dst = staging()
@@ -96,7 +119,8 @@ class BackupServiceTest {
         val out = ByteArrayOutputStream()
         val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
         assertEquals(1L, sum.counts["cashbook"])
-        assertEquals(2L, Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"]) // an old app says "update the app"
+        // The file declares the version this build writes, so an older app says "update the app" instead of misreading it.
+        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"])
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
         val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
@@ -107,7 +131,8 @@ class BackupServiceTest {
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
         assertNull(got.cashbook)
-        assertEquals(1L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"]) // no cashbook: still readable by the old app
+        // Version 4 carries the rates and the two currency columns; the assertion follows the constant, not a literal.
+        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
         assertNull(got.counts["cashbook"])
     }
 
@@ -116,6 +141,33 @@ class BackupServiceTest {
         val dst = staging()
         BackupService.restoreInto(dst, file, Secret.Recovery(RecoveryKey.format(rkBytes)))
         assertEquals(snapshot(src), snapshot(dst))
+    }
+
+    /**
+     * A rate above the ceiling sitting in the old prefs (the earlier rates feature wrote there): importing it as it stood
+     * made the book's own backup unrestorable, because the restore holds a rate to the ceiling a typed one is held to.
+     * The over-ceiling value is skipped, the usable one is imported, and a backup of that book restores.
+     */
+    @Test fun aLegacyRateAboveTheCeilingDoesNotPoisonTheBackup() {
+        val fresh = QayyidDatabaseFactory.inMemoryForTests(ctx).also { dbs += it }
+        val r = LedgerRepository(fresh, clock = { ++tick })
+        r.setupBusiness("متجر", "YE", listOf("YER", "USD", "SAR"))
+        val tooBig = app.qayyid.domain.FxEstimate.MAX_RATE_SCALED + 1L
+        assertTrue(r.importFxIfEmpty(mapOf("USD" to tooBig, "SAR" to 500_000L), emptyMap(), "YER"))
+        assertNull("an over-ceiling legacy rate must not reach the book", r.fxRates()["USD"])
+        assertEquals(500_000L, r.fxRates()["SAR"])
+        val out = ByteArrayOutputStream()
+        BackupService(fresh).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))   // the point of the test: this does not throw
+        assertEquals(500_000L, dst.ledgerDao().allFxRates().firstOrNull { it.code == "SAR" }?.scaledRate)
+    }
+
+    /** A rate on the display currency itself is inert but would travel in every backup, so the write path refuses it. */
+    @Test fun aRateOnTheDisplayCurrencyIsRefused() {
+        val base = src.ledgerDao().business()?.fxBase.orEmpty().ifEmpty { "SAR" }
+        assertTrue(repo.setFxRate(base, 500_000L, "2026-01-01", base) is Result.Err)
+        assertNull(repo.fxRates()[base])
     }
 
     @Test fun wrongPasswordLeavesStagingEmpty() {
@@ -186,6 +238,54 @@ class BackupServiceTest {
         """{"t":"ledger_entry","r":{"id":"$id","reference":"D-$id","type":"DEBT","party_id":"$party","side":"$side","currency":"$currency",""" +
         """"amount_minor":$amount,"effect_minor":$amount,"entry_date":"2026-01-01","due_date":null,"description":null,"created_at":1,""" +
         """"reverses_entry_id":null,"correction_of_id":null,"actor":"owner"}}"""
+
+    /** A JSON string for a row field, with the escapes a name can need. */
+    private fun jstr(v: String) = "\"" + v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\u0000", "\\u0000") + "\""
+    private fun partyRowNamed(id: String, name: String, customer: Boolean = true, supplier: Boolean = false) =
+        """{"t":"party","r":{"id":"$id","name":${jstr(name)},"phone":null,"is_customer":$customer,"is_supplier":$supplier,"archived_at":null,"created_at":1}}"""
+    private fun reversalRow(id: String, party: String, side: String, currency: String, amount: Long, reverses: String) =
+        """{"t":"ledger_entry","r":{"id":"$id","reference":"R-$id","type":"REVERSAL","party_id":"$party","side":"$side","currency":"$currency",""" +
+        """"amount_minor":$amount,"effect_minor":${-amount},"entry_date":"2026-01-02","due_date":null,"description":null,"created_at":2,""" +
+        """"reverses_entry_id":"$reverses","correction_of_id":null,"actor":"owner"}}"""
+
+    /** A blank party name in a file: refused, not accepted because the reader only wanted a string. */
+    @Test fun aBlankPartyNameIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "   "))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("blank party name accepted") }
+        catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
+    }
+
+    /** A control character in a party name: it would break the statement header and the file name the name is written into. */
+    @Test fun aControlCharacterInAPartyNameIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali\nHassan"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("control character accepted") }
+        catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
+    }
+
+    /** U+2028 is above 0x7F, so a plain control-character filter lets it through, and it breaks a text header like a newline. */
+    @Test fun aLineSeparatorInAPartyNameIsRefused() {
+        for (sep in listOf("\u2028", "\u2029", "\u0085")) {
+            val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali" + sep + "Hassan"))
+            try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("line separator accepted") }
+            catch (e: CorruptBackupException) { assertTrue(e.message!!.contains("name")) }
+        }
+    }
+
+    /** A reversal whose target is not in the file: its effect would count while nothing shows as cancelled. */
+    @Test fun aReversalPointingAtNothingIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "no-such-entry"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("reversal with no target accepted") }
+        catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
+    }
+
+    /** A reversal of a reversal: reverse() refuses it, so a restored file must not carry one either. */
+    @Test fun aReversalOfAReversalIsRefused() {
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "d1"), reversalRow("r2", "p1", "RECEIVABLE", "YER", 1000, "r1"))
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("reversal of a reversal accepted") }
+        catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
+    }
 
     @Test fun stagingGateSeesEveryTable() {
         val dst = staging()

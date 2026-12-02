@@ -30,6 +30,14 @@ sealed interface LedgerError {
     data object AmountTooLarge : LedgerError
     data object UnknownEntry : LedgerError
     data object CurrencyDisabled : LedgerError
+    /** A currency that holds records cannot be switched off; the count is what the settings screen shows. */
+    data class CurrencyInUse(val records: Int) : LedgerError
+    data object CurrencyIsCountry : LedgerError
+    data object CurrencyIsDefault : LedgerError
+    /** The display currency: switching it off would leave the equivalent lines with nothing to convert to. */
+    data object CurrencyIsDisplay : LedgerError
+    /** Not on this plan. The rule is in CurrencyPolicy; this is how the write path reports it. */
+    data object CurrencyNeedsPro : LedgerError
     data object AlreadyReversed : LedgerError
     data object CannotReverseReversal : LedgerError
     data object AllocationExceedsPayment : LedgerError
@@ -44,6 +52,8 @@ sealed interface LedgerError {
     data object InvalidDate : LedgerError
     data object InvalidCorrection : LedgerError
     data object PartyNeedsRole : LedgerError
+    /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
+    data object PartyNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
     data object FreeLimitReached : LedgerError
 }

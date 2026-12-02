@@ -10,8 +10,9 @@ import kotlin.test.assertNull
 
 class RepaymentBadgeTest {
     private val today = LocalDate.parse("2026-11-30")
-    private fun e(d: String, a: Long) = Entry(LocalDate.parse(d), a)
-    private fun h(debts: List<Entry>, pays: List<Entry>, t: LocalDate = today) = RepaymentBadge.habit(debts, pays, t)
+    private var nextId = 0
+    private fun e(d: String, a: Long) = Entry("e${nextId++}", LocalDate.parse(d), a)
+    private fun h(debts: List<Entry>, pays: List<Entry>, t: LocalDate = today) = RepaymentBadge.habit(debts, pays, emptyList(), t)
 
     @Test fun oneDebtPaidSameDay() { val x = h(listOf(e("2026-11-01", 100)), listOf(e("2026-11-01", 100))); assertEquals(0, x.avgDays); assertEquals(1, x.clearedCount) }
     @Test fun oneDebtPaid10Days() { assertEquals(10, h(listOf(e("2026-11-01", 100)), listOf(e("2026-11-11", 100))).avgDays) }
@@ -34,6 +35,29 @@ class RepaymentBadgeTest {
     }
     @Test fun hugeAmountsDoNotOverflow() { val x = h(listOf(e("2020-01-01", 9_999_999_999_999L)), listOf(e("2026-01-01", 9_999_999_999_999L))); assertEquals(2192, x.avgDays) }
 
+    @Test fun storedRowPinsThePaymentToItsDebt() {
+        // The payment is stored against the NEWER debt: the sample is 22 days, not the 31 a date estimate would give the older one.
+        val d1 = e("2026-10-01", 100); val d2 = e("2026-10-10", 100); val p = e("2026-11-01", 100)
+        val x = RepaymentBadge.habit(listOf(d1, d2), listOf(p), listOf(RepaymentBadge.Alloc(d2.id, p.id, 100)), today)
+        assertEquals(22, x.avgDays); assertEquals(1, x.clearedCount)
+    }
+    @Test fun storedRowUsesEntryDatesOnly() {
+        // A row written any day still measures entry date to entry date: no createdAt input exists to skew it.
+        val d = e("2026-10-01", 100); val p = e("2026-10-11", 100)
+        assertEquals(10, RepaymentBadge.habit(listOf(d), listOf(p), listOf(RepaymentBadge.Alloc(d.id, p.id, 100)), today).avgDays)
+    }
+    @Test fun remainderKeepsTheDateEstimate() {
+        // 200 paid, 100 stored to the newer debt, 100 unallocated: the remainder pays the oldest open debt by date.
+        val d1 = e("2026-10-01", 100); val d2 = e("2026-10-10", 100); val p = e("2026-11-01", 200)
+        val x = RepaymentBadge.habit(listOf(d1, d2), listOf(p), listOf(RepaymentBadge.Alloc(d2.id, p.id, 100)), today)
+        assertEquals(27, x.avgDays); assertEquals(2, x.clearedCount) // (22*100 + 31*100)/200 = 26.5 rounds up
+    }
+    @Test fun rowsWithUnknownIdsAreIgnored() {
+        val d = e("2026-10-01", 100); val p = e("2026-10-11", 100)
+        val withJunk = RepaymentBadge.habit(listOf(d), listOf(p), listOf(RepaymentBadge.Alloc("ghost-d", "ghost-p", 100)), today)
+        assertEquals(h(listOf(d), listOf(p)).avgDays, withJunk.avgDays)
+    }
+
     private fun st(avg: Int?, cleared: Int, d: Long?) = RepaymentBadge.state(Habit(avg, cleared), d)
     @Test fun fewerThanThreeClearedIsNoHistory() { for (c in 0..2) assertEquals(State.NO_HISTORY, st(5, c, 200)); assertEquals(State.COMMITTED, st(5, 3, 5)) }
     @Test fun noOpenDebtHasNoState() { assertNull(st(5, 9, null)) }
@@ -50,8 +74,8 @@ class RepaymentBadgeTest {
     }
     @Test fun ageNeverNegative() { assertEquals(0L, RepaymentBadge.ageDays(LocalDate.parse("2026-12-05"), today)) }
     @Test fun bigHistoryIsFast() {
-        val ds = (0 until 2500).map { e("2024-01-01", 100).let { _ -> Entry(LocalDate.parse("2024-01-01").plusDays((it % 600).toLong()), 100) } }
-        val ps = (0 until 2500).map { Entry(LocalDate.parse("2024-01-01").plusDays((it % 600).toLong() + 5), 100) }
+        val ds = (0 until 2500).map { Entry("d$it", LocalDate.parse("2024-01-01").plusDays((it % 600).toLong()), 100) }
+        val ps = (0 until 2500).map { Entry("p$it", LocalDate.parse("2024-01-01").plusDays((it % 600).toLong() + 5), 100) }
         val t0 = System.nanoTime(); h(ds, ps); assert((System.nanoTime() - t0) / 1_000_000 < 1500)
     }
 }

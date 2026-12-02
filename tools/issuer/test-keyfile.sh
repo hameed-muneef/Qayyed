@@ -15,6 +15,11 @@ cp $D/private-key.pem $D/good
 node -e "const fs=require('fs');const f=JSON.parse(fs.readFileSync('$D/private-key.pem','utf8'));const b=Buffer.from(f.ct,'base64');b[0]^=1;f.ct=b.toString('base64');fs.writeFileSync('$D/private-key.pem',JSON.stringify(f))"
 I check >/dev/null 2>&1 && { echo FAIL tampered file accepted; exit 1; }
 cp $D/good $D/private-key.pem
+# move --json must put the token JSON on stdout alone, with the Arabic note on stderr, so a script can pipe it
+I move --from $DEV --to 0123456789abcdef0124 --json > $D/move.json 2> $D/move.err
+node -e "const j=JSON.parse(require('fs').readFileSync('$D/move.json','utf8'));if(!j.token)process.exit(1)" || { echo FAIL move --json stdout is not JSON alone; exit 1; }
+grep -q 'ملحوظة' $D/move.err || { echo FAIL move note missing from stderr; exit 1; }
+I verify --token "$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$D/move.json','utf8')).token)")" --device 0123456789abcdef0124 | grep -q '^صحيح' || { echo FAIL moved token does not verify; exit 1; }
 # old format: make a v1 file for the same key, then it must still unlock and get upgraded
 node -e "
 const c=require('crypto'),fs=require('fs');const f=JSON.parse(fs.readFileSync('$D/private-key.pem','utf8'));

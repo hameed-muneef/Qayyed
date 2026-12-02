@@ -29,6 +29,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +54,7 @@ import kotlinx.coroutines.delay
 
 /** Dots plus number pad. Calls [onComplete] as soon as [length] digits are typed, then clears. */
 @Composable
-fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true, onComplete: (String) -> Unit) {
+fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true, busy: Boolean = false, onComplete: (String) -> Unit) {
     val t = LocalTokens.current
     var pin by remember(length, title) { mutableStateOf("") }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -62,10 +66,12 @@ fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text(message ?: " ", color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("pin_message"))
+        // The key derivation takes about a second of pure CPU on a slow phone: the pad says it is working instead of looking dead.
+        if (busy) androidx.compose.material3.CircularProgressIndicator(color = t.navy, strokeWidth = 2.dp, modifier = Modifier.size(18.dp).testTag("pin_busy"))
+        else Text(message ?: " ", color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("pin_message"))
         Spacer(Modifier.height(8.dp))
         NumberPad(dot = false) { k ->
-            if (!enabled) return@NumberPad
+            if (!enabled || busy) return@NumberPad
             if (k == "⌫") pin = pin.dropLast(1)
             else if (pin.length < length) {
                 pin += k
@@ -82,6 +88,10 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
     var locked by remember { mutableStateOf(pm.lockRemainingMs() > 0L) }
     var left by remember { mutableStateOf(0L) }
+    // PBKDF2 is 100,000 sequential HMAC rounds and used to run inside the keypad callback, on the main thread, freezing the
+    // unlock for about a second. It runs on Dispatchers.Default now and only the result comes back to the main thread.
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(locked) { // the wait is read from the monotonic clock in PinManager, never from the date on the phone
         while (true) { val r = pm.lockRemainingMs(); left = (r + 999) / 1000; if (r <= 0L) break; delay(500) }
         if (locked) { locked = false; msg = null }
@@ -118,11 +128,18 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
             verticalArrangement = Arrangement.Center,
         ) {
             Text("🔒", fontSize = 40.sp)
-            PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L) { pin ->
-                when (val r = pm.verify(pin)) {
-                    PinResult.Ok -> onUnlocked()
-                    is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                    is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+            PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L, busy = busy) { pin ->
+                if (!busy) {
+                    busy = true
+                    scope.launch {
+                        val r = withContext(Dispatchers.Default) { pm.verify(pin) }
+                        busy = false
+                        when (r) {
+                            PinResult.Ok -> onUnlocked()
+                            is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                            is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                        }
+                    }
                 }
             }
             if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
@@ -151,6 +168,10 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
     val bioState = remember { BiometricUnlock.state(bctx) }
     var bioOn by remember { mutableStateOf(prefs.biometricOn) }
     var bioMsg by remember { mutableStateOf<String?>(null) }
+    // Setting or checking a PIN runs PBKDF2 (100,000 HMAC rounds): on Dispatchers.Default, with the pad disabled and a
+    // spinner shown, never inside the keypad callback on the main thread.
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     androidx.activity.compose.BackHandler(enabled = mode != SMode.MENU) { mode = SMode.MENU; msg = null }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -227,15 +248,31 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                     BigButton(S.next, "len_next") { mode = SMode.NEW1 }
                 }
                 SMode.NEW1 -> PinPad(len, S.pinNew, msg) { first = it; msg = null; mode = SMode.NEW2 }
-                SMode.NEW2 -> PinPad(len, S.pinConfirm, msg) {
-                    if (it == first) { pm.set(it); has = true; savedNote = true; mode = SMode.MENU; msg = null }
-                    else { msg = S.pinMismatch; mode = SMode.NEW1 }
+                SMode.NEW2 -> PinPad(len, S.pinConfirm, msg, busy = busy) { entered ->
+                    if (!busy) {
+                        if (entered != first) { msg = S.pinMismatch; mode = SMode.NEW1 }
+                        else {
+                            busy = true
+                            scope.launch {
+                                withContext(Dispatchers.Default) { pm.set(entered) }
+                                busy = false
+                                has = true; savedNote = true; mode = SMode.MENU; msg = null
+                            }
+                        }
+                    }
                 }
-                SMode.OLD_CHANGE, SMode.OLD_DISABLE -> PinPad(pm.length, S.pinOld, msg) { pin ->
-                    when (val r = pm.verify(pin)) {
-                        PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
-                        is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                        is PinResult.Locked -> msg = S.pinWait
+                SMode.OLD_CHANGE, SMode.OLD_DISABLE -> PinPad(pm.length, S.pinOld, msg, busy = busy) { pin ->
+                    if (!busy) {
+                        busy = true
+                        scope.launch {
+                            val r = withContext(Dispatchers.Default) { pm.verify(pin) }
+                            busy = false
+                            when (r) {
+                                PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
+                                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                                is PinResult.Locked -> msg = S.pinWait
+                            }
+                        }
                     }
                 }
             }
@@ -244,7 +281,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -261,33 +298,10 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
             }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
-            run {
-                val bctx = androidx.compose.ui.platform.LocalContext.current
-                val bapp = bctx.applicationContext as app.qayyid.QayyidApp
-                var baseNow by remember(snap) { mutableStateOf(baseCurrency(snap, bapp.prefs)) }
-                var pendingBase by remember { mutableStateOf<String?>(null) }
-                val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies() + "USD", countryCurrency(snap))
-                // Only offered when there is a real choice. A change rewrites or drops saved rates, so it asks first.
-                if (cands.size >= 2) GroupCard {
-                    Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
-                    Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        cands.forEach { c ->
-                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(baseNow == c), modifier = Modifier.testTag("base_$c"))
-                        }
-                    }
-                }
-                pendingBase?.let { c ->
-                    QayyidDialog(
-                        onDismiss = { pendingBase = null }, title = S.baseChangeTitle, content = { Text(S.baseChangeMsg) },
-                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                            bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c; pendingBase = null
-                        }, modifier = Modifier.testTag("base_confirm")) { Text(S.baseChangeConfirm, color = t.navy) } },
-                        dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingBase = null }, modifier = Modifier.testTag("base_cancel")) { Text(S.baseChangeCancel, color = t.textSecondary) } },
-                    )
-                }
-            }
+            // The two currency screens: what the book uses, and what every amount is also shown in. Both live in the book,
+            // so both restore with it (they used to sit in prefs, which the backup never carried).
+            SoftButton(S.allCurrenciesWord, "settings_currencies", Modifier.fillMaxWidth()) { onCurrencies() }
+            SoftButton(S.ratesTitle, "settings_rates", Modifier.fillMaxWidth()) { onRates() }
             SectionTitle(S.appearance)
             GroupCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

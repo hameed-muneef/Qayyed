@@ -175,13 +175,8 @@ internal fun sanitizeAmountInput(raw: String): String {
     var hasDot = false
     var intLen = 0
     var fracLen = 0
-    for (ch in raw) {
-        val mapped = when (ch) {
-            in '\u0660'..'\u0669' -> ('0'.code + (ch.code - '\u0660'.code)).toChar()
-            in '\u06F0'..'\u06F9' -> ('0'.code + (ch.code - '\u06F0'.code)).toChar()
-            '\u066B' -> '.'
-            else -> ch
-        }
+    // The digit mapping is shared with the exchange-rate field (app.qayyid.domain.Digits), so the two cannot drift apart.
+    for (mapped in app.qayyid.domain.Digits.toAscii(raw)) {
         when {
             mapped in '0'..'9' -> {
                 if (hasDot) {
@@ -545,7 +540,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        FitAmountText(formatMoneySigned(incomeMinor, currency, "+"), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        FitAmountText(formatMoneySignedEquivalent(incomeMinor, currency, "+"), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
                 Surface(
@@ -591,7 +586,7 @@ private fun CashSummaryHeroCard(
                                 )
                             }
                         }
-                        FitAmountText(formatMoneySigned(expenseMinor, currency, "−"), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        FitAmountText(formatMoneySignedEquivalent(expenseMinor, currency, "−"), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -652,7 +647,7 @@ private fun CashBreakdownBarRow(
             )
             Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(formatMoney(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                Text(formatMoneyEquivalent(b.amountMinor, cur), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 Text("·", color = c.text3, fontSize = 11.sp)
                 Text("\u2066$pct%\u2069", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
@@ -738,7 +733,7 @@ fun CashbookHomeCardBody(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(S.cashTopExpenses, color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
-                        Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     summary.expenseBreakdown.take(3).forEachIndexed { idx, b ->
                         CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -799,7 +794,8 @@ private fun CashDateGroupedLedger(
     val grouped = remember(items) { items.groupBy { it.dateIso }.entries.toList() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         grouped.forEach { (dateIso, dayItems) ->
-            val dayNet = dayItems.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
+            // Cancelled payments stay visible in the day but moved no money: the day total skips them.
+            val dayNet = dayItems.filter { !it.cancelled }.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -841,14 +837,15 @@ private fun CashDateGroupedLedger(
                     Column {
                         dayItems.forEachIndexed { idx, item ->
                             val isInc = item.kind == CashKind.INCOME
-                            val accent = if (isInc) c.inc else c.exp
+                            val accent = if (item.cancelled) c.text2 else if (isInc) c.inc else c.exp
                             val tint = if (isInc) c.incTint else c.expTint
                             val sourceMeta = when (item.source) {
                                 CashSource.AUTO_CUSTOMER -> S.cashSourceAutoCustomer
                                 CashSource.AUTO_SUPPLIER -> S.cashSourceAutoSupplier
                                 CashSource.MANUAL -> null
                             }
-                            val subLine = listOfNotNull(item.partyName, sourceMeta, item.note)
+                            // A cancelled row says so first, in the existing cancelled wording, before party, source and note.
+                            val subLine = listOfNotNull(if (item.cancelled) S.cancelled else null, item.partyName, sourceMeta, item.note)
                                 .joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
                             val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -871,7 +868,7 @@ private fun CashDateGroupedLedger(
                                 Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
                                         item.category,
-                                        color = c.text,
+                                        color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = if (big) 2 else 1,
@@ -892,6 +889,7 @@ private fun CashDateGroupedLedger(
                                     FitAmountText(
                                         formatMoney(if (isInc) item.amountMinor else -item.amountMinor, item.currency, signed = true),
                                         accent, 14f, FontWeight.ExtraBold,
+                                        strike = item.cancelled,
                                     )
                                     if (item.source == CashSource.MANUAL) {
                                         Text(
@@ -1046,7 +1044,7 @@ fun CashbookScreen(
                 TextButton(onClick = { confirmDelete = null }) { Text(S.baseChangeCancel) }
             },
         ) {
-            Text("${item.category} · ${formatMoney(item.amountMinor, item.currency)}")
+            Text("${item.category} · ${formatMoneyEquivalent(item.amountMinor, item.currency)}")
         }
     }
 
@@ -1081,7 +1079,7 @@ fun CashbookScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.total, color = c.text2, fontSize = 13.sp)
-                    Text((if (isInc) "+" else "−") + formatMoney(item.amountMinor, item.currency), color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                    Text((if (isInc) "+" else "−") + formatMoneyEquivalent(item.amountMinor, item.currency), color = amtColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.date, color = c.text2, fontSize = 13.sp)
@@ -1207,7 +1205,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.incTint,
                 sheetGlyphColor = c.inc,
-                summaryText = formatMoneySigned(summary.incomeMinor, activeCur, "+"),
+                summaryText = formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"),
                 summaryColor = Color(0xFF8CE6CE),
                 heroGradient = pineGrad,
                 borderColor = Color(0x428CE6CE),
@@ -1225,7 +1223,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1241,7 +1239,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashIncomeDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(formatMoneySigned(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySignedEquivalent(summary.incomeMinor, activeCur, "+"), color = c.inc, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.incomeBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.incBar, idx)
@@ -1270,7 +1268,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = c.expTint,
                 sheetGlyphColor = c.exp,
-                summaryText = formatMoneySigned(summary.expenseMinor, activeCur, "−"),
+                summaryText = formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"),
                 summaryColor = Color(0xFFF3B3AD),
                 heroGradient = plumGrad,
                 borderColor = Color(0x42F3B3AD),
@@ -1288,7 +1286,7 @@ fun CashbookScreen(
                     ) {
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                             Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1304,7 +1302,7 @@ fun CashbookScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(S.cashExpenseDistTitle, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(formatMoneySigned(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(formatMoneySignedEquivalent(summary.expenseMinor, activeCur, "−"), color = c.exp, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                             }
                             summary.expenseBreakdown.forEachIndexed { idx, b ->
                                 CashBreakdownBarRow(c, b, activeCur, c.expBar, idx)
@@ -1874,6 +1872,18 @@ fun AddCashEntryScreen(
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
+    // costs him nothing and "كمّل" saves exactly what the button would have saved.
+    var openingAgain by remember { mutableStateOf(false) }
+    fun typedMinor(): Long {
+        val parts = text.split('.')
+        val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
+        val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
+        return whole * 100L + frac
+    }
+    fun openingBalanceExists(): Boolean = cash.entries.any {
+        it.kind == CashKind.INCOME && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
+    }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
     var selectedCat by remember(kind, categories) {
@@ -2136,7 +2146,7 @@ fun AddCashEntryScreen(
                                 shape = RoundedCornerShape(11.dp),
                                 color = if (isRenaming) c.accentTint else if (!editingCats && sel) selBg else c.recessed,
                                 border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
-                                modifier = Modifier.clickable {
+                                modifier = Modifier.testTag("cat_$cat").clickable {
                                     if (editingCats) {
                                         if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
                                         renamingCat = cat
@@ -2246,22 +2256,43 @@ fun AddCashEntryScreen(
                 heightDp = 50,
             ) {
                 focusManager.clearFocus()
-                val parts = text.split('.')
-                val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
-                val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
-                val minor = whole * 100L + frac
+                val minor = typedMinor()
                 if (minor <= 0L) {
                     error = S.errAmount
                 } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                     // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
                     error = S.errTooBig
-                } else if (!saving) {
+                } else if (saving) {
+                    // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
+                } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
+                    // A second opening balance for a currency the book already has one for silently doubles the opening figure,
+                    // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
+                    openingAgain = true
+                } else {
                     saving = true
                     onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
                 }
             }
         }
     }
+    if (openingAgain) {
+        QayyidDialog(
+            onDismiss = { openingAgain = false },
+            title = S.cashOpeningAgainTitle,
+            confirmButton = {
+                TextButton(onClick = {
+                    openingAgain = false
+                    if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
+                }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { openingAgain = false }, modifier = Modifier.testTag("cash_opening_no")) { Text(S.cashOpeningAgainNo) }
+            },
+        ) {
+            Text(S.cashOpeningAgainBody)
+        }
+    }
+
 }
 
 /** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */

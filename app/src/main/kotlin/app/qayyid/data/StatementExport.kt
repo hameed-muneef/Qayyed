@@ -148,7 +148,7 @@ object StatementExport {
             for (e in rows) {
                 running += e.effectMinor
                 val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
-                lines += listOf(cur, e.entryDate, e.reference, label, StatementCsv.amount(e.effectMinor), StatementCsv.amount(running), e.description.orEmpty()).joinToString(",") { csvCell(it) }
+                lines += listOf(cur, e.entryDate, e.reference, label, StatementCsv.amount(e.effectMinor), StatementCsv.amount(running), StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
             }
             lines += listOf(cur, "", "", "${w.remaining} (${S.currencyName(cur)})", "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
         }

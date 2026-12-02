@@ -31,6 +31,8 @@ data class CashItem(
     val note: String? = null,
     val partyName: String? = null,
     val linkedEntryId: String? = null,
+    /** A ledger payment that was later cancelled: it stays in the feed, marked, and counts nothing in the totals. */
+    val cancelled: Boolean = false,
 )
 
 data class CashbookSnapshot(
@@ -103,7 +105,11 @@ object ReservedCategories {
     fun isReserved(name: String): Boolean = name.trim().let { it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS }
 }
 
-/** Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments. */
+/**
+ * Builds the unified cashbook feed combining manual cash entries with live customer/supplier payments.
+ * A cancelled payment stays in the feed with [CashItem.cancelled] set: the person sees that something was cancelled
+ * instead of just finding it missing, and [summarize] leaves it out of every total so the numbers stay honest.
+ */
 object CashbookAggregator {
     fun unifiedItems(ledger: Snapshot, cash: CashbookSnapshot): List<CashItem> {
         val out = ArrayList<CashItem>(cash.entries.size + 32)
@@ -121,7 +127,7 @@ object CashbookAggregator {
         }
         val rev = ledger.reversedIds
         for (e in ledger.entries) {
-            if (e.type != "PAYMENT" || e.id in rev) continue
+            if (e.type != "PAYMENT") continue
             if (!CashPolicy.moves(e.id, cash)) continue
             val isCustomer = e.side == Side.RECEIVABLE.name
             val partyName = ledger.party(e.partyId)?.name
@@ -136,17 +142,24 @@ object CashbookAggregator {
                 note = e.description,
                 partyName = partyName,
                 linkedEntryId = e.id,
+                cancelled = e.id in rev,
             )
         }
         return out.sortedWith(compareByDescending<CashItem> { it.dateIso }.thenByDescending { it.id })
     }
 
+    /**
+     * What the cashbook bar offers: the book's currencies, the ones the cashbook already holds (so a switched-off
+     * currency's expenses never disappear), and USD. USD is not invented here: it is the free foreign currency in
+     * [app.qayyid.domain.CurrencyPolicy], asked the same question the transaction chips ask.
+     */
     fun currencies(ledger: Snapshot, cash: CashbookSnapshot): List<String> {
         val set = LinkedHashSet<String>()
         for (c in ledger.activeCurrencies()) set += c
         for (e in cash.entries) set += e.currency
         for (c in ledger.currencies) set += c
-        set += "USD"
+        if (app.qayyid.domain.CurrencyPolicy.allowed(app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN, ledger.countryCurrencyCode,
+                ledger.inUseCurrencies.toSet(), Entitlement.pro)) set += app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN
         return set.toList()
     }
 
@@ -162,6 +175,7 @@ object CashbookAggregator {
         val expMap = LinkedHashMap<String, Pair<Long, Boolean>>()
         val incMap = LinkedHashMap<String, Pair<Long, Boolean>>()
         for (it in filtered) {
+            if (it.cancelled) continue // shown in the feed, but a cancelled payment moved no money: it counts nothing
             val isAuto = it.source != CashSource.MANUAL
             if (it.kind == CashKind.INCOME) {
                 inc += it.amountMinor
@@ -284,6 +298,13 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
 
+    /**
+     * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([CashbookAggregator.currencies]), so the
+     * picker and the write path hold one notion of what the book accepts. The app sets this from the open book. Null means
+     * there is no book to ask (a store over a bare file, as in a test): the check is skipped rather than guessed.
+     */
+    @Volatile var acceptedCurrencies: (() -> List<String>?)? = null
+
     /** Key wrapper for the cashbook, used to hold a restored cashbook aside until the restore is committed. */
     fun wrapperForStaging(): app.qayyid.database.KeyWrapper = wrapper
 
@@ -305,9 +326,14 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
         require(amountMinor > 0L) { "cash entry amount must be positive" }
+        // The sheet refuses an amount above this, and so must the store: the cap belongs to the book, not to one screen.
+        require(amountMinor <= app.qayyid.domain.Ledger.MAX_UNITS) { "cash entry amount is above the limit" }
         require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "cash entry date is not a valid date" }
         require(dateIso <= LocalClock.today().toString()) { "cash entry date is in the future" }
         require(currency.isNotBlank()) { "cash entry currency is empty" }
+        acceptedCurrencies?.invoke()?.let { ok ->
+            require(currency in ok) { "cash entry currency is not one this book offers: " + currency }
+        }
         return addEntryChecked(kind, category, currency, amountMinor, dateIso, note)
     }
 

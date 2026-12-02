@@ -16,7 +16,14 @@ class RestoreFailedException(val reason: String) : Exception(reason)
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
 
 /** What a restore found, shown to the merchant before anything replaces the current data. */
-data class RestoreSummary(val createdAt: Long, val counts: Map<String, Long>, val accounts: Int, val cashbook: Map<String, Any?>? = null)
+data class RestoreSummary(
+    val createdAt: Long,
+    val counts: Map<String, Long>,
+    val accounts: Int,
+    val cashbook: Map<String, Any?>? = null,
+    /** The container version the file was written with. Below 4 means it carries no rates, and the restore flow says so. */
+    val formatVersion: Int = Qyb.FORMAT_VERSION,
+)
 
 /**
  * Logical backup (ADR-007): rows as canonical JSON lines inside the encrypted `.qyb` container, never the raw
@@ -33,17 +40,21 @@ class BackupService(private val db: QayyidDatabase) {
         out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
         now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
+        // Only tests pass this: a restore has to be provable against a file an older build wrote.
+        formatVersion: Int = Qyb.FORMAT_VERSION,
     ): RestoreSummary {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
-        lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>
+        lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
         db.runInTransaction { // one consistent snapshot
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
-            alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll()
+            alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 1)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 3)
         val md = MessageDigest.getInstance("SHA-256")
-        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = if (extras.any { it.type == CASHBOOK }) 2 else 1)
+        // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
+        // restoring rows whose meaning it does not know, which is the right answer for a money file.
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = formatVersion)
         fun line(type: String, row: Map<String, Any?>) {
             val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
             md.update(bytes); sink.write(bytes)
@@ -55,10 +66,14 @@ class BackupService(private val db: QayyidDatabase) {
         alo.forEach { line("payment_allocation", Rows.toMap(it)) }
         cnt.forEach { line("reference_counter", Rows.toMap(it)) }
         aud.forEach { line("audit_log", Rows.toMap(it)) }
+        // Only a version 4 file carries rates: writing them into a file labelled 3 would be a file no build ever made,
+        // and the test that proves an old backup still restores has to see the shape an old build actually wrote.
+        if (formatVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
-            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong())
+            "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(),
+            "fx_rate" to (if (formatVersion >= 4) fx.size.toLong() else 0L))
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
@@ -67,7 +82,7 @@ class BackupService(private val db: QayyidDatabase) {
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, formatVersion)
     }
 
     companion object {
@@ -86,9 +101,16 @@ class BackupService(private val db: QayyidDatabase) {
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
-                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0
+                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0
             ) fail("staging database is not empty")
-            val createdAt = (Qyb.readHeader(java.io.ByteArrayInputStream(file))["created_at"] as? Long) ?: 0L
+            val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
+            val createdAt = (header["created_at"] as? Long) ?: 0L
+            val fileVersion = (header["format_version"] as? Long)?.toInt() ?: 1
+            // A file written before version 3 has no allocation origin, and every allocation row in it came from the old
+            // write-time FIFO spread. Restoring those rows as they are would read as "the merchant placed this by hand"
+            // and freeze the spread where it was, which is the defect the origin column exists to remove. So they are
+            // counted and dropped: the debts and payments come across, and FIFO recomputes the spread at read time.
+            val dropLegacyAllocations = fileVersion < 3
             val plain = Qyb.decrypt(java.io.ByteArrayInputStream(file), secret)
             val reader = plain.bufferedReader(Charsets.UTF_8)
             val md = MessageDigest.getInstance("SHA-256")
@@ -112,9 +134,10 @@ class BackupService(private val db: QayyidDatabase) {
                                 if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail("entry date is not a valid date")
                                 d.insertEntry(e)
                             }
-                            "payment_allocation" -> d.insertAllocation(Rows.allocation(row))
+                            "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
+                            "fx_rate" -> d.putFxRate(Rows.fxRate(row))
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
@@ -136,7 +159,7 @@ class BackupService(private val db: QayyidDatabase) {
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", CASHBOOK)) {
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", CASHBOOK)) {
                     if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
                 }
                 if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
@@ -154,6 +177,16 @@ class BackupService(private val db: QayyidDatabase) {
                              SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
                 if (bad != 0L) fail("entries break the ledger rules")
+                // The rule reverse() applies to a new reversal, applied to a restored one: the target exists, it is in the same
+                // account, and it is not itself a reversal. The shape check above only says the row has a target; without
+                // this, a hand-built file can carry a reversal pointing at nothing or at another account, and the row's effect
+                // counts while nothing shows as cancelled - a silent wrong number.
+                val badReversal = staging.openHelper.writableDatabase.query(
+                    """SELECT COUNT(*) FROM ledger_entry r WHERE r.type='REVERSAL' AND NOT EXISTS (
+                         SELECT 1 FROM ledger_entry t WHERE t.id = r.reverses_entry_id
+                           AND t.party_id = r.party_id AND t.side = r.side AND t.currency = r.currency AND t.type <> 'REVERSAL')""",
+                ).use { c -> c.moveToFirst(); c.getLong(0) }
+                if (badReversal != 0L) fail("a reversal points at no usable entry")
                 // The app's own amount cap (Ledger refuses an entry above MAX_UNITS), so no backup this app wrote can hold one.
                 val overCap = staging.openHelper.writableDatabase.query(
                     "SELECT COUNT(*) FROM ledger_entry WHERE amount_minor > " + Ledger.MAX_UNITS,
@@ -199,10 +232,13 @@ class BackupService(private val db: QayyidDatabase) {
                     if (got != b["balance"] as Long) fail("balance differs from the manifest")
                 }
                 if (balances.size != d.accounts().size) fail("account list differs from the manifest")
+                // A rate means "1 unit of this currency = rate / 10^6 of the display currency". Without a stated display
+                // currency the numbers are unattributable, so a file that carries rates must carry its base.
+                if (d.fxRateCount() != 0 && d.business()?.fxBase.isNullOrEmpty()) fail("rates without a display currency")
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
-                RestoreSummary(createdAt, mCounts, balances.size, cashbook)
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
@@ -225,14 +261,31 @@ internal object Rows {
     private fun ln(m: Map<String, Any?>, k: String) = m[k] as Long?
     private fun bo(m: Map<String, Any?>, k: String) = m[k] as? Boolean ?: throw CorruptBackupException("missing $k")
 
-    fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country, "created_at" to e.createdAt)
-    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), s(m, "name"), s(m, "country"), l(m, "created_at"))
+    /**
+     * A name a file carries: blank and control characters are refused here, not accepted because the reader only wanted a
+     * string. A blank name renders as an empty row, and a newline breaks the statement header and the file name the name is
+     * written into. Refusing the file is deliberate: a restore that quietly renamed or dropped a party would be a lying
+     * restore, and the merchant would find out from a wrong balance.
+     */
+    private fun nm(m: Map<String, Any?>, k: String): String {
+        val t = s(m, k).trim()
+        if (t.isEmpty()) throw CorruptBackupException("$k is empty")
+        if (t.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) throw CorruptBackupException("$k has a control character")
+        return t
+    }
+
+    fun toMap(e: BusinessEntity) = linkedMapOf<String, Any?>("id" to e.id.toLong(), "name" to e.name, "country" to e.country,
+        "created_at" to e.createdAt, "default_currency" to e.defaultCurrency, "fx_base" to e.fxBase)
+    // A version 3 file has no currency keys. Absent reads as empty, and empty means "the country currency", which is
+    // what those books used - never a guessed code.
+    fun business(m: Map<String, Any?>) = BusinessEntity(l(m, "id").toInt(), nm(m, "name"), s(m, "country"), l(m, "created_at"),
+        sn(m, "default_currency") ?: "", sn(m, "fx_base") ?: "")
     fun toMap(e: CurrencyEntity) = linkedMapOf<String, Any?>("code" to e.code, "minor_exponent" to e.minorExponent.toLong(),
         "display_decimals" to e.displayDecimals.toLong(), "enabled" to e.enabled)
     fun currency(m: Map<String, Any?>) = CurrencyEntity(s(m, "code"), l(m, "minor_exponent").toInt(), l(m, "display_decimals").toInt(), bo(m, "enabled"))
     fun toMap(e: PartyEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "phone" to e.phone,
         "is_customer" to e.isCustomer, "is_supplier" to e.isSupplier, "archived_at" to e.archivedAt, "created_at" to e.createdAt)
-    fun party(m: Map<String, Any?>) = PartyEntity(s(m, "id"), s(m, "name"), sn(m, "phone"), bo(m, "is_customer"), bo(m, "is_supplier"), ln(m, "archived_at"), l(m, "created_at"))
+    fun party(m: Map<String, Any?>) = PartyEntity(s(m, "id"), nm(m, "name"), sn(m, "phone"), bo(m, "is_customer"), bo(m, "is_supplier"), ln(m, "archived_at"), l(m, "created_at"))
     fun toMap(e: LedgerEntryEntity) = linkedMapOf<String, Any?>("id" to e.id, "reference" to e.reference, "type" to e.type,
         "party_id" to e.partyId, "side" to e.side, "currency" to e.currency, "amount_minor" to e.amountMinor, "effect_minor" to e.effectMinor,
         "entry_date" to e.entryDate, "due_date" to e.dueDate, "description" to e.description, "created_at" to e.createdAt,
@@ -241,11 +294,29 @@ internal object Rows {
         s(m, "currency"), l(m, "amount_minor"), l(m, "effect_minor"), s(m, "entry_date"), sn(m, "due_date"), sn(m, "description"),
         l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"))
     fun toMap(e: AllocationEntity) = linkedMapOf<String, Any?>("id" to e.id, "payment_entry_id" to e.paymentEntryId,
-        "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt, "voided_at" to e.voidedAt)
+        "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt,
+        "voided_at" to e.voidedAt, "origin" to e.origin)
     fun allocation(m: Map<String, Any?>) = AllocationEntity(s(m, "id"), s(m, "payment_entry_id"), s(m, "debt_entry_id"),
-        l(m, "amount_minor"), l(m, "created_at"), ln(m, "voided_at"))
+        l(m, "amount_minor"), l(m, "created_at"), ln(m, "voided_at"),
+        s(m, "origin").ifEmpty { AllocationEntity.ORIGIN_MANUAL })
     fun toMap(e: ReferenceCounterEntity) = linkedMapOf<String, Any?>("kind" to e.kind, "next_value" to e.nextValue)
     fun counter(m: Map<String, Any?>) = ReferenceCounterEntity(s(m, "kind"), l(m, "next_value"))
+    fun toMap(e: FxRateEntity) = linkedMapOf<String, Any?>("code" to e.code, "scaled_rate" to e.scaledRate, "rate_date" to e.rateDate)
+    /**
+     * A restored rate is held to the same range a typed one is, so a hand-edited file cannot plant an absurd rate and
+     * have it render as a wrong equivalent. The base it belongs to is the business row's fx_base, restored in the same
+     * file; [BackupService.restoreInto] refuses a file whose rates have no stated base.
+     */
+    fun fxRate(m: Map<String, Any?>): FxRateEntity {
+        val code = s(m, "code").trim().uppercase()
+        val scaled = l(m, "scaled_rate")
+        if (code.isEmpty() || scaled <= 0L || scaled > app.qayyid.domain.FxEstimate.MAX_RATE_SCALED) {
+            throw CorruptBackupException("rate out of range")
+        }
+        val date = sn(m, "rate_date") ?: ""
+        if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
+        return FxRateEntity(code, scaled, date)
+    }
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))

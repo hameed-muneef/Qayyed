@@ -1,0 +1,205 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.data.PaymentAllocations
+
+/**
+ * Manual payment allocation, v2 (small phones ~320x640, one hand, pad always open).
+ * The distributed-against-payment total and the reason a save is refused live in a FIXED block under
+ * the top bar that never scrolls; only the debt list scrolls; the pad and the action buttons are pinned
+ * at the bottom within thumb reach. Saving an over-distribution is impossible: over the payment or over
+ * a debt's room disables Save AND says why in the fixed block. While any of the payment is unallocated
+ * (a debt left at zero included), the fixed block says plainly that payments come off the oldest debt,
+ * reusing the badge info wording verbatim. Stored rows are the only truth: the screen opens with exactly
+ * the payment's live rows filled in; saving replaces the whole distribution atomically. No interest, no
+ * time-based charge.
+ *
+ * Wording arrives as parameters so each NEW string lands in exactly one wiring line once the owner
+ * supplies it; this file adds NO new Arabic strings. Needed, named:
+ *   title              -> S.allocTitle             "توزيع الدفعة على الديون"
+ *   distributedLabel   -> S.allocDistributed       "الموزع من الدفعة"
+ *   remainingLabel     -> S.allocRemaining         "الباقي غير موزع"
+ *   debtOpenLabel      -> S.allocDebtOpen          "الباقي من الدين"
+ *   exceedsPaymentText -> S.errAllocExceedsPayment "مجموع التوزيع أكبر من الدفعة"
+ *   exceedsDebtText    -> S.errAllocExceedsDebt    "المبلغ أكبر من الباقي من الدين"
+ * The remainder note reuses the EXISTING badgeInfoLines[4] ("تُخصم الدفعات من أقدم دين، والحساب لكل عملة
+ * على حدة."); if the owner wants a standalone string: S.allocRemainderNote with the same wording.
+ * Caller error mapping after save: EntryReversed -> existing S.errAlreadyCancelled, else existing S.errGeneric.
+ * Reused existing strings: S.save, S.back (TopBar), S.fullAmount, S.allSettled, S.cancelled, badgeInfoLines[4].
+ */
+@Composable
+fun PaymentAllocationScreen(
+    view: PaymentAllocations.View,
+    partyName: String,
+    busy: Boolean,
+    errorText: String?,
+    title: String,
+    distributedLabel: String,
+    remainingLabel: String,
+    debtOpenLabel: String,
+    exceedsPaymentText: String,
+    exceedsDebtText: String,
+    onSave: (Map<String, Long>) -> Unit,
+    onBack: () -> Unit,
+) {
+    val t = LocalTokens.current
+    // What the person has typed per debt, seeded from the stored rows ("0" debts stay blank).
+    val typed = remember(view.payment.id) {
+        mutableStateMapOf<String, String>().apply {
+            for (l in view.lines) if (l.fromThisPayment > 0) put(l.debtId, minorToTyped(l.fromThisPayment))
+        }
+    }
+    var selected by remember(view.payment.id) { mutableStateOf(view.lines.firstOrNull { it.fromThisPayment > 0 }?.debtId ?: view.lines.firstOrNull()?.debtId) }
+
+    fun parsed(id: String): Long? = typed[id]?.takeIf { it.isNotEmpty() }?.let { parseAmount(it) }
+    val parsedAll = view.lines.associate { it.debtId to parsed(it.debtId) }
+    // A non-blank text that does not parse is invalid; blank simply means zero.
+    val anyInvalid = view.lines.any { val s = typed[it.debtId]; !s.isNullOrEmpty() && parseAmount(s) == null }
+    val distributed = parsedAll.values.fold(0L) { acc, v -> acc + (v ?: 0L) }
+    val remaining = view.payment.amountMinor - distributed
+    fun room(line: PaymentAllocations.DebtLine) = line.openMinor + line.fromThisPayment
+    val overDebt = view.lines.any { (parsedAll[it.debtId] ?: 0L) > room(it) }
+    val editable = !busy && !view.reversed
+    val valid = editable && !anyInvalid && remaining >= 0 && !overDebt
+    // Why a save is refused, payment first: one plain line in the fixed block.
+    val reason = when {
+        anyInvalid -> errorText
+        remaining < 0 -> exceedsPaymentText
+        overDebt -> exceedsDebtText
+        else -> null
+    }
+
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(title = title, onBack = onBack, subtitle = partyName, trailing = null)
+
+        // FIXED total block: the total against the payment, the reason, and the remainder note never scroll.
+        Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
+            Text("${view.payment.reference} · ${view.payment.entryDate}", color = t.textSecondary, fontSize = 12.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+                Text(
+                    "${formatMinor(distributed)} / ${formatMinor(view.payment.amountMinor)}",
+                    color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.testTag("alloc_distributed_value"),
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(remainingLabel, color = t.textSecondary, fontSize = 13.sp)
+                Text(
+                    formatMoneyEquivalent(remaining, view.payment.currency),
+                    color = if (remaining < 0) t.rust else t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("alloc_remaining_value"),
+                )
+            }
+            if (reason != null) {
+                Text(reason, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("alloc_reason"))
+            } else if (remaining > 0 && !view.reversed) {
+                // The rest goes to the oldest debts: existing badge wording, verbatim (see header).
+                Text(S.badgeInfoLines[4], color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("alloc_remainder_note"))
+            }
+            if (view.reversed) {
+                Text(S.cancelled, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("alloc_reversed_note"))
+            }
+        }
+
+        // Only the debt list scrolls, and it is a plain scrollable column, not a lazy list: a lazy list here sits in a
+        // page whose height the keyboard shrinks (the shared container applies imePadding), and with items in it that is
+        // the shape that left Compose with a pending measure nothing cleared on the new-transaction screen. A payment
+        // has few debts, so nothing needs the recycling.
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("alloc_list"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (view.lines.isEmpty()) {
+                EmptyState(S.allSettled, null, "alloc_empty") {}
+            }
+            view.lines.forEach { line ->
+                val isSel = selected == line.debtId
+                val value = parsedAll[line.debtId]
+                val over = (value ?: 0L) > room(line)
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(t.surface, RoundedCornerShape(22.dp))
+                        .border(if (isSel) 2.dp else 1.dp, if (isSel) t.amber else t.border, RoundedCornerShape(22.dp))
+                        .clickable(enabled = editable) { selected = line.debtId }
+                        .padding(16.dp)
+                        .testTag("alloc_debt_${line.debtId}"),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${line.date} · ${line.reference}", color = t.textSecondary, fontSize = 13.sp)
+                        Text(
+                            groupTyped(typed[line.debtId] ?: ""),
+                            color = if (over) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.testTag("alloc_value_${line.debtId}"),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(debtOpenLabel, color = t.textSecondary, fontSize = 13.sp)
+                        Text(formatMoneyEquivalent(room(line), view.payment.currency), color = t.textSecondary, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        errorText?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_error")) }
+
+        // Pad and actions pinned at the bottom, thumb reach, always visible while typing.
+        if (view.lines.isNotEmpty()) {
+            NumberPad { k ->
+                val id = selected ?: return@NumberPad
+                if (!editable) return@NumberPad
+                val cur = typed[id] ?: ""
+                val next = when (k) {
+                    "⌫" -> cur.dropLast(1)
+                    "." -> if (cur.contains('.')) cur else if (cur.isEmpty()) "0." else cur + "."
+                    else -> if (cur.replace(".", "").length < 12) cur + k else cur
+                }
+                typed[id] = next
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SoftButton(S.fullAmount, "alloc_full", Modifier.weight(1f), enabled = editable && selected != null) {
+                    val id = selected ?: return@SoftButton
+                    val line = view.lines.firstOrNull { it.debtId == id } ?: return@SoftButton
+                    val others = parsedAll.filterKeys { it != id }.values.fold(0L) { acc, v -> acc + (v ?: 0L) }
+                    val fill = minOf(room(line), (view.payment.amountMinor - others).coerceAtLeast(0L))
+                    typed[id] = minorToTyped(fill)
+                }
+                BigButton(S.save, "alloc_save", Modifier.weight(1f), enabled = valid) {
+                    onSave(parsedAll.mapNotNull { (id, v) -> if ((v ?: 0L) > 0) id to v!! else null }.toMap())
+                }
+            }
+        }
+    }
+}
+
+/** Minor units to pad text: 12345 -> "123.45", 12000 -> "120". */
+private fun minorToTyped(minor: Long): String {
+    val whole = minor / 100; val rem = minor % 100
+    return if (rem == 0L) whole.toString() else "$whole.${rem.toString().padStart(2, '0')}"
+}

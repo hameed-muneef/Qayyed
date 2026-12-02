@@ -44,6 +44,7 @@ import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.RecoveryKey
+import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
 import app.qayyid.data.BackupController
@@ -164,6 +165,44 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     }
 }
 
+/**
+ * The sentence a restore from an older file shows before the confirm, or null when the file carries rates.
+ *
+ * The sentence is the whole reason a clearing restore is agreed to instead of a merge, so the choice lives in one
+ * function that a test can assert rather than inside a screen the test cannot reach without the system file picker.
+ */
+fun restoreRatesWarning(formatVersion: Int): String? =
+    if (formatVersion < Qyb.FORMAT_VERSION) S.restoreNoRates else null
+
+/**
+ * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
+ * Split out of [RestoreScreen] so the warnings can be asserted as displayed, not only as chosen.
+ */
+@Composable
+internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCommit: () -> Unit) {
+    val t = LocalTokens.current
+    HeroCard(positive = true) {
+        Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(S.partiesCount(summary.counts["party"] ?: 0L) + " · " + S.entriesCount(summary.counts["ledger_entry"] ?: 0L), color = t.text, fontSize = 20.sp,
+            fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
+        Spacer(Modifier.height(4.dp))
+        // The rates are part of the book now, so the count is shown with the other counts: a restore that brings fewer
+        // rates than the phone holds is visible here, before the confirm, not only a restore that clears them.
+        Text(S.ratesTitle + " · " + (summary.counts["fx_rate"] ?: 0L), color = t.text, fontSize = 14.sp,
+            modifier = Modifier.testTag("restore_rate_count"))
+        Spacer(Modifier.height(4.dp))
+        Text(S.verifiedBadge, color = heroTeal())
+    }
+    // A file written before the rates moved into the book carries none, and the current rates are in the book:
+    // restoring replaces it, so they go. Said before the confirm, in the owner's words.
+    restoreRatesWarning(summary.formatVersion)?.let {
+        Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
+    }
+    if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
+    BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
+}
+
 private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
@@ -239,29 +278,17 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> {
-                    val s = summary!!
-                    HeroCard(positive = true) {
-                        Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Text(S.partiesCount(s.counts["party"] ?: 0L) + " · " + S.entriesCount(s.counts["ledger_entry"] ?: 0L), color = t.text, fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
-                        Spacer(Modifier.height(4.dp))
-                        Text(S.verifiedBadge, color = heroTeal())
-                    }
-                    if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
-                    BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust) {
-                        step = RStep.WORKING
-                        scope.launch {
-                            try {
-                                val cashOk = withContext(Dispatchers.IO) { ctl.commit(s.createdAt) }
-                                if (!cashOk) android.widget.Toast.makeText(ctx, S.cashRestoreFailed, android.widget.Toast.LENGTH_LONG).show()
-                                step = RStep.DONE
-                            }
-                            catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, onCommit = {
+                    step = RStep.WORKING
+                    scope.launch {
+                        try {
+                            val cashOk = withContext(Dispatchers.IO) { ctl.commit(summary!!.createdAt) }
+                            if (!cashOk) android.widget.Toast.makeText(ctx, S.cashRestoreFailed, android.widget.Toast.LENGTH_LONG).show()
+                            step = RStep.DONE
                         }
+                        catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
                     }
-                }
+                })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
                     Text(S.restoredDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))

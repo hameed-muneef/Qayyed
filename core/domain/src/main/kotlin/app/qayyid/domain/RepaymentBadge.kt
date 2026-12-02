@@ -8,24 +8,52 @@ import java.time.temporal.ChronoUnit
  * Repayment habit of one customer in one currency, estimated on the phone from the ledger. Nothing is stored.
  * Rules and default numbers are the build agent's DRAFT from the badge spec: the numbers are judgment, not owner decisions.
  *
- * Average repayment days (ARD): debts and payments dated on or before [today] are replayed in date order (a debt before a payment on the same day).
- * Each payment pays the oldest open debts first; every paid piece is a sample of (payment date - debt date) weighted by its amount.
- * Money paid before a debt exists is held as credit and pays the next debt on that debt's own date (0 days).
- * Reversed entries must be removed by the caller. The badge compares the age of the oldest open debt (the same number the Collection row shows) with the usual time.
+ * Average repayment days (ARD): stored payment_allocation rows say exactly which debt each payment covered, so each stored row
+ * is a sample of (payment ENTRY date - debt ENTRY date) weighted by its amount. An allocation row's own createdAt is never used:
+ * a payment dated 10 days after the debt took 10 days, no matter when the row was written. Only the unallocated remainder
+ * (payments minus their stored rows, debts minus rows pointing at them: an overpayment, a partial allocation, or old data written
+ * before rows existed) is still estimated: dated on or before [today], replayed in date order (a debt before a payment on the same
+ * day, same-date ties by id, the write path's order), oldest open debts first. Money paid before a debt exists is held as credit
+ * and pays the next debt on that debt's own date (0 days).
+ * Reversed entries and voided rows must be removed by the caller. The badge compares the age of the oldest open debt (the same number the Collection row shows) with the usual time.
  */
 object RepaymentBadge {
     data class Params(val minCleared: Int = 3, val floorDays: Int = 7, val slightFactor: Double = 1.0, val followFactor: Double = 2.0, val hardCapDays: Int = 90, val graceExtraDays: Int = 3)
     enum class State { NO_HISTORY, COMMITTED, SLIGHT, FOLLOW_UP }
-    class Entry(val date: LocalDate, val amountMinor: Long)
+    class Entry(val id: String, val date: LocalDate, val amountMinor: Long)
+    /** A stored payment_allocation row, resolved by the caller to its two entries. Only entry dates are ever read. */
+    class Alloc(val debtId: String, val paymentId: String, val amountMinor: Long)
     class Habit(val avgDays: Int?, val clearedCount: Int)
 
-    /** ARD and the number of fully paid debts. [avgDays] is null when nothing was paid. */
-    fun habit(debts: List<Entry>, payments: List<Entry>, today: LocalDate): Habit {
-        val ds = debts.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.sortedWith(compareBy<Entry> { it.date }.thenBy { it.amountMinor })
-        val ps = payments.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.sortedWith(compareBy<Entry> { it.date }.thenBy { it.amountMinor })
+    /** ARD and the number of fully paid debts. [avgDays] is null when nothing was paid. Stored rows win; only the remainder is estimated. */
+    fun habit(debts: List<Entry>, payments: List<Entry>, allocations: List<Alloc>, today: LocalDate): Habit {
+        val debtById = debts.associateBy { it.id }
+        val payById = payments.associateBy { it.id }
+        var sumDW = BigInteger.ZERO; var sumW = BigInteger.ZERO
+        val debtCovered = HashMap<String, Long>()
+        val paySpent = HashMap<String, Long>()
+        for (a in allocations) {
+            val d = debtById[a.debtId] ?: continue
+            val p = payById[a.paymentId] ?: continue
+            // Same window as the replay: entries dated after today do not count yet.
+            if (a.amountMinor <= 0 || d.date.isAfter(today) || p.date.isAfter(today)) continue
+            // Entry dates only, never the row's createdAt (Trap: a manual allocation written late must not backdate or postdate the wait).
+            val days = maxOf(0L, p.date.toEpochDay() - d.date.toEpochDay())
+            sumDW += BigInteger.valueOf(days).multiply(BigInteger.valueOf(a.amountMinor)); sumW += BigInteger.valueOf(a.amountMinor)
+            debtCovered.merge(a.debtId, a.amountMinor, Long::plus)
+            paySpent.merge(a.paymentId, a.amountMinor, Long::plus)
+        }
+        var cleared = 0
+        val ds = debts.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.map {
+            val left = (it.amountMinor - (debtCovered[it.id] ?: 0L)).coerceAtLeast(0L)
+            if (left == 0L) cleared++
+            Entry(it.id, it.date, left)
+        }.filter { it.amountMinor > 0 }.sortedWith(compareBy({ it.date }, { it.id }))
+        val ps = payments.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.map {
+            Entry(it.id, it.date, (it.amountMinor - (paySpent[it.id] ?: 0L)).coerceAtLeast(0L))
+        }.filter { it.amountMinor > 0 }.sortedWith(compareBy({ it.date }, { it.id }))
         val open = ArrayDeque<LongArray>() // [dayEpoch, remaining]
         var credit = 0L
-        var sumDW = BigInteger.ZERO; var sumW = BigInteger.ZERO; var cleared = 0
         var di = 0; var pi = 0
         while (di < ds.size || pi < ps.size) {
             val takeDebt = di < ds.size && (pi >= ps.size || !ds[di].date.isAfter(ps[pi].date))

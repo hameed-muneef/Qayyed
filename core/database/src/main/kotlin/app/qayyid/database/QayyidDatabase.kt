@@ -1,21 +1,80 @@
 package app.qayyid.database
 
 import androidx.room.Database
+import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
-        AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class,
+        AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
     ],
-    version = 1,
+    version = 3,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
     abstract fun ledgerDao(): LedgerDao
 
     companion object {
+        /**
+         * 1 -> 2 adds payment_allocation.origin and voids every stored allocation row.
+         *
+         * Before this version the payment screen spread each payment over the debts as they stood at write time and
+         * stored that spread as rows. Rows then meant "stored", not "the merchant said so", so a debt added later with
+         * an earlier date found the money already spent on a younger debt: a 120-day debt stayed open while a 6-day one
+         * was paid. From 2 on, an automatic payment stores nothing and spreads FIFO at read time, and a row means the
+         * merchant placed that money by hand.
+         *
+         * Every row that exists at migration time was written by that old automatic spread (the manual screen shipped
+         * in the same unreleased batch, and the owner confirmed he never used it), so the migration voids them all
+         * rather than guessing per row. Reads then treat each payment as automatic, which is what it was.
+         */
+        /**
+         * 2 -> 3 adds the book's own currency settings: business.default_currency, business.fx_base, and the fx_rate table.
+         *
+         * Why the columns ride on the business row rather than in a new backup record: the backup already writes one
+         * business record, and an older build reading a newer file ignores keys it does not know, while a build that
+         * knows them reads an empty value as "the country currency". So an existing backup restores with exactly the
+         * behaviour it had. A new record type would have needed a format bump of its own, because restoreInto refuses a
+         * record type it does not know; the fx_rate records below are what actually take the container to version 4.
+         *
+         * The rates are display-only and never touch the ledger. The table starts empty here, and the app moves any rate
+         * still sitting in SharedPreferences into it exactly once at startup
+         * (LedgerRepository.importFxIfEmpty), because a migration cannot read SharedPreferences.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE business ADD COLUMN default_currency TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE business ADD COLUMN fx_base TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS fx_rate (" +
+                        "code TEXT NOT NULL PRIMARY KEY, " +
+                        "scaled_rate INTEGER NOT NULL, " +
+                        "rate_date TEXT NOT NULL)"
+                )
+            }
+        }
+
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE payment_allocation ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
+                // Name what is being removed, then void it. Two statements so the alloc_only_void trigger is satisfied:
+                // it only allows voided_at to change, and origin is not one of the columns it guards.
+                //
+                // Why voiding every live row is safe, not just what it does: no released build ever wrote a row that
+                // carries a merchant's own instruction. The distribution screen shipped in one unreleased build that
+                // went to the owner's phone only, and he confirmed he never opened it. So every row this migration
+                // meets came from the old automatic writer, whose spread was recomputed on read anyway; voiding those
+                // rows restores the rule instead of discarding anyone's choice. If a build with that screen had
+                // reached a merchant, this migration would be destroying manual placements and would have to keep
+                // them instead. Both statements run inside the migration's transaction, so a failure leaves the table
+                // exactly as it was.
+                db.execSQL("UPDATE payment_allocation SET origin = 'auto' WHERE voided_at IS NULL")
+                db.execSQL("UPDATE payment_allocation SET voided_at = ? WHERE voided_at IS NULL", arrayOf(System.currentTimeMillis()))
+            }
+        }
+
         /** Database-enforced invariants from LEDGER_AND_DATABASE_DESIGN section 4 (backstop for domain checks). */
         val TRIGGERS: List<String> = listOf(
             """CREATE TRIGGER entry_shape BEFORE INSERT ON ledger_entry BEGIN

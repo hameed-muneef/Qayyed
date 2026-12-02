@@ -112,6 +112,25 @@ class CashbookStorageTest {
         try { CashbookCodec.fromMap(CashbookCodec.parse("""{"entries":[]}""")); fail() } catch (_: CashbookCodec.FormatException) { }
     }
 
+    /**
+     * The sheet's ceiling used to be a UI rule: the reader accepted an entry of 10^15 minor that no screen would have let
+     * him type, so a hand-edited backup could put a number in the book that the app then shows and cannot explain. The
+     * refusal names the entry, so a refused restore says which row is wrong.
+     */
+    @Test fun theAmountCeilingIsABookRuleNotAScreenRule() {
+        val over = app.qayyid.domain.Ledger.MAX_UNITS + 1L
+        val entry = """{"id":"cash-7","kind":"INCOME","category":"x","currency":"YER","amountMinor":$over,"dateIso":"2026-01-01"}"""
+        val e = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}""")); null } catch (x: CashbookCodec.FormatException) { x }
+        assertNotNull("an amount above the ceiling must be refused", e)
+        assertTrue("the refusal must name the entry: " + e!!.message, e.message!!.contains("cash-7"))
+        // at the ceiling it is accepted, so the bound is the same one the sheet uses and not a tighter one
+        val atCap = """{"id":"cash-8","kind":"INCOME","category":"x","currency":"YER","amountMinor":${app.qayyid.domain.Ledger.MAX_UNITS},"dateIso":"2026-01-01"}"""
+        assertEquals(1, CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$atCap]}""")).entries.size)
+        // and the store refuses to write one, so nothing this app writes can be refused by its own reader
+        val d = dir(); val st = store(d)
+        try { st.addEntry(CashKind.INCOME, "x", "YER", over, "2026-01-01", null); fail("the store accepted an amount above the ceiling") } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun codecRoundTripKeepsEverything() {
         val s = CashbookSnapshot(listOf(CashEntry("c1", CashKind.EXPENSE, "إيجار \"x\"", "SAR", 99, "2026-05-06", "سطر\nثان")), listOf("a"), listOf("b", "c"), setOf("p2", "p1"))
         assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s))))
