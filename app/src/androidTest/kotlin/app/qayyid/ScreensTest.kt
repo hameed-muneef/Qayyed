@@ -385,6 +385,11 @@ class ScreensTest {
             dumpScreen("fresh_app_book_survived_delete")
             throw AssertionError("the book file survived " + tries + " deletes; this test would run on the previous book. Step: " + Step.name)
         }
+        // The cashbook is not in the book: it is its own file beside it (CashbookStore.kt:296), and the empty Home needs an
+        // empty cashbook as well as an empty ledger (Screens.kt:293). Leaving it behind kept the empty state off a perfectly
+        // clean ledger, which is what made a fresh book come back as the zeroed dashboard.
+        listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(ctx.noBackupFilesDir, it).delete() }
+        File(ctx.filesDir, "qayyid_cashbook.json").delete()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching {
             rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
@@ -396,7 +401,24 @@ class ScreensTest {
         if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
             click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
         }
-        waitTag("add_first")
+        // The empty Home needs an empty ledger AND an empty cashbook (Screens.kt:293). When add_first is missing, say what the
+        // state actually was: an empty book on screen as a dashboard is a stale snapshot, a non-empty one is this reset's fault.
+        try {
+            waitTag("add_first")
+        } catch (e: Throwable) {
+            runCatching {
+                val s = (ctx as QayyidApp).store().snapshot()
+                val cash = (ctx as QayyidApp).cashbook.snapshot()
+                val roots = rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().size
+                saveFile(
+                    "fresh_home_state.txt",
+                    ("isEmptyShop=" + s.isEmptyShop + " parties=" + s.parties.size + " entries=" + s.entries.size +
+                        " cashEntries=" + cash.entries.size + " business=" + (s.business?.name ?: "-") +
+                        " roots=" + roots + " step=" + Step.name).toByteArray()
+                )
+            }
+            throw e
+        }
         return sc
     }
 
