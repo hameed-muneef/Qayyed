@@ -1576,15 +1576,15 @@ class ScreensTest {
     private fun seedBook(pin: String? = "1234"): QayyidApp {
         val sc = freshApp()   // deletes the ledger and the cashbook, clears settings, does onboarding, lands on empty Home
         sc.close()
-        val app = ctx as QayyidApp
-        if (pin != null) app.pin.set(pin)
-        return app
+        val qApp = ctx as QayyidApp
+        if (pin != null) qApp.pin.set(pin)
+        return qApp
     }
 
     /** The shared shop for the part cases: four named parties, debts and payments in two currencies, all fixed. */
     private fun seedShop(pin: String? = "1234"): QayyidApp {
-        val app = seedBook(pin)
-        val st = app.store()
+        val qApp = seedBook(pin)
+        val st = qApp.store()
         val c1 = newId(st.addParty("علي محمد", "771234567", true, false))
         val c2 = newId(st.addParty("سالم أحمد", "770000111", true, false))
         val c3 = newId(st.addParty("مريم علي", null, true, false))
@@ -1600,7 +1600,7 @@ class ScreensTest {
         check(st.addDebt(c2, Side.RECEIVABLE, "YER", 900_000, null, daysAgo(120)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         check(st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         check(st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
-        return app
+        return qApp
     }
 
     private fun newId(r: app.qayyid.domain.Result<String>): String {
@@ -1638,8 +1638,8 @@ class ScreensTest {
 
     /** Debts on the one-screen transaction: the side follows the person, the inline add is offered once, the payment chip records a payment. */
     @Test fun debtsNewTransactionScreen() = runPart("debts_new_tx") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         newId(st.addParty("سالم الطرفان", "779000333", true, true))
         newId(st.addParty("خالد باسم واحد", "779000444", true, false))
         // The journey reached this screen with the country on SA; the amount screen's currency follows the book, not a test default.
@@ -1651,9 +1651,9 @@ class ScreensTest {
 
     /** Cashbook: a payment lands in the cashbox with no payment-method chips, then the tiles, the sheets and a damaged file. */
     @Test fun cashbookEntriesAndTiles() = runPart("cashbook") {
-        val app = seedShop()
-        cashbookScreens(app)
-        openingBalanceTwice(app)
+        val qApp = seedShop()
+        cashbookScreens(qApp)
+        openingBalanceTwice(qApp)
     }
 
     /**
@@ -1661,12 +1661,12 @@ class ScreensTest {
      * the amount in the field, and كمّل saves exactly one entry. A merchant who records it twice without noticing doubles the
      * opening figure and never finds out.
      */
-    private fun openingBalanceTwice(app: QayyidApp) {
+    private fun openingBalanceTwice(qApp: QayyidApp) {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
             val opening = CashbookSnapshot.OPENING_BALANCE_CAT
-            fun count() = app.cashbook.snapshot().entries.count { it.category == opening && it.currency == "YER" }
+            fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening && it.currency == "YER" }
             fun openAdd() {
                 backToHome()
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
@@ -1695,20 +1695,20 @@ class ScreensTest {
 
     /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period. */
     @Test fun statementFilesAndTotals() = runPart("statement") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         try { statements(st) } finally { setPro(false) }
     }
 
     /** Currencies: the rates screen, the display-currency row, the base-currency chips, and the rate store behind them. */
     @Test fun currenciesRatesAndDisplay() = runPart("currencies") {
-        val app = seedShop()
+        val qApp = seedShop()
         val sc = unlocked()
         try {
             click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
             // The screen lists a row per currency that is NOT the one being displayed, and the display currency is whatever
             // the book says. Asking about YER was wrong: it is a foreign currency here, so a row for it is correct.
-            val shownBase = app.store().snapshot().business?.fxBase.orEmpty()
+            val shownBase = qApp.store().snapshot().business?.fxBase.orEmpty()
             org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
             click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
@@ -1720,13 +1720,13 @@ class ScreensTest {
                 rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
             }
         } finally { sc.close() }
-        baseCurrencyPrefs(app)
+        baseCurrencyPrefs(qApp)
     }
 
     /** Settings: dark mode on the four first screens, font 1.6 and 2.0 (with a 1.0 control on the same nodes), and a roomier screen. */
     @Test fun settingsThemeFontsAndScreen() = runPart("settings_theme") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         var sc = unlocked()
         try {
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
@@ -1783,8 +1783,8 @@ class ScreensTest {
 
     /** Collection and the repayment badge: who is due today, the WhatsApp guard, the badge words, and that they never reach a statement file. */
     @Test fun debtsCollectionAndBadges() = runPart("debts_collection") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 50-day debt shows the add-number line.
         val old = newId(st.addParty("عميل قديم للتذكير", "770000555", true, false))
         check(st.addDebt(old, Side.RECEIVABLE, "YER", 5_000_000L, null, daysAgo(40)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
@@ -1799,8 +1799,8 @@ class ScreensTest {
             click("remind_btn_عميل قديم للتذكير_YER"); settle()
             // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
             waitTagScroll("remind_msg")
-            check(app.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
-            app.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
+            check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
+            qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
             sc.close(); sc = unlocked()
             click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
             Thread.sleep(2100)
@@ -1840,8 +1840,8 @@ class ScreensTest {
 
     /** Settings, reminders half: the reminders switch, the country row, and the daily notification itself (posted once, quiet the same day). */
     @Test fun settingsReminders() = runPart("settings_reminders") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         val sc = unlocked()
         try {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); shot("settings")
@@ -1849,21 +1849,21 @@ class ScreensTest {
             waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
             // reminders switch: on by default, off then on again, and the stored setting follows
             reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
-            check(app.prefs.remindersOn) { "reminders must default to on" }
-            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !app.prefs.remindersOn }
-            check(!app.prefs.remindersOn) { "switch off did not stick" }
+            check(qApp.prefs.remindersOn) { "reminders must default to on" }
+            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qApp.prefs.remindersOn }
+            check(!qApp.prefs.remindersOn) { "switch off did not stick" }
             shot("settings_reminders_off")
-            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { app.prefs.remindersOn }
-            check(app.prefs.remindersOn) { "switch on did not stick" }
+            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { qApp.prefs.remindersOn }
+            check(qApp.prefs.remindersOn) { "switch on did not stick" }
             shot("settings_reminders_on")
         } finally { sc.close() }
-        reminders(app, st)
+        reminders(qApp, st)
     }
 
     /** Free plan cap (D-11) and the licence screen: the 31st customer is refused, Pro lifts it, a junk token never turns Pro on. */
     @Test fun licenseFreeLimit() = runPart("license") {
-        val app = seedShop()
-        val st = app.store()
+        val qApp = seedShop()
+        val st = qApp.store()
         try { freeLimitAndLicense(st) } finally { setPro(false) }
     }
 
@@ -1891,7 +1891,7 @@ class ScreensTest {
     }
 
     /** Cash / Non-cash chips on the payment screen, then the cashbook error screen for a damaged file. Test data only. */
-    private fun cashbookScreens(app: QayyidApp) {
+    private fun cashbookScreens(qApp: QayyidApp) {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
@@ -1901,11 +1901,11 @@ class ScreensTest {
         shot("payment_screen")
         pad("10"); click("save"); waitTag("saved_title"); shot("payment_saved_cashbook"); click("done")
         waitTag("profile_balance")
-        check(app.cashbook.snapshot().nonCashPaymentIds.isEmpty()) { "no payment may be flagged non-cash" }
+        check(qApp.cashbook.snapshot().nonCashPaymentIds.isEmpty()) { "no payment may be flagged non-cash" }
         sc.close()
-        cashCardLooks(app)
+        cashCardLooks(qApp)
         // damage the cashbook file: the app must say so, show nothing as empty, and write nothing
-        val f = File(app.noBackupFilesDir, "cashbook.enc")
+        val f = File(qApp.noBackupFilesDir, "cashbook.enc")
         val before = f.length()
         f.writeBytes(byteArrayOf(1, 2, 3, 4, 5, 6, 7))
         val sc2 = ActivityScenario.launch(MainActivity::class.java)
@@ -1915,13 +1915,13 @@ class ScreensTest {
             check(f.length() == 7L) { "the damaged cashbook file must not be overwritten (was $before bytes)" }
         } finally {
             sc2.close()
-            File(app.noBackupFilesDir, "cashbook.enc").delete(); File(app.noBackupFilesDir, "cashbook.enc.bak").delete(); File(app.noBackupFilesDir, "cashbook.enc.corrupt").delete()
+            File(qApp.noBackupFilesDir, "cashbook.enc").delete(); File(qApp.noBackupFilesDir, "cashbook.enc.bak").delete(); File(qApp.noBackupFilesDir, "cashbook.enc.corrupt").delete()
         }
     }
 
     /** Home cashbook tile, cashbook screen and its opened tiles in light, dark and font 2.0 (card size check). Test data only. */
-    private fun cashCardLooks(app: QayyidApp) {
-        val cb = app.cashbook
+    private fun cashCardLooks(qApp: QayyidApp) {
+        val cb = qApp.cashbook
         val today = LocalClock.today().toString()
         val incCat = cb.snapshot().categoriesFor(CashKind.INCOME).first()
         val expCat = cb.snapshot().categoriesFor(CashKind.EXPENSE).first()
@@ -1929,7 +1929,7 @@ class ScreensTest {
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 4_250_000L, today, null)
         cb.addEntry(CashKind.EXPENSE, expCat, "YER", 1_100_000L, today, null)
         // a 12-digit receivable in SAR so the Home tile shows a long amount (test data only)
-        run { val st = app.store(); st.addDebt(st.snapshot().parties.first().id, Side.RECEIVABLE, "SAR", 98_765_432_100L, null, today) }
+        run { val st = qApp.store(); st.addDebt(st.snapshot().parties.first().id, Side.RECEIVABLE, "SAR", 98_765_432_100L, null, today) }
         // long Arabic labels and long amounts on two different days (test data only)
         val yesterday = LocalClock.today().minusDays(1).toString()
         cb.addEntry(CashKind.INCOME, "مبيعات بالجملة للعملاء والموردين وتوصيل الطلبات الكبيرة جداً", "SAR", 98_765_432_100L, today, "مواد فاتورة رقم ١٢٣٤٥ لمشروع بناء المستودع الجديد في المنطقة الصناعية")
@@ -2091,36 +2091,36 @@ class ScreensTest {
     }
 
     /** Collection reminders: the 75-day customer is due, the notification is really posted, and a second run the same day stays quiet. */
-    private fun reminders(app: QayyidApp, st: Store) {
+    private fun reminders(qApp: QayyidApp, st: Store) {
         val today = LocalClock.today().toString()
-        val due = ReminderPlanner.due(st.snapshot(), app.prefs::reminderState, today)
+        val due = ReminderPlanner.due(st.snapshot(), qApp.prefs::reminderState, today)
         check(due.any { it.name == "مريم علي" }) { "75-day debt not due: " + due.map { it.name } }
         check(due.none { it.name == "علي محمد" }) { "a fresh debt must not be due" }
-        val nm = app.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        val nm = qApp.getSystemService(android.content.Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         nm.cancelAll()
-        val n = Reminders.runNow(app)
+        val n = Reminders.runNow(qApp)
         check(n >= 1) { "no reminder was posted" }
         // The system posts it asynchronously: wait up to 15 s instead of reading once.
         val end = android.os.SystemClock.uptimeMillis() + 15_000
         while (nm.activeNotifications.none { it.id == Reminders.NOTIF_ID } && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(300)
-        check(nm.activeNotifications.any { it.id == Reminders.NOTIF_ID }) { "notification not visible (permission granted: " + (androidx.core.content.ContextCompat.checkSelfPermission(app, "android.permission.POST_NOTIFICATIONS") == 0 || android.os.Build.VERSION.SDK_INT < 33) + ", enabled: " + androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled() + ")" }
-        check(Reminders.runNow(app) == 0) { "second run on the same day must stay quiet" }
+        check(nm.activeNotifications.any { it.id == Reminders.NOTIF_ID }) { "notification not visible (permission granted: " + (androidx.core.content.ContextCompat.checkSelfPermission(qApp, "android.permission.POST_NOTIFICATIONS") == 0 || android.os.Build.VERSION.SDK_INT < 33) + ", enabled: " + androidx.core.app.NotificationManagerCompat.from(qApp).areNotificationsEnabled() + ")" }
+        check(Reminders.runNow(qApp) == 0) { "second run on the same day must stay quiet" }
         // The settings holder round-trips through Prefs (snooze, interval, dismissed) and a snooze keeps an account quiet.
         val key = ReminderPlanner.accountKeys(st.snapshot()).first()
-        val snoozed = (app.prefs.reminderSettings(listOf(key)).withSnoozeDays(key, 3, today) as ReminderSettings.Change.Ok).settings
-        app.prefs.saveReminderState(key, snoozed.state(key))
-        check(app.prefs.reminderState(key).snoozedUntil == snoozed.state(key).snoozedUntil && snoozed.state(key).snoozedUntil != null) { "snooze did not round-trip" }
+        val snoozed = (qApp.prefs.reminderSettings(listOf(key)).withSnoozeDays(key, 3, today) as ReminderSettings.Change.Ok).settings
+        qApp.prefs.saveReminderState(key, snoozed.state(key))
+        check(qApp.prefs.reminderState(key).snoozedUntil == snoozed.state(key).snoozedUntil && snoozed.state(key).snoozedUntil != null) { "snooze did not round-trip" }
         val withInterval = (snoozed.withInterval(key, 14) as ReminderSettings.Change.Ok).settings
-        app.prefs.saveReminderState(key, withInterval.state(key).copy(snoozedUntil = null))
-        check(app.prefs.reminderSettings(listOf(key)).effectiveIntervalDays(key) == 14) { "interval did not round-trip" }
-        app.prefs.saveReminderState(key, CollectionReminders.ReminderState(lastRemindedAt = today))
+        qApp.prefs.saveReminderState(key, withInterval.state(key).copy(snoozedUntil = null))
+        check(qApp.prefs.reminderSettings(listOf(key)).effectiveIntervalDays(key) == 14) { "interval did not round-trip" }
+        qApp.prefs.saveReminderState(key, CollectionReminders.ReminderState(lastRemindedAt = today))
         val next = LocalClock.nextFire()
         check(next > System.currentTimeMillis() && next - System.currentTimeMillis() <= 24 * 3600_000L + 3600_000L) { "next 09:00 out of range" }
     }
 
     /** Base currency on the device's real SharedPreferences: rates are tied to their base, a base change derives cross rates, stale keys go, dates stay honest. */
-    private fun baseCurrencyPrefs(app: QayyidApp) {
-        val p = app.prefs
+    private fun baseCurrencyPrefs(qApp: QayyidApp) {
+        val p = qApp.prefs
         p.changeBase("ZZZ", "QQQ", emptyList()) // start clean: QQQ has no rate, so nothing is derived and every fx_ key goes
         p.setFx("USD", 500_000_000L, "2026-01-01", "YER"); p.setFx("SAR", 130_000_000L, "2026-02-01", "YER")
         check(p.fxRate("USD", "YER") == 500_000_000L) { "rate not stored" }
@@ -2169,9 +2169,9 @@ class ScreensTest {
 
     /** Same code the screens call: back up, change data, restore on top, and compare. */
     private fun backupAndRestoreRoundTrip() {
-        val app = ctx as QayyidApp
-        val ctl = BackupController(app)
-        val store = app.store()
+        val qApp = ctx as QayyidApp
+        val ctl = BackupController(qApp)
+        val store = qApp.store()
         val before = store.snapshot()
         val pw = "كلمة-سر-قوية-1".toCharArray()
         val rk = ctl.newRecoveryKey()
@@ -2182,10 +2182,10 @@ class ScreensTest {
         // damage after the backup: one more debt
         val p = before.parties.first()
         store.addDebt(p.id, Side.RECEIVABLE, "YER", 99_900, null)
-        check(app.store().snapshot().entries.size == before.entries.size + 1)
+        check(qApp.store().snapshot().entries.size == before.entries.size + 1)
         // wrong secret is refused and changes nothing
         try { ctl.stage(buf.toByteArray(), Secret.Password("wrong-password".toCharArray())); error("accepted a wrong password") } catch (_: app.qayyid.backup.WrongSecretException) {}
-        check(app.store().snapshot().entries.size == before.entries.size + 1)
+        check(qApp.store().snapshot().entries.size == before.entries.size + 1)
         // a malformed backup (one payment over-allocated) is refused by the controller, the staging file is disposed of, and the live data is untouched
         run {
             val srcName = "malformed-source.db"
@@ -2202,16 +2202,16 @@ class ScreensTest {
             val bad = java.io.ByteArrayOutputStream()
             BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000)
             sdb.close(); ctx.deleteDatabase(srcName)
-            val liveBefore = app.store().snapshot().entries.size
+            val liveBefore = qApp.store().snapshot().entries.size
             try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: RestoreFailedException) {}
             check(!ctx.getDatabasePath(QayyidApp.STAGING_NAME).exists()) { "staging file must be disposed of after a refused restore" }
-            check(app.store().snapshot().entries.size == liveBefore) { "a refused restore must not change the live data" }
+            check(qApp.store().snapshot().entries.size == liveBefore) { "a refused restore must not change the live data" }
         }
         // restore with the recovery key
         val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
         check(s.counts["ledger_entry"] == before.entries.size.toLong())
         ctl.commit()
-        val after = app.store().snapshot()
+        val after = qApp.store().snapshot()
         check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
         check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))
     }
