@@ -90,7 +90,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
         scope.launch {
             try {
                 val r = withContext(Dispatchers.IO) {
-                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
+                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w") ?: throw java.io.IOException("cannot open backup destination") }, pw.toCharArray(), key!!,
                         { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } })
                 }
                 result = r; last = ctl.lastBackupAt; step = Step.DONE
