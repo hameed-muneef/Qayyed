@@ -219,7 +219,11 @@ class ScreensTest {
     private fun backToHome(maxBacks: Int = 3) {
         var backs = 0
         while (backs <= maxBacks) {
-            if (onScreen("tab_0")) { saveFile("back_to_home.txt", ("reached Home after " + backs + " back(s)").toByteArray()); return }
+            // The bottom bar is on every main tab, so tab_0 existing is not Home: it has to be the SELECTED tab. This is why two
+            // cases sat on the More menu asking for a Home card: backToHome returned on its first look and the card was never there.
+            if (rule.onAllNodes(androidx.compose.ui.test.hasTestTag("tab_0") and androidx.compose.ui.test.isSelected()).fetchSemanticsNodes().isNotEmpty()) {
+                saveFile("back_to_home.txt", ("reached Home after " + backs + " back(s)").toByteArray()); return
+            }
             if (backs == maxBacks) break
             pressBack(); settle(); backs++
         }

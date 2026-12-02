@@ -247,7 +247,11 @@ private fun RateRow(
         OutlinedTextField(text, { text = it; err = null }, singleLine = true, isError = err != null, shape = RoundedCornerShape(14.dp),
             supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("rate_date_$cur"))
+            // The date takes the room the buttons leave, never the other way round: unweighted, it was measured first and the
+            // save button was squeezed into ~45dp, where "حفظ السعر" wrapped into a tall empty-looking box beside مسح.
+            Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).testTag("rate_date_$cur"))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A rate is a display estimate, so removing one is not a destructive act on the books: it just stops the equivalent showing.
                 if (saved != null) SoftButton(S.clearDate, "rate_clear_$cur") { onRemoveRate(cur); savedDate = null }
