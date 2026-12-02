@@ -515,20 +515,7 @@ class ScreensTest {
         waitGone("pin_busy", 15_000)
     }
 
-    @Test fun mainFlows() {
-        try { flows() } catch (e: Throwable) {
-            try { shot("FAILED"); rule.onRoot().printToLog("qscreens") } catch (_: Throwable) {}
-            try {
-                val sb = StringBuilder()
-                rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().forEach { sb.append(it.config.toString()).append('\n'); fun walk(nd: androidx.compose.ui.semantics.SemanticsNode, d: Int) { sb.append(" ".repeat(d)).append(nd.config).append(' ').append(nd.boundsInRoot).append('\n'); nd.children.forEach { c -> walk(c, d + 1) } }; walk(it, 0) }
-                val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-                val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/tree.txt")
-                android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(sb.toString().toByteArray()) }
-                android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
-            } catch (_: Throwable) {}
-            throw e
-        }
-    }
+    @Test fun partiesAndDebtsJourney() = runPart("parties_journey") { flows() }
 
     // ---------- coverage: amount boundaries, currency separation, supplier flow ----------
 
@@ -1469,59 +1456,10 @@ class ScreensTest {
         click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
         click("tab_2"); waitTag("add_party"); shot("supplier_list_empty")
 
-        // ---- backup screens (the system file picker cannot be driven here, so the file step is tested below) ----
-        click("tab_4"); waitTag("menu_backup"); shot("more_menu"); click("menu_backup")
-        waitTag("backup_now"); shot("backup_home"); click("backup_now")
-        type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shot("backup_password"); click("bk_next")
-        waitTag("recovery_key"); shot("backup_recovery_key"); click("key_saved"); shot("backup_ready_to_save")
-        click("back"); click("back")
-        click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
 
-        // ---- settings ----
-        reveal("menu_settings"); click("menu_settings"); waitTag("country_change"); shot("settings")
-        click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
-        waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
-        click("theme_dark"); settle(); shot("settings_dark")
-        click("theme_light")
-        // reminders switch: on by default, off then on again, and the stored setting follows
-        val qa = ctx as QayyidApp
-        reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
-        check(qa.prefs.remindersOn) { "reminders must default to on" }
-        rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qa.prefs.remindersOn }
-        check(!qa.prefs.remindersOn) { "switch off did not stick" }
-        shot("settings_reminders_off")
-        rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { qa.prefs.remindersOn }
-        check(qa.prefs.remindersOn) { "switch on did not stick" }
-        shot("settings_reminders_on")
-        click("back")
-
-        // ---- security: turn the PIN on ----
-        reveal("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
-        click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
-        waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); settle(); pad("1234")
-        waitTag("pin_saved"); shot("security_on")
-        click("back")
-
-        backupAndRestoreRoundTrip()
-
-        // ---- lock screen: a fresh start asks for the PIN ----
-        scenario.close()
-        ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); shot("lock_screen")
-        pad("0000"); settle(); shot("lock_wrong")
-        pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
-        // fixtures for the side questions on the one-screen transaction: a person on both sides, and a name that is a
-        // customer only (so the inline add for the supplier side has to be offered, and the customer side must not offer it)
-        run {
-            val stF = (ctx as QayyidApp).store()
-            val a = stF.addParty("سالم الطرفان", "779000333", true, true)
-            val b = stF.addParty("خالد باسم واحد", "779000444", true, false)
-            check(a is app.qayyid.domain.Result.Ok && b is app.qayyid.domain.Result.Ok) { "fixture parties refused: " + a + " / " + b }
-        }
-        scenario.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        newTransactionFlow()
-        homeWithData()
+        // The journey ends here: the backup, settings, security, cashbook, statement and licence screens are their own
+        // cases below, so a failure in one of them cannot hide the journey and the journey cannot hide them.
+        click("back"); waitTag("card_receivable"); settle(); shot("journey_end_home")
     }
 
     /**
@@ -1594,166 +1532,300 @@ class ScreensTest {
         waitTag("card_receivable")
     }
 
-    /** Fills the books with a week of activity (two currencies, a supplier) and photographs the redesigned Home. */
-    private fun homeWithData() {
+    // ---------- part cases: one @Test per part of the app, each seeding its own fixed fixtures ----------
+
+    /** Runs one part and leaves evidence behind when it fails, so a failing row in the table names the step it died on. */
+    private fun runPart(name: String, body: () -> Unit) {
+        try { body() } catch (e: Throwable) {
+            try { shot("FAILED_" + name) } catch (_: Throwable) {}
+            try { dumpTree("tree_" + name) } catch (_: Throwable) {}
+            try { dumpLogcat("logcat_" + name) } catch (_: Throwable) {}
+            throw e
+        }
+    }
+
+    /**
+     * A clean book, a 4-digit PIN and nothing else: the base every part case starts from.
+     * Seeded through the store, fixed values only, and never from what a case that ran earlier left behind, so a case that
+     * fails on its own reproduces the same numbers it produced in the suite.
+     */
+    private fun seedBook(pin: String? = "1234"): QayyidApp {
+        val sc = freshApp()   // deletes the ledger and the cashbook, clears settings, does onboarding, lands on empty Home
+        sc.close()
         val app = ctx as QayyidApp
+        if (pin != null) app.pin.set(pin)
+        return app
+    }
+
+    /** The shared shop for the part cases: four named parties, debts and payments in two currencies, all fixed. */
+    private fun seedShop(pin: String? = "1234"): QayyidApp {
+        val app = seedBook(pin)
         val st = app.store()
-        fun day(n: Long) = java.time.LocalDate.now().minusDays(n).toString()
-        fun id(r: app.qayyid.domain.Result<String>) = (r as app.qayyid.domain.Result.Ok).value
-        val c1 = st.snapshot().parties.first().id
-        val c2 = id(st.addParty("سالم أحمد", "770000111", true, false))
-        val c3 = id(st.addParty("مريم علي", null, true, false))
-        val s1 = id(st.addParty("مورد الدفعة", "771111222", false, true))
-        st.addDebt(c2, Side.RECEIVABLE, "YER", 8_000_000, null, day(6))
-        st.addDebt(c3, Side.RECEIVABLE, "YER", 3_500_000, null, day(5))
-        st.addPayment(c2, Side.RECEIVABLE, "YER", 2_000_000, null, day(3))
-        st.addDebt(c1, Side.RECEIVABLE, "YER", 1_200_000, null, day(2))
-        st.addPayment(c3, Side.RECEIVABLE, "YER", 1_500_000, null, day(1))
-        st.addDebt(s1, Side.PAYABLE, "YER", 12_000_000, null, day(4))
-        st.addPayment(s1, Side.PAYABLE, "YER", 4_000_000, null, day(0))
-        st.addDebt(c3, Side.RECEIVABLE, "YER", 2_500_000, null, day(75))
-        st.addDebt(c2, Side.RECEIVABLE, "YER", 900_000, null, day(120))
-        st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, day(2))
-        st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, day(0))
+        val c1 = newId(st.addParty("علي محمد", "771234567", true, false))
+        val c2 = newId(st.addParty("سالم أحمد", "770000111", true, false))
+        val c3 = newId(st.addParty("مريم علي", null, true, false))
+        val s1 = newId(st.addParty("مورد الدفعة", "771111222", false, true))
+        check(st.addDebt(c2, Side.RECEIVABLE, "YER", 8_000_000, null, daysAgo(6)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(c3, Side.RECEIVABLE, "YER", 3_500_000, null, daysAgo(5)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addPayment(c2, Side.RECEIVABLE, "YER", 2_000_000, null, daysAgo(3)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addDebt(c1, Side.RECEIVABLE, "YER", 1_200_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addPayment(c3, Side.RECEIVABLE, "YER", 1_500_000, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addDebt(s1, Side.PAYABLE, "YER", 12_000_000, null, daysAgo(4)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addPayment(s1, Side.PAYABLE, "YER", 4_000_000, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        check(st.addDebt(c3, Side.RECEIVABLE, "YER", 2_500_000, null, daysAgo(75)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(c2, Side.RECEIVABLE, "YER", 900_000, null, daysAgo(120)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        return app
+    }
+
+    private fun newId(r: app.qayyid.domain.Result<String>): String {
+        check(r is app.qayyid.domain.Result.Ok) { "seed refused: " + r }
+        return r.value
+    }
+
+    private fun daysAgo(n: Long): String = java.time.LocalDate.now().minusDays(n).toString()
+
+    /** Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book. */
+    private fun unlocked(): ActivityScenario<MainActivity> {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        shot("home_rich_top")
-        // exchange-rate estimate: rates screen, then the Home card with a rate set (display only)
-        // The display-currency screen lists a row per currency other than the display currency, so a book holding only YER
-        // has no row to type into. Asserted, not skipped: the note is the whole screen here, and the typing path (rate_USD,
-        // the equivalent it produces) is asserted by currencyScreenScenarios.
-        click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
-        // The screen lists a row per currency that is NOT the one being displayed, and by this point in the flow the
-        // display currency is whatever the book says, not necessarily YER. Asking about YER was wrong: it is a foreign
-        // currency here, so a row for it is correct.
-        val shownBase = st.snapshot().business?.fxBase.orEmpty()
-        org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
-        click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
-        click("tab_3"); waitTag("collection_list"); settle(); shot("collection"); click("tab_0")
-        click("tab_2"); waitTag("party_مورد الدفعة"); shot("suppliers_list"); click("party_مورد الدفعة"); waitTag("profile_balance"); settle(); shot("supplier_profile"); click("back")
-        click("tab_4"); click("menu_settings"); waitTag("theme_dark")
-        // base currency chips: the heading shows, a tap asks first, cancel changes nothing
-        run {
+        return sc
+    }
+
+    /** Launch and lock: a launch with no PIN, turning the PIN on through the settings screen, then a relaunch that asks for it. */
+    @Test fun launchAndLockScreen() = runPart("launch_lock") {
+        seedShop(pin = null)
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("card_receivable"); settle(); shot("launch_no_pin_home")
+            click("tab_4"); waitTag("menu_backup"); reveal("menu_security"); click("menu_security"); waitTag("pin_enable"); shot("security_off")
+            click("pin_enable"); click("len_4"); shot("pin_length"); click("len_next")
+            waitTag("pin_title"); pad("1234"); shot("pin_confirm_step"); settle(); pad("1234")
+            waitTag("pin_saved"); shot("security_on"); click("back")
+        } finally { sc.close() }
+        val sc2 = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); shot("lock_screen")
+            pad("0000"); settle(); shot("lock_wrong")
+            pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
+        } finally { sc2.close() }
+    }
+
+    /** Debts on the one-screen transaction: the side follows the person, the inline add is offered once, the payment chip records a payment. */
+    @Test fun debtsNewTransactionScreen() = runPart("debts_new_tx") {
+        val app = seedShop()
+        val st = app.store()
+        newId(st.addParty("سالم الطرفان", "779000333", true, true))
+        newId(st.addParty("خالد باسم واحد", "779000444", true, false))
+        // The journey reached this screen with the country on SA; the amount screen's currency follows the book, not a test default.
+        st.changeCountry("SA")
+        setPro(false)
+        val sc = unlocked()
+        try { newTransactionFlow() } finally { sc.close() }
+    }
+
+    /** Cashbook: a payment lands in the cashbox with no payment-method chips, then the tiles, the sheets and a damaged file. */
+    @Test fun cashbookEntriesAndTiles() = runPart("cashbook") {
+        val app = seedShop()
+        cashbookScreens(app)
+    }
+
+    /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period. */
+    @Test fun statementFilesAndTotals() = runPart("statement") {
+        val app = seedShop()
+        val st = app.store()
+        try { statements(st) } finally { setPro(false) }
+    }
+
+    /** Currencies: the rates screen, the display-currency row, the base-currency chips, and the rate store behind them. */
+    @Test fun currenciesRatesAndDisplay() = runPart("currencies") {
+        val app = seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
+            // The screen lists a row per currency that is NOT the one being displayed, and the display currency is whatever
+            // the book says. Asking about YER was wrong: it is a foreign currency here, so a row for it is correct.
+            val shownBase = app.store().snapshot().business?.fxBase.orEmpty()
+            org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
+            click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark")
+            // base currency chips: the heading shows, a tap asks first, cancel changes nothing
             val chip = listOf("YER", "USD", "EGP").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
-            check(chip != null || true)
             if (chip != null) {
                 rule.onNodeWithTag("base_$chip").performScrollTo(); shot("settings_base_chips")
                 click("base_$chip"); waitTag("base_confirm"); shot("settings_base_confirm"); click("base_cancel")
                 rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
             }
-        }
-        click("theme_dark"); backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
-        click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
-        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
-        // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 50-day debt shows the add-number line.
-        val old = id(st.addParty("عميل قديم للتذكير", "770000555", true, false))
-        check(st.addDebt(old, Side.RECEIVABLE, "YER", 5_000_000L, null, day(40)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
-        val nop = id(st.addParty("عميل بلا رقم", null, true, false))
-        check(st.addDebt(nop, Side.RECEIVABLE, "YER", 2_000_000L, null, day(50)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
-        waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
-        waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
-        check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
-        click("remind_btn_عميل قديم للتذكير_YER"); settle()
-        // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
-        waitTagScroll("remind_msg")
-        check(app.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
-        app.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
-        Thread.sleep(2100)
-        click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
-        closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
-        click("tab_0")
-        // Repayment badge: three debts each paid 5 days later (usual time 7 days, the floor), then one open debt.
-        fun history(name: String, openDays: Long): String {
-            val pid = id(st.addParty(name, "7712000" + (10 + name.length), true, false))
-            for (n in longArrayOf(100, 80, 60)) {
-                check(st.addDebt(pid, Side.RECEIVABLE, "YER", 100_000L, null, day(n)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
-                check(st.addPayment(pid, Side.RECEIVABLE, "YER", 100_000L, null, day(n - 5)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
-            }
-            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 300_000L, null, day(openDays)) is app.qayyid.domain.Result.Ok) { "seed open debt refused" }
-            return pid
-        }
-        history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows (that tile has no tag, open it by title).
-        click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
-        waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
-        closeSheet("remind_row_عميل متابعة_YER")
-        openTile("جميع العملاء المدينين")
-        waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+        } finally { sc.close() }
+        baseCurrencyPrefs(app)
+    }
 
-        click("collect_عميل متابعة") // closes the sheet itself and opens the profile
-        // The repayment block lives inside the balance tile (customers only): open that tile first.
-        waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
-        waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
-        click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
-        closeSheet("badge_profile_YER")
-        // the badge words never reach a statement file
-        val snapB = st.snapshot()
-        val csvB = String(StatementExport.csv(snapB, lateId, Side.RECEIVABLE, "YER", java.time.LocalDate.now().toString())!!.bytes, Charsets.UTF_8)
-        check(listOf("ملتزم", "متأخر قليلًا", "يحتاج متابعة", "عادة السداد").none { csvB.contains(it) }) { "badge wording leaked into a statement" }
-        click("back"); click("tab_0")
-        repeat(2) { rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_rich_scroll${it + 1}") }
-        // larger text, the way an older shopkeeper may run the phone
-        sh("settings put system font_scale 1.6")
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        shot("home_bigfont_top")
-        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_bigfont_scroll")
-        // the largest system text (2.0): lock screen, home hero, aging card, collection pills
-        sh("settings put system font_scale 2.0")
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); settle(); shot("font2_pin_screen"); pad("1234"); waitTag("card_receivable"); settle()
-        shot("font2_home_top")
-        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_home_scroll")
-        click("tab_3"); settle(); shot("font2_collection")
-        // largest allowed amount (99,999,999,999.99), dark theme, font 2.0. Set up at normal size, then relaunch at 2.0 so the UI reads the new state.
-        sh("settings put system font_scale 1.0")
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        val big = id(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
-        check(st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, day(1)) is app.qayyid.domain.Result.Ok) { "largest amount refused" }
-        click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
-        // A theme change can bring the app back through its lock screen (API 36 sat on the PIN screen here for the whole wait),
-        // so this relaunches and enters the PIN the way every other launch in this suite does instead of assuming Home.
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
-        // a difference is the large font or the list itself, instead of the two being argued about from one observation.
-        click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
-        sh("settings put system font_scale 2.0")
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle(); shot("font2_dark_home")
-        rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_dark_home_scroll")
-        click("tab_3"); settle(); shot("font2_dark_collection")
-        click("tab_1"); settle(); shot("font2_dark_customers")
-        // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-        waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
-        rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
-        waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
-        rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
-        sh("settings put system font_scale 1.0")
-        sc.close(); ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
-        sh("settings put system font_scale 1.0")
-        // a roomier screen
-        sh("wm size 1080x2280"); sh("wm density 440")
+    /** Settings: dark mode on the four first screens, font 1.6 and 2.0 (with a 1.0 control on the same nodes), and a roomier screen. */
+    @Test fun settingsThemeFontsAndScreen() = runPart("settings_theme") {
+        val app = seedShop()
+        val st = app.store()
+        var sc = unlocked()
         try {
-            sc.close(); ActivityScenario.launch(MainActivity::class.java)
-            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-            shot("home_large_screen")
-        } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
-        reminders(app, st); baseCurrencyPrefs(app)
-        cashbookScreens(app)
-        try { freeLimitAndLicense(st); statements(st) } finally { setPro(false) } // never leave the Pro override on
-        sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
+            backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
+            click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
+            click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
+            // larger text, the way an older shopkeeper may run the phone
+            sh("settings put system font_scale 1.6")
+            sc.close(); sc = unlocked(); shot("home_bigfont_top")
+            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_bigfont_scroll")
+            // the largest system text (2.0): lock screen, home hero, aging card, collection pills
+            sh("settings put system font_scale 2.0")
+            sc.close(); sc = unlocked(); shot("font2_home_top")
+            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_home_scroll")
+            click("tab_3"); settle(); shot("font2_collection")
+            // largest allowed amount (99,999,999,999.99), dark theme, font 2.0. Set up at normal size, then relaunch at 2.0 so the UI reads the new state.
+            sh("settings put system font_scale 1.0")
+            sc.close(); sc = unlocked()
+            val big = newId(st.addParty("عميل المبلغ الأكبر", "770000999", true, false))
+            check(st.addDebt(big, Side.RECEIVABLE, "YER", 9_999_999_999_999L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "largest amount refused" }
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
+            // A theme change can bring the app back through its lock screen, so this relaunches and enters the PIN the way every other launch does.
+            sc.close(); sc = unlocked()
+            // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
+            // a difference is the large font or the list itself.
+            click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
+            sh("settings put system font_scale 2.0")
+            sc.close(); sc = unlocked(); shot("font2_dark_home")
+            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_dark_home_scroll")
+            click("tab_3"); settle(); shot("font2_dark_collection")
+            click("tab_1"); settle(); shot("font2_dark_customers")
+            // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
+            waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
+            rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
+            waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
+            rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
+            // a roomier screen
+            sh("settings put system font_scale 1.0")
+            sh("wm size 1080x2280"); sh("wm density 440")
+            try {
+                sc.close(); sc = unlocked()
+                shot("home_large_screen")
+            } finally { sh("wm size reset"); sh("wm density reset"); Thread.sleep(2000); settle() }
+        } finally {
+            // a failure above must not leave the phone at font 2.0 or in dark mode for the cases that follow
+            try { sc.close() } catch (_: Throwable) {}
+            sh("settings put system font_scale 1.0"); sh("wm size reset"); sh("wm density reset")
+            try {
+                val t = ActivityScenario.launch(MainActivity::class.java)
+                try { waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light") } finally { t.close() }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /** Collection and the repayment badge: who is due today, the WhatsApp guard, the badge words, and that they never reach a statement file. */
+    @Test fun debtsCollectionAndBadges() = runPart("debts_collection") {
+        val app = seedShop()
+        val st = app.store()
+        // "Who do I remind today": 40-day debt with a phone is listed with a button, 6-day debt is not, the no-phone 50-day debt shows the add-number line.
+        val old = newId(st.addParty("عميل قديم للتذكير", "770000555", true, false))
+        check(st.addDebt(old, Side.RECEIVABLE, "YER", 5_000_000L, null, daysAgo(40)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        val nop = newId(st.addParty("عميل بلا رقم", null, true, false))
+        check(st.addDebt(nop, Side.RECEIVABLE, "YER", 2_000_000L, null, daysAgo(50)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        var sc = unlocked()
+        try {
+            click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
+            waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
+            waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
+            check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
+            click("remind_btn_عميل قديم للتذكير_YER"); settle()
+            // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
+            waitTagScroll("remind_msg")
+            check(app.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
+            app.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
+            sc.close(); sc = unlocked()
+            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
+            Thread.sleep(2100)
+            click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
+            closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
+            click("tab_0")
+            // Repayment badge: three debts each paid 5 days later (usual time 7 days, the floor), then one open debt.
+            fun history(name: String, openDays: Long): String {
+                val pid = newId(st.addParty(name, "7712000" + (10 + name.length), true, false))
+                for (n in longArrayOf(100, 80, 60)) {
+                    check(st.addDebt(pid, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(n)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                    check(st.addPayment(pid, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(n - 5)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+                }
+                check(st.addDebt(pid, Side.RECEIVABLE, "YER", 300_000L, null, daysAgo(openDays)) is app.qayyid.domain.Result.Ok) { "seed open debt refused" }
+                return pid
+            }
+            history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
+            sc.close(); sc = unlocked()
+            // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows.
+            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
+            waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
+            closeSheet("remind_row_عميل متابعة_YER")
+            openTile("جميع العملاء المدينين")
+            waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+            click("collect_عميل متابعة") // closes the sheet itself and opens the profile
+            // The repayment block lives inside the balance tile (customers only): open that tile first.
+            waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
+            waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
+            click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
+            closeSheet("badge_profile_YER")
+            // the badge words never reach a statement file
+            val snapB = st.snapshot()
+            val csvB = String(StatementExport.csv(snapB, lateId, Side.RECEIVABLE, "YER", java.time.LocalDate.now().toString())!!.bytes, Charsets.UTF_8)
+            check(listOf("ملتزم", "متأخر قليلًا", "يحتاج متابعة", "عادة السداد").none { csvB.contains(it) }) { "badge wording leaked into a statement" }
+        } finally { sc.close() }
+    }
+
+    /** Settings, reminders half: the reminders switch, the country row, and the daily notification itself (posted once, quiet the same day). */
+    @Test fun settingsReminders() = runPart("settings_reminders") {
+        val app = seedShop()
+        val st = app.store()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_settings"); waitTag("country_change"); shot("settings")
+            click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
+            waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
+            // reminders switch: on by default, off then on again, and the stored setting follows
+            reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
+            check(app.prefs.remindersOn) { "reminders must default to on" }
+            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !app.prefs.remindersOn }
+            check(!app.prefs.remindersOn) { "switch off did not stick" }
+            shot("settings_reminders_off")
+            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { app.prefs.remindersOn }
+            check(app.prefs.remindersOn) { "switch on did not stick" }
+            shot("settings_reminders_on")
+        } finally { sc.close() }
+        reminders(app, st)
+    }
+
+    /** Free plan cap (D-11) and the licence screen: the 31st customer is refused, Pro lifts it, a junk token never turns Pro on. */
+    @Test fun licenseFreeLimit() = runPart("license") {
+        val app = seedShop()
+        val st = app.store()
+        try { freeLimitAndLicense(st) } finally { setPro(false) }
+    }
+
+    /** Backup: the backup screens, then the real round trip (export, damage, refuse a wrong secret and a malformed file, restore). */
+    @Test fun backupExportAndRestore() = runPart("backup") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); waitTag("menu_backup"); shot("more_menu"); click("menu_backup")
+            waitTag("backup_now"); shot("backup_home"); click("backup_now")
+            type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shot("backup_password"); click("bk_next")
+            waitTag("recovery_key"); shot("backup_recovery_key"); click("key_saved"); shot("backup_ready_to_save")
+            click("back"); click("back")
+            click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
+        } finally { sc.close() }
+        backupAndRestoreRoundTrip()
+    }
+
+    /** Launch: the app icon on the launcher after leaving the app. */
+    @Test fun launcherIconAndEntry() = runPart("launcher") {
+        seedShop()
+        val sc = unlocked(); sc.close()
+        sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle()
+        saveBitmap("launcher_icon", InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
     }
 
     /** Cash / Non-cash chips on the payment screen, then the cashbook error screen for a damaged file. Test data only. */
