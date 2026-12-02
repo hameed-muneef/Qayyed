@@ -333,8 +333,10 @@ class ScreensTest {
         } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
         if (placed(tag)) return
         val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
-        val n = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0)
+        val n = stableScrollableCount()
         for (c in 0 until n) {
+            // the set can shrink under us when a page finishes closing
+            if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
             var moves = 0
             // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
             // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
@@ -383,6 +385,26 @@ class ScreensTest {
     }
 
     private fun containersOf(c: Int) = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[c]
+
+    /**
+     * How many scrollables are on screen once the count stops changing.
+     *
+     * A page that is closing keeps its own scrollable in the tree for a few frames. The reveal read the count once, got that
+     * one node, spent twenty-six swipes on a list that was leaving, and reported the tile it wanted as unreachable: the real
+     * page was back underneath at the top the whole time, with the range readings 1126 of 1226 moving to 2035 of 2035 on a
+     * scroller that was not the page. Waiting for the set to settle costs a few hundred milliseconds and removes that whole
+     * class of wrong-node reveal.
+     */
+    private fun stableScrollableCount(): Int {
+        var last = -1
+        for (i in 0 until 10) {
+            val now = runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size }.getOrDefault(0)
+            if (now == last) return now
+            last = now
+            settle(); Thread.sleep(150)
+        }
+        return last
+    }
 
     /**
      * Every scrollable container's vertical range, labelled. The same screen measured at 1.0 and at 2.0 in one run says whether
@@ -1802,6 +1824,9 @@ class ScreensTest {
         fun closePage(label: String, why: String) {
             back()
             try { rule.waitUntil(10_000) { !pageOpen() } } catch (e: Throwable) { try { shot("cardlook_${label}_back_did_not_close_$why") } catch (_: Throwable) {}; throw IllegalStateException("$label: Back did not close the page ($why)", e) }
+            // page_back leaving the tree is the start of the close, not the end: the page's own scrollable is still there for a
+            // few frames and the next reveal would swipe it instead of the screen underneath.
+            settle(); Thread.sleep(600); settle()
         }
         fun dumpLogcat(label: String) {
             try {
