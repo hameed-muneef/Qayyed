@@ -281,7 +281,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -298,33 +298,10 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
             }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
-            run {
-                val bctx = androidx.compose.ui.platform.LocalContext.current
-                val bapp = bctx.applicationContext as app.qayyid.QayyidApp
-                var baseNow by remember(snap) { mutableStateOf(baseCurrency(snap, bapp.prefs)) }
-                var pendingBase by remember { mutableStateOf<String?>(null) }
-                val cands = app.qayyid.domain.BaseCurrency.candidates(snap.activeCurrencies() + "USD", countryCurrency(snap))
-                // Only offered when there is a real choice. A change rewrites or drops saved rates, so it asks first.
-                if (cands.size >= 2) GroupCard {
-                    Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
-                    Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
-                    Spacer(Modifier.height(10.dp))
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        cands.forEach { c ->
-                            FilterChip(baseNow == c, { if (c != baseNow) pendingBase = c }, label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(baseNow == c), modifier = Modifier.testTag("base_$c"))
-                        }
-                    }
-                }
-                pendingBase?.let { c ->
-                    QayyidDialog(
-                        onDismiss = { pendingBase = null }, title = S.baseChangeTitle, content = { Text(S.baseChangeMsg) },
-                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
-                            bapp.prefs.changeBase(baseNow, c, snap.activeCurrencies() + cands); baseNow = c; pendingBase = null
-                        }, modifier = Modifier.testTag("base_confirm")) { Text(S.baseChangeConfirm, color = t.navy) } },
-                        dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingBase = null }, modifier = Modifier.testTag("base_cancel")) { Text(S.baseChangeCancel, color = t.textSecondary) } },
-                    )
-                }
-            }
+            // The two currency screens: what the book uses, and what every amount is also shown in. Both live in the book,
+            // so both restore with it (they used to sit in prefs, which the backup never carried).
+            SoftButton(S.allCurrenciesWord, "settings_currencies", Modifier.fillMaxWidth()) { onCurrencies() }
+            SoftButton(S.ratesTitle, "settings_rates", Modifier.fillMaxWidth()) { onRates() }
             SectionTitle(S.appearance)
             GroupCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

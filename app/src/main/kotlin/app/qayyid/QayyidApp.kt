@@ -32,7 +32,7 @@ class QayyidApp : Application() {
         val st = Store(d)
         // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
         // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
-        runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() }
+        runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() } // flag first, then the prefs; a crash between them only retires them next time
         return st.also { store = it }
     }
 

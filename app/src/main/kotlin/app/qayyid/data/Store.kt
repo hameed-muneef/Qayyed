@@ -6,7 +6,10 @@ import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.PartyEntity
 import app.qayyid.database.QayyidDatabase
+import app.qayyid.database.CurrencyEntity
 import app.qayyid.domain.CollectionReminders
+import app.qayyid.domain.CurrencyPolicy
+import app.qayyid.domain.LedgerError
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
@@ -27,12 +30,32 @@ class Snapshot(
      * read) and on old data written before rows existed.
      */
     val allocations: List<AllocationEntity> = emptyList(),
+    /** Every currency row, enabled or not, so the currencies screen can show what was switched off. */
+    val allCurrencies: List<CurrencyEntity> = emptyList(),
+    /** The display currency as stored (empty = the country currency). Read [displayBase] for the code to use. */
+    val fxBase: String = "",
+    /** 1 [code] = value / 10^6 of the display currency. A currency missing here has no rate, and shows no equivalent. */
+    val fxRates: Map<String, Long> = emptyMap(),
+    val fxDates: Map<String, String> = emptyMap(),
 ) {
     /**
      * Currencies that actually hold data, whatever the enabled list says. Every money surface reads this, so disabling a
      * currency can never hide a balance: the enabled list decides what the pickers offer, and the data decides what is shown.
      */
     val inUseCurrencies: List<String> get() = entries.map { it.currency }.distinct().sorted()
+
+    /** The country currency: what an empty choice means everywhere. */
+    val countryCurrencyCode: String get() = app.qayyid.S.countries.firstOrNull { it.first == business?.country }?.third.orEmpty()
+
+    /**
+     * The currency every amount is also shown in: the book's choice, else the country currency. A stored code the book no
+     * longer offers falls back to the country currency, so a display never points at something nothing converts to.
+     */
+    val displayBase: String
+        get() {
+            val chosen = fxBase.ifEmpty { countryCurrencyCode }
+            return if (chosen.isNotEmpty() && currencies.contains(chosen)) chosen else countryCurrencyCode
+        }
 
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
     val isEmptyShop: Boolean get() = parties.isEmpty() && entries.isEmpty()
@@ -211,9 +234,18 @@ class Store(private val db: QayyidDatabase) {
     fun snapshot(): Snapshot {
         lateinit var s: Snapshot
         db.runInTransaction {
-            s = Snapshot(dao.business(), dao.allCurrencies().filter { it.enabled }.map { it.code },
-                dao.allParties(), dao.allEntries(), dao.allAllocations())
+            val all = dao.allCurrencies()
+            val fx = dao.allFxRates()
+            s = Snapshot(dao.business(), all.filter { it.enabled }.map { it.code },
+                dao.allParties(), dao.allEntries(), dao.allAllocations(),
+                allCurrencies = all,
+                fxBase = dao.business()?.fxBase.orEmpty(),
+                fxRates = fx.associate { it.code to it.scaledRate },
+                fxDates = fx.associate { it.code to it.rateDate })
         }
+        // One place feeds the formatting wrapper, so every screen that shows an equivalent reads the same rates as the
+        // snapshot it is drawing. Display only: nothing here is written anywhere.
+        DisplayRates.set(s.displayBase, s.fxRates)
         return s
     }
 
@@ -221,23 +253,46 @@ class Store(private val db: QayyidDatabase) {
 
     // ---- currency settings and the display currency (book state, so it restores with the book) ----
 
-    /** [cashbookRecords] is the cashbook's count in that currency; the repository adds the ledger's own count itself. */
-    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int, countryCurrency: String) =
-        if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency)
+    /**
+     * [cashbookRecords] is the cashbook's count in that currency; the repository adds the ledger's own count itself.
+     * The plan is checked here, on the write path, not only on the chip that asked: a currency the plan does not allow
+     * is refused even if some screen offers it. A currency the book already holds entries in is always allowed, so a
+     * lapsed plan can never make the merchant's own records unreachable.
+     */
+    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int, countryCurrency: String): Result<Unit> {
+        if (enabled) {
+            val c = code.trim().uppercase()
+            val inUse = if (dao.entryCountInCurrency(c) > 0) setOf(c) else emptySet()
+            if (!CurrencyPolicy.allowed(c, countryCurrency, inUse, Entitlement.pro)) return Result.Err(LedgerError.CurrencyNeedsPro)
+        }
+        return if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency)
+    }
 
     fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
     fun fxRates(): Map<String, Long> = repo.fxRates()
     fun fxDates(): Map<String, String> = repo.fxDates()
-    fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date)
+    fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date, countryCurrency())
+    fun setFxBase(base: String) = repo.setFxBase(base, countryCurrency())
+
+    /** The country currency of this book, from the same table the UI uses. */
+    fun countryCurrency(): String =
+        app.qayyid.S.countries.firstOrNull { it.first == dao.business()?.country }?.third.orEmpty()
     fun removeFxRate(code: String) = repo.removeFxRate(code)
-    fun setFxBase(base: String) = repo.setFxBase(base)
 
     /**
-     * One-time move of the rates that used to live in SharedPreferences into the book. Returns true when it imported,
-     * so the caller can clear the prefs. Idempotent by construction: the repository refuses when the table is not empty,
-     * so a second run can never overwrite a rate the merchant has set since.
+     * One-time move of the rates that used to live in SharedPreferences into the book.
+     *
+     * The guard is the prefs flag, and it is written only after the import commits. It cannot be a database fact: a
+     * restore replaces the database, so a database guard would be wiped by a restore and the stale prefs rates would be
+     * imported into the restored book, possibly against a base they were never set for. If the flag is already set
+     * nothing happens, whatever the database holds; if the book already has rates the prefs are simply retired.
      */
-    fun importFxFromPrefs(prefs: Prefs): Boolean = repo.importFxIfEmpty(prefs.allFxRates(), prefs.allFxDates(), prefs.fxBaseRaw ?: "")
+    fun importFxFromPrefs(prefs: Prefs): Boolean {
+        if (prefs.fxImported) return false
+        val imported = repo.importFxIfEmpty(prefs.allFxRates(), prefs.allFxDates(), prefs.fxBaseRaw ?: "")
+        prefs.fxImported = true // after the transaction, so a crash mid-import retries instead of losing the rates
+        return imported
+    }
 
     /** Free plan: the 31st customer is refused (D-11). Suppliers and existing customers are never blocked. */
     fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> {

@@ -27,6 +27,8 @@ object CurrencyPolicy {
         data object Country : Disable
         /** New entries would start in a currency the database refuses to write. */
         data object Default : Disable
+        /** Every amount is also shown in it: switching it off would leave the equivalents with nothing to convert to. */
+        data object Display : Disable
         /** It holds records: debts, payments, reversals or cashbook entries. */
         data class InUse(val records: Int) : Disable
     }
@@ -36,10 +38,11 @@ object CurrencyPolicy {
      * disabled one would leave its debts in the table but gone from aging, reminders and the collection screen: money
      * that still exists and cannot be seen. There is no override.
      */
-    fun canDisable(code: String, countryCurrency: String, defaultCurrency: String, records: Int): Disable {
+    fun canDisable(code: String, countryCurrency: String, defaultCurrency: String, displayCurrency: String, records: Int): Disable {
         val c = code.trim().uppercase()
         if (c == countryCurrency.trim().uppercase()) return Disable.Country
         if (c == defaultCurrency.trim().uppercase()) return Disable.Default
+        if (c == displayCurrency.trim().uppercase()) return Disable.Display
         if (records > 0) return Disable.InUse(records)
         return Disable.Ok
     }

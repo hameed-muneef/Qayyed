@@ -34,6 +34,10 @@ sealed interface LedgerError {
     data class CurrencyInUse(val records: Int) : LedgerError
     data object CurrencyIsCountry : LedgerError
     data object CurrencyIsDefault : LedgerError
+    /** The display currency: switching it off would leave the equivalent lines with nothing to convert to. */
+    data object CurrencyIsDisplay : LedgerError
+    /** Not on this plan. The rule is in CurrencyPolicy; this is how the write path reports it. */
+    data object CurrencyNeedsPro : LedgerError
     data object AlreadyReversed : LedgerError
     data object CannotReverseReversal : LedgerError
     data object AllocationExceedsPayment : LedgerError

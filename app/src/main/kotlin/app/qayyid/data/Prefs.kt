@@ -52,8 +52,14 @@ class Prefs(app: QayyidApp) {
     fun allFxDates(): Map<String, String> = allFxRates().keys.associateWith { fxDate(it) ?: "" }
     /** The base those prefs rates belong to, or null when none was recorded. */
     val fxBaseRaw: String? get() = sp.getString("fx_rates_base", null) ?: sp.getString("fx_base", null)
-    /** Clears every fx key once the rates have been moved into the book. */
-    fun clearFx() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("fx_") }.forEach { e.remove(it) }; e.apply() }
+    /**
+     * Whether the old prefs rates have already been moved into the book. This flag lives in PREFS, never in the database:
+     * a restore replaces the database, so a flag stored there would be wiped and stale prefs rates would be imported into
+     * the restored book, possibly against a different base. That is exactly the defect this whole change exists to fix.
+     */
+    var fxImported: Boolean get() = sp.getBoolean("fx_imported_v1", false); set(v) { sp.edit().putBoolean("fx_imported_v1", v).apply() }
+    /** Clears every fx rate key once the rates have been moved into the book (the import flag is not an fx_ rate key). */
+    fun clearFx() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("fx_") && it != "fx_imported_v1" }.forEach { e.remove(it) }; e.apply() }
     fun setFx(cur: String, scaled: Long, date: String, base: String) {
         val e = sp.edit()
         if (sp.getString("fx_rates_base", null).let { it != null && it != base }) sp.all.keys.filter(::isFxKey).forEach { e.remove(it) }

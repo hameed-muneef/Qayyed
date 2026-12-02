@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,12 +46,8 @@ import app.qayyid.domain.Side
 fun countryCurrency(snap: Snapshot): String =
     S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: ""
 
-/** The picked base when it is still a valid choice, else the country currency. */
-fun baseCurrency(snap: Snapshot, prefs: app.qayyid.data.Prefs): String {
-    val country = countryCurrency(snap)
-    val chosen = app.qayyid.domain.BaseCurrency.effective(prefs.chosenBase, country)
-    return app.qayyid.domain.BaseCurrency.validate(chosen, snap.activeCurrencies(), country) ?: country
-}
+/** The display currency: the book's choice, else the country currency. It lives in the book now, so it restores with it. */
+fun baseCurrency(snap: Snapshot): String = snap.displayBase
 
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
@@ -63,10 +61,9 @@ fun EstimateCard(
     modifier: Modifier = Modifier,
 ) {
     val t = LocalTokens.current
-    val prefs = (LocalContext.current.applicationContext as QayyidApp).prefs
     // The real base, even when no balance is held in it (the total is then built from the others' rates). Rates set against another base read as missing.
-    val base = baseCurrency(snap, prefs)
-    val rates = curs.filter { it != base }.mapNotNull { c -> prefs.fxRate(c, base)?.let { c to it } }.toMap()
+    val base = baseCurrency(snap)
+    val rates = curs.filter { it != base }.mapNotNull { c -> snap.fxRates[c]?.let { c to it } }.toMap()
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = (r.missing + p.missing + curs.filter { it != base && it !in rates }).distinct()
@@ -170,31 +167,73 @@ fun EstimateCard(
 }
 
 @Composable
-fun RatesScreen(app: QayyidApp, snap: Snapshot, onBack: () -> Unit) {
+fun RatesScreen(
+    snap: Snapshot,
+    onSetRate: (String, Long, String) -> Unit,
+    onRemoveRate: (String) -> Unit,
+    onPickDisplay: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     val t = LocalTokens.current
-    val base = baseCurrency(snap, app.prefs)
-    val allCurs = (snap.activeCurrencies() + "USD").distinct()
+    val base = baseCurrency(snap)
+    // What can be picked: what the book uses, what it offers, and USD (the free foreign currency).
+    val allCurs = (snap.activeCurrencies() + snap.currencies + "USD").distinct().filter { it.isNotEmpty() }
     val curs = allCurs.filter { it != base }
+    var pendingBase by remember(base, allCurs) { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.ratesTitle, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HeroCard {
                 Text(S.rateAbout, color = heroMuted(), fontSize = 13.sp)
             }
+            // The display currency. A change rewrites or drops the saved rates, so it asks first.
+            GroupCard {
+                Text(S.baseTitle, color = t.text, fontWeight = FontWeight.SemiBold)
+                Text(S.baseNote, color = t.textSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    allCurs.forEach { c ->
+                        FilterChip(base == c, { if (c != base) pendingBase = c }, label = { Text(S.currencyName(c)) },
+                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(base == c),
+                            modifier = Modifier.testTag("display_$c"))
+                    }
+                }
+            }
+            pendingBase?.let { c ->
+                QayyidDialog(
+                    onDismiss = { pendingBase = null }, title = S.baseChangeTitle, content = { Text(S.baseChangeMsg) },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { onPickDisplay(c); pendingBase = null }, modifier = Modifier.testTag("display_confirm")) {
+                            Text(S.baseChangeConfirm, color = t.navy)
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { pendingBase = null }, modifier = Modifier.testTag("display_cancel")) {
+                            Text(S.baseChangeCancel, color = t.textSecondary)
+                        }
+                    },
+                )
+            }
             if (allCurs.size < 2) GroupCard { Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one")) }
             curs.forEach { c ->
-                key(c, base) { RateRow(app, c, base) }
+                key(c, base) { RateRow(c, base, snap.fxRates[c], snap.fxDates[c], onSetRate, onRemoveRate) }
             }
         }
     }
 }
 
 @Composable
-private fun RateRow(app: QayyidApp, cur: String, base: String) {
+private fun RateRow(
+    cur: String,
+    base: String,
+    saved: Long?,
+    savedOn: String?,
+    onSetRate: (String, Long, String) -> Unit,
+    onRemoveRate: (String) -> Unit,
+) {
     val t = LocalTokens.current
-    val saved = app.prefs.fxRate(cur, base)
     var text by remember(cur, base) { mutableStateOf(saved?.let { fmt(it) } ?: "") }
-    var savedDate by remember(cur, base) { mutableStateOf(if (saved != null) app.prefs.fxDate(cur) else null) }
+    var savedDate by remember(cur, base) { mutableStateOf(savedOn) }
     var err by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().softCard(t).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(S.rateLabel(cur, base), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -202,12 +241,16 @@ private fun RateRow(app: QayyidApp, cur: String, base: String) {
             supportingText = { if (err) Text(S.rateInvalid) }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("rate_date_$cur"))
-            SoftButton(S.rateSave, "rate_save_$cur") {
-                val v = FxEstimate.parseRate(text.replace('٫', '.').replace(',', '.'))
-                if (v == null) err = true else {
-                    val d = LocalClock.today().toString()
-                    app.prefs.setFx(cur, v, d, base)
-                    savedDate = d
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // A rate is a display estimate, so removing one is not a destructive act on the books: it just stops the equivalent showing.
+                if (saved != null) SoftButton(S.clearDate, "rate_clear_$cur") { onRemoveRate(cur); savedDate = null }
+                SoftButton(S.rateSave, "rate_save_$cur") {
+                    val v = FxEstimate.parseRate(text.replace('٫', '.').replace(',', '.'))
+                    if (v == null) err = true else {
+                        val d = LocalClock.today().toString()
+                        onSetRate(cur, v, d)
+                        savedDate = d
+                    }
                 }
             }
         }

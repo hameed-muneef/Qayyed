@@ -106,9 +106,10 @@ class LedgerRepository(
         val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
         if (dao.currency(c) == null) return@tx err(LedgerError.UnknownEntry)
         val records = dao.entryCountInCurrency(c) + cashbookRecords
-        when (val why = CurrencyPolicy.canDisable(c, countryCurrency, b.defaultCurrency, records)) {
+        when (val why = CurrencyPolicy.canDisable(c, countryCurrency, b.defaultCurrency, b.fxBase, records)) {
             CurrencyPolicy.Disable.Country -> return@tx err(LedgerError.CurrencyIsCountry)
             CurrencyPolicy.Disable.Default -> return@tx err(LedgerError.CurrencyIsDefault)
+            CurrencyPolicy.Disable.Display -> return@tx err(LedgerError.CurrencyIsDisplay)
             is CurrencyPolicy.Disable.InUse -> return@tx err(LedgerError.CurrencyInUse(why.records))
             CurrencyPolicy.Disable.Ok -> Unit
         }
@@ -134,10 +135,15 @@ class LedgerRepository(
     fun fxRates(): Map<String, Long> = dao.allFxRates().associate { it.code to it.scaledRate }
     fun fxDates(): Map<String, String> = dao.allFxRates().associate { it.code to it.rateDate }
 
-    /** Sets one rate: 1 [code] = [scaled] / 10^6 of the display currency. */
-    fun setFxRate(code: String, scaled: Long, date: String): Result<Unit> = tx {
+    /**
+     * Sets one rate: 1 [code] = [scaled] / 10^6 of the display currency. The display currency is written down the first
+     * time a rate is set, so a file that carries rates always states the base they belong to.
+     */
+    fun setFxRate(code: String, scaled: Long, date: String, countryCurrency: String): Result<Unit> = tx {
         val c = code.trim().uppercase()
         if (c.isEmpty() || scaled <= 0L) return@tx err(LedgerError.UnknownEntry)
+        val b = dao.business()
+        if (b != null && b.fxBase.isEmpty() && countryCurrency.isNotEmpty()) dao.setFxBase(countryCurrency)
         val before = dao.allFxRates().firstOrNull { it.code == c }?.scaledRate
         dao.putFxRate(FxRateEntity(c, scaled, date))
         audit("fx.rate", "fx_rate", c, before?.let { json("scaled_rate" to it.toString()) }, json("scaled_rate" to scaled.toString(), "rate_date" to date))
@@ -156,11 +162,11 @@ class LedgerRepository(
      * (BaseCurrency.ratesAfterBaseChange): rates that cannot be derived are dropped rather than guessed, and a dropped
      * rate shows as missing instead of as a wrong number.
      */
-    fun setFxBase(newBase: String): Result<Unit> = tx {
+    fun setFxBase(newBase: String, countryCurrency: String): Result<Unit> = tx {
         val nb = newBase.trim().uppercase()
         if (nb.isEmpty()) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
-        val oldBase = b.fxBase.ifEmpty { nb }
+        val oldBase = b.fxBase.ifEmpty { countryCurrency }.ifEmpty { nb }
         val before = dao.allFxRates().associate { it.code to it.scaledRate }
         val dates = dao.allFxRates().associate { it.code to it.rateDate }
         val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(oldBase, nb, before)

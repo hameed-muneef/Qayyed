@@ -211,6 +211,9 @@ class BackupService(private val db: QayyidDatabase) {
                     if (got != b["balance"] as Long) fail("balance differs from the manifest")
                 }
                 if (balances.size != d.accounts().size) fail("account list differs from the manifest")
+                // A rate means "1 unit of this currency = rate / 10^6 of the display currency". Without a stated display
+                // currency the numbers are unattributable, so a file that carries rates must carry its base.
+                if (d.fxRateCount() != 0 && d.business()?.fxBase.isNullOrEmpty()) fail("rates without a display currency")
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
@@ -265,7 +268,21 @@ internal object Rows {
     fun toMap(e: ReferenceCounterEntity) = linkedMapOf<String, Any?>("kind" to e.kind, "next_value" to e.nextValue)
     fun counter(m: Map<String, Any?>) = ReferenceCounterEntity(s(m, "kind"), l(m, "next_value"))
     fun toMap(e: FxRateEntity) = linkedMapOf<String, Any?>("code" to e.code, "scaled_rate" to e.scaledRate, "rate_date" to e.rateDate)
-    fun fxRate(m: Map<String, Any?>) = FxRateEntity(s(m, "code"), l(m, "scaled_rate"), sn(m, "rate_date") ?: "")
+    /**
+     * A restored rate is held to the same range a typed one is, so a hand-edited file cannot plant an absurd rate and
+     * have it render as a wrong equivalent. The base it belongs to is the business row's fx_base, restored in the same
+     * file; [BackupService.restoreInto] refuses a file whose rates have no stated base.
+     */
+    fun fxRate(m: Map<String, Any?>): FxRateEntity {
+        val code = s(m, "code").trim().uppercase()
+        val scaled = l(m, "scaled_rate")
+        if (code.isEmpty() || scaled <= 0L || scaled > app.qayyid.domain.FxEstimate.MAX_RATE_SCALED) {
+            throw CorruptBackupException("rate out of range")
+        }
+        val date = sn(m, "rate_date") ?: ""
+        if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
+        return FxRateEntity(code, scaled, date)
+    }
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))

@@ -298,7 +298,7 @@ fun HomeScreen(
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
         val rawCurs = snap.activeCurrencies()
-        val baseCur = prefs?.let { baseCurrency(snap, it) }
+        val baseCur = baseCurrency(snap)
         val curs = if (baseCur != null && baseCur in rawCurs) listOf(baseCur) + rawCurs.filter { it != baseCur } else rawCurs
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f

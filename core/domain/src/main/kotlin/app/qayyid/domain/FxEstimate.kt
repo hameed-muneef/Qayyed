@@ -11,12 +11,18 @@ import java.math.RoundingMode
  */
 object FxEstimate {
     const val SCALE = 1_000_000L
-    /** Upper bound so that amount * rate cannot be absurd: 1,000,000 base per 1 foreign. My assumption, not an owner decision. */
-    const val MAX_RATE_SCALED = 1_000_000L * SCALE
+    /**
+     * Upper bound: 1,000,000,000 base per 1 foreign unit. Wide enough for a currency whose unit is worth very little
+     * (the merchant types the number of base units one foreign unit buys), and still bounded so a typo cannot plant an
+     * absurd rate. Raising it cannot produce a wrong number: [convert] multiplies in BigInteger and refuses a product
+     * that does not fit a Long, and callers treat that as "no equivalent", the same as a missing rate.
+     */
+    const val MAX_RATE_SCALED = 1_000_000_000L * SCALE
 
-    /** "500" -> 500_000_000, "0.0001" -> 100. At most 6 decimals, positive, within bounds; otherwise null. */
+    /** "500" -> 500_000_000, "0.0001" -> 100. At most 10 integer digits and 6 decimals, positive, within bounds; otherwise null. */
     fun parseRate(text: String): Long? {
-        val m = Regex("""^(\d{1,7})(?:\.(\d{1,6}))?$""").matchEntire(text.trim()) ?: return null
+        // The digit bound must match MAX_RATE_SCALED, or the cap is unreachable and the ceiling does nothing.
+        val m = Regex("""^(\d{1,10})(?:\.(\d{1,6}))?$""").matchEntire(text.trim()) ?: return null
         val v = BigDecimal(text.trim()).movePointRight(6).setScale(0, RoundingMode.UNNECESSARY).toBigInteger()
         if (v.signum() <= 0 || v > BigInteger.valueOf(MAX_RATE_SCALED)) return null
         return v.toLong()

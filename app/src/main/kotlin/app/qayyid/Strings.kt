@@ -194,6 +194,22 @@ object S {
     const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
     /** Period picker field labels (owner-approved: "من" / "إلى"). */
+    // ==== COPY BATCH: new Arabic strings for the currencies screen, PENDING THE OWNER'S APPROVAL ====
+    // Written so the screen can be built and tested tonight; every line here is expected to be reviewed or replaced
+    // before release. Nothing else in the app uses them.
+    const val currenciesAbout = "العملات التي تستخدمها في القيود. إيقاف العملة لا يحذف أي سجل، وتبقى بياناتك كما هي."
+    const val defaultCurrencyWord = "عملة القيود الجديدة"
+    const val defaultCurrencyNote = "ما تبدأ به الحركة الجديدة"
+    const val currencyAddTitle = "إضافة عملة"
+    const val currencyNoneToAdd = "كل العملات مضافة"
+    const val currencyStopped = "موقوفة"
+    const val currencyCountryMark = "عملة الدولة"
+    const val currencyInUseMark = "فيها سجلات"
+    const val currencyUsedMark = "مستخدمة"
+    fun currencyInUseMsg(n: Int) = if (n == 1) "لا يمكن إيقافها: فيها سجل واحد." else "لا يمكن إيقافها: فيها $n سجلًا."
+    const val currencyCountryMsg = "عملة الدولة لا يمكن إيقافها."
+    const val currencyDefaultMsg = "عملة القيود الجديدة لا يمكن إيقافها."
+    const val currencyDisplayMsg = "العملة الأساسية لا يمكن إيقافها. غيّرها من أسعار الصرف أولًا."
     const val baseTitle = "العملة الأساسية"
     const val baseNote = "تُحسب بها الأرقام التقديرية في الرئيسية"
     const val baseChangeTitle = "تغيير العملة الأساسية؟"

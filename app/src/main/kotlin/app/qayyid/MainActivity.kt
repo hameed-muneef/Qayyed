@@ -84,6 +84,7 @@ sealed interface Route {
     data object Settings : Route
     data object NewTx : Route
     data object Rates : Route
+    data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
@@ -200,6 +201,8 @@ fun QayyidRoot(
         }
     }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
+    // A refused currency change is shown with the number it is about; the write path decides, this only reports it.
+    var currencyRefusal by remember { mutableStateOf<app.qayyid.domain.LedgerError?>(null) }
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
     var attempt by remember { mutableStateOf(0) }
@@ -363,11 +366,35 @@ fun QayyidRoot(
                 }
             }
         }
-        Route.Rates -> RatesScreen(app, sn) { pop() }
+        Route.Rates -> RatesScreen(sn,
+            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { _, _ -> } },
+            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { _, _ -> } },
+            onPickDisplay = { c -> io({ s.setFxBase(c) }) { _, _ -> } },
+            onBack = { pop() },
+        )
+        Route.Currencies -> CurrenciesScreen(sn,
+            cashCounts = cashSnap.entries.groupingBy { it.currency }.eachCount(),
+            refusal = currencyRefusal,
+            onDismissRefusal = { currencyRefusal = null },
+            onToggle = { code, on ->
+                io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }, sn.countryCurrencyCode) }) { res, _ ->
+                    if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
+                }
+            },
+            onAdd = { code ->
+                io({ s.setCurrencyEnabled(code, true, 0, sn.countryCurrencyCode) }) { res, _ ->
+                    if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
+                }
+            },
+            onSetDefault = { code -> io({ s.setDefaultCurrency(code) }) { _, _ -> } },
+            onBack = { pop() },
+        )
         is Route.License -> LicenseScreen(app, r.note) { pop() }
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
-        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } }, onCashbookToggle = { cashbookEnabled = it }) { pop() }
+        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } },
+            onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
+            onCashbookToggle = { cashbookEnabled = it }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
