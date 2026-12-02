@@ -298,6 +298,17 @@ class ScreensTest {
         return f < 0f || f > 0.05f
     }
 
+    /**
+     * Moves focus off whatever field has it. A focused text field keeps a blinking cursor, which is an infinite animation, and
+     * Compose never reports idle while one runs: on API 36 the transaction search sat there for 120s after the phone digits were
+     * typed and the watchdog called it a hang. TAB hands focus to the next control, and the cursor stops with it. No settle():
+     * waiting for idle is the very thing that never comes.
+     */
+    private fun focusAway() {
+        sh("input keyevent 61")
+        Thread.sleep(300)
+    }
+
     /** With the IME up the visible area shrinks and a button below it can be neither tapped nor scrolled to (the focused field keeps the view on itself): hide it first. ESC hides the IME and is a no-op for the screen. */
     private fun hideKeyboard() {
         sh("input keyevent 111"); settle(); Thread.sleep(400)
@@ -1399,9 +1410,9 @@ class ScreensTest {
 
         // ---- the main path: pick, the kind arrives as a debt, then save a payment through the new chip ----
         click("new_tx"); waitTag("person_search")
-        type("person_search", "علي"); waitTag("person_علي محمد"); settle(); shot("newtx_4_search_name")
+        type("person_search", "علي"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4_search_name")
         rule.onNodeWithTag("person_search").performTextClearance()
-        type("person_search", "7712"); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
+        type("person_search", "7712"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
         click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
         rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true) // preset to a debt, in the customer's words
         // the amount first, while the field still has the focus it took on entry; the chip is tapped after the typing

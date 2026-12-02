@@ -246,12 +246,11 @@ private fun RateRow(
         Text(S.rateLabel(cur, base), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(text, { text = it; err = null }, singleLine = true, isError = err != null, shape = RoundedCornerShape(14.dp),
             supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            // The date takes the room the buttons leave, never the other way round: unweighted, it was measured first and the
-            // save button was squeezed into ~45dp, where "حفظ السعر" wrapped into a tall empty-looking box beside مسح.
-            Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).testTag("rate_date_$cur"))
+        // The date gets its own line: sharing one row with two buttons left it ~60dp wide and it came out as "تاريخ ال…",
+        // which is no use to a merchant who wants to know when the rate was set. The buttons keep a row of their own.
+        Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
+            modifier = Modifier.testTag("rate_date_$cur"))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A rate is a display estimate, so removing one is not a destructive act on the books: it just stops the equivalent showing.
                 if (saved != null) SoftButton(S.clearDate, "rate_clear_$cur") { onRemoveRate(cur); savedDate = null }
