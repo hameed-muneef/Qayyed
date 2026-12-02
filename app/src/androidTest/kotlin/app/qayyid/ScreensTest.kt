@@ -492,6 +492,12 @@ class ScreensTest {
             Thread.sleep(100); waited += 100; settle()
         }
         if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
+        // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the
+        // typed text lands). Wait, bounded, for it to enable, and say so in the log when it never does.
+        var off = 0L
+        fun disabled() = try { rule.onNodeWithTag(tag).fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) } catch (_: Throwable) { false }
+        while (disabled() && off < 5_000L) { Step.begin("click " + tag + " (waiting for it to enable)"); Thread.sleep(100); off += 100; settle() }
+        if (off > 0L) android.util.Log.w("QAYYID_CLICK", (if (disabled()) "still disabled after " else "enabled after ") + off + "ms: tag=" + tag)
         Step.begin("click " + tag + " (tapping)")
         rule.onNodeWithTag(tag).performClick()
     }
@@ -1653,6 +1659,11 @@ class ScreensTest {
     @Test fun cashbookEntriesAndTiles() = runPart("cashbook") {
         val qApp = seedShop()
         cashbookScreens(qApp)
+    }
+
+    /** Own case: cashbookEntriesAndTiles ends on a deliberately damaged cashbook file, and a save into that is refused by design. */
+    @Test fun cashbookOpeningBalanceTwice() = runPart("cashbook_opening") {
+        val qApp = seedShop()
         openingBalanceTwice(qApp)
     }
 
@@ -2052,7 +2063,9 @@ class ScreensTest {
                 shot("cardlook_${label}_page_rows_back_at_top")
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")
-                check(rule.onAllNodesWithTag("cash_card_balance").fetchSemanticsNodes().isNotEmpty()) { "$label: the cashbook screen must show again after closing the ledger page" }
+                // the cashbook is a lazy list that keeps its scroll position: at font 2.0 the balance tile can be above the fold and not composed
+                // while the screen is plainly showing (the ledger tile just tapped is in view), so any of the four tiles proves it
+                check(listOf("cash_card_balance", "cash_card_incomes", "cash_card_expenses", "cash_card_ledger").any { rule.onAllNodesWithTag(it).fetchSemanticsNodes().isNotEmpty() }) { "$label: the cashbook screen must show again after closing the ledger page" }
             } catch (e: Throwable) {
                 try { shot("cardlook_${label}_FAILED") } catch (_: Throwable) {}
                 dumpLogcat(label)
