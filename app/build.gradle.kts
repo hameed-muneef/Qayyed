@@ -15,7 +15,7 @@ android {
     namespace = "app.qayyid"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.qayyid"
+        applicationId = "app.qayyed"
         minSdk = 26 // owner decision D-7, to be confirmed after library and device testing
         targetSdk = 36
         versionCode = 2
