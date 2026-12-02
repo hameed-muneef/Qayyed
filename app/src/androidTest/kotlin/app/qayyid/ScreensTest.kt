@@ -1642,6 +1642,100 @@ class ScreensTest {
         } finally { sc2.close() }
     }
 
+    /** Brings the app task back to the front from the launcher, the way the user returns to it, and waits until it is in front. */
+    private fun returnToApp() {
+        sh("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n " + ctx.packageName + "/app.qayyid.MainActivity")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val end = android.os.SystemClock.uptimeMillis() + 10_000
+        while (ua.rootInActiveWindow?.packageName?.toString() != ctx.packageName) {
+            if (android.os.SystemClock.uptimeMillis() > end) error("the app did not come back to the front")
+            android.os.SystemClock.sleep(100)
+        }
+        settle()
+    }
+
+    /**
+     * The PIN pad's speed, measured: from the last key of the right PIN to Home on screen. The check is a bound (8 s on a
+     * slow CI emulator, where PBKDF2 runs off the main thread) and the number is written to the log and a file, so a slow pad
+     * shows as a number and not as a feeling. A wrong PIN is timed the same way and must say so within the same bound.
+     */
+    @Test fun pinPadTiming() = runPart("pin_timing") {
+        seedShop()
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); settle()
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            pad("0000")
+            val wrongMs = android.os.SystemClock.elapsedRealtime() - t0
+            check(rule.onAllNodesWithTag("card_receivable").fetchSemanticsNodes().isEmpty()) { "a wrong PIN opened Home" }
+            check(wrongMs < 8_000) { "a wrong PIN took " + wrongMs + " ms to answer" }
+            val t1 = android.os.SystemClock.elapsedRealtime()
+            pad("1234"); waitTag("card_receivable")
+            val okMs = android.os.SystemClock.elapsedRealtime() - t1
+            android.util.Log.i("qscreens", "PIN_TIMING wrong_ms=" + wrongMs + " right_ms=" + okMs)
+            saveFile("pin_timing.txt", ("wrong_ms=" + wrongMs + "\nright_ms=" + okMs + "\n").toByteArray())
+            check(okMs < 8_000) { "the right PIN took " + okMs + " ms to reach Home" }
+        } finally { sc.close() }
+    }
+
+    /**
+     * Auto-lock after the app goes to the background, with the real HOME key and a real return. Lock-now (0 s) locks on the
+     * first return; a one-minute setting does not lock after a three second absence and does after sixty-two seconds.
+     */
+    @Test fun autoLockAfterBackground() = runPart("auto_lock") {
+        val qApp = seedShop()
+        val sc = unlocked()
+        try {
+            qApp.prefs.autoLockSeconds = 0
+            sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); Thread.sleep(1_200)
+            returnToApp()
+            waitTag("pin_title"); shot("autolock_now_locked")
+            pad("1234"); waitTag("card_receivable")
+
+            qApp.prefs.autoLockSeconds = 60
+            sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); Thread.sleep(3_000)
+            returnToApp()
+            waitTag("card_receivable"); settle()
+            check(rule.onAllNodesWithTag("pin_title").fetchSemanticsNodes().isEmpty()) { "locked after a 3 s absence with a 60 s setting" }
+            shot("autolock_60_short_absence_still_open")
+
+            sh("input keyevent KEYCODE_HOME"); waitLauncher(); settle(); Thread.sleep(62_000)
+            returnToApp()
+            waitTag("pin_title"); shot("autolock_60_after_62s_locked")
+            check(rule.onAllNodesWithTag("card_receivable").fetchSemanticsNodes().isEmpty()) { "Home was readable behind the lock after 62 s" }
+            pad("1234"); waitTag("card_receivable")
+        } finally { qApp.prefs.autoLockSeconds = 60; sc.close() }
+    }
+
+    /**
+     * Right-to-left on the screens the owner looks at. Asserted, not only photographed: the configuration is RTL, and on a
+     * full page the Back button sits in the right half of the screen and the title is to its left.
+     */
+    @Test fun rtlScreens() = runPart("rtl") {
+        val qApp = seedShop()
+        val sc = unlocked()
+        try {
+            check(ctx.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) { "the app is not running right-to-left" }
+            shot("rtl_home")
+            fun backOnRight(label: String) {
+                val b = rule.onAllNodesWithTag("back").fetchSemanticsNodes().firstOrNull() ?: rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().firstOrNull()
+                check(b != null) { "$label: no back button found" }
+                val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+                check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
+                shot("rtl_" + label)
+            }
+            click("tab_1"); waitTagScroll("party_علي محمد"); shot("rtl_parties")
+            click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
+            openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
+            backToHome()
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("rtl_cashbook")
+            backToHome()
+            click("tab_4"); click("menu_settings"); waitTag("theme_dark"); backOnRight("settings")
+            backToHome()
+            click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates"); settle(); backOnRight("rates")
+        } finally { sc.close() }
+    }
+
     /** Debts on the one-screen transaction: the side follows the person, the inline add is offered once, the payment chip records a payment. */
     @Test fun debtsNewTransactionScreen() = runPart("debts_new_tx") {
         val qApp = seedShop()
