@@ -366,15 +366,24 @@ class ScreensTest {
         val application = ctx as QayyidApp
         application.closeForSwap()
         application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        // A clean book is produced through the app's own database, not by deleting the file underneath a live handle: the
-        // open connection recreates the file on its next access, which is why two runs came back with the previous test's
-        // book and then waited for an empty home that could never appear. clearAllTables empties the same tables through the
-        // same connection, and nobody deletes their own database file in real use, so there is nothing to fix in the app here.
-        val cleared = runCatching { application.db().clearAllTables() }
-        application.closeForSwap()
-        if (cleared.isFailure) {
-            dumpScreen("fresh_app_clear_failed")
-            throw AssertionError("the book could not be cleared through the app's database: " + cleared.exceptionOrNull() + ". Step: " + Step.name)
+        // A clean book. Deleting only the database file is not enough: the book runs in WAL mode, and the -wal beside it
+        // holds committed pages that SQLite folds back into a new file on the next open, which is why two runs came back
+        // with the previous test's parties and then waited for an empty home that could never appear. The write-ahead log
+        // and the shared-memory file go with it, and the delete is then verified instead of assumed.
+        // (Clearing through the database was tried first: Room's clearAllTables is refused by the append-only triggers on
+        // ledger_entry and audit_log, which exist on purpose.)
+        val path = ctx.getDatabasePath(QayyidApp.DB_NAME)
+        var tries = 0
+        while (tries < 5) {
+            ctx.deleteDatabase(QayyidApp.DB_NAME)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(path.path + suffix).delete() }
+            if (!path.exists()) break
+            android.os.SystemClock.sleep(300)
+            tries++
+        }
+        if (path.exists()) {
+            dumpScreen("fresh_app_book_survived_delete")
+            throw AssertionError("the book file survived " + tries + " deletes; this test would run on the previous book. Step: " + Step.name)
         }
         val sc = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching {
@@ -382,7 +391,7 @@ class ScreensTest {
         }.isSuccess
         if (!reached) {
             dumpScreen("fresh_app_not_reached")
-            throw AssertionError("the app reached neither the welcome nor the empty home after the book was cleared. Step: " + Step.name)
+            throw AssertionError("the app reached neither the welcome nor the empty home after the book was deleted. Step: " + Step.name)
         }
         if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
             click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
