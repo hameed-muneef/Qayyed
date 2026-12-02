@@ -228,6 +228,26 @@ class ScreensTest {
         throw AssertionError("Home was not reached after " + maxBacks + " backs; roots on screen: " + front + "; step: " + Step.name)
     }
 
+    /**
+     * Brings a Home card into view and keeps it there.
+     *
+     * The Home tiles are items of a LazyColumn, so a card that is composed can still be scrolled out of composition. reveal()
+     * asks the scroll containers for the node, and on this list that can leave the tile out of composition instead of in it:
+     * the card was on screen before the call and gone after. So: reveal, and if the tile is not there, scroll the list back to
+     * its top (bounded) and look again. It fails rather than skipping, because a missing Home card is what this asserts.
+     */
+    private fun homeCardIntoView(tag: String) {
+        reveal(tag)
+        if (onScreen(tag)) return
+        for (i in 0 until 4) {
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
+            settle()
+            if (onScreen(tag)) { saveFile("home_card_" + tag + ".txt", ("brought into view after " + (i + 1) + " swipe(s) down").toByteArray()); return }
+        }
+        throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
+    }
+
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
     private fun waitTagScroll(tag: String) {
         reveal(tag)
@@ -560,14 +580,14 @@ class ScreensTest {
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            reveal("card_receivable"); settle()   // a composed card below the fold has no usable bounds
+            homeCardIntoView("card_receivable")   // a composed card below the fold has no usable bounds
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font1")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); backToHome(); settle()
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font1")
             sh("settings put system font_scale 2.0"); sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
-            waitTag("card_receivable"); settle(); reveal("card_receivable"); settle()
+            waitTag("card_receivable"); settle(); homeCardIntoView("card_receivable")
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font2")
             // the end of the Home list: the floating button must not cover any amount there
