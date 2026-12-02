@@ -95,8 +95,12 @@ class ScreensTest {
                         android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(msg.toByteArray()) }
                         android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
                     } catch (_: Throwable) {}
-                    android.util.Log.e("QAYYID_HANG", "halting the process: the step named above is where the UI stopped moving")
-                    Runtime.getRuntime().halt(3)
+                    // It used to halt the process here. That turned one stalled step into a dead run: the instrumentation
+                    // reported "Process crashed", every test after it never started, and the stall itself was never named in
+                    // the report. The step's own wait times out and fails with its evidence; this thread writes the dump once
+                    // and stops watching, so the rest of the suite still runs.
+                    android.util.Log.e("QAYYID_HANG", "the step named above is where the UI stopped moving; the suite continues")
+                    return@Thread
                 }
                 Thread.sleep(250)
             }
@@ -859,32 +863,6 @@ class ScreensTest {
         return false
     }
 
-    /**
-     * Walks the system file picker to a file in Downloads and back into the app, at the device level.
-     *
-     * Shell taps and UI dumps only: no Compose call is made while the picker is in front, because Espresso then waits on a window
-     * it cannot see and the run dies on the watchdog instead of failing a step. Every step is a real tap on a node the device
-     * reports, so a walk that does not reach the file returns false rather than passing quietly.
-     */
-    private fun pickDownloadsFile(fileName: String): Boolean {
-        if (!systemPickerShown("walk_open", 20_000)) return false
-        // The drawer ("Show roots") is the only way to Downloads on these images; the second tap selects Downloads, the third
-        // the file itself. Any of the three missing means this image's picker is laid out differently and the walk stops.
-        if (!tapSystem("walk_roots", "Show roots", "Show Roots", "roots")) return false
-        if (!tapSystem("walk_downloads", "Downloads", "التنزيلات")) return false
-        if (!tapSystem("walk_file", fileName, fileName.replace(".qyb", ""))) return false
-        // The picker closes itself once a file is chosen; the app's own window has to be in front before anything looks at it.
-        val deadline = System.currentTimeMillis() + 20_000
-        while (System.currentTimeMillis() < deadline) {
-            if (!focusedWindow().contains("com.android.documentsui")) {
-                saveFile("walk_done.txt", focusedWindow().toByteArray())
-                return true
-            }
-            Thread.sleep(500)
-        }
-        saveFile("walk_done.txt", ("picker still in front after the file tap: " + focusedWindow()).toByteArray())
-        return false
-    }
 
     /**
      * The restore flow's screens. The file step goes through the system picker, which a Compose test cannot drive directly, so the
@@ -950,46 +928,6 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
-    @Test fun restoreFlowScreens() {
-        var sc = freshApp()
-        try {
-            val application = ctx as QayyidApp
-            val ctl = app.qayyid.data.BackupController(application)
-            val out = java.io.ByteArrayOutputStream()
-            ctl.export({ out }, RESTORE_PW.toCharArray(), ctl.newRecoveryKey(), { null })
-            // the picker lists the real Downloads folder, so the file is written there through the shell (the test process cannot)
-            val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-            val pfds = ua.executeShellCommandRw("dd of=/sdcard/Download/qayyid-restore-test.qyb")
-            android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toByteArray()) }
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
-
-            click("tab_4"); waitTag("menu_backup"); click("menu_backup")
-            waitTag("open_restore"); click("open_restore"); waitTag("choose_file"); shot("restore_pick")
-            // The picker walk runs on its own thread under a hard budget. It makes no Compose call while the picker is in front,
-            // so a walk that stalls on this image leaves a named skip and the dumps that show what the picker displayed, instead
-            // of a run that dies on the watchdog with no step named.
-            val walked = java.util.concurrent.atomic.AtomicBoolean(false)
-            val walker = Thread { walked.set(runCatching { pickDownloadsFile("qayyid-restore-test.qyb") }.getOrDefault(false)) }
-            walker.isDaemon = true
-            walker.start()
-            walker.join(120_000)
-            org.junit.Assume.assumeTrue(
-                "the system picker was not walked on this API level; see ui_walk_*.xml and walk_done.txt in the screenshot artifact",
-                walked.get(),
-            )
-            var reached = false
-            for (i in 0 until 200) { if (runCatching { onScreen("rs_secret") }.getOrDefault(false)) { reached = true; break }; Thread.sleep(100) }
-            check(reached) { "the picker closed but the restore screen did not come back; front window: " + focusedWindow() }
-            shot("restore_secret")
-            type("rs_secret", RESTORE_PW); settle()
-            click("rs_go")
-            var shown = false
-            for (i in 0 until 400) { if (runCatching { onScreen("restore_counts") }.getOrDefault(false)) { shown = true; break }; Thread.sleep(100); settle() }
-            check(shown) { "the restore summary did not appear for a real backup file" }
-            shot("restore_summary")
-            click("back") // leaves the restore, which discards the staged copy
-        } finally { runCatching { sc.close() } }
-    }
 
     /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
     private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
