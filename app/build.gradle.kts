@@ -38,9 +38,12 @@ android {
     }
     // The phone build ships two ABIs, not four: libsqlcipher is 21.6 MB across x86_64, arm64, x86 and v7a, and no phone
     // loads x86 or x86_64. arm64-v8a first (every phone since about 2016), armeabi-v7a as the fallback for an older one.
+    // An AAB does per-ABI delivery itself, and AGP's bundle task fails ("Sequence contains more than
+    // one matching element") when ABI splits are on, so splits apply to APK builds only.
+    val bundleRequested = gradle.startParameter.taskRequests.any { req -> req.args.any { it.contains("bundle", ignoreCase = true) } }
     splits {
         abi {
-            isEnable = true
+            isEnable = !bundleRequested
             reset()
             include("arm64-v8a", "armeabi-v7a")
             isUniversalApk = false
