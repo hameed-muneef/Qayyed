@@ -363,39 +363,26 @@ class ScreensTest {
      */
     private fun freshApp(): ActivityScenario<MainActivity> {
         dir.listFiles()?.forEach { it.delete() }
-        (ctx as QayyidApp).closeForSwap()
-        ctx.deleteDatabase(QayyidApp.DB_NAME)
-        // A delete that does not take is worse than no delete: the app then comes back with the previous book and the test
-        // asserts on state it never created. That is what happened in two runs (Home with the earlier test's parties, so no
-        // empty state and no add_first). Retry briefly, then fail here, where the cause is obvious, instead of 30s later on
-        // a tag that will never appear.
-        var tries = 0
-        while (ctx.getDatabasePath(QayyidApp.DB_NAME).exists() && tries < 5) {
-            android.os.SystemClock.sleep(300)
-            ctx.deleteDatabase(QayyidApp.DB_NAME)
-            tries++
+        val application = ctx as QayyidApp
+        application.closeForSwap()
+        application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        // A clean book is produced through the app's own database, not by deleting the file underneath a live handle: the
+        // open connection recreates the file on its next access, which is why two runs came back with the previous test's
+        // book and then waited for an empty home that could never appear. clearAllTables empties the same tables through the
+        // same connection, and nobody deletes their own database file in real use, so there is nothing to fix in the app here.
+        val cleared = runCatching { application.db().clearAllTables() }
+        application.closeForSwap()
+        if (cleared.isFailure) {
+            dumpScreen("fresh_app_clear_failed")
+            throw AssertionError("the book could not be cleared through the app's database: " + cleared.exceptionOrNull() + ". Step: " + Step.name)
         }
-        if (ctx.getDatabasePath(QayyidApp.DB_NAME).exists()) {
-            dumpScreen("fresh_app_book_survived_delete")
-            throw AssertionError("the book file survived " + tries + " deletes; this test would run on the previous book. Step: " + Step.name)
-        }
-        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        // Do NOT force-stop the package here: the instrumentation runs inside this app's process, so force-stopping it kills
-        // the test run itself (the whole suite died with one test recorded when that was tried). Clearing the state is the
-        // job of closeForSwap, the database delete and the prefs clear above.
         val sc = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching {
             rule.waitUntil(20_000) { rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty() || rule.onAllNodesWithTag("add_first").fetchSemanticsNodes().isNotEmpty() }
         }.isSuccess
         if (!reached) {
-            // Say what the app actually showed, and whether the delete really removed the book: a database still on disk
-            // means the app came back with the previous book, which is a different problem from a screen that did not draw.
-            val dbLeft = ctx.getDatabasePath(QayyidApp.DB_NAME).exists()
             dumpScreen("fresh_app_not_reached")
-            throw AssertionError(
-                "the app reached neither the welcome nor the empty home. The book file still exists after the delete: " + dbLeft +
-                    ". Step: " + Step.name,
-            )
+            throw AssertionError("the app reached neither the welcome nor the empty home after the book was cleared. Step: " + Step.name)
         }
         if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
             click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
