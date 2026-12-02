@@ -1,3 +1,9 @@
+import java.security.KeyFactory
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECFieldFp
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -63,6 +69,45 @@ android {
     buildFeatures { compose = true }
     lint { abortOnError = true; warningsAsErrors = false }
 }
+
+// OD-13 guard: a malformed licence public key must fail the RELEASE build here, never reach a phone.
+// LicenseKeys decodes the string during object initialisation, so a bad value reaches the phone as
+// ExceptionInInitializerError, an Error that a catch of Exception never sees, on first launch after unlock.
+// The check is a parse, never a length: the string must base64-decode and parse as an X.509 P-256 EC
+// public key, which accepts any valid formatting and rejects anything else. Blank stays allowed here:
+// empty means no licence works, and the tag-build gate owns the blank case.
+val verifyLicenseKeyFormat = tasks.register("verifyLicenseKeyFormat") {
+    val src = file("src/main/kotlin/app/qayyid/data/LicenseManager.kt")
+    inputs.file(src)
+    doLast {
+        val found = src.readLines().withIndex().firstNotNullOfOrNull { (i, line) ->
+            Regex("""K1_PUBLIC_SPKI_B64\s*=\s*"([^"]*)"""").find(line)?.let { (i + 1) to it.groupValues[1] }
+        } ?: throw GradleException("$src: K1_PUBLIC_SPKI_B64 not found; the release build has nothing to check, refusing.")
+        val (lineNo, value) = found
+        if (value.isNotBlank()) {
+            try {
+                val bytes = Base64.getDecoder().decode(value)
+                val key = KeyFactory.getInstance("EC")
+                    .generatePublic(X509EncodedKeySpec(bytes))
+                val ec = key as ECPublicKey
+                val field = ec.params.curve.field
+                require(field is ECFieldFp && field.p.bitLength() == 256) { "not a P-256 key" }
+            } catch (e: Exception) {
+                throw GradleException(
+                    "Bad licence key at app/src/main/kotlin/app/qayyid/data/LicenseManager.kt:$lineNo: " +
+                    "the string does not parse as an EC public key (${e.message}). " +
+                    "It must be one line of base64 inside the quotes, exactly the line printed by " +
+                    "`qayyid-issuer public` (an X.509 SubjectPublicKeyInfo P-256 public key): no spaces, " +
+                    "no newlines, nothing added or trimmed. Left as it is, this string crashes the phone " +
+                    "on first launch after unlock."
+                )
+            }
+        }
+    }
+}
+// Release variant only: assembleRelease and bundleRelease run preReleaseBuild, debug builds never do,
+// so ordinary work is never blocked by this check.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyLicenseKeyFormat) }
 
 dependencies {
     implementation(project(":core:domain"))
