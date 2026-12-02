@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTouchInput
@@ -323,6 +324,13 @@ class ScreensTest {
      */
     private fun reveal(tag: String) {
         Step.begin("reveal " + tag)
+        // A container that does not move under a swipe and one that moves and comes back look identical in a screenshot taken
+        // afterwards. This reads the container's own scroll range, so "the swipe did nothing" and "the list cannot scroll" stop
+        // being guesses. App-side and harness-side look the same until this number is read.
+        fun range(c: Int): String = try {
+            val v = containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            if (v == null) "no vertical range" else "value=" + v.value + " max=" + v.maxValue
+        } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
         if (placed(tag)) return
         val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
         val n = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0)
@@ -331,13 +339,28 @@ class ScreensTest {
             // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
             // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
             // scrollable's own height instead, which is the same gesture on a tall list and an actually-moving one on a short list.
+            val started = range(c)
             while (moves < 16 && !placed(tag)) {
-                runCatching { containers[c].performTouchInput {
-                    val span = bottom - top
-                    swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
-                } }
+                try {
+                    containers[c].performTouchInput {
+                        val span = bottom - top
+                        swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+                    }
+                } catch (t: Throwable) {
+                    android.util.Log.w("QAYYID_CLICK", "reveal: swipe up on container " + c + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(160))
+                }
                 settle()
                 moves++
+                if (moves == 1 || moves == 16) android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " after " + moves + " swipe(s) " + range(c) + " (started " + started + ") placed=" + placed(tag))
+            }
+            if (!placed(tag)) {
+                // Not a gesture: the list's own scroll action. If this moves the range, the list can scroll and the swipe is the
+                // problem; if it moves nothing, the page cannot scroll at all and that is the app's.
+                val byAction = runCatching {
+                    containers[c].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 600f) }
+                }
+                settle()
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " programmatic ScrollBy " + (if (byAction.isSuccess) "ran" else "threw " + byAction.exceptionOrNull()?.javaClass?.simpleName) + ", range now " + range(c))
             }
             if (placed(tag)) return
             // the item may be above where the list started: walk it back up before giving up on this container
@@ -353,6 +376,8 @@ class ScreensTest {
         }
         android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s)")
     }
+
+    private fun containersOf(c: Int) = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[c]
 
     /** The node exists AND at least part of it is on screen: a lazy list also composes items it has not placed, whose bounds are meaningless. */
     private fun placed(tag: String): Boolean {
