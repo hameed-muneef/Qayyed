@@ -36,11 +36,12 @@ abstract class QayyidDatabase : RoomDatabase() {
          * Why the columns ride on the business row rather than in a new backup record: the backup already writes one
          * business record, and an older build reading a newer file ignores keys it does not know, while a build that
          * knows them reads an empty value as "the country currency". So an existing backup restores with exactly the
-         * behaviour it had, and no backup format bump is needed for the columns themselves. A new record type would have
-         * needed one, because restoreInto refuses a record type it does not know.
+         * behaviour it had. A new record type would have needed a format bump of its own, because restoreInto refuses a
+         * record type it does not know; the fx_rate records below are what actually take the container to version 4.
          *
-         * The rates are display-only and never touch the ledger; the table starts empty here and the app imports any
-         * rate still sitting in SharedPreferences exactly once (see FxMigration), because a migration cannot read prefs.
+         * The rates are display-only and never touch the ledger. The table starts empty here, and the app moves any rate
+         * still sitting in SharedPreferences into it exactly once at startup
+         * (LedgerRepository.importFxIfEmpty), because a migration cannot read SharedPreferences.
          */
         val MIGRATION_2_3: Migration = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
