@@ -299,7 +299,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
 
     /**
-     * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([currencies]), so the
+     * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([CashbookAggregator.currencies]), so the
      * picker and the write path hold one notion of what the book accepts. The app sets this from the open book. Null means
      * there is no book to ask (a store over a bare file, as in a test): the check is skipped rather than guessed.
      */
