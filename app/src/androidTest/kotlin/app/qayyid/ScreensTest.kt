@@ -1132,14 +1132,14 @@ class ScreensTest {
      * picture can never turn the suite red.
      */
     /**
-     * The sign on a converted figure, as pixels.
+     * No sign on a converted figure, as pixels.
      *
-     * A cashbook expense in a foreign currency shows its own sign and then the equivalent: the equivalent must carry the
-     * same sign, because "-5.00 USD ≈ 1.00 YER" reads as money in and disagrees with the feed rows. In a right-to-left
-     * line a sign is exactly the kind of thing that lands on the wrong side, so this asserts it on a screenshot and not
+     * A cashbook expense in a foreign currency shows its own figure and then the equivalent. Neither carries a minus or
+     * a plus any more: the column and the word say which way the money went, so a sign would be a second, and a
+     * right-to-left line is exactly where a sign lands on the wrong side. Asserted on a screenshot and in the text, not
      * only in a string.
      */
-    @Test fun signedEquivalentCarriesItsSign() {
+    @Test fun convertedFigureCarriesNoSign() {
         var sc = freshApp()
         try {
             val qapp = ctx as QayyidApp
@@ -1155,10 +1155,10 @@ class ScreensTest {
             // was never set.
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
-            shot("cashbook_signed_equivalent")
+            shot("cashbook_unsigned_equivalent")
             // The expense tile is a merged node: the line it draws lives in its own configuration and its semantics children
             // are legitimately empty, so "the expense card is empty" was measuring the wrong thing and said nothing about the
-            // sign this case is about. The line itself is asserted instead: the figure, the equivalent, and both signs.
+            // sign this case is about. The line itself is asserted instead: the figure and the equivalent, and that neither carries a sign.
             fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int = 0): List<String> =
                 n.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() +
                     if (depth < 4) n.children.flatMap { textsOf(it, depth + 1) } else emptyList()
@@ -1167,13 +1167,15 @@ class ScreensTest {
             val line = shown.firstOrNull { it.contains("≈") }
                 ?: throw AssertionError("the expense card shows no equivalent line; it says " + shown)
             // The figures are wrapped in bidi isolates (LRI ... PDI) so a right-to-left line cannot reorder them, so the
-            // marks come off before the sign is read; the sign is the first thing after them.
+            // marks come off before the line is read, so a leading mark cannot hide a sign.
             fun bare(t: String) = t.filter { it != '\u2066' && it != '\u2069' }.trim()
             val sides = line.split("≈").map { bare(it) }
             check(sides.size == 2) { "the equivalent line is not one figure and one equivalent: " + line }
-            val minus = listOf("−", "-")
-            check(minus.any { sides[0].startsWith(it) }) { "the expense lost its sign: " + line }
-            check(minus.any { sides[1].startsWith(it) }) { "the equivalent does not carry the sign of the expense: " + line }
+            val signs = listOf("−", "-", "+")
+            check(signs.none { sides[0].startsWith(it) }) { "the expense figure carries a sign: " + line }
+            check(signs.none { sides[1].startsWith(it) }) { "the equivalent carries a sign: " + line }
+            // The figure itself is there, and it is the amount that was entered, not a netted or negated one.
+            check(sides[0].replace(",", "").startsWith("5")) { "the expense figure is not the amount entered: " + line }
         } finally { runCatching { sc.close() } }
     }
 
