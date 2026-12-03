@@ -12,6 +12,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import app.qayyid.S
 import app.qayyid.export.StatementCsv
+import app.qayyid.export.Unsigned
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -189,7 +190,7 @@ object CashbookExport {
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
         val lines = ArrayList<String>()
         lines += listOf("العملة", "التاريخ", "النوع", "التصنيف", "المصدر", "الاسم / ملاحظة",
-            S.cashIncomeWord, S.cashExpenseWord, S.cashNetState).joinToString(",") { csvCell(it) }
+            S.cashIncomeWord, S.cashExpenseWord, S.cashNetTitle, S.cashNetState).joinToString(",") { csvCell(it) }
         for (cur in curs) {
             val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
             for (it in sum.items) {
@@ -206,14 +207,15 @@ object CashbookExport {
                     if (isInc) plainDecimal(it.amountMinor) else "",
                     if (isInc) "" else plainDecimal(it.amountMinor),
                     "",
+                    "",
                 ).joinToString(",") { csvCell(it) }
             }
-            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor), "", "").joinToString(",") { csvCell(it) }
-            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", "", plainDecimal(sum.expenseMinor), "").joinToString(",") { csvCell(it) }
-            // The net sits in the column of its own direction and its word sits beside it.
-            lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "",
-                if (sum.netMinor >= 0L) plainDecimal(sum.netMinor) else "",
-                if (sum.netMinor < 0L) plainDecimal(sum.netMinor) else "",
+            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor), "", "", "").joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", "", plainDecimal(sum.expenseMinor), "", "").joinToString(",") { csvCell(it) }
+            // The net has its own column, as a figure without a sign, and its word sits beside it. It is never placed in
+            // the income or the expense column, so summing either column cannot count it twice.
+            lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "", "", "",
+                plainDecimal(Unsigned.magnitude(sum.netMinor)),
                 if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "").joinToString(",") { csvCell(it) }
         }
         val bytes = ("\uFEFF" + lines.joinToString("\r\n")).toByteArray(Charsets.UTF_8)
@@ -264,6 +266,7 @@ object CashbookExport {
                 "البيان" to false,
                 S.cashIncomeWord to false,
                 S.cashExpenseWord to false,
+                S.cashNetTitle to false,
                 S.cashNetState to false,
             ),
             style = 1,
@@ -283,15 +286,17 @@ object CashbookExport {
                         detail to false,
                         (if (isInc) plainDecimal(it.amountMinor) else "") to true,
                         (if (isInc) "" else plainDecimal(it.amountMinor)) to true,
+                        "" to true,
                         "" to false,
                     ),
                 )
             }
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true, "" to true, "" to false), style = 1)
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, "" to true, plainDecimal(sum.expenseMinor) to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true, "" to true, "" to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, "" to true, plainDecimal(sum.expenseMinor) to true, "" to true, "" to false), style = 1)
             addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashNetTitle to false, "" to false, "" to false,
-                (if (sum.netMinor >= 0L) plainDecimal(sum.netMinor) else "") to true,
-                (if (sum.netMinor < 0L) plainDecimal(sum.netMinor) else "") to true,
+                "" to true,
+                "" to true,
+                plainDecimal(Unsigned.magnitude(sum.netMinor)) to true,
                 (if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "") to false), style = 1)
             addRow(listOf("" to false))
         }
@@ -299,7 +304,7 @@ object CashbookExport {
         val sheetXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>
-<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="18" customWidth="1"/><col min="5" max="5" width="16" customWidth="1"/><col min="6" max="6" width="26" customWidth="1"/><col min="7" max="9" width="13" customWidth="1"/></cols>
+<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="18" customWidth="1"/><col min="5" max="5" width="16" customWidth="1"/><col min="6" max="6" width="26" customWidth="1"/><col min="7" max="10" width="13" customWidth="1"/></cols>
 <sheetData>$rowsXml</sheetData>
 </worksheet>"""
 
