@@ -86,6 +86,26 @@ class Prefs(app: QayyidApp) {
     /** The merchant's reminder day and time for one account; null day means any day, null time means the default. */
     fun setReminderSchedule(key: String, dayOfWeek: Int?, timeOfDay: String?) =
         saveReminderState(key, reminderState(key).copy(dayOfWeek = dayOfWeek, timeOfDay = timeOfDay))
+    /** Saved collection filters, each "name|encoded filter", newest last. A preset is a shortcut, never data. */
+    fun collectionPresets(): List<Pair<String, String>> =
+        (sp.getString("col_presets", "") ?: "").split('\n').filter { it.isNotBlank() }.mapNotNull { line ->
+            val i = line.indexOf('|')
+            if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
+        }
+
+    /** Saves a preset, replacing one of the same name; the list keeps at most 12 so the tile stays usable. */
+    fun saveCollectionPreset(name: String, encoded: String) {
+        val clean = name.trim().take(24)
+        if (clean.isEmpty()) return
+        val kept = collectionPresets().filterNot { it.first == clean } + (clean to encoded)
+        sp.edit().putString("col_presets", kept.takeLast(12).joinToString("\n") { it.first + "|" + it.second }).apply()
+    }
+
+    fun removeCollectionPreset(name: String) {
+        val kept = collectionPresets().filterNot { it.first == name }
+        sp.edit().putString("col_presets", kept.joinToString("\n") { it.first + "|" + it.second }).apply()
+    }
+
     /** Every time of day a reminder can fire at: the default plus each account's own time. Read from prefs, no database. */
     fun reminderTimes(): List<String> {
         val times = sp.all.keys.filter { it.startsWith("rem_time_") }.mapNotNull { sp.getString(it, null) }
