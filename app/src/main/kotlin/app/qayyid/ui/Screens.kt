@@ -2317,6 +2317,11 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                // The last-payment column of the summary: the date of the newest payment that still stands,
+                                // read off the same age the engine already computed so the two can never disagree.
+                                it0.lastPaymentDays?.let { d ->
+                                    Text(S.lastPaymentHeader + ": " + isolate(todayD.minusDays(d).toString()), color = t.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("collect_lastpay_" + it0.name))
+                                }
                                 reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
                             }
                             Column(horizontalAlignment = Alignment.End) {
