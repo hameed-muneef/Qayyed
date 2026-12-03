@@ -72,10 +72,11 @@ class StatementCrossPathTest {
 
     @Test fun theCombinedStatementNeverPrintsTheNetAsANegativeOwedFigure() {
         // -500 was the whole of the reported bug: the same money counted twice, once with a minus sign, on a document
-        // that goes to the customer's hands.
-        val text = StatementExport.csvCombined(snap, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!
-            .bytes.toString(Charsets.UTF_8)
-        assertFalse("the combined statement still prints a negative balance: $text", text.contains("-500"))
+        // that goes to the customer's hands. The assertion is on the owed line, not on the whole file: the running
+        // balance column beside the rows does go to -500.00 here, and that is the ledger telling the truth about a
+        // customer in credit. What may never be the net is the figure that says what he owes.
+        assertEquals("the combined statement states the net as what is owed",
+            "0.00", owedInCombined(combinedCsv()))
     }
 
     @Test fun theCombinedSummaryAndItsCurrencySectionAgree() {
@@ -89,13 +90,15 @@ class StatementCrossPathTest {
     }
 
     @Test fun aStatementWithNoWalletIsUnchanged() {
-        // The rule only fires when there is money held: a customer who owes and holds nothing keeps the single line he
-        // always had, in both files, and no wallet label appears anywhere.
+        // The rule only fires when there is money held. A customer who owes and holds nothing keeps exactly what he had:
+        // in the single file the rows end on the last entry and there is no bottom block at all, because that file never
+        // had one (StatementCsv says so where it writes it), and in the combined file the one owed line states the
+        // closing figure. No wallet label appears in either, and neither file invents a second line.
         val clean = Snapshot(null, listOf("YER"), listOf(party("ali")), listOf(entry("d1", "DEBT", 100_000, "2026-11-01")))
         val single = rows(StatementExport.csv(clean, "ali", Side.RECEIVABLE, "YER", "2026-12-03")!!.bytes)
         val combined = rows(StatementExport.csvCombined(clean, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes)
-        assertEquals("1000.00", owedInSingle(single))
-        assertEquals("1000.00", owedInCombined(combined))
+        assertEquals("the single file no longer ends on its last entry's balance", "1000.00", single.last().getOrNull(4))
+        assertEquals("the combined file disagrees with the single one about the closing figure", "1000.00", owedInCombined(combined))
         assertEquals(null, walletInSingle(single))
         assertEquals(null, walletInCombined(combined))
     }
