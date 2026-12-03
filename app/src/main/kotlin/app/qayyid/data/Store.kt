@@ -312,6 +312,17 @@ class Store(private val db: QayyidDatabase) {
     fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
         repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
 
+    /** One day of this book as the text another phone imports. The file format and the conflict rule live in domain. */
+    fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String =
+        repo.exportBox(boxId, deviceId, deviceName, exportedAt, fromDate, toDate, fromMillis, toMillis)
+
+    fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
+                  now: Long = System.currentTimeMillis()) = repo.importBox(text, expectedBox, deviceId, deviceName, now)
+
+    fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
+    fun deleteBox(boxId: String) = repo.deleteBox(boxId)
+
     /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
     fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
         val subject = when (a.entityType) {

@@ -145,6 +145,32 @@ class Prefs(app: QayyidApp) {
      * stays visible on the settings screen until it is actually fixed (peer's condition on the fallback).
      */
     var autoBackupSharedFailedAt: Long get() = sp.getLong("auto_backup_shared_failed_at", 0L); set(v) { sp.edit().putLong("auto_backup_shared_failed_at", v).apply() }
+    // ---- shared box: which box this book belongs to, and who this phone is inside it. Ids and names only. ----
+    /** The box this book is in, or null when the book is on this phone alone. */
+    var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.apply() }
+    var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).apply() }
+    /**
+     * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
+     * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone else.
+     */
+    val boxDeviceId: String
+        get() {
+            val existing = sp.getString("box_device_id", null)
+            if (existing != null) return existing
+            val made = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            sp.edit().putString("box_device_id", made).apply()
+            return made
+        }
+    /** What the other phones call this one. Defaults to the phone's own model name. */
+    var boxDeviceName: String get() = sp.getString("box_device_name", "") ?: ""; set(v) { sp.edit().putString("box_device_name", v).apply() }
+    /**
+     * The last file this phone received from each member, device id to ISO date. Only what arrived here: the app cannot
+     * know what another phone sent, and the members list must never suggest otherwise.
+     */
+    fun boxMemberSeen(deviceId: String, date: String) { sp.edit().putString("box_seen_$deviceId", date).apply() }
+    fun boxMembersSeen(): Map<String, String> =
+        sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
+
 }
 
 sealed interface PinResult {

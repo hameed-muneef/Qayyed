@@ -1,0 +1,149 @@
+package app.qayyid.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.database.QayyidDatabase
+import app.qayyid.database.QayyidDatabaseFactory
+import app.qayyid.domain.Result
+import app.qayyid.domain.SharedBox
+import app.qayyid.domain.Side
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.LocalDate
+
+/**
+ * The box as the screens drive it: the code, the day, the file in and out. Two phones, the way a merchant and his partner
+ * would use it, with the clock left alone so the day window is the real one.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SharedBoxControllerTest {
+    private class FakeIdentity(override val deviceId: String, override val deviceName: String) : BoxIdentity {
+        override var boxId: String? = null
+        override var boxName: String = ""
+        val seen = HashMap<String, String>()
+        override fun memberSeen(deviceId: String, date: String) { seen[deviceId] = date }
+    }
+
+    private lateinit var dbA: QayyidDatabase
+    private lateinit var dbB: QayyidDatabase
+    private lateinit var storeA: Store
+    private lateinit var storeB: Store
+    private lateinit var idA: FakeIdentity
+    private lateinit var idB: FakeIdentity
+    private lateinit var a: SharedBoxController
+    private lateinit var b: SharedBoxController
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+    private val today = LocalDate.now()
+
+    @Before fun setUp() {
+        dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        storeA = Store(dbA)
+        storeB = Store(dbB)
+        for (s in listOf(storeA, storeB)) s.setup("Shop", "YE", listOf("YER"))
+        idA = FakeIdentity("dev-a", "هاتف أ")
+        idB = FakeIdentity("dev-b", "هاتف ب")
+        a = SharedBoxController(ctx, storeA, idA)
+        b = SharedBoxController(ctx, storeB, idB)
+    }
+
+    @After fun tearDown() {
+        dbA.close()
+        dbB.close()
+    }
+
+    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+
+    @Test fun theCodeIsReadableOutLoudAndHasNoCharactersPeopleConfuse() {
+        val code = a.newCode()
+        assertEquals(SharedBoxController.CODE_LENGTH, code.length)
+        assertFalse(code, code.any { it in "01IO" })
+        assertTrue(code, code.all { it in SharedBoxController.ALPHABET })
+    }
+
+    @Test fun creatingABoxPutsThisPhoneInIt() {
+        val code = a.createBox("محل الحاج سالم")
+        assertEquals(code, idA.boxId)
+        assertEquals("محل الحاج سالم", idA.boxName)
+        assertNotNull(storeA.snapshot())
+    }
+
+    @Test fun aCodeThatIsNotABoxCodeIsRefusedAndNothingChanges() {
+        assertFalse(b.joinBox("ABC"))
+        assertFalse(b.joinBox(""))
+        assertFalse(b.joinBox("OOOOOOOO"))
+        assertNull(idB.boxId)
+    }
+
+    @Test fun thePartnersCodeJoinsHisBoxWithSpacesAndLowerCase() {
+        val code = a.createBox("المحل")
+        val typed = code.lowercase().chunked(4).joinToString(" ")
+        assertTrue(b.joinBox(typed))
+        assertEquals(code, idB.boxId)
+    }
+
+    @Test fun aDayOfTradingTravelsFromOnePhoneToTheOther() {
+        val code = a.createBox("المحل")
+        b.joinBox(code)
+        val cust = storeA.addParty("علي", "777123456", customer = true, supplier = false).ok()
+        storeA.addDebt(cust, Side.RECEIVABLE, "YER", 10_000, "دين", today.toString()).ok()
+
+        val text = a.exportDay(today)
+        assertNotNull(text)
+        assertEquals(1, SharedBox.decode(text!!, code).file!!.ops.size)
+
+        val outcome = b.importText(text)
+        assertTrue("refused: ${outcome.readError} ${outcome.refusal}", outcome.ok)
+        assertEquals(1, outcome.counts!!.entriesAdded)
+        assertEquals("علي", storeB.snapshot().parties.single().name)
+        assertEquals(10_000L, storeB.snapshot().balance(cust, Side.RECEIVABLE, "YER"))
+        // the phone records that a file arrived from the other one, and says nothing about what it sent
+        assertEquals(today.toString(), idB.seen["dev-a"])
+    }
+
+    @Test fun aDayWithNothingNewSendsNothing() {
+        a.createBox("المحل")
+        assertNull(a.exportDay(today.minusDays(5)))
+    }
+
+    @Test fun aPhoneWithNoBoxSendsNothing() {
+        assertNull(a.exportDay(today))
+    }
+
+    @Test fun aFileFromAnotherShopIsRefused() {
+        val code = a.createBox("المحل")
+        b.joinBox(code)
+        storeA.addDebt(storeA.addParty("علي", null, customer = true, supplier = false).ok(),
+            Side.RECEIVABLE, "YER", 1_000, null, today.toString()).ok()
+        val text = a.exportDay(today)!!
+
+        val stranger = FakeIdentity("dev-x", "هاتف آخر")
+        val other = SharedBoxController(ctx, storeB, stranger)
+        other.joinBox("ZZZZ2345")
+        val outcome = other.importText(text)
+        assertEquals(SharedBox.ReadError.FOREIGN_BOX, outcome.readError)
+        assertNull(outcome.counts)
+    }
+
+    @Test fun leavingTheBoxStopsTheSharingAndLeavesTheBookAlone() {
+        a.createBox("المحل")
+        val cust = storeA.addParty("علي", null, customer = true, supplier = false).ok()
+        storeA.addDebt(cust, Side.RECEIVABLE, "YER", 2_000, null, today.toString()).ok()
+
+        a.leaveBox()
+        assertNull(idA.boxId)
+        assertNull(a.exportDay(today))
+        assertEquals(2_000L, storeA.snapshot().balance(cust, Side.RECEIVABLE, "YER"))
+        assertEquals(1, storeA.snapshot().entries.size)
+    }
+}

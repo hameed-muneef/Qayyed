@@ -1,0 +1,129 @@
+package app.qayyid.data
+
+import android.content.Context
+import android.net.Uri
+import app.qayyid.database.LedgerRepository
+import app.qayyid.domain.SharedBox
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.random.Random
+
+/**
+ * Where the box identity lives: the box this book belongs to and who this phone is inside it. Prefs in the app, a plain
+ * object in tests, so the controller can be tested without a phone.
+ */
+interface BoxIdentity {
+    var boxId: String?
+    var boxName: String
+    val deviceId: String
+    val deviceName: String
+    /** Records that a file arrived from [deviceId] on [date]. Only what arrived here, never what another phone sent. */
+    fun memberSeen(deviceId: String, date: String) {}
+}
+
+/** The box identity as this app keeps it: in prefs, which also survives a database restore. */
+class PrefsBoxIdentity(private val p: Prefs) : BoxIdentity {
+    override var boxId: String? get() = p.boxId; set(v) { p.boxId = v }
+    override var boxName: String get() = p.boxName; set(v) { p.boxName = v }
+    override val deviceId: String get() = p.boxDeviceId
+    override val deviceName: String get() = p.boxDeviceName
+    override fun memberSeen(deviceId: String, date: String) = p.boxMemberSeen(deviceId, date)
+}
+
+/**
+ * The shared box as the screens use it: create it, join one, send a day, take a file in.
+ *
+ * The box's id is the code the merchant sends to the others, so there is one thing to copy and nothing to match up
+ * afterwards. The code is read out loud and typed by hand, so it has no 0/O or 1/I in it: a merchant reading a code to
+ * his partner on the phone must not be able to give him a code that does not exist.
+ */
+class SharedBoxController(
+    private val ctx: Context,
+    private val store: Store,
+    private val id: BoxIdentity,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val random: Random = Random.Default,
+) {
+    companion object {
+        /** No 0, 1, I or O: the characters a person misreads or mistypes. */
+        const val ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+        const val CODE_LENGTH = 8
+        private val CODE = Regex("^[2-9A-HJ-NP-Z]{$CODE_LENGTH}$")
+    }
+
+    fun isInABox(): Boolean = id.boxId != null
+
+    fun newCode(): String = (1..CODE_LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("")
+
+    /** Creates the box on this phone and returns its code, which the merchant sends to the others. */
+    fun createBox(name: String): String {
+        val code = newCode()
+        val clean = name.trim()
+        store.ensureBox(code, clean)
+        id.boxId = code
+        id.boxName = clean
+        return code
+    }
+
+    /** Joins an existing box by its code. False means the code is not a box code, and nothing changed. */
+    fun joinBox(code: String, name: String = ""): Boolean {
+        val clean = code.trim().uppercase().replace(" ", "").replace("-", "")
+        if (!CODE.matches(clean)) return false
+        val cleanName = name.trim()
+        store.ensureBox(clean, cleanName)
+        id.boxId = clean
+        id.boxName = cleanName
+        return true
+    }
+
+    /** Leaves the box. The book stays exactly as it is on this phone; only the sharing stops. */
+    fun leaveBox() {
+        id.boxId?.let { store.deleteBox(it) }
+        id.boxId = null
+        id.boxName = ""
+    }
+
+    /** The first and last instant of [day] on this phone, which is the window the export covers. */
+    fun dayWindow(day: LocalDate): Pair<Long, Long> {
+        val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        return start to end
+    }
+
+    /**
+     * The file for [day], or null when this phone is not in a box or the day has nothing new. The merchant sends the
+     * text; nothing leaves the phone until they pick a conversation in the share sheet.
+     */
+    fun exportDay(day: LocalDate): String? {
+        val box = id.boxId ?: return null
+        val (from, to) = dayWindow(day)
+        val text = store.exportBox(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
+            day.toString(), day.toString(), from, to)
+        return if (SharedBox.decode(text, box).file?.ops?.isEmpty() != false) null else text
+    }
+
+    /** Writes [text] to the cache folder and returns the share intent. Null when there is nothing to send. */
+    fun shareIntent(text: String, day: LocalDate, title: String) =
+        SharedBoxFiles.intent(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName), title)
+
+    /** A file the merchant picked. The box id is required, so a file from another shop can never be applied by accident. */
+    fun importFile(uri: Uri, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome {
+        val text = SharedBoxFiles.read(ctx, uri) ?: return unreadable
+        return importText(text, now)
+    }
+
+    fun importText(text: String, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome {
+        val outcome = store.importBox(text, id.boxId, id.deviceId, id.deviceName, now)
+        // Remember only what arrived here. The members list says exactly this and nothing more.
+        if (outcome.ok) {
+            val from = SharedBox.decode(text, id.boxId).file?.header
+            if (from != null && from.deviceId.isNotEmpty() && from.deviceId != id.deviceId) {
+                id.memberSeen(from.deviceId, LocalDate.now(zone).toString())
+            }
+        }
+        return outcome
+    }
+
+    private val unreadable: LedgerRepository.ImportOutcome
+        get() = LedgerRepository.ImportOutcome(readError = SharedBox.ReadError.CORRUPT)
+}
