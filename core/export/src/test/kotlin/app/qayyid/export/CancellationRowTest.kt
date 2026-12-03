@@ -26,8 +26,15 @@ class CancellationRowTest {
     private fun rowXml(sheet: String, ref: String) =
         Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheet).map { it.value }.single { it.contains(ref) }
 
+    /**
+     * A cell's text. A total cell carries its formula before its value and an unused column is an empty text cell, so
+     * both shapes are read. The writer emits every column on every row, so a missing cell means the wrong column was
+     * asked for: it fails here with that message instead of reading as an empty cell.
+     */
     private fun cell(row: String, col: String): String =
-        Regex("""<c r="$col\d+"[^>]*>(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)""").find(row)!!.let { it.groupValues[1] + it.groupValues[2] }
+        Regex("""<c r="$col\d+"[^>]*>(?:<f>[^<]*</f>)?(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)""").find(row)
+            ?.let { it.groupValues[1] + it.groupValues[2] }
+            ?: error("no cell in column $col: the writer emits every column on every row")
 
     @Test fun theCancellationRowHasItsFigureInTheCancelColumnOnly() {
         val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
@@ -42,6 +49,7 @@ class CancellationRowTest {
         val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         // The cancelled 70.00 debt still stands on its own row, so the debt total is the whole column and a SUM over
         // it is right; the cancellation total below takes the same 70.00 back out.
+        assertTrue(rowXml(sheet, ">إجمالي دين عنده<").contains("<f>SUM(E"), "the debts total is a real sum over the debts column")
         assertEquals("100.00", cell(rowXml(sheet, ">إجمالي دين عنده<"), "E"))
         assertEquals("10.00", cell(rowXml(sheet, ">إجمالي دفع لي<"), "D"))
         assertEquals("70.00", cell(rowXml(sheet, ">" + Unsigned.CANCEL_DEBT_TOTAL + "<"), "H"))

@@ -37,13 +37,27 @@ class CancellationTotalsTest {
     private fun rowXml(sheet: String, ref: String): String? =
         Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheet).map { it.value }.singleOrNull { it.contains(ref) }
 
-    private fun cell(row: String, col: String): String =
-        Regex("""<c r="$col\d+"[^>]*>(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)""").find(row)!!.let { it.groupValues[1] + it.groupValues[2] }
+    /**
+     * A cell's text, or null when the row holds no cell in that column. A total cell carries its formula before its
+     * value, and an unused column is written as an empty text cell, so both shapes are read here. Never asserted with
+     * `!!`: a missing cell is a fact about the sheet, and the caller decides what it means.
+     */
+    private fun cell(row: String, col: String): String? =
+        Regex("""<c r="$col\d+"[^>]*>(?:<f>[^<]*</f>)?(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)""").find(row)
+            ?.let { it.groupValues[1] + it.groupValues[2] }
 
-    /** A cell's figure in minor units; a line the statement did not print counts as zero. */
+    /** A total cell's formula, or null when that cell holds a plain value. */
+    private fun formula(row: String, col: String): String? =
+        Regex("""<c r="$col\d+"[^>]*><f>([^<]*)</f>""").find(row)?.groupValues?.get(1)
+
+    /**
+     * A cell's figure in minor units. A line the statement did not print counts as zero: that is the whole point of a
+     * line that appears only when it has something to say. A line that IS printed must have its cell, because the writer
+     * emits every column on every row, so a missing cell means this helper asked for the wrong column and says so.
+     */
     private fun figure(sheet: String, label: String, col: String): Long {
         val r = rowXml(sheet, ">$label<") ?: return 0L
-        val t = cell(r, col)
+        val t = cell(r, col) ?: error("the row for \"$label\" has no cell in column $col")
         return if (t.isBlank()) 0L else t.replace(",", "").toBigDecimal().movePointRight(2).toLong()
     }
 
@@ -93,6 +107,22 @@ class CancellationTotalsTest {
         assertEquals(0L, offDebts(sheet))
         assertEquals(100_00L, closing(sheet))
         assertCloses(sheet)
+    }
+
+    /**
+     * The two totals are real sums over their own column, over exactly the data rows: a reader can add the column up by
+     * hand and get the figure. The header row (9) and the top block above it are outside the range, and the last row of
+     * data is 13 for the four rows below.
+     */
+    @Test fun theTwoTotalsAreRealSumsOverTheirOwnColumn() {
+        val sheet = build(debtCancelled, 0L, 2_000L)
+        val dRow = rowXml(sheet, ">إجمالي $debtLabel<") ?: error("no debts total row")
+        val pRow = rowXml(sheet, ">إجمالي $payLabel<") ?: error("no payments total row")
+        assertEquals("SUM(E10:E13)", formula(dRow, "E"), "the debts total sums the debts column over every data row")
+        assertEquals("SUM(D10:D13)", formula(pRow, "D"), "the payments total sums the payments column over every data row")
+        // The other column of each total row is empty text, never a second figure.
+        assertEquals("", cell(dRow, "D"), "the debts total row has nothing in the payments column")
+        assertEquals("", cell(pRow, "E"), "the payments total row has nothing in the debts column")
     }
 
     @Test fun bothKindsInOneStatementCloseItTogether() {
