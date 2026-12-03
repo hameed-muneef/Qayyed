@@ -36,6 +36,13 @@ object StatementPdf {
      * money columns, which wrap a very long figure onto a second line rather than lose it.
      */
     private val colW = intArrayOf(58, 44, 86, 68, 68, 78, 66, 55) // sums to CW (523)
+    /**
+     * The height of the summary box: the right side's lines, or the left side's figure and the word line under it
+     * (placed at 27 + the figure's height, so the box has to reach that line's bottom plus a margin), and never under 72.
+     */
+    internal fun summaryBoxHeight(rightSideH: Float, figureH: Float, wordLineH: Float): Float =
+        maxOf(72f, rightSideH, 27f + figureH + wordLineH + 10f)
+
     /** The word that opens a note line, so it is never read as part of the label above it. */
     private const val NOTE_PREFIX = "ملاحظة: "
 
@@ -215,16 +222,22 @@ object StatementPdf {
             lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
-            val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })
+            // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
+            // a box sized from the right side alone let the word line fall below the border.
+            val wordLine = listOfNotNull(app.qayyid.export.Unsigned.balanceWord(side, closing), S.currencyName(currency)).joinToString(" · ")
+            val amtText = money(closing)
+            val amtPaint = fitted(tp(22f, tone, true), amtText, 200)
+            val amtH = layoutOf(amtText, 200, amtPaint, true, false).height.toFloat()
+            val wordH = layoutOf(wordLine, 200, tp(10f, grey), false, false).height.toFloat()
+            val h = summaryBoxHeight(20f + lays.sumOf { it.height + 2 }, amtH, wordH)
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
             var ry = y + 10
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
             block(app.qayyid.export.Unsigned.summaryLabel(side, closing), bx, 200, tp(10f, grey), right = false, atY = y + 12)
-            val amtH = block(money(closing), bx, 200, fitted(tp(22f, tone, true), money(closing), 200), ltr = true, right = false, atY = y + 27)
+            block(amtText, bx, 200, amtPaint, ltr = true, right = false, atY = y + 27)
             // The direction is a word on its own line, never a sign in front of the figure.
-            val wordLine = listOfNotNull(app.qayyid.export.Unsigned.balanceWord(side, closing), S.currencyName(currency)).joinToString(" · ")
             block(wordLine, bx, 200, tp(10f, grey), right = false, atY = y + 27 + amtH)
             y += h + 14f
         }
