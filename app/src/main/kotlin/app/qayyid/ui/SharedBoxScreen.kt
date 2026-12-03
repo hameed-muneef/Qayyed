@@ -253,8 +253,11 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                     scope.launch {
                         val text = withContext(Dispatchers.IO) { runCatching { ctl.exportDay(today) }.getOrNull() }
                         if (text != null) {
-                            runCatching { ctx.startActivity(ctl.shareIntent(text, today, S.boxExport)) }
-                            handedOff = true
+                            // Only claimed once a share sheet actually opened. On a phone with nothing to send through, the
+                            // merchant is told so instead of reading that his file was handed off when it was not.
+                            val opened = runCatching { ctx.startActivity(ctl.shareIntent(text, today, S.boxExport)) }.isSuccess
+                            handedOff = opened
+                            if (!opened) android.widget.Toast.makeText(ctx, S.errGeneric, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 }) { Text(S.boxExportSend) }

@@ -20,6 +20,12 @@ object SharedBoxFiles {
     const val EXTENSION = "qayyidbox"
     const val MIME = "application/octet-stream"
 
+    /**
+     * Our own type, used only to recognise the file when a system hands it over without its name. It is never the type
+     * the file is shared with: chat apps handle a generic binary file far more reliably than an unknown type.
+     */
+    const val TYPE = "application/x-qayyid-box"
+
     /** A file larger than this is not one of ours, and is refused before anything reads it into memory. */
     const val MAX_BYTES = 8 * 1024 * 1024
 

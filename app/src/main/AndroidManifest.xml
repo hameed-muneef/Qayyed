@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
@@ -27,7 +28,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/x-qayyid-box" />
             </intent-filter>
-            <intent-filter>
+            <!--
+              Lint's AppLinkUrlError expects a host here because this filter starts with ACTION_VIEW. It is not an app link
+              and has no host on purpose: it matches a binary file by its extension, which is the only thing a chat app hands
+              over. Suppressed for that reason alone, not to silence a real finding.
+            -->
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" android:mimeType="application/octet-stream" android:pathPattern=".*\.qayyidbox" />

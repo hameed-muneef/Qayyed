@@ -112,6 +112,9 @@ class MainActivity : FragmentActivity() {
     private var stoppedAt = 0L
     private val lockRequested = mutableStateOf(false)
     private val themeMode = mutableStateOf("system")
+    // A file opened from a chat or a file manager: read in onCreate for a cold start, in onNewIntent when the app is already up.
+    private val boxIncoming = mutableStateOf<BoxFile?>(null)
+    private var boxSeq = 0L
 
     private fun applySecure() {
         if ((application as QayyidApp).prefs.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -123,6 +126,7 @@ class MainActivity : FragmentActivity() {
         val app = application as QayyidApp
         themeMode.value = app.prefs.theme
         applySecure()
+        boxIncoming.value = takeBoxFile(intent)
         // Same look on every Android version: content under the bars, bars transparent (Android 15+ does this anyway, and Android 16 no longer allows opting out).
         enableEdgeToEdge()
         setContent {
@@ -161,6 +165,8 @@ class MainActivity : FragmentActivity() {
                             themeMode.value,
                             { themeMode.value = it; app.prefs.theme = it },
                             ::applySecure,
+                            boxIncoming = boxIncoming.value,
+                            onBoxHandled = { f -> if (boxIncoming.value === f) boxIncoming.value = null },
                             onBarsChanged = { hasTop, hasBottom ->
                                 topBarShown = hasTop
                                 bottomBarShown = hasBottom
@@ -170,6 +176,30 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * A second file opened while the app is running does not come back through onCreate: the system delivers it here, on
+     * top of the book that is already open, so it is applied without restarting anything the merchant is doing.
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeBoxFile(intent)?.let { boxIncoming.value = it }
+    }
+
+    /**
+     * The one file this intent carries, if it is one of ours, taken off the intent as it is read: the activity keeps its
+     * intent across a rotation, and a rotation must not apply the same file a second time.
+     */
+    private fun takeBoxFile(intent: android.content.Intent?): BoxFile? {
+        val uri = boxFileUri(intent) ?: return null
+        if (intent != null) {
+            intent.data = null
+            intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+        }
+        boxSeq += 1
+        return BoxFile(uri, boxSeq)
     }
 
     // A stop/start caused by the system fingerprint prompt is not the user leaving the app: it must not re-lock right after a good finger.
@@ -191,6 +221,8 @@ fun QayyidRoot(
     theme: String,
     onTheme: (String) -> Unit,
     onSecureChange: () -> Unit,
+    boxIncoming: BoxFile? = null,
+    onBoxHandled: (BoxFile) -> Unit = {},
     onBarsChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
@@ -198,8 +230,6 @@ fun QayyidRoot(
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
     // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
-    val rootCtx = androidx.compose.ui.platform.LocalContext.current
-    val boxFile = remember { boxFileUri((rootCtx as? android.app.Activity)?.intent) }
     var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
@@ -275,10 +305,10 @@ fun QayyidRoot(
             then(written, fresh ?: snap ?: sn)
         }
     }
-    LaunchedEffect(boxFile) {
-        val uri = boxFile ?: return@LaunchedEffect
+    LaunchedEffect(boxIncoming) {
+        val file = boxIncoming ?: return@LaunchedEffect
         val outcome = withContext(Dispatchers.IO) {
-            runCatching { SharedBoxController(app, s, PrefsBoxIdentity(app.prefs)).importFile(uri) }.getOrNull()
+            runCatching { SharedBoxController(app, s, PrefsBoxIdentity(app.prefs)).importFile(file.uri) }.getOrNull()
         }
         if (outcome == null) {
             boxImport = S.boxImportNoBox to true
@@ -289,6 +319,8 @@ fun QayyidRoot(
                 if (fresh != null) snap = fresh
             }
         }
+        // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
+        onBoxHandled(file)
     }
     BackHandler(enabled = stack.size > 1) { pop() }
     // Back from another bottom tab goes to Home first; the app closes only from Home.
@@ -513,11 +545,25 @@ fun QayyidRoot(
     }
 }
 
+/** A box file that arrived from outside the app. [seq] keeps two opens of the same file two separate arrivals. */
+data class BoxFile(val uri: android.net.Uri, val seq: Long)
+
+private const val ACTION_VIEW = "android.intent.action.VIEW"
+
+/**
+ * Whether an opened intent carries one of our files. Kept pure and free of Android classes so it is tested on the JVM,
+ * where every answer below is checked without an emulator.
+ */
+internal fun isBoxFileIntent(action: String?, uri: String?, type: String?): Boolean {
+    if (uri == null) return false
+    val path = uri.substringBefore('?').substringBefore('#')
+    val looksOurs = path.endsWith("." + app.qayyid.data.SharedBoxFiles.EXTENSION, ignoreCase = true) ||
+        type == app.qayyid.data.SharedBoxFiles.TYPE
+    return action == ACTION_VIEW && looksOurs
+}
+
 /** The file a launched intent carries, when it is one of ours. Nothing else opens this app. */
 private fun boxFileUri(intent: android.content.Intent?): android.net.Uri? {
     if (intent == null) return null
-    val data = intent.data ?: return null
-    val looksOurs = data.toString().endsWith("." + app.qayyid.data.SharedBoxFiles.EXTENSION, ignoreCase = true) ||
-        intent.type == app.qayyid.data.SharedBoxFiles.MIME
-    return if (intent.action == android.content.Intent.ACTION_VIEW && looksOurs) data else null
+    return if (isBoxFileIntent(intent.action, intent.data?.toString(), intent.type)) intent.data else null
 }
