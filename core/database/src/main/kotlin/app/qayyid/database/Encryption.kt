@@ -144,6 +144,8 @@ class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_
 object QayyidDatabaseFactory {
     private val triggerCallback = object : RoomDatabase.Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) = QayyidDatabase.installTriggers(db)
+        // A book made by an older build keeps that build's trigger bodies unless they are installed again here.
+        override fun onOpen(db: SupportSQLiteDatabase) { if (!db.isReadOnly) QayyidDatabase.installTriggers(db) }
     }
 
     /** Encrypted database (SQLCipher) with the given key. */

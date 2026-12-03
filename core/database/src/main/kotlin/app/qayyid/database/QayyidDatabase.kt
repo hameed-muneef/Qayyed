@@ -133,7 +133,7 @@ abstract class QayyidDatabase : RoomDatabase() {
                  OR NEW.party_id IS NOT OLD.party_id OR NEW.side IS NOT OLD.side OR NEW.currency IS NOT OLD.currency
                  OR NEW.amount_minor IS NOT OLD.amount_minor OR NEW.effect_minor IS NOT OLD.effect_minor
                  OR NEW.created_at IS NOT OLD.created_at OR NEW.reverses_entry_id IS NOT OLD.reverses_entry_id
-                 OR NEW.correction_of_id IS NOT OLD.correction_of_id OR NEW.actor IS NOT OLD.actor
+                 OR NEW.correction_of_id IS NOT OLD.correction_of_id OR NEW.actor IS NOT OLD.actor OR NEW.purpose IS NOT OLD.purpose
                BEGIN SELECT RAISE(ABORT,'financial fields are immutable; reverse and re-enter'); END""",
             "CREATE TRIGGER entry_no_delete BEFORE DELETE ON ledger_entry BEGIN SELECT RAISE(ABORT,'ledger_entry is append-only'); END",
             "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END",
@@ -173,9 +173,20 @@ abstract class QayyidDatabase : RoomDatabase() {
                END""",
         )
 
-        /** Install in [androidx.room.RoomDatabase.Callback.onCreate]. */
+        /** The name in a "CREATE TRIGGER name ..." statement. */
+        fun triggerName(sql: String): String = Regex("CREATE TRIGGER (\\w+)").find(sql)!!.groupValues[1]
+
+        /**
+         * Install in [androidx.room.RoomDatabase.Callback.onCreate] AND onOpen. Each trigger is dropped by name first, so
+         * running it on a book that already has the trigger replaces the old body instead of throwing: a book created by
+         * an older build otherwise keeps that build's trigger bodies for ever, because onCreate runs once.
+         */
         fun installTriggers(db: SupportSQLiteDatabase) {
-            TRIGGERS.forEach { db.execSQL(it) }
+            db.beginTransaction()
+            try {
+                TRIGGERS.forEach { db.execSQL("DROP TRIGGER IF EXISTS " + triggerName(it)); db.execSQL(it) }
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
         }
     }
 }

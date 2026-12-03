@@ -44,6 +44,42 @@ class LedgerRepositoryTest {
     private fun Result<*>.error(): LedgerError = (this as Result.Err).error
     private val R = Side.RECEIVABLE
 
+    /**
+     * A book made by an older build: its entry_locked does not cover purpose. Opening the book installs the current
+     * triggers again, so the old body is replaced. (a) the stored trigger SQL equals the current set, (b) purpose is
+     * locked, (c) a zero allocation is refused. (a) and (b) fail on the old body, (c) only guards.
+     */
+    @Test fun anOldBooksTriggersAreReplacedOnOpen() {
+        val raw = db.openHelper.writableDatabase
+        val d = repo.recordDebt(cust, R, "YER", Minor(100), "2026-01-01").ok()
+        val p = repo.recordPayment(cust, R, "YER", Minor(50), "2026-01-02").ok()
+        val current = QayyidDatabase.TRIGGERS.first { it.contains("CREATE TRIGGER entry_locked") }
+        val old = current.replace(" OR NEW.purpose IS NOT OLD.purpose", "")
+        assertTrue(old != current)
+        raw.execSQL("DROP TRIGGER entry_locked")
+        raw.execSQL(old)
+        // the old body lets purpose change: this is the gap
+        raw.execSQL("UPDATE ledger_entry SET purpose = 'x' WHERE id = '" + d.id + "'")
+        raw.execSQL("UPDATE ledger_entry SET purpose = '' WHERE id = '" + d.id + "'")
+
+        QayyidDatabase.installTriggers(raw)
+
+        // (a) every stored trigger is the current one, whitespace aside
+        val stored = HashMap<String, String>()
+        raw.query("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").use { c ->
+            while (c.moveToNext()) stored[c.getString(0)] = c.getString(1).replace(Regex("\\s+"), " ")
+        }
+        assertEquals(QayyidDatabase.TRIGGERS.size, stored.size)
+        for (sql in QayyidDatabase.TRIGGERS)
+            assertEquals(sql.replace(Regex("\\s+"), " "), stored[QayyidDatabase.triggerName(sql)])
+        // (b) purpose is locked now
+        mustFail { raw.execSQL("UPDATE ledger_entry SET purpose = 'x' WHERE id = '" + d.id + "'") }
+        // (c) a zero allocation is refused
+        mustFail { db.ledgerDao().insertAllocation(AllocationEntity("a0", p.id, d.id, 0, 1L, null)) }
+        // installing again on a book that has them is safe
+        QayyidDatabase.installTriggers(raw)
+    }
+
     @Test fun balanceAndIdentity() {
         repo.recordDebt(cust, R, "YER", Minor(10_000), "2026-01-01").ok()
         repo.recordPayment(cust, R, "YER", Minor(2_500), "2026-01-02").ok()
