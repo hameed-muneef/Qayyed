@@ -69,7 +69,9 @@ class Prefs(app: QayyidApp) {
     var remindersOn: Boolean get() = sp.getBoolean("reminders_on", true); set(v) { sp.edit().putBoolean("reminders_on", v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString("rem_last_$key", null), snoozedUntil = sp.getString("rem_snooze_$key", null),
-        dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 })
+        dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 },
+        dayOfWeek = sp.getInt("rem_day_$key", 0).takeIf { it in 1..7 },
+        timeOfDay = sp.getString("rem_time_$key", null)?.takeIf { it.matches(Regex("\\d{2}:\\d{2}")) })
     /** Stores one account's whole reminder state (interval, snooze, dismissed, last reminded); null fields are removed. */
     fun saveReminderState(key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
         val e = sp.edit()
@@ -77,7 +79,17 @@ class Prefs(app: QayyidApp) {
         st.snoozedUntil.let { v -> if (v != null) e.putString("rem_snooze_$key", v) else e.remove("rem_snooze_$key") }
         if (st.dismissed) e.putBoolean("rem_dismiss_$key", true) else e.remove("rem_dismiss_$key")
         st.intervalDays.let { v -> if (v != null) e.putInt("rem_interval_$key", v) else e.remove("rem_interval_$key") }
+        st.dayOfWeek.let { v -> if (v != null) e.putInt("rem_day_$key", v) else e.remove("rem_day_$key") }
+        st.timeOfDay.let { v -> if (v != null) e.putString("rem_time_$key", v) else e.remove("rem_time_$key") }
         e.apply()
+    }
+    /** The merchant's reminder day and time for one account; null day means any day, null time means the default. */
+    fun setReminderSchedule(key: String, dayOfWeek: Int?, timeOfDay: String?) =
+        saveReminderState(key, reminderState(key).copy(dayOfWeek = dayOfWeek, timeOfDay = timeOfDay))
+    /** Every time of day a reminder can fire at: the default plus each account's own time. Read from prefs, no database. */
+    fun reminderTimes(): List<String> {
+        val times = sp.all.keys.filter { it.startsWith("rem_time_") }.mapNotNull { sp.getString(it, null) }
+        return (times + app.qayyid.domain.CollectionReminders.FIRE_TIME_LOCAL).distinct().sorted()
     }
     /** The settings holder over the stored state of [keys] plus the master switch. */
     fun reminderSettings(keys: Collection<String>) = app.qayyid.domain.ReminderSettings(remindersOn, keys.associateWith(::reminderState))

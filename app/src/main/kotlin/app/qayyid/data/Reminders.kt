@@ -47,11 +47,15 @@ object ReminderPlanner {
     /** Every account key that has an open debt, the keys the settings holder needs state for. */
     fun accountKeys(snap: Snapshot): List<String> = openItems(snap).map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct()
 
-    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String, dueAfterDays: Int = CollectionReminders.DEFAULT_DUE_AFTER_DAYS): List<Due> {
+    fun due(snap: Snapshot, state: (String) -> CollectionReminders.ReminderState, today: String, dueAfterDays: Int = CollectionReminders.DEFAULT_DUE_AFTER_DAYS, at: LocalTime = LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)): List<Due> {
         val items = openItems(snap)
         val states = items.map { CollectionReminders.stateKey(it.partyId, it.side, it.currency) }.distinct().associateWith(state)
+        val date = runCatching { LocalDate.parse(today) }.getOrNull()
         return CollectionReminders.assessAll(items.filter { runCatching { java.time.LocalDate.parse(it.date) }.isSuccess }, states, today, dueAfterDays)
             .filter { it.due }
+            // A per-customer day and time: an account only fires on its chosen weekday and at its chosen time, so
+            // the app can run several times a day and each account still hears from it once.
+            .filter { a -> date == null || CollectionReminders.isScheduledFor(states[CollectionReminders.stateKey(a.partyId, a.side, a.currency)] ?: CollectionReminders.ReminderState(), date, at) }
             .map { a -> Due(a.partyId, snap.party(a.partyId)?.name ?: "", a.currency, CollectionReminders.stateKey(a.partyId, a.side, a.currency)) }
     }
 }
@@ -63,13 +67,25 @@ object Reminders {
     /** Sets the next 09:00 alarm. Inexact on purpose: no exact-alarm permission needed, a few minutes of drift is fine. */
     fun schedule(ctx: Context) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = PendingIntent.getBroadcast(ctx, 1, Intent(ctx, ReminderReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        am.cancel(pi)
-        if ((ctx.applicationContext as QayyidApp).prefs.remindersOn) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, LocalClock.nextFire(), pi)
+        val prefs = (ctx.applicationContext as QayyidApp).prefs
+        // One alarm per time of day any account is set to: the default 09:00 plus each customer's own time, so a
+        // customer set to 17:30 hears from the app at 17:30 and not at 09:00. Times come from prefs, no database read.
+        for (t in prefs.reminderTimes()) {
+            val at = runCatching { LocalTime.parse(t) }.getOrNull() ?: continue
+            val pi = PendingIntent.getBroadcast(ctx, requestCode(at), Intent(ctx, ReminderReceiver::class.java).putExtra(EXTRA_AT, t), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            am.cancel(pi)
+            if (prefs.remindersOn) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, LocalClock.nextFireAt(at), pi)
+        }
     }
 
+    /** Request code per time of day: the default time keeps the original code 1, others are offset by minute of day. */
+    private fun requestCode(at: LocalTime): Int =
+        if (at == LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)) 1 else 100 + at.hour * 60 + at.minute
+
+    const val EXTRA_AT = "at"
+
     /** Looks at the books and posts one notification if any customer is due. Returns how many customers it named. Blocking. */
-    fun runNow(ctx: Context): Int {
+    fun runNow(ctx: Context, at: LocalTime = LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)): Int {
         val app = ctx.applicationContext as QayyidApp
         if (!app.prefs.remindersOn) return 0
         val snap = app.store().snapshot()
@@ -77,7 +93,7 @@ object Reminders {
         // The settings holder (master switch + per-account state) is what decides; the rules inside are still CollectionReminders'.
         var settings = app.prefs.reminderSettings(ReminderPlanner.accountKeys(snap))
         if (!settings.enabled) return 0
-        val due = ReminderPlanner.due(snap, settings::state, today, app.prefs.remindAfterDays).filter { settings.active(it.key) }
+        val due = ReminderPlanner.due(snap, settings::state, today, app.prefs.remindAfterDays, at).filter { settings.active(it.key) }
         if (due.isEmpty()) return 0
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.collection, NotificationManager.IMPORTANCE_DEFAULT))
@@ -102,7 +118,8 @@ class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         val pending = goAsync()
         Thread {
-            try { Reminders.runNow(ctx) } catch (_: Exception) { } finally { Reminders.schedule(ctx); pending.finish() }
+            val at = intent?.getStringExtra(Reminders.EXTRA_AT)?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)
+            try { Reminders.runNow(ctx, at) } catch (_: Exception) { } finally { Reminders.schedule(ctx); pending.finish() }
         }.start()
     }
 }
@@ -113,8 +130,14 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                // The phone was off at 09:00: catch up once today. runNow stays quiet for anyone already reminded today.
-                if (!LocalDateTime.now(LocalClock.zone).toLocalTime().isBefore(LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL))) runCatching { Reminders.runNow(ctx) }
+                // The phone was off at a reminder time: catch up once for each time already passed today. runNow stays
+                // quiet for anyone already reminded today, so running more than one time cannot remind twice.
+                val now = LocalDateTime.now(LocalClock.zone).toLocalTime()
+                val prefs = (ctx.applicationContext as QayyidApp).prefs
+                for (t in prefs.reminderTimes()) {
+                    val at = runCatching { LocalTime.parse(t) }.getOrNull() ?: continue
+                    if (!now.isBefore(at)) runCatching { Reminders.runNow(ctx, at) }
+                }
                 // Same catch-up for the nightly automatic backup: one run if the phone was off past its fire time.
                 runCatching { ScheduledBackup.catchUp(ctx) }
             } finally { runCatching { Reminders.schedule(ctx) }; runCatching { ScheduledBackup.schedule(ctx) }; pending.finish() }

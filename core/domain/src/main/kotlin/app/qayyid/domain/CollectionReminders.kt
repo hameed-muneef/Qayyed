@@ -51,6 +51,13 @@ object CollectionReminders {
         val dismissed: Boolean = false,
         /** Optional per-customer interval in days (D-27); null uses [DEFAULT_INTERVAL_DAYS]. */
         val intervalDays: Int? = null,
+        /**
+         * Optional per-customer reminder day, ISO day-of-week 1=Monday .. 7=Sunday; null means any day the account is
+         * due. The merchant picks it; nothing infers it.
+         */
+        val dayOfWeek: Int? = null,
+        /** Optional per-customer reminder time "HH:mm" (local); null means [FIRE_TIME_LOCAL]. */
+        val timeOfDay: String? = null,
     )
 
     /** What the app should do for one (party, side, currency) account on [today]. */
@@ -191,6 +198,23 @@ object CollectionReminders {
                 assess(key.first, key.second, key.third, items, states[stateKey] ?: ReminderState(), today, dueAfterDays)
             }
             .sortedWith(compareBy({ it.partyId }, { it.side }, { it.currency }))
+
+    /** The time of day an account is reminded at: the merchant's choice when there is one, else [FIRE_TIME_LOCAL]. */
+    fun scheduleTime(state: ReminderState): String = state.timeOfDay ?: FIRE_TIME_LOCAL
+
+    /** True when a reminder for this account may fire at [at] on [date]: its chosen day (or any day) and its chosen time. */
+    fun isScheduledFor(state: ReminderState, date: java.time.LocalDate, at: java.time.LocalTime): Boolean {
+        val day = state.dayOfWeek
+        if (day != null && day != date.dayOfWeek.value) return false
+        return scheduleTime(state) == "%02d:%02d".format(at.hour, at.minute)
+    }
+
+    /**
+     * Every time of day the app has to run at, so each account's chosen time actually fires: the default plus every
+     * distinct per-account time, sorted. Always contains [FIRE_TIME_LOCAL].
+     */
+    fun scheduledTimes(states: Collection<ReminderState>): List<String> =
+        (states.map { scheduleTime(it) } + FIRE_TIME_LOCAL).distinct().sorted()
 
     /** State key used by [assessAll]: "partyId|SIDE|currency". */
     fun stateKey(partyId: String, side: Side, currency: String) = "$partyId|$side|$currency"
