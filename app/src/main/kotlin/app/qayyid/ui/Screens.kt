@@ -2198,6 +2198,13 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val qapp = rctx.applicationContext as app.qayyid.QayyidApp
     val todayD = app.qayyid.data.LocalClock.today()
     val items = remember(snap, todayD) { snap.collection(todayD) }
+    // The approved collection filter (owner, Telegram 51931886). Status and sort are the always-visible choices; the rest
+    // of the approved options live behind the filter tile and reuse the same CollectionFilter, so the screen and the
+    // engine can never disagree about what a filter means.
+    var colStatus by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.qayyid.domain.CollectionFilter.Status.OWES) }
+    var colSort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.qayyid.domain.CollectionFilter.Sort.OLDEST) }
+    val colFilter = app.qayyid.domain.CollectionFilter.Filter(status = colStatus, sort = colSort)
+    val shown = remember(snap, todayD, colStatus, colSort) { snap.collection(todayD, colFilter) }
     var remindTick by remember { mutableStateOf(0) }
     var lastTapMs by remember { mutableStateOf(0L) }
     var remindMsg by remember { mutableStateOf<String?>(null) }
@@ -2287,17 +2294,17 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                 glyph = "◉",
                 glyphBg = t.tealTint,
                 glyphColor = t.teal,
-                summaryText = items.size.toString(),
+                summaryText = shown.size.toString(),
                 summaryColor = t.teal,
                 expanded = openAllDebtors,
                 onToggle = { openAllDebtors = !openAllDebtors },
                 modifier = mod,
             ) {
-                if (items.isEmpty()) {
+                if (shown.isEmpty()) {
                     Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
                 } else {
                     Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp)
-                    for (it0 in items) {
+                    for (it0 in shown) {
                         val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
                         val tint = if (t.isDark) listOf(t.amberTint, Color(0xFF4A3510), Color(0xFF4A2A14), t.rustTint)[bucket] else listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
                         val fg = if (t.isDark) listOf(t.amber, t.amber, Color(0xFFF2B27A), t.rust)[bucket] else listOf(t.amber, t.amber, Color(0xFF8A4E14), t.rust)[bucket]
@@ -2322,6 +2329,61 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(S.collection, null)
         LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                // Status first: who the list is about. Then the order, which the note under the tile repeats.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val statuses = listOf(
+                        app.qayyid.domain.CollectionFilter.Status.OWES to S.filterHasDebtCust,
+                        app.qayyid.domain.CollectionFilter.Status.SETTLED to S.filterSettled,
+                    )
+                    for ((st, label) in statuses) {
+                        val sel = colStatus == st
+                        FilterChip(
+                            selected = sel,
+                            onClick = { colStatus = st },
+                            label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_status_" + st.name),
+                        )
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val sorts = listOf(
+                        app.qayyid.domain.CollectionFilter.Sort.BIGGEST to S.sortHighestDebt,
+                        app.qayyid.domain.CollectionFilter.Sort.NEWEST to S.sortRecent,
+                        app.qayyid.domain.CollectionFilter.Sort.NAME to S.sortAlpha,
+                    )
+                    for ((so, label) in sorts) {
+                        val sel = colSort == so
+                        FilterChip(
+                            selected = sel,
+                            onClick = { colSort = so },
+                            label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_sort_" + so.name),
+                        )
+                    }
+                    // Oldest first is the list's own default, so it needs no chip of its own: the way back to it is the
+                    // existing clear-filter chip, which appears only once another order is chosen.
+                    if (colSort != app.qayyid.domain.CollectionFilter.Sort.OLDEST) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { colSort = app.qayyid.domain.CollectionFilter.Sort.OLDEST },
+                            label = { Text(S.periodClearFilter, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(false),
+                            modifier = Modifier.testTag("col_sort_reset"),
+                        )
+                    }
+                }
+            }
             squareTileGrid(collectionTiles)
         }
     }
