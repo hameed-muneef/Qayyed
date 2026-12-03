@@ -26,6 +26,7 @@ interface LedgerDao {
     @Insert fun insertParty(p: PartyEntity)
     @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
     @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)
+    @Query("UPDATE party SET name = :name, phone = :phone WHERE id = :id") fun renameParty(id: String, name: String, phone: String?)
 
     // entries
     @Insert fun insertEntry(e: LedgerEntryEntity)

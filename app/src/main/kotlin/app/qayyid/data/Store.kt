@@ -194,6 +194,12 @@ class Snapshot(
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 
+    /** ISO date of the newest live payment on this account, or null when the customer never paid. The reports column reads this. */
+    fun lastPaymentDate(partyId: String, side: Side, currency: String): String? =
+        (byAccount[Triple(partyId, side.name, currency)] ?: emptyList())
+            .filter { live(it) && it.type == "PAYMENT" }
+            .maxOfOrNull { it.entryDate }
+
     /**
      * One customer account in one currency on the collection list. [openMinor] is the balance (positive owes, zero settled,
      * negative overpaid), [oldestDays] is the age of the oldest unpaid debt (-1 when nothing is open), and the last three
@@ -341,6 +347,12 @@ class Store(private val db: QayyidDatabase) {
             return Result.Err(app.qayyid.domain.LedgerError.FreeLimitReached)
         return repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
     }
+
+    /** Rename a customer or change his phone. Audited in the repo with the old and the new value. */
+    fun editParty(id: String, name: String, phone: String?): Result<Unit> = repo.editParty(id, name, phone)
+
+    /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
+    fun deleteParty(id: String): Result<Unit> = repo.deleteParty(id)
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)

@@ -56,6 +56,12 @@ sealed interface LedgerError {
     data object PartyNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
     data object FreeLimitReached : LedgerError
+    data object UnknownParty : LedgerError
+    /**
+     * A customer cannot be deleted while any currency still shows a balance for him. Deleting him would take the row off
+     * every list while the books still say he owes money, so the ledger refuses instead of hiding a debt.
+     */
+    data object PartyHasBalance : LedgerError
 }
 
 sealed interface Result<out T> {
