@@ -349,10 +349,10 @@ class Store(private val db: QayyidDatabase) {
     }
 
     /** Rename a customer or change his phone. Audited in the repo with the old and the new value. */
-    fun editParty(id: String, name: String, phone: String?): Result<Unit> = repo.editParty(id, name, phone)
+    fun editParty(id: String, name: String, phone: String?, reason: String? = null): Result<Unit> = repo.editParty(id, name, phone, reason)
 
     /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
-    fun deleteParty(id: String): Result<Unit> = repo.deleteParty(id)
+    fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)

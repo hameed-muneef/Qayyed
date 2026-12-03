@@ -128,6 +128,8 @@ data class AuditEntity(
     @ColumnInfo(name = "entity_id") val entityId: String,
     @ColumnInfo(name = "before_json") val beforeJson: String?,
     @ColumnInfo(name = "after_json") val afterJson: String?,
+    /** Why the change was made, when the merchant typed one. Null on every row written before v5 and on any change made without asking. */
+    val reason: String? = null,
     @ColumnInfo(name = "prev_hash") val prevHash: ByteArray,
     val hash: ByteArray,
 )

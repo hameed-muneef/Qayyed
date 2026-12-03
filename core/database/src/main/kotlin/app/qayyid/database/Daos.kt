@@ -89,6 +89,8 @@ interface LedgerDao {
     @Insert fun insertAudit(a: AuditEntity)
     @Query("SELECT * FROM audit_log ORDER BY seq") fun auditAll(): List<AuditEntity>
     @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 1") fun lastAudit(): AuditEntity?
+    /** The newest [limit] audit rows, newest first: what the edit log screen shows. */
+    @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT :limit") fun auditRecent(limit: Int): List<AuditEntity>
 
     // empty-database gate for a restore, and one-pass sums for the balance identity
     @Query("SELECT COUNT(*) FROM party") fun partyCount(): Int

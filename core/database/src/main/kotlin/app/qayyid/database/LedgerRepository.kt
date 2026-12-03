@@ -34,11 +34,12 @@ class LedgerRepository(
     private class Rollback : RuntimeException()
     private fun err(e: LedgerError) = Result.Err(e)
 
-    private fun audit(action: String, type: String, id: String, before: String?, after: String?) {
+    private fun audit(action: String, type: String, id: String, before: String?, after: String?, reason: String? = null) {
         val prev = dao.lastAudit()?.hash ?: AuditChain.GENESIS
         val at = clock()
-        val h = AuditChain.hash(prev, at, actor, action, type, id, before, after)
-        dao.insertAudit(AuditEntity(at = at, actor = actor, action = action, entityType = type, entityId = id,
+        val cleanReason = reason?.trim()?.ifEmpty { null }
+        val h = AuditChain.hash(prev, at, actor, action, type, id, before, after, cleanReason)
+        dao.insertAudit(AuditEntity(at = at, actor = actor, action = action, entityType = type, entityId = id, reason = cleanReason,
             beforeJson = before, afterJson = after, prevHash = prev, hash = h))
     }
 
@@ -230,13 +231,13 @@ class LedgerRepository(
      * Name and phone edit (owner: edit a customer). The id never changes, so every entry, allocation, reminder and
      * report keeps pointing at the same account. Audited with the old and the new value.
      */
-    fun editParty(partyId: String, name: String, phone: String?): Result<Unit> = tx {
+    fun editParty(partyId: String, name: String, phone: String?, reason: String? = null): Result<Unit> = tx {
         val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
         val clean = name.trim()
         if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return@tx err(LedgerError.PartyNameInvalid)
         val cleanPhone = phone?.trim()?.ifEmpty { null }
         dao.renameParty(partyId, clean, cleanPhone)
-        audit("party.edit", "party", partyId, json("name" to o.name, "phone" to o.phone), json("name" to clean, "phone" to cleanPhone))
+        audit("party.edit", "party", partyId, json("name" to o.name, "phone" to o.phone), json("name" to clean, "phone" to cleanPhone), reason)
         Result.Ok(Unit)
     }
 
@@ -246,7 +247,7 @@ class LedgerRepository(
      * Refused while any currency still shows a balance, because deleting a debtor would hide money the books still
      * say he owes; deleting twice is a no-op rather than an error.
      */
-    fun deleteParty(partyId: String): Result<Unit> = tx {
+    fun deleteParty(partyId: String, reason: String? = null): Result<Unit> = tx {
         val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
         if (o.archivedAt != null) return@tx Result.Ok(Unit)
         for (side in Side.values()) for (c in dao.allCurrencies()) {
@@ -254,7 +255,7 @@ class LedgerRepository(
         }
         val at = clock()
         dao.archiveParty(partyId, at)
-        audit("party.delete", "party", partyId, json("archived_at" to o.archivedAt?.toString()), json("archived_at" to at.toString()))
+        audit("party.delete", "party", partyId, json("archived_at" to o.archivedAt?.toString()), json("archived_at" to at.toString()), reason)
         Result.Ok(Unit)
     }
 

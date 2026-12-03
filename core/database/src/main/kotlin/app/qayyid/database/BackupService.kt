@@ -326,7 +326,9 @@ internal object Rows {
     }
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
-        "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
-    fun audit(m: Map<String, Any?>) = AuditEntity(l(m, "seq"), l(m, "at"), s(m, "actor"), s(m, "action"), s(m, "entity_type"),
-        s(m, "entity_id"), sn(m, "before_json"), sn(m, "after_json"), unb64(s(m, "prev_hash")), unb64(s(m, "hash")))
+        "reason" to e.reason, "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
+    /** [reason] is optional: a backup written before v5 has no such key and restores with null, so both directions read. */
+    fun audit(m: Map<String, Any?>) = AuditEntity(seq = l(m, "seq"), at = l(m, "at"), actor = s(m, "actor"), action = s(m, "action"),
+        entityType = s(m, "entity_type"), entityId = s(m, "entity_id"), beforeJson = sn(m, "before_json"),
+        afterJson = sn(m, "after_json"), reason = sn(m, "reason"), prevHash = unb64(s(m, "prev_hash")), hash = unb64(s(m, "hash")))
 }

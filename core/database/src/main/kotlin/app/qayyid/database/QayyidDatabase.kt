@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
@@ -62,6 +62,16 @@ abstract class QayyidDatabase : RoomDatabase() {
          * backup carries the field on the ledger_entry record with no container bump: older readers ignore the unknown
          * key, and a missing key reads as "". The balance rule never reads this column; it is display and audit only.
          */
+        /**
+         * v5 adds the merchant's reason to an audit row. Nullable with no default: every existing row stays exactly as
+         * it was, its hash still verifies (the reason is hashed only when present), and nothing is rewritten.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audit_log ADD COLUMN reason TEXT")
+            }
+        }
+
         val MIGRATION_3_4: Migration = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ledger_entry ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
