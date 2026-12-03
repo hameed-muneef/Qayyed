@@ -46,8 +46,14 @@ class XlsxStatementTest {
         assertEquals(1, Regex(StatementCsv.WALLET_LABEL).findAll(sheet).count(), "one wallet line, on the sheet")
         assertEquals(2, Regex("باقي الدين عنده").findAll(sheet).count(), "the column header and one remaining line, no more")
         assertTrue(sheet.contains("<v>0.00</v>"), "what he owes is the net plus the wallet, and it is not negative")
-        assertTrue(sheet.contains("<v>50.00</v>"), "the wallet line carries the balance as a real number")
+        // The wallet line is the row that carries the wallet word: the figure must be in that row, and in no other.
+        val walletRow = rowsOf(sheet).single { it.contains(StatementCsv.WALLET_LABEL) }
+        assertTrue(walletRow.contains("<v>50.00</v>"), "the wallet line carries the balance as a real number")
     }
+
+    /** Every row of the sheet, so an assertion can name the row it is about instead of the whole sheet. */
+    private fun rowsOf(sheet: String): List<String> =
+        Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheet).map { it.value }.toList()
 
     @Test fun withoutAWalletTheBottomBlockIsUntouched() {
         val rows = listOf(
@@ -60,7 +66,8 @@ class XlsxStatementTest {
         // He paid more than he owed, so the one bottom line is a credit and it says so; the header keeps the column name.
         assertEquals(1, Regex("باقي الدين عنده").findAll(sheet).count(), "the column header only")
         assertEquals(1, Regex(Unsigned.CUSTOMER_CREDIT_SUMMARY).findAll(sheet).count(), "one credit line")
-        assertTrue(sheet.contains("<v>50.00</v>"), "the figure is the amount, without a sign")
+        val creditRow = rowsOf(sheet).single { it.contains(Unsigned.CUSTOMER_CREDIT_SUMMARY) }
+        assertTrue(creditRow.contains("<v>50.00</v>"), "the figure is the amount, without a sign")
         assertFalse(sheet.contains("-50.00"), "no minus in the bottom block")
     }
 
@@ -102,7 +109,9 @@ class XlsxStatementTest {
             openingMinor = 5_000, periodLine = "من 2026-02-01 إلى 2026-02-28")
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
         assertTrue(sheet.contains("من 2026-02-01 إلى 2026-02-28"))
-        assertTrue(sheet.contains("<v>50.00</v>"), "opening balance is a number cell")
+        val openRow = rowsOf(sheet).single { it.contains(StatementCsv.OPENING_LABEL) }
+        assertTrue(openRow.contains("<v>50.00</v>"), "opening balance is a number cell")
+        assertEquals(1, rowsOf(sheet).count { it.contains("<v>50.00</v>") }, "and no other row carries it")
         assertTrue(sheet.contains("ySplit=\"9\""), "the period and opening rows move the frozen header down by two")
     }
 
@@ -118,7 +127,8 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("<f>SUM(D8:D9)</f>") && sheet.contains("<f>SUM(E8:E9)</f>"), "payments and debts are SUM formulas")
         // The net line is a plain number now, not a formula: a formula cannot carry a word beside it, and the figure
         // must never be a signed net on a document the customer reads.
-        assertTrue(sheet.contains("<v>75.00</v>"), "the bottom line is the amount as a number")
+        val netRow = rowsOf(sheet).last { it.contains(Unsigned.CUSTOMER_OWED_SUMMARY) }
+        assertTrue(netRow.contains("<v>75.00</v>"), "the bottom line is the amount as a number")
         assertTrue(sheet.contains("<autoFilter ref=\"A7:H9\"/>"), "the filter covers the balance-word column too")
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
@@ -126,7 +136,12 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("771234567"))
         assertTrue(sheet.contains("إجمالي دين عنده") && sheet.contains("إجمالي دفع لي") && sheet.contains("باقي الدين عنده") && !sheet.contains("|"), "each total has its own label")
         assertTrue(sheet.contains("descr=") || parts.getValue("xl/drawings/drawing1.xml").contains("descr="), "logo has alt text")
-        assertTrue(sheet.contains("<v>100.00</v>") && sheet.contains("<v>25.00</v>") && sheet.contains("<v>75.00</v>"))
+        // Each total in its own row: the debts total row holds 100.00, the payments total row 25.00, the net row 75.00.
+        val debtsRow = rowsOf(sheet).single { it.contains("إجمالي دين عنده") }
+        val paysRow = rowsOf(sheet).single { it.contains("إجمالي دفع لي") }
+        assertTrue(debtsRow.contains("<v>100.00</v>"), "the debts total row")
+        assertTrue(paysRow.contains("<v>25.00</v>"), "the payments total row")
+        assertTrue(rowsOf(sheet).last { it.contains(Unsigned.CUSTOMER_OWED_SUMMARY) }.contains("<v>75.00</v>"), "the net row")
     }
 
     @Test fun periodOpeningBalanceSitsAboveTheHeaderOutsideTheFilter() {
@@ -135,7 +150,8 @@ class XlsxStatementTest {
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
         assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:H10\"/>"))
         assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
-        assertTrue(sheet.contains("<v>60.00</v>") && sheet.contains("الرصيد السابق"), "the closing line is the amount itself")
+        assertTrue(rowsOf(sheet).single { it.contains(StatementCsv.OPENING_LABEL) }.contains("<v>50.00</v>"), "the opening line is the amount itself")
+        assertTrue(rowsOf(sheet).last { it.contains(Unsigned.CUSTOMER_OWED_SUMMARY) }.contains("<v>60.00</v>"), "the closing line is the amount itself")
         // The label is text; the date beside it is a real Excel date, so the cell holds a serial, not the ISO string.
         assertTrue(sheet.contains(">تاريخ الإنشاء<") && !sheet.contains(">2026-11-29<"))
         assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet))

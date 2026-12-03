@@ -52,10 +52,14 @@ class StatementCsvTest {
         assertEquals(listOf("التاريخ", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء"), header)
         val body = StatementCsv.exportAccount(l, customerYer).text()
         assertTrue(body.contains("دين عنده"))
-        assertTrue(body.contains(Unsigned.ROW_OWED), "the row says the balance stands as an amount owed")
+        // The word sits in its own cell of the row, not somewhere in the file: the summary label holds the same word.
+        assertEquals(Unsigned.ROW_OWED, StatementCsv.exportAccount(l, customerYer).rows()[1][6], "the row says the balance stands as an amount owed")
         assertFalse(body.contains("دين له عندي"))
         assertFalse(body.contains("ما دفعته له"))
-        assertFalse(body.contains("باقي للمورد"))
+        assertTrue(
+            StatementCsv.exportAccount(l, customerYer).rows().none { it[6] == Unsigned.SUPPLIER_ROW_OWED || it[6] == Unsigned.SUPPLIER_ROW_CREDIT },
+            "a customer file never carries a supplier word",
+        )
     }
 
     // ---- a customer who holds money with the shop: two bottom lines, and no minus sign on either.
@@ -266,7 +270,7 @@ class StatementCsvTest {
         // 10.00 owed, 30.00 paid: the balance is 20.00 in his favour, and the file says so with a word, not a minus.
         assertEquals("20.00", rows[2][5])
         assertEquals("رصيد", rows[2][6])
-        assertFalse(rows.joinToString("").contains("-20.00"))
+        assertTrue(rows.none { r -> r.any { it.startsWith("-") } }, "no cell in the file carries a minus")
     }
 
     @Test fun reversedDebtIsMarkedAndItsReversalRowIsNot() {

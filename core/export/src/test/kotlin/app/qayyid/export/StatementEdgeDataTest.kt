@@ -72,7 +72,7 @@ class StatementEdgeDataTest {
         l.reverse(d.id, "2026-01-02").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc))
         assertEquals(3, rows.size)
-        assertTrue(rows[1].contains("دين عنده - ملغى"), rows[1])
+        assertEquals("دين عنده - ملغى", rows[1].split(",")[1], "the cancelled debt says so in its own label cell")
         assertTrue(rows[2].contains("إلغاء قيد: دين 1/1/2026"), rows[2])
         val cells = rows[2].split(",")
         assertEquals("", cells[3], "a cancellation is not a debt")
@@ -97,7 +97,7 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(9_900), "2026-01-01").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
         assertEquals(2, rows.size)
-        assertTrue(rows[1].contains("الرصيد السابق"), rows[1])
+        assertEquals(StatementCsv.OPENING_LABEL, rows[1].split(",")[1], "the opening row is the opening row")
         assertEquals("99.00", rows[1].split(",")[5], rows[1])
     }
 
