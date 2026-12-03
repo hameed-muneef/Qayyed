@@ -25,12 +25,15 @@ class CollectionFilterTest {
         tx: Int = 2,
         currency: String = "YER",
         id: String = name.lowercase(),
-    ) = Row(id, name, currency, open, oldest, lastPaymentDays, lastActivity, tx)
+        held: Long = 0L,
+    ) = Row(partyId = id, name = name, currency = currency, openMinor = open, heldMinor = held, oldestDays = oldest,
+        lastPaymentDays = lastPaymentDays, lastActivityDate = lastActivity, txCount = tx)
 
     private val ahmad = row("أحمد", 50_000, oldest = 40, lastPaymentDays = 3, lastActivity = "2026-03-10", tx = 4)
     private val salem = row("سالم", 200_000, oldest = 5, lastPaymentDays = 90, lastActivity = "2026-02-01", tx = 1)
     private val mariam = row("مريم", 0, oldest = -1, lastPaymentDays = 1, lastActivity = "2026-01-20", tx = 7)
-    private val hussein = row("حسين", -5_000, oldest = -1, lastPaymentDays = null, lastActivity = "2026-03-10", tx = 3)
+    // Nothing open, and 5,000 the shop holds for him: his row amount is his open debts, which is zero.
+    private val hussein = row("حسين", 0, oldest = -1, lastPaymentDays = null, lastActivity = "2026-03-10", tx = 3, held = 5_000)
     private val all = listOf(ahmad, salem, mariam, hussein)
 
     private fun names(f: Filter) = CollectionFilter.apply(all, f).map { it.name }
@@ -45,7 +48,8 @@ class CollectionFilterTest {
 
     @Test
     fun sortOptions() {
-        assertEquals(listOf("سالم", "أحمد", "مريم", "حسين"), names(Filter(sort = Sort.BIGGEST)))
+        // Biggest open debt first; the two accounts with nothing open (مريم settled, حسين holding credit) tie at zero.
+        assertEquals(listOf("سالم", "أحمد", "حسين", "مريم"), names(Filter(sort = Sort.BIGGEST)))
         assertEquals(listOf("أحمد", "حسين", "سالم", "مريم"), names(Filter(sort = Sort.NEWEST)).let {
             // newest first: both 2026-03-10 rows tie and break on name (أحمد before حسين), then 2026-02-01, then 2026-01-20
             it
@@ -66,11 +70,13 @@ class CollectionFilterTest {
     fun amountComparisonsAndRange() {
         assertEquals(setOf("سالم"), names(Filter(amountCmp = AmountCmp.GREATER, amountMinor = 100_000)).toSet())
         assertEquals(setOf("أحمد", "مريم", "حسين"), names(Filter(amountCmp = AmountCmp.LESS, amountMinor = 100_000)).toSet())
-        assertEquals(listOf("مريم"), names(Filter(amountCmp = AmountCmp.EQUAL, amountMinor = 0)))
-        // Range bounds are inclusive on both ends: -5000 (the overpaid account) and 50000 (the exact amount) both stay in.
+        // Nothing open: the settled account and the one whose money the shop holds.
+        assertEquals(listOf("حسين", "مريم"), names(Filter(amountCmp = AmountCmp.EQUAL, amountMinor = 0)))
+        // Range bounds are inclusive on both ends: zero (nothing open) and 50000 (the exact amount) both stay in.
         assertEquals(setOf("أحمد", "مريم", "حسين"), names(Filter(amountMin = -5_000, amountMax = 50_000)).toSet())
         assertEquals(listOf("سالم"), names(Filter(amountMin = 50_001)))
-        assertEquals(listOf("حسين"), names(Filter(amountMax = -5_000)))
+        // No row carries a negative amount any more: a credit the shop holds is a separate figure, not minus.
+        assertEquals(emptyList(), names(Filter(amountMax = -5_000)))
         assertEquals(emptyList(), names(Filter(amountMin = 200_001)))
     }
 
@@ -104,7 +110,8 @@ class CollectionFilterTest {
         val mixed = all + row("أحمد", 10_000, currency = "USD", id = "ahmad-usd")
         assertEquals(1, CollectionFilter.apply(mixed, Filter(currency = "USD")).size)
         assertEquals(4, CollectionFilter.apply(mixed, Filter(currency = "YER")).size)
-        assertEquals(4, CollectionFilter.apply(mixed, Filter(excludeZero = true)).size)
+        // Nothing open is excluded: the settled account and the one holding credit, so three rows stay.
+        assertEquals(3, CollectionFilter.apply(mixed, Filter(excludeZero = true)).size)
         assertEquals(0, CollectionFilter.apply(mixed, Filter(excludeZero = true, status = Status.SETTLED)).size)
         assertEquals(listOf("مريم"), CollectionFilter.apply(mixed, Filter(countCmp = CountCmp.GREATER, count = 4)).map { it.name })
         assertEquals(listOf("سالم"), CollectionFilter.apply(mixed, Filter(countCmp = CountCmp.LESS, count = 2)).map { it.name })
@@ -134,13 +141,14 @@ class CollectionFilterTest {
  */
 class CollectionFilterScenariosTest {
 
-    private fun r(name: String, open: Long, oldest: Long, lastPayment: Long?, lastActivity: String, tx: Int, cur: String = "YER") =
-        Row(name.lowercase(), name, cur, open, oldest, lastPayment, lastActivity, tx)
+    private fun r(name: String, open: Long, oldest: Long, lastPayment: Long?, lastActivity: String, tx: Int, cur: String = "YER", held: Long = 0L) =
+        Row(partyId = name.lowercase(), name = name, currency = cur, openMinor = open, heldMinor = held,
+            oldestDays = oldest, lastPaymentDays = lastPayment, lastActivityDate = lastActivity, txCount = tx)
 
     // A customer who paid part of a debt: owed 100000, paid 40000, 60000 still open, oldest debt 40 days old.
     private val partPaid = r("صالح", 60_000, oldest = 40, lastPayment = 2, lastActivity = "2026-11-28", tx = 2)
-    // A customer who overpaid: paid 3000 more than they owed, so the balance is negative and nothing is open.
-    private val overPaid = r("فهد", -3_000, oldest = -1, lastPayment = 1, lastActivity = "2026-11-29", tx = 3)
+    // A customer who paid 3000 with no debt at all: nothing is open, and the 3000 is money the shop holds for him.
+    private val overPaid = r("فهد", 0, oldest = -1, lastPayment = 1, lastActivity = "2026-11-29", tx = 3, held = 3_000)
     // A customer late by two months: one debt, never paid, 62 days old.
     private val lateTwoMonths = r("عمر", 25_000, oldest = 62, lastPayment = null, lastActivity = "2026-09-28", tx = 1)
     // Two payments on the same day: one debt and two payments, one row for the account, no duplicate.
@@ -163,7 +171,9 @@ class CollectionFilterScenariosTest {
     fun overpaymentIsItsOwnStatusAndIsNotCountedAsOwing() {
         assertFalse(CollectionFilter.apply(world, Filter(status = Status.OWES)).any { it.name == "فهد" })
         assertEquals(listOf("فهد"), CollectionFilter.apply(world, Filter(status = Status.OVERPAID)).map { it.name })
-        assertEquals(-3_000, overPaid.openMinor)
+        // He owes nothing; the 3,000 is money the shop holds for him, on its own line.
+        assertEquals(0L, overPaid.openMinor)
+        assertEquals(3_000L, overPaid.heldMinor)
     }
 
     @Test

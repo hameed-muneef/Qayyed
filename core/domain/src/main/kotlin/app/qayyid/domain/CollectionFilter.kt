@@ -25,8 +25,13 @@ object CollectionFilter {
         val partyId: String,
         val name: String,
         val currency: String,
-        /** Open balance in minor units: positive owes, zero settled, negative overpaid. */
+        /**
+         * What he still owes: the sum of his OPEN debts, in minor units. It is not his net, because his unallocated
+         * credit is not a payment against a debt that was never made: that money sits beside this figure in [heldMinor].
+         */
         val openMinor: Long,
+        /** Credit the shop holds for him (a wallet balance or an unallocated payment), never folded into [openMinor]. */
+        val heldMinor: Long = 0L,
         /** Age in days of the oldest open debt; -1 when nothing is open. */
         val oldestDays: Long,
         /** Days since the newest live payment, or null when this account has no payment at all. */
@@ -187,8 +192,9 @@ object CollectionFilter {
     private fun matchesStatus(r: Row, f: Filter): Boolean = when (f.status) {
         null -> true
         Status.OWES -> r.openMinor > 0
-        Status.SETTLED -> r.openMinor == 0L
-        Status.OVERPAID -> r.openMinor < 0
+        Status.SETTLED -> r.openMinor == 0L && r.heldMinor == 0L
+        // He owes nothing and the shop is holding money for him: the old reading of a negative net.
+        Status.OVERPAID -> r.openMinor == 0L && r.heldMinor > 0L
     }
 
     private fun matchesQuery(r: Row, q: String): Boolean = q.isEmpty() || r.name.contains(q, ignoreCase = true)

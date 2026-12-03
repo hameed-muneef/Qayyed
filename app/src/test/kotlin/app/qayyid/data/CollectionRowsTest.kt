@@ -1,5 +1,6 @@
 package app.qayyid.data
 
+import app.qayyid.database.AllocationEntity
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.PartyEntity
 import app.qayyid.domain.CollectionFilter
@@ -75,10 +76,49 @@ class CollectionRowsTest {
     }
 
     @Test
-    fun overpaymentIsNegativeAndOnlyAppearsAsOverpaid() {
+    fun overpaymentIsZeroOwedAndCreditHeldBesideIt() {
         assertFalse(rows(CollectionFilter.Filter(status = CollectionFilter.Status.OWES)).any { it.name == "فهد" })
         val fahd = rows(CollectionFilter.Filter(status = CollectionFilter.Status.OVERPAID)).single { it.name == "فهد" }
-        assertEquals(-3_000, fahd.openMinor)
+        // Nothing open, and the 3000 the shop holds is its own figure: no minus anywhere.
+        assertEquals(0, fahd.openMinor)
+        assertEquals(3_000, fahd.heldMinor)
+    }
+
+    @Test
+    fun openDebtIsTheRowFigureAndTheHeldCreditIsItsOwnLine() {
+        // فهد owes 1000 and paid 900 by hand, and the merchant placed 500 of that payment on the debt: 500 is still
+        // open, and 400 of the customer's money stays with the shop. The list shows 500 owed with 400 held beside it,
+        // never one netted 100, and every surface that decides something reads the same 500.
+        val one = listOf(party("fahd2", "فهد صاحب الرصيد"))
+        val es = listOf(
+            entry("h1", "DEBT", "fahd2", 1_000, "2026-09-15"),
+            entry("h2", "PAYMENT", "fahd2", 900, "2026-11-20"),
+        )
+        val allocs = listOf(AllocationEntity("a1", "h2", "h1", 500, 1L, null))
+        val s = Snapshot(null, listOf("YER"), one, es, allocs)
+
+        val row = s.collection(today, CollectionFilter.Filter()).single()
+        assertEquals(500, row.openMinor)
+        assertEquals(400, row.heldMinor)
+        assertEquals(77L, row.oldestDays) // 2026-09-15 to 2026-12-01
+
+        // The amount filter reads the open debt: 500 is greater than 300 even though the net is 100.
+        val over300 = s.collection(today, CollectionFilter.Filter(amountCmp = CollectionFilter.AmountCmp.GREATER, amountMinor = 300))
+        assertEquals(listOf("فهد صاحب الرصيد"), over300.map { it.name })
+
+        // Remind today reads the same figure and lists him.
+        val groups = app.qayyid.domain.RemindToday.groups(
+            s.collection(today, CollectionFilter.Filter(status = CollectionFilter.Status.OWES))
+                .map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, 30)
+        assertEquals(listOf("فهد صاحب الرصيد"), groups.flatMap { g -> g.rows.map { it.name } })
+
+        // The on-open alert reads the open debt through the same ledger call.
+        val due = ReminderPlanner.due(s, state = { app.qayyid.domain.CollectionReminders.ReminderState() }, today = "2026-12-01", dueAfterDays = 30)
+        assertEquals(listOf("فهد صاحب الرصيد"), due.map { it.name })
+
+        // The receivables total never includes the money the shop holds; the held total is its own figure.
+        assertEquals(listOf("YER" to 500L), s.openDebtsTotals())
+        assertEquals(listOf("YER" to 400L), s.walletTotals())
     }
 
     @Test

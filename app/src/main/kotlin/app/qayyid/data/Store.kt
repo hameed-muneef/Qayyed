@@ -293,7 +293,10 @@ class Snapshot(
         val name: String,
         val phone: String?,
         val currency: String,
+        /** His open debts. */
         val openMinor: Long,
+        /** Money the shop holds for him, on its own line, never folded into [openMinor]. */
+        val heldMinor: Long = 0L,
         val oldestDays: Long,
         val lastPaymentDays: Long? = null,
         val lastActivityDate: String = "",
@@ -318,11 +321,16 @@ class Snapshot(
             val es = (byAccount[Triple(p.id, Side.RECEIVABLE.name, c)] ?: emptyList()).filter { live(it) }
             if (es.isEmpty()) continue
             val open = openDebts(p.id, Side.RECEIVABLE, c)
+            // What he owes is his open debts. A credit the shop holds for him is not a payment against a debt that does
+            // not exist, so it is carried separately and shown on its own line beside this figure.
+            val owed = open.sumOf { it.second }
+            val held = (owed - balance(p.id, Side.RECEIVABLE, c)).coerceAtLeast(0L)
             val oldestDays = open.firstOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it.first), today) } ?: -1L
             val lastPayment = es.filter { it.type == "PAYMENT" }.maxOfOrNull { it.entryDate }
             out += app.qayyid.domain.CollectionFilter.Row(
                 partyId = p.id, name = p.name, currency = c,
-                openMinor = balance(p.id, Side.RECEIVABLE, c),
+                openMinor = owed,
+                heldMinor = held,
                 oldestDays = oldestDays,
                 lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
                 lastActivityDate = es.maxOf { it.entryDate },
@@ -336,7 +344,7 @@ class Snapshot(
     fun collection(today: java.time.LocalDate, filter: app.qayyid.domain.CollectionFilter.Filter): List<CollectionItem> {
         val rows = collectionRows(today)
         return app.qayyid.domain.CollectionFilter.apply(rows, filter).map { r ->
-            CollectionItem(r.partyId, r.name, partyById[r.partyId]?.phone, r.currency, r.openMinor, r.oldestDays,
+            CollectionItem(r.partyId, r.name, partyById[r.partyId]?.phone, r.currency, r.openMinor, r.heldMinor, r.oldestDays,
                 r.lastPaymentDays, r.lastActivityDate, r.txCount)
         }
     }

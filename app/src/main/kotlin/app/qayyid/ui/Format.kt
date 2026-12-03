@@ -84,6 +84,12 @@ fun dayNetText(minor: Long, currency: String): String =
  */
 fun balanceWords(minor: Long): String = app.qayyid.export.Unsigned.rowWord(minor) ?: ""
 
+/**
+ * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the
+ * amount owed and never shown as a minus, so the two figures can be read and checked apart.
+ */
+fun heldCreditText(minor: Long): String = balanceWords(minor) + " " + formatMinor(minor)
+
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
 fun groupTyped(text: String): String {
     if (text.isEmpty()) return "0"

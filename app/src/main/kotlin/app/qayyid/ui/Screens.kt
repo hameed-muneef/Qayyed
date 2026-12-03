@@ -2348,6 +2348,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                     Column(horizontalAlignment = Alignment.End) {
                                         FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
                                         Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                        // What the shop holds for him is its own line, never folded into the amount above.
+                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
                                     }
                                 }
                                 if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
@@ -2402,6 +2404,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                             Column(horizontalAlignment = Alignment.End) {
                                 FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
                                 Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                // What the shop holds for him is its own line, never folded into the amount above.
+                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
                             }
                         }
                     }
