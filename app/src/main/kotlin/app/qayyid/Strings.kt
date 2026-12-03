@@ -376,7 +376,7 @@ object S {
     const val comingSoon = "قريبًا"
     const val notDone = "هذا القسم لم يُبنَ بعد"
     /** A typed party name over the limit: refused, not cut. The wording is the developer's, final. [max] is ShopName.PARTY_MAX (120). */
-    fun errPartyNameTooLong(max: Int) = "الاسم يتجاوز الحد المسموح ($max حرفًا)، ولم يُحفظ."
+    fun errPartyNameTooLong(max: Int) = "تعذّر الحفظ، فالاسم يتجاوز الحد المسموح ($max حرفًا). البيانات كما هي."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
