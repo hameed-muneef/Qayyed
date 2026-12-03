@@ -386,4 +386,10 @@ class BackupServiceTest {
         assertEquals("box-1", row.boxId)
         assertEquals("a", row.actor)
     }
+
+    @Test fun theHeaderSaysTheSchemaVersionTheDatabaseHas() {
+        val header = Qyb.readHeader(java.io.ByteArrayInputStream(export()))
+        assertEquals(DB_SCHEMA_VERSION.toLong(), header["db_schema_version"])
+        assertTrue("the schema file for that version is the one Room exports", java.io.File("schemas/app.qayyid.database.QayyidDatabase/$DB_SCHEMA_VERSION.json").exists())
+    }
 }

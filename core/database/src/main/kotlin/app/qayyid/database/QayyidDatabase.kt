@@ -5,13 +5,19 @@ import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/**
+ * The Room schema version. The @Database annotation and the backup header both read this one constant, so the file can
+ * no longer say a version the database is not. Raise it here with the migration and the new schemas/N.json.
+ */
+const val DB_SCHEMA_VERSION = 6
+
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
         BoxEntity::class, SharedOpEntity::class,
     ],
-    version = 6,
+    version = DB_SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {

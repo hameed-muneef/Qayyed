@@ -62,7 +62,7 @@ class BackupService(private val db: QayyidDatabase) {
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
             boxes = dao.boxes(); ops = dao.allSharedOps()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 4)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to DB_SCHEMA_VERSION)
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
