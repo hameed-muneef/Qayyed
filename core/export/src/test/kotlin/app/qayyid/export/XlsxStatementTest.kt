@@ -148,7 +148,7 @@ class XlsxStatementTest {
     }
 
     @Test fun noBidiControlsInAnySheetStringEvenWithPhoneAndPeriod() {
-        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, partyPhone = "0501234567", periodLine = "من 2026-01-01 إلى 2026-01-31"))
+        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي", emptyList(), 0, partyPhone = "0501234567", periodLine = "من 1/1/2026 إلى 31/1/2026"))
         for ((name, x) in parts) assertTrue(x.none { it in '\u2066'..'\u2069' }, name)
     }
 
@@ -157,10 +157,10 @@ class XlsxStatementTest {
         val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي الدين عنده", emptyList(), 0, partyPhone = "+967 77 123 4567"))
         val sheet = parts.getValue("xl/worksheets/sheet1.xml")
         assertTrue(Regex("""<c r="E4" s="10" t="inlineStr"><is><t xml:space="preserve">\+967 77 123 4567</t>""").containsMatchIn(sheet))
-        // The creation date is a real Excel date (a serial number with the d/m display format), not text.
+        // The creation date is a real Excel date (a serial number with the d/m/yyyy display format), not text.
         assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet), "creation date is a real date value")
         val styles = parts.getValue("xl/styles.xml")
         assertTrue(styles.contains("""<cellXfs count="14">""") && styles.contains("""readingOrder="1""""))
-        assertTrue(styles.contains("""formatCode="d/m""""), "dates display as d/m")
+        assertTrue(styles.contains("""formatCode="d/m/yyyy""""), "dates display as d/m/yyyy")
     }
 }

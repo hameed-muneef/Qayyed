@@ -30,7 +30,7 @@ class CancellationTotalsTest {
         sheetOf(
             XlsxStatement.build(
                 null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, closing,
-                openingMinor = opening, periodLine = "من 1/1 إلى 31/1", debtLabel = debtLabel, paymentLabel = payLabel,
+                openingMinor = opening, periodLine = "من 1/1/2026 إلى 31/1/2026", debtLabel = debtLabel, paymentLabel = payLabel,
             )
         )
 
@@ -79,7 +79,7 @@ class CancellationTotalsTest {
     // 70.00 entered by mistake and cancelled, 30.00 real, 10.00 paid. The book ends at 20.00.
     private val debtCancelled = listOf(
         XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
-        XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1", -7_000L, 0L, cancel = true),
+        XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
         XlsxStatement.Row("2026-01-03", "D-3", "دين عنده", 3_000L, 3_000L),
         XlsxStatement.Row("2026-01-04", "P-4", "دفع لي", -1_000L, 2_000L),
     )
@@ -128,7 +128,7 @@ class CancellationTotalsTest {
     @Test fun bothKindsInOneStatementCloseItTogether() {
         val rows = listOf(
             XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
-            XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1", -7_000L, 0L, cancel = true),
+            XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
             XlsxStatement.Row("2026-01-03", "P-3", "دفع لي - ملغى", -2_500L, -2_500L),
             XlsxStatement.Row("2026-01-04", "X-4", "إلغاء قيد: دفعة 3/1", 2_500L, 0L, cancel = true),
             XlsxStatement.Row("2026-01-05", "D-5", "دين عنده", 3_000L, 3_000L),
@@ -144,7 +144,7 @@ class CancellationTotalsTest {
 
     @Test fun aCancelledDebtWhoseTargetIsBeforeThePeriodClosesTheStatement() {
         // The 70.00 debt is only in the opening figure; the statement holds its cancellation and nothing else.
-        val rows = listOf(XlsxStatement.Row("2026-02-01", "X-1", "إلغاء قيد: دين 1/1", -7_000L, 3_000L, cancel = true))
+        val rows = listOf(XlsxStatement.Row("2026-02-01", "X-1", "إلغاء قيد: دين 1/1/2026", -7_000L, 3_000L, cancel = true))
         val sheet = build(rows, 10_000L, 3_000L)
         assertEquals(100_00L, opening(sheet))
         assertEquals(0L, debts(sheet))

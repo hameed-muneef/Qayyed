@@ -136,7 +136,7 @@ object CashbookExport {
                     // A cancelled payment is listed (never counted in the totals above) and says so, same wording as the statements.
                     val title = (if (it.partyName != null) "${it.category} (${it.partyName})" else it.category) + if (it.cancelled) " - ${S.cancelled}" else ""
                     val note = it.note?.let { n -> " — $n" } ?: ""
-                    sb.appendLine("${StatementCsv.dayMonth(it.dateIso)} | $title | $kindWord ${fmtAmount(it.amountMinor, cur)}$note")
+                    sb.appendLine("${StatementCsv.dateText(it.dateIso)} | $title | $kindWord ${fmtAmount(it.amountMinor, cur)}$note")
                 }
             }
         }
@@ -199,7 +199,7 @@ object CashbookExport {
                 // Both figures are positive and one of the two cells is empty: the column says which way the money went.
                 lines += listOf(
                     cur,
-                    StatementCsv.dayMonth(it.dateIso),
+                    StatementCsv.dateText(it.dateIso),
                     if (isInc) S.cashIncomeWord else S.cashExpenseWord,
                     guardText(it.category + if (it.cancelled) " - ${S.cancelled}" else ""),
                     sourceLabel(it.source),
@@ -279,7 +279,7 @@ object CashbookExport {
                 addRow(
                     listOf(
                         S.currencyName(cur) to false,
-                        StatementCsv.dayMonth(it.dateIso) to false,
+                        StatementCsv.dateText(it.dateIso) to false,
                         (if (isInc) S.cashIncomeWord else S.cashExpenseWord) to false,
                         (it.category + if (it.cancelled) " - ${S.cancelled}" else "") to false,
                         sourceLabel(it.source) to false,
@@ -487,7 +487,7 @@ object CashbookExport {
                     val isInc = it.kind == CashKind.INCOME
                     val detail = listOfNotNull(it.partyName, it.note).joinToString(" · ").ifBlank { "—" }
                     val kindWord = if (isInc) S.cashIncomeWord else S.cashExpenseWord
-                    drawText(StatementCsv.dayMonth(it.dateIso), colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
+                    drawText(StatementCsv.dateText(it.dateIso), colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
                     drawText(it.category, colX(1) + 5f, colW[1] - 10, tp(9f, ink, true), atY = y + 5f)
                     drawText(detail, colX(2) + 5f, colW[2] - 10, tp(8.8f, grey), atY = y + 5f)
                     drawText(sourceLabel(it.source), colX(3) + 5f, colW[3] - 10, tp(8.5f, grey), atY = y + 5f)

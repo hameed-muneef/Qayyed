@@ -139,7 +139,7 @@ object StatementPdf {
             block(S.statementWord, tr - 170, 170, tp(11f, grey), atY = y + nameH + 1)
             var ly = y + 2
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
-            block("تاريخ الإنشاء: " + StatementCsv.dayMonth(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
             val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
@@ -154,7 +154,7 @@ object StatementPdf {
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
             lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
-            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dayMonth(period.from) + " " + S.periodTo + " " + StatementCsv.dayMonth(period.to), tp(10f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
@@ -190,7 +190,7 @@ object StatementPdf {
             y += h; zebra++
         }
         var running = openingMinor
-        if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
+        if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
         for (e in rows) {
             running += e.effectMinor
             val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد: " + app.qayyid.export.Unsigned.typeWord(if (e.effectMinor < 0) app.qayyid.domain.EntryType.DEBT else app.qayyid.domain.EntryType.PAYMENT) } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
@@ -200,7 +200,7 @@ object StatementPdf {
             val cancel = e.type == "REVERSAL"
             val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
             val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
-            tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
@@ -356,7 +356,7 @@ object StatementPdf {
             block(S.statementCombinedTitle, tr - 180, 180, tp(11f, grey), atY = y + nameH + 1)
             var ly = y + 2
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
-            block("تاريخ الإنشاء: " + StatementCsv.dayMonth(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
             val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
@@ -368,7 +368,7 @@ object StatementPdf {
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
             lines += Triple((if (cust) "العميل" else "المورد") + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
-            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dayMonth(period.from) + " " + S.periodTo + " " + StatementCsv.dayMonth(period.to), tp(10f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }
             // Long literals: with plain 36/22 the selector is ambiguous between sumOf(Int) and sumOf(Long).
@@ -431,14 +431,14 @@ object StatementPdf {
         for (sec in sections) {
             sectionBanner(sec)
             var running = sec.openingMinor
-            if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
+            if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
             for (e in sec.rows) {
                 running += e.effectMinor
                 val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد: " + app.qayyid.export.Unsigned.typeWord(if (e.effectMinor < 0) app.qayyid.domain.EntryType.DEBT else app.qayyid.domain.EntryType.PAYMENT) } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
                 val cancel = e.type == "REVERSAL"
                 val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
                 val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
-                tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
             }
             val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
             val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }

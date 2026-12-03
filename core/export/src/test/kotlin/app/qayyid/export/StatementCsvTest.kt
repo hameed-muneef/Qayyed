@@ -113,8 +113,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         l.recordPayment(customerYer, Minor(2_500), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(listOf("1/1", "دين عنده", "ريال يمني", "100.00", "", "100.00", "مستحق", ""), rows[1])
-        assertEquals(listOf("2/1", "دفع لي", "ريال يمني", "", "25.00", "75.00", "مستحق", ""), rows[2])
+        assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100.00", "", "100.00", "مستحق", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25.00", "75.00", "مستحق", ""), rows[2])
         assertEquals("75", Minor(l.balance(customerYer)).display())
     }
 
@@ -124,8 +124,8 @@ class StatementCsvTest {
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
         // The supplier page speaks to the shop owner: what he still owes him is "عليك", not "مستحق".
-        assertEquals(listOf("1/1", "دين له عندي", "ريال يمني", "100.00", "", "100.00", "عليك", ""), rows[1])
-        assertEquals(listOf("2/1", "ما دفعته له", "ريال يمني", "", "40.00", "60.00", "عليك", ""), rows[2])
+        assertEquals(listOf("1/1/2026", "دين له عندي", "ريال يمني", "100.00", "", "100.00", "عليك", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "ما دفعته له", "ريال يمني", "", "40.00", "60.00", "عليك", ""), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {
@@ -136,7 +136,7 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دفع لي - ملغى", rows[2][1])
         // The cancellation row names what it cancels, by type and the date of the entry it undoes.
-        assertEquals("إلغاء قيد: دفعة 2/1", rows[3][1])
+        assertEquals("إلغاء قيد: دفعة 2/1/2026", rows[3][1])
         // A cancellation is neither a debt nor a payment: both of those cells are empty and its figure is in the cancel column.
         assertEquals("", rows[3][3])
         assertEquals("", rows[3][4])
@@ -160,7 +160,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-02-01")
         val csv = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31")
         val rows = csv.rows()
-        assertEquals(listOf("1/1", "الرصيد السابق", "ريال يمني", "", "", "0.00", "", ""), rows[1]) // opening
+        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "0.00", "", ""), rows[1]) // opening
         assertEquals(4, rows.size) // header + opening + the two entries in range
         assertEquals("75.00", rows.last()[5])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
@@ -228,7 +228,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(4_000), "2026-02-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
         assertEquals(4, rows.size) // header + opening + the two entries on the boundaries
-        assertEquals(listOf("1/1", "الرصيد السابق", "ريال يمني", "", "", "10.00", "مستحق", ""), rows[1]) // opening
+        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "10.00", "مستحق", ""), rows[1]) // opening
         assertEquals("60.00", rows.last()[5])
     }
 

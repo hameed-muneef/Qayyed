@@ -2310,7 +2310,10 @@ class ScreensTest {
         val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
-        check(Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).any { it.value.contains("2026-03-05") && it.value.contains("<v>7.00</v>") } && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
+        // The date cell is a real Excel date, so the sheet holds its serial, not a string; the day the merchant reads is
+        // that serial under the d/m/yyyy format. 5 March 2026 = epoch day + Excel's 25569 offset.
+        val mar5 = java.time.LocalDate.parse("2026-03-05").toEpochDay() + 25569L
+        check(Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).any { it.value.contains("<v>$mar5</v>") && it.value.contains("<v>7.00</v>") } && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
         check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
         val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
         val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
@@ -2318,7 +2321,9 @@ class ScreensTest {
         check(nowXml.contains("ملغى")) { "xlsx: the whole-book statement must show the cancelled debt" }
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
         val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
-        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("2026-03-05") && l.contains(",7.00,7.00") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
+        // The CSV date reads day/month/year; the row is date, label, currency, debt, payment, balance, word, cancel, so a
+        // 7.00 debt with nothing in the payment column and 7.00 still standing reads ",7.00,,7.00".
+        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("5/3/2026") && l.contains(",7.00,,7.00") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
         check(!String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: a debt cancelled after the period must not be marked in that period" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!

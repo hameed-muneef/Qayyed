@@ -18,7 +18,7 @@ class CancellationRowTest {
     // A 70.00 debt entered by mistake and cancelled, then a real 30.00 debt and a 10.00 payment. The balance ends at 20.00.
     private val rows = listOf(
         XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
-        XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1", -7_000L, 0L, cancel = true),
+        XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
         XlsxStatement.Row("2026-01-03", "D-3", "دين عنده", 3_000L, 3_000L),
         XlsxStatement.Row("2026-01-04", "P-4", "دفع لي", -1_000L, 2_000L),
     )

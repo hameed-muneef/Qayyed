@@ -231,7 +231,8 @@ private fun cashDateGroupLabel(dateIso: String): String {
     return when (dateIso) {
         today.toString() -> S.dateToday
         today.minusDays(1).toString() -> S.dateYesterday
-        else -> isolate(dateIso)
+        // Any other day reads like every other date in the app: day, month, year. ISO never reaches the screen.
+        else -> isolate(app.qayyid.export.StatementCsv.dateText(dateIso))
     }
 }
 
@@ -1083,7 +1084,7 @@ fun CashbookScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.date, color = c.text2, fontSize = 13.sp)
-                    Text(isolate(item.dateIso), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text(isolate(app.qayyid.export.StatementCsv.dateText(item.dateIso)), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("المصدر", color = c.text2, fontSize = 13.sp)

@@ -73,7 +73,7 @@ class StatementEdgeDataTest {
         val rows = lines(StatementCsv.exportAccount(l, acc))
         assertEquals(3, rows.size)
         assertTrue(rows[1].contains("دين عنده - ملغى"), rows[1])
-        assertTrue(rows[2].contains("إلغاء قيد: دين 1/1"), rows[2])
+        assertTrue(rows[2].contains("إلغاء قيد: دين 1/1/2026"), rows[2])
         val cells = rows[2].split(",")
         assertEquals("", cells[3], "a cancellation is not a debt")
         assertEquals("", cells[4], "and not a payment")

@@ -23,16 +23,22 @@ object StatementCsv {
     const val OPENING_LABEL = "الرصيد السابق"
 
     /**
-     * "2026-03-09" -> "9/3": the day and month every document prints, the same shape the merchant writes by hand. The
-     * year is not shown. Anything that is not an ISO date is returned unchanged, so a label can never turn into a
-     * wrong date.
+     * "2026-03-09" -> "9/3/2026": the one date shape the app prints, day first, the way the merchant writes it by hand.
+     * Every document and every export asks this function, so a statement cannot show one shape on the page and another
+     * in the file, and the year is always there: a statement that spans two years has to say which year each row is in.
+     * ISO stays the stored form and never reaches a page. Anything that is not an ISO date is returned unchanged, so a
+     * label can never turn into a wrong date.
+     *
+     * Excel reads a text cell like this in the reader's own locale, or as text; the Excel file itself carries a real
+     * date cell, so only the CSV and the text file are exposed to that.
      */
-    fun dayMonth(iso: String): String {
+    fun dateText(iso: String): String {
         val p = iso.split("-")
         if (p.size != 3) return iso
         val d = p[2].trimStart('0'); val m = p[1].trimStart('0')
         if (d.isEmpty() || m.isEmpty() || d.toIntOrNull() == null || m.toIntOrNull() == null) return iso
-        return "$d/$m"
+        if (p[0].length != 4 || p[0].toIntOrNull() == null) return iso
+        return "$d/$m/${p[0]}"
     }
 
     /**
@@ -79,7 +85,7 @@ object StatementCsv {
         rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN)
         var entries = all.filter { it.account == account }
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "")
+            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -88,7 +94,7 @@ object StatementCsv {
             val label = when (e.type) {
                 EntryType.DEBT -> w.debt
                 EntryType.PAYMENT -> w.payment
-                EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dayMonth)) }
+                EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dateText)) }
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
             // Direction is the column, not a sign: a debt adds to "دين", a payment to "دفعة". A cancellation is neither: its
@@ -97,7 +103,7 @@ object StatementCsv {
             val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
             val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell)
+            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell)
         }
         // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
         // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
