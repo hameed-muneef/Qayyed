@@ -349,7 +349,7 @@ fun HomeScreen(
                         glyphColor = Color.White,
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
-                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(net0, c0) else formatMinor(net0),
+                        summaryText = balanceWords(net0) + " " + (if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0))),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -400,7 +400,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(recPrimary, c0) else formatMinor(recPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -443,7 +443,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(payPrimary, c0) else formatMinor(payPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -473,7 +473,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(collPrimary, c0) else formatMinor(collPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -1034,7 +1034,8 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
             Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
-            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
+            // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
+            formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(e.effectMinor), e.currency),
             color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1169,8 +1170,12 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
-                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoneyEquivalent(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(formatMoneyEquivalent(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
+                    // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
+                    bal.forEach { (c, v) ->
+                        val shown = balanceWords(v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
+                        if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                    }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
@@ -1869,7 +1874,8 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
             Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
-            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
+            // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
+            formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(e.effectMinor), e.currency),
             color = color, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1924,7 +1930,8 @@ fun AddEntryScreen(
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + formatMoneyEquivalent(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
+            Text("${S.newBalance}: " + balanceWords(bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
+                color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
             BigButton(
@@ -1943,8 +1950,9 @@ fun AddEntryScreen(
                     dateIso = done.entryDate,
                     ref = done.reference,
                     note = done.description,
-                    remainingLabel = S.remainingWord(isCustDone),
-                    balanceText = strip(formatMoney(bal, done.currency)),
+                    // The label carries the direction for the amount that follows it; a credit says so in words.
+                    remainingLabel = app.qayyid.export.Unsigned.summaryLabel(if (isCustDone) Side.RECEIVABLE else Side.PAYABLE, bal),
+                    balanceText = strip(formatMoney(app.qayyid.export.Unsigned.magnitude(bal), done.currency)),
                 )
                 val intl = doneParty?.phone?.let { app.qayyid.domain.Phone.international(it, now.business?.country) }
                 val link = if (intl != null) {
