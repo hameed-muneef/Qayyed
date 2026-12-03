@@ -279,7 +279,7 @@ class StatementCsvTest {
         l.reverse(d.id, "2026-01-02").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دين عنده - ملغى", rows[1][1])
-        assertEquals("إلغاء قيد: دين 1/1", rows[2][1]) // the reversal row itself is never marked
+        assertEquals("إلغاء قيد: دين 1/1/2026", rows[2][1]) // the reversal row itself is never marked, and it names the date with its year
         assertEquals("0.00", rows[2][5])
         assertEquals("", rows[2][6], "a zero balance carries no word")
     }
