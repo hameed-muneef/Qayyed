@@ -110,7 +110,7 @@ object StatementExport {
             running += e.effectMinor
             val label = rowLabel(e, byIdAll, w, reversed)
             app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running,
-                    cancel = e.type == "REVERSAL", struck = e.type != "REVERSAL" && e.id in reversed)
+                    cancel = e.type == "REVERSAL")
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
             snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
@@ -219,7 +219,7 @@ object StatementExport {
                 running += e.effectMinor
                 val label = rowLabel(e, byIdAll, w, reversed)
                 app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running,
-                    cancel = e.type == "REVERSAL", struck = e.type != "REVERSAL" && e.id in reversed)
+                    cancel = e.type == "REVERSAL")
             }
             app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running,
                 walletMinor = walletAt(snap, partyId, side, cur, period))

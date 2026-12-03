@@ -58,6 +58,20 @@ class StatementTotalsTest {
         assertTrue(supplier.none { it.contains("العميل") }, "supplier labels never mention the customer: $supplier")
     }
 
+    @Test fun theTwoCancellationTotalsSplitByWhichWayTheBalanceMoves() {
+        // A cancellation row's effect says what it undoes: a cancelled debt is negative (it takes a debt back out of
+        // the book), a cancelled payment positive. They are two totals because one unsigned figure cannot say which.
+        assertEquals(0L, StatementTotals.cancelledDebts(emptyList()))
+        assertEquals(0L, StatementTotals.cancelledPayments(emptyList()))
+        assertEquals(7_000L, StatementTotals.cancelledDebts(listOf(-7_000L)))
+        assertEquals(0L, StatementTotals.cancelledPayments(listOf(-7_000L)))
+        assertEquals(2_500L, StatementTotals.cancelledPayments(listOf(2_500L)))
+        assertEquals(0L, StatementTotals.cancelledDebts(listOf(2_500L)))
+        // Both kinds in one statement stay apart, never netted into one number.
+        assertEquals(7_000L, StatementTotals.cancelledDebts(listOf(-7_000L, 2_500L)))
+        assertEquals(2_500L, StatementTotals.cancelledPayments(listOf(-7_000L, 2_500L)))
+    }
+
     @Test fun aRowWordIsShortAndAZeroRowCarriesNone() {
         // Rows say only whether the running balance stands as an amount owed or as money held; the summary says who.
         assertEquals(Unsigned.ROW_OWED, Unsigned.rowWord(1))

@@ -18,6 +18,20 @@ import app.qayyid.domain.Side
 object StatementTotals {
     class Line(val label: String, val minor: Long, val word: String? = null)
 
+    /**
+     * What the cancellation rows of one statement take back out of the debts total: a cancelled debt's figure, which the
+     * debt column still carries on its own row. [effects] are the cancellation rows' effects only; a cancelled debt's
+     * effect is negative, so it is the magnitude of those.
+     */
+    fun cancelledDebts(effects: List<Long>): Long = effects.filter { it < 0L }.sumOf { -it }
+
+    /**
+     * What they put back into the payments total: a cancelled payment's figure. The two are separate totals because a
+     * single unsigned figure could not say which way it moves the balance: a cancelled debt takes a debt back out
+     * (subtracted), a cancelled payment takes a payment back out (added).
+     */
+    fun cancelledPayments(effects: List<Long>): Long = effects.filter { it > 0L }.sumOf { it }
+
     fun bottom(netMinor: Long, walletMinor: Long, side: Side = Side.RECEIVABLE, suffix: String = ""): List<Line> =
         if (walletMinor <= 0L) listOf(Line(Unsigned.summaryLabel(side, netMinor) + suffix, Unsigned.magnitude(netMinor)))
         else listOf(

@@ -202,12 +202,20 @@ object StatementPdf {
             val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
             tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
         }
-        // Totals, same labels as the Excel file: total debts, total payments, then the balance.
-        // Cancellation rows, and the entries they cancel, are in neither total: a cancelled pair nets out of both.
-        val counted = rows.filter { it.type != "REVERSAL" && it.id !in reversed }
-        val debts = counted.sumOf { maxOf(it.effectMinor, 0L) }; val pays = counted.sumOf { maxOf(-it.effectMinor, 0L) }
+        // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
+        // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
+        // cancellation line below takes it back out, so nothing is counted twice and the reader can add the column up.
+        val debts = rows.sumOf { maxOf(it.effectMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.effectMinor, 0L) }
         tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", ""), 4, true)
         tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", ""), 3, true)
+        // The two cancellation totals, each only when the statement has one: a cancelled debt comes off the debts
+        // total, a cancelled payment off the payments total, and the figure sits in the label cell exactly as a
+        // cancellation row's does. Opening + debts - payments - إلغاء دين + إلغاء دفعة reaches the balance below.
+        val cancelEffects = rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
+        val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
+        val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
+        if (offDebts > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL + " " + money(offDebts), "", "", "", ""), -1, true)
+        if (offPays > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL + " " + money(offPays), "", "", "", ""), -1, true)
         // One line when the customer holds no money with the shop, two when he does, from the same object the other
         // three exporters ask. money() formats both lines, so the two numbers always look alike.
         for (line in app.qayyid.export.StatementTotals.bottom(closing, walletMinor, side))
@@ -432,11 +440,15 @@ object StatementPdf {
                 val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
                 tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
             }
-            val counted = sec.rows.filter { it.type != "REVERSAL" && it.id !in sec.reversedIds }
-            val debts = counted.sumOf { maxOf(it.effectMinor, 0L) }
-            val pays = counted.sumOf { maxOf(-it.effectMinor, 0L) }
+            val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
+            val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
             tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", ""), 4, true)
             tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", ""), 3, true)
+            val cancelEffects = sec.rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
+            val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
+            val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
+            if (offDebts > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL + " " + money(offDebts), "", "", "", ""), -1, true)
+            if (offPays > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL + " " + money(offPays), "", "", "", ""), -1, true)
             if (sec.walletMinor <= 0L) {
                 tableRow(arrayOf("", "", "${app.qayyid.export.Unsigned.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(sec.closingMinor)), -1, true)
             } else {

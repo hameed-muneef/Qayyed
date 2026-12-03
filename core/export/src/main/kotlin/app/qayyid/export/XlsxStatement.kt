@@ -15,15 +15,11 @@ object XlsxStatement {
     private fun word(minor: Long) = Unsigned.rowWord(minor) ?: ""
 
     /**
-     * [cancel] marks a cancellation row: its figure goes in the "إلغاء" column, never in the payment or debt column, and it is
-     * in neither total. [struck] marks an entry that a cancellation in this statement cancels: it stays visible in its own
-     * column but is left out of both totals, so a cancelled pair nets out of both.
+     * [cancel] marks a cancellation row: its figure goes in the "إلغاء" column, never in the payment or debt column, and
+     * the two cancellation totals (see [StatementTotals.cancelledDebts]) take it back out of the column it undoes.
      */
     class Row(val date: String, val reference: String, val label: String, val amountMinor: Long, val balanceMinor: Long,
-              val cancel: Boolean = false, val struck: Boolean = false) {
-        /** True when the row counts toward the debt and payment totals. */
-        val counted: Boolean get() = !cancel && !struck
-    }
+              val cancel: Boolean = false)
 
     /** "#,##0.00" text of a minor-unit amount, to size the columns so nothing shows as ###. */
     private fun shown(minor: Long): String {
@@ -33,9 +29,10 @@ object XlsxStatement {
     }
 
     /**
-     * Columns, right to left on the RTL sheet: date | voucher | description | payment | debt | running balance.
-     * A row whose effect is negative (a payment or a cancelled debt) goes in the payment column as a positive number.
-     * The last row has real formulas: SUM of each amount column and the net (opening + debts - payments).
+     * Columns, right to left on the RTL sheet: date | voucher | description | payment | debt | running balance |
+     * balance word | إلغاء. A payment goes in the payment column as a positive number and a debt in the debt column; a
+     * cancellation goes in the إلغاء column and in neither of them. The totals are real formulas, so each equals the
+     * column beside it, and two more lines take the cancellations back out (see [StatementTotals.cancelledDebts]).
      */
     fun build(
         shopName: String?, partyName: String, partyRole: String, currencyName: String, createdDate: String,
@@ -66,7 +63,7 @@ object XlsxStatement {
         var wide = 17
         for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
         wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
-        val sumW = maxOf(wide, shown(rows.filter { it.counted }.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.filter { it.counted }.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
+        val sumW = maxOf(wide, shown(rows.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
@@ -80,6 +77,13 @@ object XlsxStatement {
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
         fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
         fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
+        /** The two cancellation totals, each only when the statement has one: the figure sits in the إلغاء column. */
+        fun cancelTotalRows(effects: List<Long>) {
+            val offDebts = StatementTotals.cancelledDebts(effects)
+            val offPays = StatementTotals.cancelledPayments(effects)
+            if (offDebts > 0L) row(24) { str("A", "", 9) + str("B", "", 9) + str("C", Unsigned.CANCEL_DEBT_TOTAL, 9) + str("D", "", 9) + str("E", "", 9) + str("F", "", 9) + num("H", offDebts, 4) }
+            if (offPays > 0L) row(24) { str("A", "", 9) + str("B", "", 9) + str("C", Unsigned.CANCEL_PAYMENT_TOTAL, 9) + str("D", "", 9) + str("E", "", 9) + str("F", "", 9) + num("H", offPays, 4) }
+        }
         // Top block: the picture sits in column A over rows 1-3; title, shop and date are bold beside it.
         row(26) { str("B", "كشف حساب", 1) }
         row(22) { str("B", shopName ?: "", 5) }
@@ -101,20 +105,21 @@ object XlsxStatement {
                     (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
             }
         }
-        val counted = rows.filter { it.counted }
-        val debts = counted.sumOf { maxOf(it.amountMinor, 0L) }; val pays = counted.sumOf { maxOf(-it.amountMinor, 0L) }
-        // The column sums only equal the totals when no row is left out of them; with a cancelled pair the totals are plain numbers.
-        val anyLeftOut = rows.any { !it.counted }
-        // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
+        val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
+        // Total rows: real formulas, so each total is exactly the column the reader can add up by hand. A cancellation
+        // row's figure is in the إلغاء column, never in these two, so no movement is ever counted twice.
         val openRef = if (hasOpening) "B$openingRow" else "0"
         val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + (if (anyLeftOut) num("E", debts, 4) else formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4)) + str("F", "", 9) }
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + (if (anyLeftOut) num("D", pays, 4) else formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4)) + str("E", "", 9) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+        // A cancellation takes its movement back out of the book: a cancelled debt comes off the debts total, a
+        // cancelled payment off the payments total. Printed only when the statement has one, in the same place and the
+        // same shape as the two totals above, so opening + debts - payments - إلغاء دين + إلغاء دفعة = the closing figure.
+        cancelTotalRows(rows.filter { it.cancel }.map { it.amountMinor })
         // The bottom block comes from StatementTotals, the same object the PDF, the CSV and the text file ask: one line
         // (the net) when the customer holds no money with the shop, two when he does. A wallet line sits below the
         // remaining line, and the remaining line's formula adds it, so the cell and its value always agree.
-        // The closing figure is the running balance the caller passes: with cancellations the two totals no longer add up
-        // to it on their own, because a cancelled pair is in neither of them.
+        // The closing figure is the running balance the caller passes, and it is the one the totals above add up to.
         val net = closingMinor
         StatementTotals.bottom(net, walletMinor, side).forEachIndexed { i, line ->
             if (i == 0) row(24) {
@@ -195,6 +200,13 @@ object XlsxStatement {
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
         fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
         fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
+        /** The two cancellation totals, each only when the statement has one: the figure sits in the إلغاء column. */
+        fun cancelTotalRows(effects: List<Long>) {
+            val offDebts = StatementTotals.cancelledDebts(effects)
+            val offPays = StatementTotals.cancelledPayments(effects)
+            if (offDebts > 0L) row(24) { str("A", "", 9) + str("B", "", 9) + str("C", Unsigned.CANCEL_DEBT_TOTAL, 9) + str("D", "", 9) + str("E", "", 9) + str("F", "", 9) + num("H", offDebts, 4) }
+            if (offPays > 0L) row(24) { str("A", "", 9) + str("B", "", 9) + str("C", Unsigned.CANCEL_PAYMENT_TOTAL, 9) + str("D", "", 9) + str("E", "", 9) + str("F", "", 9) + num("H", offPays, 4) }
+        }
 
         row(26) { str("A", "كشف حساب كلي", 1) }
         row(22) { str("A", shopName ?: "", 5) }
@@ -242,16 +254,15 @@ object XlsxStatement {
                 }
             }
             val secLast = r
-            val counted = sec.rows.filter { it.counted }
-            val debts = counted.sumOf { maxOf(it.amountMinor, 0L) }
-            val pays = counted.sumOf { maxOf(-it.amountMinor, 0L) }
-            val anyLeftOut = sec.rows.any { !it.counted }
+            val debts = sec.rows.sumOf { maxOf(it.amountMinor, 0L) }
+            val pays = sec.rows.sumOf { maxOf(-it.amountMinor, 0L) }
             val openRef = if (hasOpening) "B$openRowNum" else "0"
             val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
-            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + (if (anyLeftOut) num("E", debts, 4) else formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4)) + str("F", "", 9) }
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }
             val debtTotRow = r
-            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + (if (anyLeftOut) num("D", pays, 4) else formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4)) + str("E", "", 9) + str("F", "", 9) }
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
             val payTotRow = r
+            cancelTotalRows(sec.rows.filter { it.cancel }.map { it.amountMinor })
             // The bottom block is the same object the CSV, the text file and the PDF ask. With no wallet balance it is
             // the one formula row this file has always written, unchanged; with one it is two plain numbers, owed and
             // wallet, neither of them negative.
