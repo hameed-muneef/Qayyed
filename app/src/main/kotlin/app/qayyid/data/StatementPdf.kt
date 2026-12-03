@@ -77,6 +77,15 @@ object StatementPdf {
         return app.qayyid.export.Unsigned.reversalLabel(type, date)
     }
 
+    /**
+     * A cancellation row's figure in the إلغاء column, or null when the row writes nothing there. Only a cancellation has a
+     * figure in that column, and it is the amount the row undoes without its sign. The cell asks this function, so what the
+     * page prints is what a test can pin. Nothing here looks at the entry the cancellation undoes: the figure is the row's
+     * own, and it does not change with whether its target is still on the book.
+     */
+    internal fun cancelCellMinor(type: String, effectMinor: Long): Long? =
+        if (type == "REVERSAL") app.qayyid.export.Unsigned.magnitude(effectMinor) else null
+
     /** The word for a balance beside its amount; empty at zero, so a zero balance shows no word. */
     private fun word(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
 
@@ -238,7 +247,7 @@ object StatementPdf {
             val cancel = e.type == "REVERSAL"
             val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
             val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), if (cancel) money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
@@ -480,7 +489,7 @@ object StatementPdf {
                 val cancel = e.type == "REVERSAL"
                 val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
                 val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), if (cancel) money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
             }
             val debts = sec.rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }
             val pays = sec.rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
