@@ -50,13 +50,41 @@ class ShopNameTest {
         assertEquals("بقالة الأمل", db.ledgerDao().business()!!.name)
     }
 
-    @Test fun theRuleAndTheBackupReaderAgreeOnEveryCase() {
-        val cases = listOf("بقالة الأمل", "Al Amal Shop", "a\nb", "a\rb", "a\u2028b", "a\u2029b", "a\u0085b", "a\u007Fb", "a\u0000b", "a\tb", "  x  ", "", "  ")
+    @Test fun whateverTheRuleAcceptsTheBackupReaderAccepts() {
+        val cases = listOf("بقالة الأمل", "Al Amal Shop", "a\u200Cb", "a\u200Db", "  x  ", "a\u00A0\u00A0b", "a\u3000b", "x".repeat(200))
         for (c in cases) {
-            val clean = ShopName.clean(c)
-            if (clean != null) assertTrue("rule accepts but backup refuses: ${c.toByteArray().toList()}", backupAccepts(clean))
-            else if (c.isNotBlank()) assertTrue("rule refuses but backup accepts: ${c.toByteArray().toList()}", !backupAccepts(c))
+            val clean = ShopName.clean(c)!!
+            assertTrue("rule accepts but backup refuses: $c", backupAccepts(clean))
         }
+    }
+
+    @Test fun controlCharactersAreRefusedByBothTheRuleAndTheBackupReader() {
+        for (c in listOf("a\nb", "a\rb", "a\u2028b", "a\u2029b", "a\u0085b", "a\u007Fb", "a\u0000b", "a\tb")) {
+            assertNull(ShopName.clean(c)); assertTrue("backup took a control char", !backupAccepts(c))
+        }
+    }
+
+    @Test fun invisibleFormatCharactersAreRefusedAtInputButNeverBlockARestore() {
+        val bad = listOf("\u200B", "\u200E", "\u200F", "\u202A", "\u202D", "\u202E", "\u2066", "\u2069", "\uFEFF", "\u00AD", "\u061C")
+        for (c in bad) {
+            assertNull("input accepted U+" + c[0].code.toString(16), ShopName.clean("بقالة${c}الأمل"))
+            assertTrue("an old file with U+" + c[0].code.toString(16) + " in the name must still restore", backupAccepts("بقالة${c}الأمل"))
+        }
+        assertEquals("ZWNJ and ZWJ stay", "a\u200Cb\u200Dc", ShopName.clean("a\u200Cb\u200Dc"))
+    }
+
+    @Test fun everyKindOfSpaceCollapsesAndTrims() {
+        assertEquals("a b", ShopName.clean("\u00A0 a\u00A0\u3000  b\u2009"))
+    }
+
+    @Test fun theCapIsSixtyCodePointsAndNeverSplitsAPair() {
+        val emoji = "\uD83D\uDE00"                       // one code point, two chars
+        val cut = ShopName.clean(emoji.repeat(100))!!
+        assertEquals(60, cut.codePointCount(0, cut.length))
+        assertTrue(cut.none { Character.isSurrogate(it) } || cut.length == 120)
+        assertEquals("x".repeat(60), ShopName.clean("x".repeat(80)))
+        val trailing = ShopName.clean("x".repeat(59) + " yyyy")!!
+        assertEquals("x".repeat(59), trailing)
     }
 
     @Test fun renameIsAuditedWithOldAndNewAndRefusesABadName() {

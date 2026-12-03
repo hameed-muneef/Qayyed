@@ -69,16 +69,38 @@ sealed interface LedgerError {
 }
 
 /**
- * The one rule for the shop's own name, used at first run and at the edit row. It is the rule the backup reader enforces
- * on a name (BackupService Rows.nm): a name this accepts is a name that file can restore, and a name this refuses is one
- * that restore would refuse. Inner runs of spaces collapse to one; a control character (a pasted newline included) is refused.
+ * The one rule for the shop's own name, used at first run and at the edit row. A name is refused when it is blank, or
+ * carries a control character (a pasted newline) or an invisible format character (zero-width, bidi marks and overrides,
+ * soft hyphen, BOM: Unicode category Cf), because those can reorder or hide the name in every statement header. The two
+ * joiners U+200C and U+200D stay: Arabic and Persian shaping can need them. Every kind of space (NBSP, ideographic space,
+ * thin spaces) counts as a space: edges are trimmed and inner runs collapse to one ASCII space. The name is cut at
+ * [MAX] code points, never in the middle of a surrogate pair.
+ *
+ * This is an INPUT rule only. The backup reader (BackupService Rows.nm) must never refuse a file because of a Cf
+ * character in a name: a restore that blocks on a name is a worse failure than the name.
  */
 object ShopName {
+    const val MAX = 60
+
+    private fun refused(c: Int): Boolean =
+        c < 0x20 || c == 0x7F || c == 0x85 || c == 0x2028 || c == 0x2029 ||
+            (Character.getType(c) == Character.FORMAT.toInt() && c != 0x200C && c != 0x200D)
+
     fun clean(raw: String): String? {
-        val t = raw.trim()
-        if (t.isEmpty()) return null
-        if (t.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return null
-        return t.replace(Regex(" {2,}"), " ")
+        val cps = raw.codePoints().toArray()
+        if (cps.any { refused(it) }) return null
+        val sb = StringBuilder()
+        var pendingSpace = false
+        for (c in cps) {
+            if (Character.isSpaceChar(c)) { pendingSpace = sb.isNotEmpty(); continue }
+            if (pendingSpace) { sb.append(' '); pendingSpace = false }
+            sb.appendCodePoint(c)
+        }
+        if (sb.isEmpty()) return null
+        val out = sb.toString()
+        if (out.codePointCount(0, out.length) <= MAX) return out
+        val cut = out.substring(0, out.offsetByCodePoints(0, MAX)).trimEnd { Character.isSpaceChar(it.code) }
+        return cut.ifEmpty { null }
     }
 }
 
