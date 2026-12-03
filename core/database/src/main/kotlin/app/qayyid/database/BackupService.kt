@@ -35,9 +35,12 @@ data class RestoreSummary(
 class BackupService(private val db: QayyidDatabase) {
     private val dao = db.ledgerDao()
 
-    /** Writes an encrypted backup. Returns the summary of what was written. */
+    /**
+     * Writes an encrypted backup. Returns the summary of what was written. A null [password] writes a scheduled
+     * (unattended) backup: no password wrap, the file opens with the recovery key alone.
+     */
     fun export(
-        out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
+        out: OutputStream, password: CharArray?, recoveryKey: ByteArray, appVersion: String,
         now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
         // Only tests pass this: a restore has to be provable against a file an older build wrote.

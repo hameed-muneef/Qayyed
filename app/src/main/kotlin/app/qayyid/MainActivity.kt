@@ -48,6 +48,7 @@ import app.qayyid.ui.CashbookUnreadableScreen
 import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
+import app.qayyid.data.ScheduledBackup
 import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.TopBar
@@ -225,6 +226,7 @@ fun QayyidRoot(
             // A licence or alarm failure must not stop the books from opening.
             try { withContext(Dispatchers.IO) { app.license.refresh() } } catch (e: Exception) { }
             try { Reminders.schedule(app) } catch (e: Exception) { }
+            try { ScheduledBackup.schedule(app) } catch (e: Exception) { }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn

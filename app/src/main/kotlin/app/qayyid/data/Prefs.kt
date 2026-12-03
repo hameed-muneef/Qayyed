@@ -95,6 +95,17 @@ class Prefs(app: QayyidApp) {
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }
     /** Income & Expenses Cashbook module. Enabled by default and toggleable in Settings. */
     var cashbookEnabled: Boolean get() = sp.getBoolean("cashbook_enabled", true); set(v) { sp.edit().putBoolean("cashbook_enabled", v).apply() }
+    /**
+     * Nightly automatic backup. Off by default: it writes copies of the whole book outside the app's own storage,
+     * so only the user's own switch turns it on (my assumption, not an owner decision).
+     */
+    var autoBackupOn: Boolean get() = sp.getBoolean("auto_backup_on", false); set(v) { sp.edit().putBoolean("auto_backup_on", v).apply() }
+    /** The SAF folder the user picked once for automatic backups (permission persisted), or null for the app-private fallback. */
+    var autoBackupTree: String? get() = sp.getString("auto_backup_tree", null); set(v) { sp.edit().apply { if (v == null) remove("auto_backup_tree") else putString("auto_backup_tree", v) }.apply() }
+    /** When the last automatic backup succeeded (epoch millis), 0 = never. */
+    var autoBackupLastAt: Long get() = sp.getLong("auto_backup_last_at", 0L); set(v) { sp.edit().putLong("auto_backup_last_at", v).apply() }
+    /** How the last automatic run ended: ScheduledBackup.STATUS_*. Null = never ran. */
+    var autoBackupLastStatus: String? get() = sp.getString("auto_backup_last_status", null); set(v) { sp.edit().apply { if (v == null) remove("auto_backup_last_status") else putString("auto_backup_last_status", v) }.apply() }
 }
 
 sealed interface PinResult {

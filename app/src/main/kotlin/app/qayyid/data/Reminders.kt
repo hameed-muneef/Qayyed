@@ -23,8 +23,10 @@ object LocalClock {
     val zone: ZoneId get() = ZoneId.systemDefault()
     fun today(): LocalDate = LocalDate.now(zone)
     /** Epoch millis of the next 09:00 local time strictly after [now]. */
-    fun nextFire(now: LocalDateTime = LocalDateTime.now(zone)): Long {
-        val at = LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)
+    fun nextFire(now: LocalDateTime = LocalDateTime.now(zone)): Long = nextFireAt(LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL), now)
+
+    /** Epoch millis of the next [at] local time strictly after [now]. */
+    fun nextFireAt(at: LocalTime, now: LocalDateTime = LocalDateTime.now(zone)): Long {
         var t = now.toLocalDate().atTime(at)
         if (!t.isAfter(now)) t = t.plusDays(1)
         return t.atZone(zone).toInstant().toEpochMilli()
@@ -113,7 +115,9 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 // The phone was off at 09:00: catch up once today. runNow stays quiet for anyone already reminded today.
                 if (!LocalDateTime.now(LocalClock.zone).toLocalTime().isBefore(LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL))) runCatching { Reminders.runNow(ctx) }
-            } finally { runCatching { Reminders.schedule(ctx) }; pending.finish() }
+                // Same catch-up for the nightly automatic backup: one run if the phone was off past its fire time.
+                runCatching { ScheduledBackup.catchUp(ctx) }
+            } finally { runCatching { Reminders.schedule(ctx) }; runCatching { ScheduledBackup.schedule(ctx) }; pending.finish() }
         }.start()
     }
 }

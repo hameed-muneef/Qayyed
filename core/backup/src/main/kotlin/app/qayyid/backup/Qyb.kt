@@ -27,7 +27,9 @@ sealed interface Secret {
  * file = magic(8) | header_len(4, big endian) | header (JSON) | chunks
  * chunk = length(4) | AES-256-GCM(ciphertext+tag); nonce = prefix(4) | counter(8);
  * AAD = SHA-256(header) | counter(8) | lastFlag(1), so reordering, truncation and header edits are detected.
- * The data key is wrapped twice (password, recovery key). No key from the phone is ever involved.
+ * The data key is wrapped once per supplied secret: under the password when one is given, and always under the
+ * recovery key. A scheduled backup passes no password (nobody is there to type one), so its file opens with the
+ * recovery key only. No key from the phone is ever involved.
  */
 object Qyb {
     /**
@@ -65,9 +67,12 @@ object Qyb {
      * Returns the stream to write the plaintext into. Closing it writes the final chunk; a backup whose
      * stream was never closed is detected as truncated on read. [meta] goes into the header in clear,
      * so it must hold no business data.
+     * [password] may be null: the file then carries no password wrap and opens with the recovery key alone
+     * (the scheduled backup; a password can never be asked for in an unattended run). The kdf header is still
+     * written, so a build old enough to read the kdf before choosing a wrap keeps restoring such a file by key.
      */
     fun encrypt(
-        out: OutputStream, password: CharArray, recoveryKey: ByteArray, meta: Map<String, Any?>,
+        out: OutputStream, password: CharArray?, recoveryKey: ByteArray, meta: Map<String, Any?>,
         iterations: Int = DEFAULT_ITERATIONS, random: SecureRandom = SecureRandom(), formatVersion: Int = 1,
     ): OutputStream {
         require(recoveryKey.size == 32)
@@ -76,7 +81,7 @@ object Qyb {
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val prefix = ByteArray(4).also { random.nextBytes(it) }
         val backupId = UUID.randomUUID().toString()
-        val pwKek = Kdf.pbkdf2(passwordBytes(password), salt, iterations)
+        val pwKek = password?.let { Kdf.pbkdf2(passwordBytes(it), salt, iterations) }
         val rcKek = Kdf.hkdf(recoveryKey, "qyb1-recovery".toByteArray())
         fun wrap(type: String, kek: ByteArray): Map<String, Any?> {
             val n = ByteArray(12).also { random.nextBytes(it) }
@@ -88,7 +93,7 @@ object Qyb {
         header.putAll(meta)
         header["backup_id"] = backupId
         header["kdf"] = linkedMapOf("alg" to "PBKDF2-HMAC-SHA256", "iterations" to iterations, "salt" to b64.encodeToString(salt))
-        header["wraps"] = listOf(wrap("password", pwKek), wrap("recovery", rcKek))
+        header["wraps"] = listOfNotNull(pwKek?.let { wrap("password", it) }, wrap("recovery", rcKek))
         header["cipher"] = linkedMapOf("alg" to "AES-256-GCM", "chunk_size" to CHUNK, "nonce_prefix" to b64.encodeToString(prefix))
         val headerBytes = MiniJson.write(header).toByteArray(Charsets.UTF_8)
         val headerHash = MessageDigest.getInstance("SHA-256").digest(headerBytes)

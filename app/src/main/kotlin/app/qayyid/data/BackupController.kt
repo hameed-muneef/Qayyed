@@ -8,6 +8,7 @@ import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
+import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.database.BackupService
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.ExtraRecord
@@ -18,6 +19,9 @@ import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreSummary
 import java.io.File
 import java.io.OutputStream
+
+/** The scheduled backup cannot run: its stored recovery key is missing or the Keystore wrap no longer opens. Never silently replaced. */
+class ScheduledBackupKeyException : Exception("scheduled backup key is missing or unreadable")
 
 /** Blocking backup and restore steps for the screens. Call from Dispatchers.IO. */
 class BackupController(private val app: QayyidApp) {
@@ -47,8 +51,65 @@ class BackupController(private val app: QayyidApp) {
      * Opens the whole file with the password AND with the recovery key (as shown to the user) and compares the manifest with the summary,
      * row type by row type. Both wraps must open and give the same content, so "verified" holds for both ways to restore.
      */
-    internal fun checkContent(bytes: ByteArray, password: CharArray, recoveryKey: ByteArray, summary: RestoreSummary): Boolean =
+    internal fun checkContent(bytes: ByteArray, password: CharArray?, recoveryKey: ByteArray, summary: RestoreSummary): Boolean =
         BackupCheck.verify(bytes, password, recoveryKey, summary.counts)
+
+    /**
+     * Turns the scheduled backup on: generates its recovery key, stores it wrapped by an Android Keystore key in
+     * no-backup storage (the db_key.bin pattern), and returns the key in the exact text form the user writes down.
+     * The written-down key is the ONLY way to open these backups on another phone; the stored copy serves this
+     * phone's unattended runs. Enabling again replaces the key: older automatic backups keep opening with the key
+     * that was shown when they were written.
+     */
+    fun enableScheduledBackup(): String {
+        val key = RecoveryKey.generate()
+        storeScheduledKey(key)
+        return RecoveryKey.format(key)
+    }
+
+    /** The scheduled-backup recovery key, or null when there is none or the Keystore wrap no longer opens (never silently replaced). */
+    fun scheduledBackupKey(): ByteArray? {
+        if (!scheduledKeyFile.exists()) return null
+        return runCatching { scheduledWrapper.unwrap(scheduledKeyFile.readBytes()) }.getOrNull()
+    }
+
+    /** Forgets the scheduled-backup key. Backups already written still open with the key the user wrote down. */
+    fun disableScheduledBackup() { scheduledKeyFile.delete() }
+
+    /**
+     * Builds a scheduled backup in memory and checks it (the recovery wrap opens and the manifest counts match)
+     * BEFORE any destination is touched, the same discipline as the manual export. Throws [ScheduledBackupKeyException]
+     * when there is no usable key; nothing is written anywhere in that case.
+     */
+    fun buildScheduled(): Pair<ByteArray, RestoreSummary> {
+        val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
+        val buf = java.io.ByteArrayOutputStream()
+        val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val summary = BackupService(app.db()).export(buf, null, key, appVersion(), extras = cash)
+        val built = buf.toByteArray()
+        if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
+        return built to summary
+    }
+
+    /** Writes an already-built backup and reads the destination back; true when it holds exactly what was built. */
+    fun writeChecked(built: ByteArray, open: () -> OutputStream, readBack: () -> ByteArray?): Boolean {
+        open().use { it.write(built) }
+        return readBack()?.contentEquals(built) == true
+    }
+
+    /** Marks the shared "last backup" moment the manual screen shows; a scheduled backup is a backup. */
+    fun markBackedUp(at: Long) { prefs.edit().putLong("last_backup_at", at).apply() }
+
+    private fun storeScheduledKey(key: ByteArray) {
+        val tmp = File(scheduledKeyFile.parentFile, scheduledKeyFile.name + ".tmp")
+        // Write, flush to disk, then rename: a power cut never leaves a half-written key file (the db_key.bin discipline).
+        java.io.FileOutputStream(tmp).use { it.write(scheduledWrapper.wrap(key)); it.fd.sync() }
+        check(tmp.renameTo(scheduledKeyFile)) { "could not store the scheduled backup key" }
+        try { java.io.FileInputStream(scheduledKeyFile.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
+    }
+
+    private val scheduledKeyFile: File get() = File(app.noBackupFilesDir, "sched_backup_key.bin")
+    private val scheduledWrapper get() = AndroidKeyWrapper("qayyid_sched_backup_wrap")
 
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 

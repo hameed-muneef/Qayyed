@@ -1,0 +1,122 @@
+package app.qayyid.backup
+
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The scheduled backup writes a passwordless file: it must open with the recovery key alone, refuse any password,
+ * and still carry the kdf header so a build old enough to read the kdf first keeps restoring it by key. Rotation
+ * must never delete a file that is not ours.
+ */
+class ScheduledBackupTest {
+    private val meta = mapOf("created_at" to 1L, "app_version" to "0.0.1", "db_schema_version" to 1)
+    private val rk = RecoveryKey.generate()
+
+    private fun makeScheduled(data: ByteArray, key: ByteArray = rk): ByteArray {
+        val bo = ByteArrayOutputStream()
+        Qyb.encrypt(bo, null, key, meta, iterations = 1000).use { it.write(data) }
+        return bo.toByteArray()
+    }
+
+    /** One real record line plus the manifest line, the shape BackupService writes and BackupCheck insists on. */
+    private fun ledgerPlaintext(entries: Int): ByteArray {
+        val sb = StringBuilder()
+        for (i in 0 until entries) sb.append("{\"t\":\"ledger_entry\",\"r\":{\"id\":\"e$i\"}}\n")
+        sb.append("{\"t\":\"manifest\",\"r\":{\"counts\":{\"ledger_entry\":$entries}}}\n")
+        return sb.toString().toByteArray()
+    }
+
+    @Test fun passwordlessOpensWithRecoveryKey() {
+        val data = "ledger rows\nmore rows\n".toByteArray()
+        val file = makeScheduled(data)
+        val back = Qyb.decrypt(ByteArrayInputStream(file), Secret.Recovery(RecoveryKey.format(rk))).readBytes()
+        assertContentEquals(data, back)
+    }
+
+    @Test fun passwordlessCarriesKdfButOnlyTheRecoveryWrap() {
+        val header = Qyb.readHeader(ByteArrayInputStream(makeScheduled("x".toByteArray())))
+        assertNotNull(header["kdf"]) // an old build reads the kdf before choosing a wrap: keep restoring by key possible
+        @Suppress("UNCHECKED_CAST") val wraps = header["wraps"] as List<Map<String, Any?>>
+        assertEquals(listOf("recovery"), wraps.map { it["type"] })
+    }
+
+    @Test fun passwordlessRefusesAnyPassword() {
+        val file = makeScheduled("x".toByteArray())
+        // No password wrap exists, so a password gets "missing key wrap", never a silent open.
+        assertFailsWith<CorruptBackupException> {
+            Qyb.decrypt(ByteArrayInputStream(file), Secret.Password("whatever".toCharArray()))
+        }
+    }
+
+    @Test fun passwordlessRefusesTheWrongKey() {
+        val file = makeScheduled("x".toByteArray())
+        val other = RecoveryKey.generate()
+        assertFailsWith<WrongSecretException> {
+            Qyb.decrypt(ByteArrayInputStream(file), Secret.Recovery(RecoveryKey.format(other)))
+        }
+    }
+
+    @Test fun checkVerifiesWithoutAPassword() {
+        val file = makeScheduled(ledgerPlaintext(2))
+        assertTrue(BackupCheck.verify(file, null, rk, mapOf("ledger_entry" to 2L)))
+    }
+
+    @Test fun checkFailsOnWrongCountsWithoutAPassword() {
+        val file = makeScheduled(ledgerPlaintext(2))
+        assertFalse(BackupCheck.verify(file, null, rk, mapOf("ledger_entry" to 5L)))
+    }
+
+    @Test fun oldPasswordedFilesStillVerifyBothWays() {
+        val bo = ByteArrayOutputStream()
+        Qyb.encrypt(bo, "pw".toCharArray(), rk, meta, iterations = 1000).use { it.write(ledgerPlaintext(2)) }
+        assertTrue(BackupCheck.verify(bo.toByteArray(), "pw".toCharArray(), rk, mapOf("ledger_entry" to 2L)))
+    }
+
+    @Test fun autoBackupNames() {
+        assertEquals("qayyid-auto-2026-12-03.qyb", AutoBackup.fileName("2026-12-03"))
+        assertTrue(AutoBackup.isOurs("qayyid-auto-2026-12-03.qyb"))
+        assertTrue(AutoBackup.isOurs("qayyid-auto-2026-12-03 (1).qyb")) // the storage framework renamed a duplicate
+        assertFalse(AutoBackup.isOurs("qayyid-2026-12-03.qyb")) // a manual backup
+        assertFalse(AutoBackup.isOurs("qayyid-auto-not-a-date.qyb"))
+        assertFalse(AutoBackup.isOurs("my-own-file.qyb"))
+        assertFalse(AutoBackup.isOurs("qayyid-auto-2026-12-03.txt"))
+    }
+
+    @Test fun rotationKeepsTheNewestAndNeverTouchesForeignFiles() {
+        fun e(id: Int, name: String, t: Long) = AutoBackup.Entry(id, name, t)
+        val files = listOf(
+            e(1, "qayyid-auto-2026-11-25.qyb", 100),
+            e(2, "qayyid-auto-2026-11-26.qyb", 200),
+            e(3, "qayyid-auto-2026-11-27.qyb", 300),
+            e(4, "qayyid-auto-2026-11-28.qyb", 400),
+            e(5, "qayyid-auto-2026-11-29.qyb", 500),
+            e(6, "qayyid-auto-2026-11-30.qyb", 600),
+            e(7, "qayyid-auto-2026-12-01.qyb", 700),
+            e(8, "qayyid-auto-2026-12-02.qyb", 800),
+            e(9, "qayyid-manual.qyb", 1), // older than everything but not ours: stays
+        )
+        val del = AutoBackup.toDelete(files)
+        assertEquals(listOf(1), del) // 8 of ours - 7 kept = the single oldest of ours (id 9 is not ours)
+        assertEquals(8, files.map { it.id }.count { it !in del }) // the 7 newest of ours + the foreign file
+    }
+
+    @Test fun rotationDoesNothingAtTheKeepBoundary() {
+        val files = (1..AutoBackup.KEEP).map { AutoBackup.Entry(it, "qayyid-auto-2026-11-2$it.qyb", it * 100L) }
+        assertEquals(emptyList(), AutoBackup.toDelete(files))
+    }
+
+    @Test fun nullPasswordAndNullRecoveryHeaderReads() {
+        // The header of a scheduled file is readable before any secret is given (the restore screen shows it).
+        val header = Qyb.readHeader(ByteArrayInputStream(makeScheduled("x".toByteArray())))
+        assertEquals(1L, header["created_at"])
+        assertNull(header["password"])
+    }
+}
