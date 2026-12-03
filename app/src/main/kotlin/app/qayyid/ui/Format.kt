@@ -90,6 +90,15 @@ fun balanceWords(minor: Long): String = app.qayyid.export.Unsigned.rowWord(minor
  */
 fun heldCreditText(minor: Long): String = balanceWords(minor) + " " + formatMinor(minor)
 
+/**
+ * The reminder sentence for one account, built once so the sheet that shows it and the link that carries it cannot
+ * disagree by a single character: whatever the merchant reads is exactly what WhatsApp is given, isolate and all.
+ */
+fun reminderMessageText(name: String, amountMinor: Long, currency: String): String {
+    val amount = formatMinor(amountMinor).filter { c -> c != '\u2066' && c != '\u2069' }
+    return app.qayyid.S.customerReminderText(isolateName(name), amount, app.qayyid.S.currencyShort(currency))
+}
+
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
 fun groupTyped(text: String): String {
     if (text.isEmpty()) return "0"

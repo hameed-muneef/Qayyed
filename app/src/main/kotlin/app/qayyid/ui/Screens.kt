@@ -2292,10 +2292,9 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
         app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
     }
-    fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String {
-        val amount = formatMinor(it0.openMinor).filter { c -> c != '\u2066' && c != '\u2069' }
-        return S.customerReminderText(isolateName(it0.name), amount, S.currencyShort(it0.currency))
-    }
+    // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given.
+    fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String =
+        reminderMessageText(it0.name, it0.openMinor, it0.currency)
     fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
         val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessage(it0))
         try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
@@ -2350,7 +2349,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         Text(S.currencyName(g.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         for (r in g.rows) {
                             val ci = items.first { x -> x.partyId == r.partyId && x.currency == r.currency }
-                            val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                            val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }?.takeIf { it.isNotBlank() }
                             val key = r.partyId + "|" + r.currency
                             val last = qapp.prefs.lastWhatsappReminder(key)
                             val recent = app.qayyid.domain.RemindToday.remindedRecently(last, todayD)
@@ -2378,7 +2377,10 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                     val now = System.currentTimeMillis()
                                     if (now - lastTapMs < 2000L) return@SoftButton
                                     lastTapMs = now
-                                    if (recent) again = ci to number else remindPreview = ci to number
+                                    // No number, no sheet: the button is not drawn without one, and this keeps a blank
+                                    // number from ever reaching the preview.
+                                    if (number.isBlank()) remindMsg = S.remindNoPhone
+                                    else if (recent) again = ci to number else remindPreview = ci to number
                                 }
                             }
                         }
