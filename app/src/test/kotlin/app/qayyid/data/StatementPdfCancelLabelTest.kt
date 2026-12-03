@@ -46,7 +46,7 @@ class StatementPdfCancelLabelTest {
         assertEquals(listOf("", "", "إلغاء دين", "", "", "", ""), debt.take(7).toList(), "no other cell carries anything")
         val pays = StatementPdf.cancelTotalCells("إلغاء دفعة", 25_000L)
         assertEquals("إلغاء دفعة", pays[2])
-        assertEquals("25.00", pays[7])
+        assertEquals("250.00", pays[7])
         assertEquals(listOf("", "", "إلغاء دفعة", "", "", "", ""), pays.take(7).toList())
     }
 
