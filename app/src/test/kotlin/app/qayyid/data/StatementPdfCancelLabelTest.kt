@@ -2,7 +2,7 @@ package app.qayyid.data
 
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.domain.Side
-import org.junit.Assert.assertEquals
+import kotlin.test.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
