@@ -140,6 +140,7 @@ jobs:
           path: |
             core/database/build/reports/
             app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
           if-no-files-found: ignore
 
   secret-scan:
