@@ -420,6 +420,13 @@ class LedgerRepository(
             val allAllocs = dao.allAllocations()
             val chosen = LinkedHashSet<String>()
             for (e in entries.values) if (entryLastModified(e, dao.sharedOp(e.id)) in fromMillis..toMillis) chosen += e.id
+            // A placement (a wallet collect, a hand placement, a void) is a change to the book that writes no entry. A day
+            // whose only change is one still has to travel, so the payment and the debt it touches come with it, and the
+            // allocation pass below carries the placement rows themselves, voids included.
+            for (a in allAllocs) if (a.createdAt in fromMillis..toMillis || (a.voidedAt != null && a.voidedAt in fromMillis..toMillis)) {
+                if (entries.containsKey(a.paymentEntryId)) chosen += a.paymentEntryId
+                if (entries.containsKey(a.debtEntryId)) chosen += a.debtEntryId
+            }
             var grew = true
             while (grew) {
                 grew = false

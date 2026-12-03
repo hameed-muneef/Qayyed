@@ -82,13 +82,10 @@ class SharedBoxWalletTest {
     }
 
     /**
-     * Records today's behavior, which is a finding, not a goal: the only thing the merchant does on the new day is
-     * collect from the wallet, and a collect writes no entry, so the new day's file comes out empty (the app reports
-     * "nothing new to send") and the other phone keeps showing the credit as unspent and the debt as open. The money
-     * is never lost and never doubled: a wider re-export chooses the old entries and the placement travels with them,
-     * after which both phones agree again. The gap is that nothing tells the merchant to send that wider file.
+     * A day whose only change is a wallet collect still makes a file: the collect writes no entry, so the export carries the
+     * payment and the debt it touched with the placement. The other phone then agrees (it was empty before this fix).
      */
-    @Test fun aWalletCollectAloneDoesNotMakeThatDaysFile() {
+    @Test fun aWalletCollectAloneMakesThatDaysFileAndBothPhonesAgree() {
         val (cust, _, _) = creditAndOpenDebt()
         assertTrue(toB(fileFromA()).ok)            // both phones hold the same book: 6,000 held, 6,000 open
         tick()
@@ -96,11 +93,24 @@ class SharedBoxWalletTest {
         now += 86_400_000                          // the next day on phone A
         assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok())
         val dayFile = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-02", "2026-12-02", dayStart, now)
-        assertTrue("the collect wrote no entry, so the day file carries nothing",
-            app.qayyid.domain.SharedBox.decode(dayFile, box).file!!.ops.isEmpty())
-        // The repair that works today: a wider re-export carries the placement with the old entries.
-        assertTrue(toB(fileFromA()).ok)
+        assertTrue("the collect-only day must carry something", app.qayyid.domain.SharedBox.decode(dayFile, box).file!!.ops.isNotEmpty())
+        assertTrue(toB(dayFile).ok)
         same(cust)
+        assertEquals(0L, b.walletState(cust, "YER").total)
+    }
+
+    /** Voiding a placement is also a change with no entry: that day's file carries the void and the phones agree again. */
+    @Test fun aVoidAloneMakesThatDaysFileToo() {
+        val (cust, pay, _) = creditAndOpenDebt()
+        a.collectFromWallet(cust, "YER").ok(); tick()
+        assertTrue(toB(fileFromA()).ok)
+        tick(); val dayStart = now; now += 86_400_000
+        val wallet = dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.origin == AllocationEntity.ORIGIN_WALLET }
+        a.voidAllocation(wallet.id).ok()
+        val dayFile = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-02", "2026-12-02", dayStart, now)
+        assertTrue(toB(dayFile).ok)
+        same(cust)
+        assertEquals(6_000L, b.walletState(cust, "YER").total)
     }
 
     /** A phone restored from an older copy, or an old file forwarded late: the newer file arrived first. */
