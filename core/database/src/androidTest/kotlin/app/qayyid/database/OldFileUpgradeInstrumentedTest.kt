@@ -46,7 +46,9 @@ class OldFileUpgradeInstrumentedTest {
 
     /**
      * The asset is in the clear, because a file checked into git cannot be encrypted with a key only this test knows. It
-     * is rekeyed in place, so what the app opens is the same pages a real old install holds, encrypted with this key.
+     * is exported into an encrypted file here, so what the app opens is the same schema and the same rows a real old
+     * install holds, encrypted with this key. SQLCipher refuses to rekey a plaintext database and says so in its own
+     * error; its supported route for exactly this is ATTACH plus sqlcipher_export, which is what this does.
      */
     private fun encryptedCopy(version: Int): String {
         val name = dbName(version)
@@ -56,10 +58,18 @@ class OldFileUpgradeInstrumentedTest {
         dest.parentFile?.mkdirs()
         ctx.deleteDatabase(name)
         System.loadLibrary("sqlcipher")
-        val db = SQLiteDatabase.openDatabase(plain.path, "", null, SQLiteDatabase.OPEN_READWRITE, null)
-        try { db.rawExecSQL("PRAGMA rekey = '$key'") } finally { db.close() }
-        plain.copyTo(dest, overwrite = true)
+        val src = SQLiteDatabase.openDatabase(plain.path, "", null, SQLiteDatabase.OPEN_READWRITE, null)
+        try {
+            src.rawExecSQL("ATTACH DATABASE '" + dest.path.replace("'", "''") + "' AS encrypted KEY '" + key.replace("'", "''") + "'")
+            src.rawExecSQL("SELECT sqlcipher_export('encrypted')")
+            src.rawExecSQL("DETACH DATABASE encrypted")
+        } finally { src.close() }
         plain.delete()
+        // The version the file was written at has to survive the copy: it is what makes Room run the migrations rather
+        // than open it as a new book. Set explicitly rather than trusted, because getting it wrong looks like a
+        // brand-new empty database instead of a failure.
+        val enc = SQLiteDatabase.openDatabase(dest.path, key, null, SQLiteDatabase.OPEN_READWRITE, null)
+        try { enc.rawExecSQL("PRAGMA user_version = " + version) } finally { enc.close() }
         return name
     }
 
