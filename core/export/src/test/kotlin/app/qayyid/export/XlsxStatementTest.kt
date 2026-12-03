@@ -57,8 +57,11 @@ class XlsxStatementTest {
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", "باقي الدين عنده", rows, -5_000))
             .getValue("xl/worksheets/sheet1.xml")
         assertFalse(sheet.contains(StatementCsv.WALLET_LABEL), "no wallet line for a customer who holds nothing")
-        assertEquals(2, Regex("باقي الدين عنده").findAll(sheet).count(), "column header and the one remaining line")
-        assertTrue(sheet.contains("<v>-50.00</v>"), "the net stays exactly what it always was")
+        // He paid more than he owed, so the one bottom line is a credit and it says so; the header keeps the column name.
+        assertEquals(1, Regex("باقي الدين عنده").findAll(sheet).count(), "the column header only")
+        assertEquals(1, Regex(Unsigned.CUSTOMER_CREDIT_SUMMARY).findAll(sheet).count(), "one credit line")
+        assertTrue(sheet.contains("<v>50.00</v>"), "the figure is the amount, without a sign")
+        assertFalse(sheet.contains("-50.00"), "no minus in the bottom block")
     }
 
     /** Every cell ref must name the row it sits in (it used to be one row behind, starting at A0). */
@@ -84,7 +87,7 @@ class XlsxStatementTest {
         val bytes = XlsxStatement.build(null, "=HYPERLINK(\"x\")", "العميل", "ريال يمني", "2026-11-29", "باقي الدين عنده", emptyList(), 0)
         val sheet = unzip(bytes).getValue("xl/worksheets/sheet1.xml")
         // the only formulas are the three in the total row; the hostile text is an inline string
-        assertEquals(3, Regex("<f>").findAll(sheet).count())
+        assertEquals(2, Regex("<f>").findAll(sheet).count(), "the two SUM formulas and nothing else")
         assertTrue(!sheet.contains("<f>=HYPERLINK") && !sheet.contains("<f>HYPERLINK"))
         assertTrue(sheet.contains("t=\"inlineStr\""))
     }
@@ -113,8 +116,10 @@ class XlsxStatementTest {
         val sheet = parts.getValue("xl/worksheets/sheet1.xml")
         // header row 7, data 8-9, debts total row 10, payments total row 11, net row 12 (no period: no opening row)
         assertTrue(sheet.contains("<f>SUM(D8:D9)</f>") && sheet.contains("<f>SUM(E8:E9)</f>"), "payments and debts are SUM formulas")
-        assertTrue(sheet.contains("<f>0+E10-D11</f>"), "net is a formula")
-        assertTrue(sheet.contains("<autoFilter ref=\"A7:F9\"/>"))
+        // The net line is a plain number now, not a formula: a formula cannot carry a word beside it, and the figure
+        // must never be a signed net on a document the customer reads.
+        assertTrue(sheet.contains("<v>75.00</v>"), "the bottom line is the amount as a number")
+        assertTrue(sheet.contains("<autoFilter ref=\"A7:G9\"/>"), "the filter covers the balance-word column too")
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
         assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.00"))
@@ -128,10 +133,12 @@ class XlsxStatementTest {
         val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
-        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:F10\"/>"))
+        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:G10\"/>"))
         assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
-        assertTrue(sheet.contains("<f>B7+E11-D12</f>") && sheet.contains("الرصيد السابق"))
-        assertTrue(sheet.contains(">تاريخ الإنشاء<") && sheet.contains(">2026-11-29<"))
+        assertTrue(sheet.contains("<v>60.00</v>") && sheet.contains("الرصيد السابق"), "the closing line is the amount itself")
+        // The label is text; the date beside it is a real Excel date, so the cell holds a serial, not the ISO string.
+        assertTrue(sheet.contains(">تاريخ الإنشاء<") && !sheet.contains(">2026-11-29<"))
+        assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet))
         assertTrue(sheet.none { it in '\u2066'..'\u2069' || it in '\u202A'..'\u202E' || it == '\u200E' || it == '\u200F' }, "Excel shows bidi controls as boxes")
     }
 
@@ -150,8 +157,10 @@ class XlsxStatementTest {
         val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي الدين عنده", emptyList(), 0, partyPhone = "+967 77 123 4567"))
         val sheet = parts.getValue("xl/worksheets/sheet1.xml")
         assertTrue(Regex("""<c r="E4" s="10" t="inlineStr"><is><t xml:space="preserve">\+967 77 123 4567</t>""").containsMatchIn(sheet))
-        assertTrue(Regex("""<c r="B3" s="10" """).containsMatchIn(sheet))
+        // The creation date is a real Excel date (a serial number with the d/m display format), not text.
+        assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet), "creation date is a real date value")
         val styles = parts.getValue("xl/styles.xml")
-        assertTrue(styles.contains("""<cellXfs count="11">""") && styles.contains("""readingOrder="1""""))
+        assertTrue(styles.contains("""<cellXfs count="14">""") && styles.contains("""readingOrder="1""""))
+        assertTrue(styles.contains("""formatCode="d/m""""), "dates display as d/m")
     }
 }

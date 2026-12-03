@@ -49,6 +49,34 @@ object StatementExport {
         return file.substring(0, dot) + "-" + period.from + "_" + period.to + file.substring(dot)
     }
 
+    /** The row label: the type's words, or for a cancellation row "إلغاء قيد: <type> <date>" naming what it cancels. */
+    fun rowLabel(e: app.qayyid.database.LedgerEntryEntity, byId: Map<String, app.qayyid.database.LedgerEntryEntity>,
+                 w: StatementCsv.Wording, reversed: Set<String>): String =
+        when (e.type) {
+            "DEBT" -> w.debt
+            "PAYMENT" -> w.payment
+            else -> byId[e.reversesEntryId].let { t -> app.qayyid.export.Unsigned.reversalLabel(t?.type?.let { EntryType.valueOf(it) }, t?.entryDate?.let(StatementCsv::dayMonth)) }
+        } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+
+    /** "1,234.5 ر.ي": the figure without any sign, Latin digits, whole amounts without .00. */
+    fun plain(minor: Long, curShort: String): String {
+        val a = app.qayyid.export.Unsigned.magnitude(minor)
+        val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
+        val rem = (a % 100L).toInt()
+        return (if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}") + " " + curShort
+    }
+
+    /** A balance by word and amount, never by sign: "مستحق على العميل 30,000 ر.ي"; zero has no word. */
+    fun balanceText(side: Side, minor: Long, curShort: String): String =
+        app.qayyid.export.Unsigned.rowWord(minor)?.let { "$it ${plain(minor, curShort)}" } ?: plain(0L, curShort)
+
+    /** A movement by column word: "دين 120,000 ر.ي" or "دفعة 70,000 ر.ي". */
+    fun moveText(effectMinor: Long, curShort: String): String =
+        (if (effectMinor >= 0L) app.qayyid.export.Unsigned.DEBT_COLUMN else app.qayyid.export.Unsigned.PAYMENT_COLUMN) + " " + plain(effectMinor, curShort)
+
+    private fun lineText(line: app.qayyid.export.StatementTotals.Line, curShort: String) =
+        line.label + ": " + (line.word?.let { "$it " } ?: "") + plain(line.minor, curShort)
+
     fun csv(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val ledger = ledgerOf(snap)
@@ -65,7 +93,7 @@ object StatementExport {
         ledgerOf(snap).statement(AccountKey(partyId, side, currency), period.from, period.to).first
 
     /** The words of the period line: only the approved "من" and "إلى". */
-    fun periodLine(period: StatementPeriod.Period) = S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to
+    fun periodLine(period: StatementPeriod.Period) = S.periodFrom + " " + StatementCsv.dayMonth(period.from) + " " + S.periodTo + " " + StatementCsv.dayMonth(period.to)
 
     fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
@@ -75,17 +103,18 @@ object StatementExport {
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
         val w = StatementCsv.wording(side)
         val reversed = reversedAsOf(all, period) // whole account, not just the period
+        val byIdAll = all.associateBy { it.id }
         var running = opening
         val xr = rows.map { e ->
             running += e.effectMinor
-            val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+            val label = rowLabel(e, byIdAll, w, reversed)
             app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running)
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
-            snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, w.remaining, xr, running,
+            snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
-            walletMinor = walletAt(snap, partyId, side, currency, period),
+            walletMinor = walletAt(snap, partyId, side, currency, period), side = side,
         )
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
     }
@@ -98,30 +127,18 @@ object StatementExport {
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
         val w = StatementCsv.wording(side)
         val reversed = reversedAsOf(all, period)
+        val byIdAll = all.associateBy { it.id }
         val curName = S.currencyName(currency)
         val curShort = S.currencyShort(currency)
-        fun fmt(minor: Long, signed: Boolean = false): String {
-            val neg = minor < 0L
-            val a = kotlin.math.abs(minor)
-            val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
-            val rem = (a % 100L).toInt()
-            val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
-            val sign = when {
-                neg -> "-"
-                signed -> "+"
-                else -> ""
-            }
-            return "$sign$num $curShort"
-        }
         val sb = StringBuilder()
         sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
         sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملة: $curName")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
-        sb.appendLine("التاريخ: $today")
+        sb.appendLine("التاريخ: " + StatementCsv.dayMonth(today))
         sb.appendLine("────────────────────────")
         if (period != null) {
-            sb.appendLine("رصيد سابق: ${fmt(opening)}")
+            sb.appendLine("رصيد سابق: ${balanceText(side, opening, curShort)}")
         }
         var running = opening
         if (rows.isEmpty()) {
@@ -129,16 +146,16 @@ object StatementExport {
         } else {
             for (e in rows) {
                 running += e.effectMinor
-                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                val label = rowLabel(e, byIdAll, w, reversed)
                 val notePart = e.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-                sb.appendLine("${e.entryDate} | $label | ${fmt(e.effectMinor, true)} | الرصيد: ${fmt(running)}$notePart")
+                sb.appendLine("${StatementCsv.dayMonth(e.entryDate)} | $label | ${moveText(e.effectMinor, curShort)} | الرصيد: ${balanceText(side, running, curShort)}$notePart")
             }
         }
         sb.appendLine("────────────────────────")
         // Same two-line rule as the PDF, the Excel file and the CSV: one line when the customer holds nothing with the
         // shop, two when he does, and never a minus sign on either.
-        for (line in app.qayyid.export.StatementTotals.bottom(w.remaining, running, walletAt(snap, partyId, side, currency, period)))
-            sb.appendLine("${line.label}: ${fmt(line.minor)}")
+        for (line in app.qayyid.export.StatementTotals.bottom(running, walletAt(snap, partyId, side, currency, period), side))
+            sb.appendLine(lineText(line, curShort))
         return StatementFile(
             named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".txt", period),
             sb.toString().toByteArray(Charsets.UTF_8),
@@ -152,7 +169,7 @@ object StatementExport {
         val party = snap.party(partyId) ?: return null
         val w = StatementCsv.wording(side)
         val lines = ArrayList<String>()
-        lines += listOf("العملة", "التاريخ", "المرجع", "البيان", "المبلغ", "الرصيد", "ملاحظة").joinToString(",") { csvCell(it) }
+        lines += listOf("العملة", "التاريخ", "المرجع", "البيان", app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, "ملاحظة").joinToString(",") { csvCell(it) }
         var any = false
         for (cur in currencies) {
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
@@ -162,19 +179,19 @@ object StatementExport {
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
             val reversed = reversedAsOf(all, period)
+        val byIdAll = all.associateBy { it.id }
             var running = opening
             if (period != null) {
-                lines += listOf(cur, "", "", StatementCsv.OPENING_LABEL, "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
+                lines += listOf(cur, StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(running).orEmpty(), "").joinToString(",") { csvCell(it) }
             }
             for (e in rows) {
                 running += e.effectMinor
-                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
-                lines += listOf(cur, e.entryDate, e.reference, label, StatementCsv.amount(e.effectMinor), StatementCsv.amount(running), StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
+                val label = rowLabel(e, byIdAll, w, reversed)
+                lines += listOf(cur, StatementCsv.dayMonth(e.entryDate), e.reference, label, if (e.effectMinor >= 0L) StatementCsv.amount(e.effectMinor) else "", if (e.effectMinor < 0L) StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(running).orEmpty(), StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
             }
             // The same decision the single-currency file makes: owed, and the wallet on its own line when there is one.
-            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", running,
-                    walletAt(snap, partyId, side, cur, period)))
-                lines += listOf(cur, "", "", line.label, "", StatementCsv.amount(line.minor), "").joinToString(",") { csvCell(it) }
+            for (line in app.qayyid.export.StatementTotals.bottom(running, walletAt(snap, partyId, side, cur, period), side, " (${S.currencyName(cur)})"))
+                lines += listOf(cur, "", "", line.label, "", "", StatementCsv.amount(line.minor), line.word.orEmpty(), "").joinToString(",") { csvCell(it) }
         }
         if (!any) return null
         val text = "\uFEFF" + lines.joinToString("\r\n")
@@ -194,10 +211,11 @@ object StatementExport {
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
             val reversed = reversedAsOf(all, period)
+        val byIdAll = all.associateBy { it.id }
             var running = opening
             val xr = rows.map { e ->
                 running += e.effectMinor
-                val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                val label = rowLabel(e, byIdAll, w, reversed)
                 app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running)
             }
             app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running,
@@ -209,12 +227,12 @@ object StatementExport {
             partyName = party.name,
             partyRole = if (side == Side.RECEIVABLE) "العميل" else "المورد",
             createdDate = today,
-            remainingLabel = w.remaining,
+            remainingLabel = app.qayyid.export.Unsigned.BALANCE_COLUMN,
             sections = sections,
             periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone,
             debtLabel = w.debt,
-            paymentLabel = w.payment,
+            paymentLabel = w.payment, side = side,
         )
         return StatementFile(
             named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".xlsx", period),
@@ -225,15 +243,6 @@ object StatementExport {
     fun txtCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val w = StatementCsv.wording(side)
-        fun fmt(minor: Long, cur: String, signed: Boolean = false): String {
-            val neg = minor < 0L
-            val a = kotlin.math.abs(minor)
-            val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
-            val rem = (a % 100L).toInt()
-            val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
-            val sign = when { neg -> "-"; signed -> "+"; else -> "" }
-            return "$sign$num ${S.currencyShort(cur)}"
-        }
         val active = currencies.filter { cur -> snap.entries.any { it.partyId == partyId && it.side == side.name && it.currency == cur } }
         if (active.isEmpty()) return null
         val sb = StringBuilder()
@@ -241,7 +250,7 @@ object StatementExport {
         sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملات: ${active.joinToString(" · ") { S.currencyName(it) }}")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
-        sb.appendLine("التاريخ: $today")
+        sb.appendLine("التاريخ: " + StatementCsv.dayMonth(today))
         sb.appendLine("────────────────────────")
         val closings = ArrayList<Pair<String, Long>>()
         active.forEachIndexed { idx, cur ->
@@ -251,31 +260,30 @@ object StatementExport {
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
             val reversed = reversedAsOf(all, period)
+        val byIdAll = all.associateBy { it.id }
             sb.appendLine("【 ${S.currencyName(cur)} 】")
-            if (period != null) sb.appendLine("رصيد سابق: ${fmt(opening, cur)}")
+            if (period != null) sb.appendLine("رصيد سابق: ${balanceText(side, opening, S.currencyShort(cur))}")
             var running = opening
             if (rows.isEmpty()) {
                 sb.appendLine(S.periodEmptyLog)
             } else {
                 for (e in rows) {
                     running += e.effectMinor
-                    val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+                    val label = rowLabel(e, byIdAll, w, reversed)
                     val notePart = e.description?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-                    sb.appendLine("${e.entryDate} | $label | ${fmt(e.effectMinor, cur, true)} | الرصيد: ${fmt(running, cur)}$notePart")
+                    sb.appendLine("${StatementCsv.dayMonth(e.entryDate)} | $label | ${moveText(e.effectMinor, S.currencyShort(cur))} | الرصيد: ${balanceText(side, running, S.currencyShort(cur))}$notePart")
                 }
             }
-            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", running,
-                    walletAt(snap, partyId, side, cur, period)))
-                sb.appendLine("${line.label}: ${fmt(line.minor, cur)}")
+            for (line in app.qayyid.export.StatementTotals.bottom(running, walletAt(snap, partyId, side, cur, period), side, " (${S.currencyName(cur)})"))
+                sb.appendLine(lineText(line, S.currencyShort(cur)))
             closings += cur to running
         }
         sb.appendLine("────────────────────────")
-        sb.appendLine("ملخص ${w.remaining}:")
+        sb.appendLine("ملخص ${app.qayyid.export.Unsigned.BALANCE_COLUMN}:")
         for ((cur, v) in closings) {
             // One place decides the bottom block, so the summary says the same thing the section above it says.
-            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", v,
-                    walletAt(snap, partyId, side, cur, period)))
-                sb.appendLine("• ${line.label}: ${fmt(line.minor, cur)}")
+            for (line in app.qayyid.export.StatementTotals.bottom(v, walletAt(snap, partyId, side, cur, period), side, " (${S.currencyName(cur)})"))
+                sb.appendLine("• " + lineText(line, S.currencyShort(cur)))
         }
         return StatementFile(
             named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".txt", period),

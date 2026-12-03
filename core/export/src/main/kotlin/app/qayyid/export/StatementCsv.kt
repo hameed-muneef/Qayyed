@@ -23,6 +23,19 @@ object StatementCsv {
     const val OPENING_LABEL = "الرصيد السابق"
 
     /**
+     * "2026-03-09" -> "9/3": the day and month every document prints, the same shape the merchant writes by hand. The
+     * year is not shown. Anything that is not an ISO date is returned unchanged, so a label can never turn into a
+     * wrong date.
+     */
+    fun dayMonth(iso: String): String {
+        val p = iso.split("-")
+        if (p.size != 3) return iso
+        val d = p[2].trimStart('0'); val m = p[1].trimStart('0')
+        if (d.isEmpty() || m.isEmpty() || d.toIntOrNull() == null || m.toIntOrNull() == null) return iso
+        return "$d/$m"
+    }
+
+    /**
      * The second line of a statement's bottom block, for a customer who holds money with the shop. It exists so the
      * same money is never printed twice: see [StatementTotals].
      */
@@ -33,7 +46,7 @@ object StatementCsv {
 
     fun wording(side: Side) = when (side) {
         Side.RECEIVABLE -> Wording("دين عنده", "دفع لي", "باقي الدين عنده")
-        Side.PAYABLE -> Wording("دين له عندي", "ما دفعته له", "الدين باقي له عندي")
+        Side.PAYABLE -> Wording("دين له عندي", "ما دفعته له", Unsigned.SUPPLIER_SUMMARY)
     }
 
     /**
@@ -52,6 +65,7 @@ object StatementCsv {
         val all = ledger.entries
         // Collected once: asking "is this entry reversed?" per row would make a large statement
         // quadratic (a 30k-row file would compare 900M times).
+        val byId = all.associateBy { it.id }
         val reversedIds = HashSet<String>()
         // Only a cancellation dated inside the period counts: a statement that ended before it must not start saying
         // "cancelled" for an entry that was still standing on its last day.
@@ -62,10 +76,10 @@ object StatementCsv {
             if (periodStart != null && periodEnd != null) ledger.statement(account, periodStart, periodEnd).first else 0L
 
         val rows = StringBuilder()
-        rows.appendRow("التاريخ", "البيان", "العملة", "المبلغ", w.remaining)
+        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN)
         var entries = all.filter { it.account == account }
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(periodStart, OPENING_LABEL, currencyName, "", Num(amount(opening)))
+            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(opening) ?: "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -74,17 +88,21 @@ object StatementCsv {
             val label = when (e.type) {
                 EntryType.DEBT -> w.debt
                 EntryType.PAYMENT -> w.payment
-                EntryType.REVERSAL -> "إلغاء قيد"
+                EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dayMonth)) }
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
-            rows.appendRow(e.entryDate, label, currencyName, Num(amount(e.effect)), Num(amount(running)))
+            // Direction is the column, not a sign: a debt (or the cancelling of a payment) adds to "دين", a payment (or the
+            // cancelling of a debt) to "دفعة". Both numbers are positive and one of the two cells is always empty.
+            val debtCell = if (e.effect >= 0L) Num(amount(e.effect)) else ""
+            val payCell = if (e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
+            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(running) ?: "")
         }
         // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
         // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
         // summary line is added here (the other exporters have a bottom block; this one never did).
         if (walletMinor > 0L)
-            for (line in StatementTotals.bottom(w.remaining, running, walletMinor))
-                rows.appendRow("", line.label, currencyName, Num(amount(line.minor)), "")
+            for (line in StatementTotals.bottom(running, walletMinor, account.side))
+                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 

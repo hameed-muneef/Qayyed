@@ -27,7 +27,7 @@ class StatementEdgeDataTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         val rows = lines(csv)
         assertEquals(10_001, rows.size)
-        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().substringAfterLast(','))
+        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().split(",")[5], "the balance column, not the word column")
         assertTrue(ms < 5_000, "CSV of 10k rows took $ms ms")
     }
 
@@ -60,9 +60,10 @@ class StatementEdgeDataTest {
         val l = Ledger(setOf("YER"))
         l.recordDebt(acc, Minor(5_000), "2026-01-01").ok()
         l.recordPayment(acc, Minor(5_000), "2026-01-02").ok()
-        val last = lines(StatementCsv.exportAccount(l, acc)).last()
-        assertTrue(last.endsWith(",0.00"), last)
-        assertFalse(last.contains("-0.00"))
+        val last = lines(StatementCsv.exportAccount(l, acc)).last().split(",")
+        assertEquals("0.00", last[5], "a settled balance is 0.00")
+        assertEquals("", last[6], "and it carries no word")
+        assertFalse(last.any { it.contains("-0.00") }, "never a negative zero")
     }
 
     @Test fun cancelledDebtShowsCancelledMarkAndACorrectionRowAndEndsAtZero() {
@@ -72,8 +73,10 @@ class StatementEdgeDataTest {
         val rows = lines(StatementCsv.exportAccount(l, acc))
         assertEquals(3, rows.size)
         assertTrue(rows[1].contains("دين عنده - ملغى"), rows[1])
-        assertTrue(rows[2].contains("إلغاء قيد") && rows[2].contains("-70.00"), rows[2])
-        assertTrue(rows[2].endsWith(",0.00"))
+        assertTrue(rows[2].contains("إلغاء قيد: دين 1/1"), rows[2])
+        val cells = rows[2].split(",")
+        assertEquals("70.00", cells[4], "cancelling a debt takes the amount back out of the payment column, positive")
+        assertEquals("0.00", cells[5], "and the balance ends at zero")
     }
 
     @Test fun mixedCurrenciesNeverShareAFile() {
@@ -92,7 +95,8 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(9_900), "2026-01-01").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
         assertEquals(2, rows.size)
-        assertTrue(rows[1].contains("الرصيد السابق") && rows[1].endsWith(",99.00"), rows[1])
+        assertTrue(rows[1].contains("الرصيد السابق"), rows[1])
+        assertEquals("99.00", rows[1].split(",")[5], rows[1])
     }
 
     @Test fun biggestAmountIsWrittenExactly() {
