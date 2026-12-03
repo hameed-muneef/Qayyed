@@ -582,4 +582,58 @@ object S {
     // Wallet (Fateh's prepaid balance, no screen yet)
     const val walletBalance = "الرصيد المقدم"
     const val walletDeposit = "إيداع في المحفظة"
+
+    // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
+    // nothing about what other phones sent, so every word here says only what it can prove.
+    const val boxTitle = "مشاركة الدفتر"
+    const val boxOff = "الدفتر على هذا الهاتف وحده"
+    const val boxOffNote = "أنشئ صندوقًا وأرسل رمزه إلى شريكك، أو انضم إلى صندوقه. يبقى الدفتر على هاتفك، ويُرسل كل يوم ما تغيّر فيه."
+    const val boxCreate = "إنشاء صندوق"
+    const val boxName = "اسم الصندوق"
+    const val boxNameHint = "مثال: محل الحاج سالم"
+    fun boxCreatedWith(code: String) = "أُنشئ الصندوق. رمزه: $code. أرسله إلى من يشاركك الدفتر."
+    const val boxCopyCode = "نسخ الرمز"
+    const val boxJoin = "الانضمام إلى صندوق"
+    const val boxCode = "رمز الصندوق"
+    const val boxCodeHint = "الصق الرمز الذي أرسله لك شريكك"
+    const val boxWrongCode = "هذا ليس رمز صندوق. لم يتغير شيء."
+    const val boxJoined = "انضممت إلى الصندوق. أرسل حركات يومك، واستورد ما يرسلونه."
+    const val boxLeave = "مغادرة الصندوق"
+    const val boxLeaveWarn = "يبقى الدفتر كما هو على هذا الهاتف، وتتوقف المشاركة فقط."
+    const val boxMembers = "الأعضاء"
+    fun boxMemberLastFile(name: String, date: String) = "$name، آخر ملف وصل منه: $date"
+    fun boxMemberNoFile(name: String) = "$name، لم يصل منه ملف بعد"
+    const val boxMembersNote = "هذا ما وصل إلى هذا الهاتف فقط. لا يستطيع التطبيق أن يعرف هل أرسل غيرك ملفه."
+    const val boxExport = "إرسال حركات اليوم"
+    /** Arabic counts: one, two, three to ten, then the singular again. */
+    private fun moves(n: Int) = when {
+        n == 1 -> "حركة واحدة"
+        n == 2 -> "حركتان"
+        n in 3..10 -> "$n حركات"
+        else -> "$n حركة"
+    }
+    fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
+    const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
+    const val boxExportWarnTitle = "الملف يغادر هاتفك"
+    /** The owner's own line, word for word. Two versions of the same warning is how they drift apart. */
+    const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"
+    const val boxExportSend = "إرسال الملف"
+    const val boxExportHandedOff = "فُتحت قائمة الإرسال. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
+    const val boxNagTitle = "لم ترسل حركات اليوم"
+    const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
+    const val boxNagAction = "إرسال الآن"
+    const val boxImport = "استيراد ملف"
+    fun boxImportFrom(device: String) = "ملف من هاتف $device"
+    const val boxImportConfirm = "استيراد"
+    fun boxImportDone(added: Int, updated: Int) = "تمّ. الجديد: " + moves(added) + "، والمحدَّث: " + moves(updated) + "."
+    const val boxImportNothing = "لم يصل جديد: كل ما في الملف موجود عندك."
+    fun boxImportKept(n: Int) = "بقيت نسختك الأحدث في " + moves(n) + "."
+    fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
+    const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
+    const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
+    const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
+    const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
+    const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
+    const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
+    const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
 }
