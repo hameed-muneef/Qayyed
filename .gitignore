@@ -17,3 +17,7 @@ qayyid-data*
 qayyid-ledger-*.json
 *.tgz
 .kotlin/
+
+# Merge leftovers
+*.orig
+*.rej
