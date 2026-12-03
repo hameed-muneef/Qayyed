@@ -496,6 +496,10 @@ class LedgerRepository(
         for (a in allLocal) if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
         for (a in file.allocations) when (decisions[a.id]) {
             app.qayyid.domain.SharedBox.Decision.NEW -> if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+            // UPDATE always means the file voids a live local placement: mergeAllocations answers LOCAL_WINS for any live
+            // incoming row that differs, so an UPDATE never carries a new figure. The local amount is subtracted and
+            // nothing is added, because the row stops counting. A void that is not counted here would leave money on a
+            // payment that no longer has it, and could refuse a good file.
             app.qayyid.domain.SharedBox.Decision.UPDATE -> localById[a.id]?.let { if (it.voidedAt == null) move(it.paymentEntryId, it.debtEntryId, -it.amountMinor) }
             else -> {}
         }

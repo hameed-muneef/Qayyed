@@ -190,6 +190,37 @@ class SharedBoxWalletTest {
     }
 
     /**
+     * A file that voids a placement this phone still holds live must have that void counted in the clash check, or the
+     * check would see money on the payment that the file has already taken off it.
+     *
+     * A voids his own 1,000 placement and spends the whole 7,000 payment: 6,000 on the big debt and 1,000 on the small
+     * one. The payment holds exactly 7,000, so the file is legal. B still holds the old 1,000 live, so if the void were
+     * ignored the check would read 1,000 + 7,000 against a 7,000 payment and refuse a good file. The import lands, and
+     * B ends with the void and the 7,000 placed.
+     */
+    @Test fun aFileThatVoidsAPlacementThisPhoneHoldsLiveIsNotRefusedForTheMoneyItTookOff() {
+        val (cust, pay, big) = creditAndOpenDebt()
+        assertTrue(toB(fileFromA()).ok); tick()
+        val mine = dbB.ledgerDao().activeAllocationsOfPayment(pay)
+        assertEquals("B holds the 1,000 placement the file is about to void", 1, mine.size)
+        val small = mine.single().debtEntryId
+
+        val a1 = dbA.ledgerDao().activeAllocationsOfPayment(pay).single()
+        a.voidAllocation(a1.id).ok(); tick()
+        a.allocate(pay, big, Minor(6_000)).ok(); tick()
+        a.allocate(pay, small, Minor(1_000)).ok(); tick()
+        assertEquals(7_000L, dbA.ledgerDao().activeAllocationsOfPayment(pay).sumOf { it.amountMinor })
+        assertEquals("A's own book voids the old row", 1, dbA.ledgerDao().allAllocations().count { it.voidedAt != null })
+
+        val o = toB(fileFromA())
+        assertTrue("a legal file was refused: ${o.refusal}", o.ok)
+        val after = dbB.ledgerDao().allAllocations()
+        assertEquals("the void landed on B", 1, after.count { it.voidedAt != null })
+        assertEquals("B placed the whole payment", 7_000L, dbB.ledgerDao().activeAllocationsOfPayment(pay).sumOf { it.amountMinor })
+        same(cust)
+    }
+
+    /**
      * The refusal's way out, followed exactly as the merchant is told: clear his own placements on that payment from the
      * distribution screen, then import the same file again. It goes through, and both phones agree.
      */
