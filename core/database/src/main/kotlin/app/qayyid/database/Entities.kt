@@ -74,7 +74,18 @@ data class LedgerEntryEntity(
     @ColumnInfo(name = "reverses_entry_id") val reversesEntryId: String?,
     @ColumnInfo(name = "correction_of_id") val correctionOfId: String?,
     val actor: String,
-)
+    /**
+     * Why this row exists. "" = an ordinary debt or payment. [PURPOSE_WALLET_DEPOSIT] = the merchant put this money in
+     * the customer's prepaid wallet. Display and audit distinction only: the balance rule does not look at it, because
+     * an ordinary unallocated payment is the same money under the same read-time spread (see domain Wallet).
+     */
+    @ColumnInfo(name = "purpose", defaultValue = "") val purpose: String = PURPOSE_NONE,
+) {
+    companion object {
+        const val PURPOSE_NONE = ""
+        const val PURPOSE_WALLET_DEPOSIT = "wallet_deposit"
+    }
+}
 
 @Entity(
     tableName = "payment_allocation",

@@ -152,7 +152,7 @@ object QayyidDatabaseFactory {
         return Room.databaseBuilder(context, QayyidDatabase::class.java, name)
             .openHelperFactory(SupportOpenHelperFactory(key))
             .addCallback(triggerCallback)
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4)
             .build()
     }
 
@@ -164,19 +164,19 @@ object QayyidDatabaseFactory {
         System.loadLibrary("sqlcipher")
         return Room.databaseBuilder(context, QayyidDatabase::class.java, name)
             .openHelperFactory(SupportOpenHelperFactory(key))
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4)
             .build()
     }
 
     fun inMemoryStagingForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java).allowMainThreadQueries()
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3).build()
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4).build()
 
     /** Plain in-memory database for JVM tests only. Never use in the app. */
     fun inMemoryForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java)
             .allowMainThreadQueries()
             .addCallback(triggerCallback)
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4)
             .build()
 }

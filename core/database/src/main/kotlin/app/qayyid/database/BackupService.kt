@@ -50,7 +50,7 @@ class BackupService(private val db: QayyidDatabase) {
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 3)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 4)
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
@@ -289,10 +289,14 @@ internal object Rows {
     fun toMap(e: LedgerEntryEntity) = linkedMapOf<String, Any?>("id" to e.id, "reference" to e.reference, "type" to e.type,
         "party_id" to e.partyId, "side" to e.side, "currency" to e.currency, "amount_minor" to e.amountMinor, "effect_minor" to e.effectMinor,
         "entry_date" to e.entryDate, "due_date" to e.dueDate, "description" to e.description, "created_at" to e.createdAt,
-        "reverses_entry_id" to e.reversesEntryId, "correction_of_id" to e.correctionOfId, "actor" to e.actor)
+        "reverses_entry_id" to e.reversesEntryId, "correction_of_id" to e.correctionOfId, "actor" to e.actor,
+        "purpose" to e.purpose)
+    // purpose rides on the ledger_entry record with no container bump: a build that does not know it ignores it, and a
+    // file without it (every pre-4 file) reads as PURPOSE_NONE, which is what those rows were.
     fun entry(m: Map<String, Any?>) = LedgerEntryEntity(s(m, "id"), s(m, "reference"), s(m, "type"), s(m, "party_id"), s(m, "side"),
         s(m, "currency"), l(m, "amount_minor"), l(m, "effect_minor"), s(m, "entry_date"), sn(m, "due_date"), sn(m, "description"),
-        l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"))
+        l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"),
+        sn(m, "purpose") ?: LedgerEntryEntity.PURPOSE_NONE)
     fun toMap(e: AllocationEntity) = linkedMapOf<String, Any?>("id" to e.id, "payment_entry_id" to e.paymentEntryId,
         "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt,
         "voided_at" to e.voidedAt, "origin" to e.origin)

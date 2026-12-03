@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
@@ -53,6 +53,18 @@ abstract class QayyidDatabase : RoomDatabase() {
                         "scaled_rate INTEGER NOT NULL, " +
                         "rate_date TEXT NOT NULL)"
                 )
+            }
+        }
+
+        /**
+         * 3 -> 4 adds ledger_entry.purpose: "" for ordinary rows, "wallet_deposit" for a payment the merchant placed in
+         * a customer's prepaid wallet. Additive with a default, so every existing row reads exactly as before. The
+         * backup carries the field on the ledger_entry record with no container bump: older readers ignore the unknown
+         * key, and a missing key reads as "". The balance rule never reads this column; it is display and audit only.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ledger_entry ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
             }
         }
 

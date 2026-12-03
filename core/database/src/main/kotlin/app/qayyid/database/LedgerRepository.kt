@@ -282,10 +282,11 @@ class LedgerRepository(
     }
 
     private fun insertEntry(type: EntryType, partyId: String, side: Side, currency: String, amount: Minor, effect: Long,
-                            date: String, due: String?, text: String?, reverses: String?, correctionOf: String?): LedgerEntryEntity {
+                            date: String, due: String?, text: String?, reverses: String?, correctionOf: String?,
+                            purpose: String = LedgerEntryEntity.PURPOSE_NONE): LedgerEntryEntity {
         val kind = when (type) { EntryType.DEBT -> "D"; EntryType.PAYMENT -> "P"; EntryType.REVERSAL -> "R" }
         val e = LedgerEntryEntity(newId(), reference(kind), type.name, partyId, side.name, currency, amount.units, effect,
-            date, due, text, clock(), reverses, correctionOf, actor)
+            date, due, text, clock(), reverses, correctionOf, actor, purpose)
         dao.insertEntry(e)
         audit("entry.create", "ledger_entry", e.id, null, json("reference" to e.reference, "type" to e.type, "amount" to e.amountMinor.toString()))
         return e
@@ -302,7 +303,7 @@ class LedgerRepository(
 
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                       allocs: Map<String, Minor> = emptyMap(), description: String? = null,
-                      correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+                      correctionOf: String? = null, purpose: String = LedgerEntryEntity.PURPOSE_NONE): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
@@ -313,9 +314,37 @@ class LedgerRepository(
         for ((debtId, a) in allocs) {
             checkAllocatable(debtId, partyId, side, currency, a)?.let { return@tx err(it) }
         }
-        val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf)
+        val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf, purpose)
         for ((debtId, a) in allocs) insertAllocation(e.id, debtId, a)
         Result.Ok(e)
+    }
+
+    /**
+     * A deposit into a customer's prepaid wallet. It is an ordinary unallocated RECEIVABLE payment marked
+     * [LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT]: under the ledger's own rule an automatic payment covers the account's
+     * debts as they stand now (oldest first) and its unspent part is credit, which is exactly "purchases deduct from
+     * the wallet" with no second bookkeeping to drift. Same checks and caps as any payment.
+     */
+    fun recordWalletDeposit(partyId: String, currency: String, amount: Minor, date: String,
+                            description: String? = null): Result<LedgerEntryEntity> =
+        recordPayment(partyId, Side.RECEIVABLE, currency, amount, date, emptyMap(), description, null,
+            LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT)
+
+    /**
+     * The wallet state of one customer in one currency, computed from the live ledger each time (nothing stored):
+     * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
+     * debts it was covering at read time show open again, so no balance is ever phantom.
+     */
+    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
+        val side = Side.RECEIVABLE.name
+        val debts = dao.activeEntries(partyId, side, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side, currency)
+        return app.qayyid.domain.Wallet.state(
+            debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) },
+            payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) },
+            allocs.map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) },
+        )
     }
 
     private fun insertAllocation(paymentId: String, debtId: String, a: Minor): String {
