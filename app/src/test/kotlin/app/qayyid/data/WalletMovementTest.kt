@@ -265,4 +265,37 @@ class WalletMovementTest {
             }
         }
     }
+
+    /**
+     * Voiding a placement turns its payment back into an automatic one, whose whole amount then covers open debts at
+     * once. P = 100 with 60 placed on D1; D2 = 50 is open and 40 is held. After the void the 40 pays D2 down: D2 open
+     * 10, held 0, in one step. The net balance does not move. Consistent with the rule, and silent on screen today.
+     */
+    @Test fun voidingAPlacementLetsThePaymentCoverOpenDebtsAtOnce() {
+        val d1 = debt(60, "2026-01-02")
+        val pay = repo.recordPayment(cust, R, "YER", Minor(100), "2026-01-03").ok()
+        repo.allocate(pay.id, d1.id, Minor(60)).ok()
+        debt(50, "2026-01-04")
+        assertEquals(50L, open()); assertEquals(40L, held())
+        val net = repo.balance(cust, R, "YER")
+        repo.voidAllocation(db.ledgerDao().allAllocations().single().id).ok()
+        assertEquals(10L, open()); assertEquals(0L, held())
+        assertEquals(net, repo.balance(cust, R, "YER"))
+    }
+
+    /**
+     * A placement made inside a period on a debt dated AFTER the period. The statement ending on 31 January lists only
+     * the debt of 2 January, and the January figures are: owed 0, wallet 40 (60 owed, 100 paid). The placement of 40 on
+     * the February debt must not shrink that wallet. This records what the statement says today.
+     */
+    @Test fun aPlacementOnALaterDebtDoesNotShrinkThePeriodsWallet() {
+        fun at(date: String) = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        debt(60, "2026-01-02")
+        val pay = repo.recordPayment(cust, R, "YER", Minor(100), "2026-01-10").ok()
+        val feb = debt(50, "2026-02-05")
+        tick = at("2026-01-20")
+        repo.allocate(pay.id, feb.id, Minor(40)).ok()
+        val w = Store(db).snapshot().wallet(cust, "YER", "2026-01-31")
+        assertEquals("what the January statement prints as the wallet", 40L, w.total)
+    }
 }

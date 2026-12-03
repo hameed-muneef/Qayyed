@@ -221,8 +221,11 @@ class Snapshot(
         val endOfDay = through?.let {
             java.time.LocalDate.parse(it).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
         }
+        // A placement on a debt that is not in this statement (dated after its last day) does not exist yet for it: counting
+        // it would shrink the wallet by money that, on that day, was not spent on anything the statement lists.
+        val debtIds = debts.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter {
-            it.paymentEntryId in payIds &&
+            it.paymentEntryId in payIds && it.debtEntryId in debtIds &&
                 (endOfDay == null || it.createdAt < endOfDay) &&
                 (it.voidedAt == null || (endOfDay != null && (it.voidedAt ?: 0L) >= endOfDay))
         }
