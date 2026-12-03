@@ -194,21 +194,62 @@ class Snapshot(
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 
-    /** One customer's open debt in one currency, with the age in days of the oldest unpaid debt. */
-    class CollectionItem(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
+    /**
+     * One customer account in one currency on the collection list. [openMinor] is the balance (positive owes, zero settled,
+     * negative overpaid), [oldestDays] is the age of the oldest unpaid debt (-1 when nothing is open), and the last three
+     * fields carry what the approved filter sorts and filters on.
+     */
+    class CollectionItem(
+        val partyId: String,
+        val name: String,
+        val phone: String?,
+        val currency: String,
+        val openMinor: Long,
+        val oldestDays: Long,
+        val lastPaymentDays: Long? = null,
+        val lastActivityDate: String = "",
+        val txCount: Int = 0,
+    )
 
     /**
      * Customers who still owe money, oldest unpaid debt first (owner: collection by debt age, Telegram 33059627; no due dates).
      * Same estimate as [aging]: payments are taken off the oldest debts first.
      */
-    fun collection(today: java.time.LocalDate): List<CollectionItem> {
-        val out = ArrayList<CollectionItem>()
+    fun collection(today: java.time.LocalDate): List<CollectionItem> =
+        collection(today, app.qayyid.domain.CollectionFilter.Filter(status = app.qayyid.domain.CollectionFilter.Status.OWES))
+
+    /**
+     * Every customer account that has any live entry, as the collection filter sees it: one row per (customer, currency),
+     * carrying the balance, the age of the oldest unpaid debt, the last payment and the newest entry. Customers whose
+     * entries were all cancelled, and archived customers, have no row.
+     */
+    fun collectionRows(today: java.time.LocalDate): List<app.qayyid.domain.CollectionFilter.Row> {
+        val out = ArrayList<app.qayyid.domain.CollectionFilter.Row>()
         for (p in partiesOf(Side.RECEIVABLE)) for (c in currencies) {
+            val es = (byAccount[Triple(p.id, Side.RECEIVABLE.name, c)] ?: emptyList()).filter { live(it) }
+            if (es.isEmpty()) continue
             val open = openDebts(p.id, Side.RECEIVABLE, c)
-            if (open.isEmpty()) continue
-            out += CollectionItem(p.id, p.name, p.phone, c, open.sumOf { it.second }, java.time.temporal.ChronoUnit.DAYS.between(safeDate(open.first().first), today))
+            val oldestDays = open.firstOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it.first), today) } ?: -1L
+            val lastPayment = es.filter { it.type == "PAYMENT" }.maxOfOrNull { it.entryDate }
+            out += app.qayyid.domain.CollectionFilter.Row(
+                partyId = p.id, name = p.name, currency = c,
+                openMinor = balance(p.id, Side.RECEIVABLE, c),
+                oldestDays = oldestDays,
+                lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
+                lastActivityDate = es.maxOf { it.entryDate },
+                txCount = es.size,
+            )
         }
-        return out.sortedByDescending { it.oldestDays }
+        return out
+    }
+
+    /** The collection list for one filter, in the filter's own order. */
+    fun collection(today: java.time.LocalDate, filter: app.qayyid.domain.CollectionFilter.Filter): List<CollectionItem> {
+        val rows = collectionRows(today)
+        return app.qayyid.domain.CollectionFilter.apply(rows, filter).map { r ->
+            CollectionItem(r.partyId, r.name, partyById[r.partyId]?.phone, r.currency, r.openMinor, r.oldestDays,
+                r.lastPaymentDays, r.lastActivityDate, r.txCount)
+        }
     }
 
     /**
