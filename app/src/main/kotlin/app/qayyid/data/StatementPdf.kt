@@ -336,7 +336,8 @@ object StatementPdf {
             if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }
-            val leftH = 28f + sections.sumOf { if (it.walletMinor > 0L) 36 else 22 }.toFloat()
+            // Long literals: with plain 36/22 the selector is ambiguous between sumOf(Int) and sumOf(Long).
+            val leftH = 28f + sections.sumOf { if (it.walletMinor > 0L) 36L else 22L }.toFloat()
             val h = maxOf(76f, rightH, leftH)
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
