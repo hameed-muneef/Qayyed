@@ -646,6 +646,11 @@ object S {
     fun boxImportKept(n: Int) = "بقيت نسختك الأحدث في " + moves(n) + "."
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
+    /**
+     * The file's placement and the merchant's own placement on the same payment cannot both stand: together they spend
+     * more than the payment holds. Both ways out are named, and the screen is called by its own title.
+     */
+    const val boxImportPlacementClash = "لم يُستورد شيء: توزيع الدفعة في الملف يخالف توزيعًا عندك على نفس الدفعة. لم يتغير شيء في دفترك. ألغِ توزيعك من «توزيع الدفعة على الديون» ثم أعد الاستيراد، أو اطلب من شريكك إلغاء توزيعه."
     const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
     /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
     const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."

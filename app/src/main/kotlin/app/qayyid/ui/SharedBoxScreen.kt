@@ -57,6 +57,7 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
         r.readError == SharedBox.ReadError.CHECKSUM -> S.boxImportChecksum
         r.readError == SharedBox.ReadError.FOREIGN_BOX -> S.boxImportForeign
         r.readError != null -> S.boxImportCorrupt
+        r.refusal == LedgerRepository.Refusal.PLACEMENT_CONFLICT -> S.boxImportPlacementClash
         r.refusal == LedgerRepository.Refusal.LOCKED_ENTRY -> S.boxImportLocked
         r.refusal != null -> S.boxImportFailed
         else -> {

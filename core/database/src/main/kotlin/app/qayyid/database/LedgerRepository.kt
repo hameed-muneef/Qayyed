@@ -353,6 +353,11 @@ class LedgerRepository(
         LOCKED_ENTRY,
         /** The database itself refused a row (a trigger): the whole file was rolled back. */
         LEDGER,
+        /**
+         * A placement in the file would leave a payment or a debt holding more money than the row itself, next to the
+         * placements this phone already has. Its own value so the merchant is told the situation and the way out.
+         */
+        PLACEMENT_CONFLICT,
     }
 
     /**
@@ -470,6 +475,38 @@ class LedgerRepository(
             local.actor != inc.actor || local.purpose != inc.purpose
 
     /**
+     * True when the file's placements, added to the live ones this phone already has and with the ones it voids taken
+     * away, would leave a payment or a debt holding more than the row's own amount. Read-only: nothing is written.
+     *
+     * The rows it does not know are skipped: a placement pointing at a row neither book has is refused by the ledger for
+     * a different reason, and that stays the generic refusal rather than borrowing words that do not fit it.
+     */
+    private fun placementConflict(file: app.qayyid.domain.SharedBox.File): Boolean {
+        val allLocal = dao.allAllocations()
+        val localById = allLocal.associateBy { it.id }
+        val decisions = app.qayyid.domain.SharedBox.mergeAllocations(
+            file.allocations.mapNotNull { localById[it.id] }.associate { it.id to allocOf(it) }, file.allocations,
+        ).toMap()
+        val byPayment = HashMap<String, Long>()
+        val byDebt = HashMap<String, Long>()
+        fun move(payment: String, debt: String, amount: Long) {
+            byPayment[payment] = (byPayment[payment] ?: 0L) + amount
+            byDebt[debt] = (byDebt[debt] ?: 0L) + amount
+        }
+        for (a in allLocal) if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+        for (a in file.allocations) when (decisions[a.id]) {
+            app.qayyid.domain.SharedBox.Decision.NEW -> if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+            app.qayyid.domain.SharedBox.Decision.UPDATE -> localById[a.id]?.let { if (it.voidedAt == null) move(it.paymentEntryId, it.debtEntryId, -it.amountMinor) }
+            else -> {}
+        }
+        val fileOps = file.ops.associateBy { it.id }
+        fun cap(id: String): Long? = dao.entry(id)?.amountMinor ?: fileOps[id]?.amountMinor
+        for ((payment, sum) in byPayment) { val c = cap(payment) ?: continue; if (sum > c) return true }
+        for ((debt, sum) in byDebt) { val c = cap(debt) ?: continue; if (sum > c) return true }
+        return false
+    }
+
+    /**
      * Applies one file. Everything is read and checked first, then the whole apply runs in one transaction, so a file
      * either lands completely or not at all: the failure mode this whole format exists to prevent is a merchant's book
      * quietly holding half of somebody else's day.
@@ -493,6 +530,11 @@ class LedgerRepository(
             val local = dao.entry(o.id) ?: continue
             if (lockedFieldsDiffer(local, o)) return ImportOutcome(refusal = Refusal.LOCKED_ENTRY, refusedEntryId = o.id)
         }
+
+        // The ledger's own trigger refuses a placement that would put more money on a payment or a debt than the row
+        // holds, and a rolled-back transaction cannot say which row it was. The same sum is worked out here, read-only,
+        // on the state the file would leave behind, so the merchant hears what happened and what to do about it.
+        if (placementConflict(file)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0
         var aP = 0; var uP = 0; var rP = 0

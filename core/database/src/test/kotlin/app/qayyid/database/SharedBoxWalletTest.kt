@@ -143,7 +143,8 @@ class SharedBoxWalletTest {
      * Both phones do the SAME thing before they have seen each other: each collects the 6,000 credit onto the same 6,000
      * debt. The two books end up logically identical (same payment, same debt, same amount) but the placement rows have
      * different ids, so each file carries a second 6,000 against a payment that holds 6,000: each is refused whole
-     * (Refusal.LEDGER). The merchant sees the generic "تعذّر الحفظ. لم يتغير شيء في دفترك." and the phones stay stuck
+     * (Refusal.PLACEMENT_CONFLICT). The merchant hears that the two placements clash and how to clear it, and the
+     * phones stay stuck
      * although nothing is wrong. Recorded as found; de-duplicating by (payment, debt, amount) is a product decision,
      * because two merchants could really have meant two placements.
      */
@@ -155,8 +156,8 @@ class SharedBoxWalletTest {
         same(cust)                                   // the two books already agree on every figure
         val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
         val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
-        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toBRes.refusal)
-        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toARes.refusal)
+        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toBRes.refusal)
+        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toARes.refusal)
         assertEquals("a refused file leaves B's book as it was", bBefore, booksOf(dbB))
         assertEquals("a refused file leaves A's book as it was", aBefore, booksOf(dbA))
         same(cust)
@@ -178,8 +179,8 @@ class SharedBoxWalletTest {
         assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
         val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
         val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
-        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toBRes.refusal)
-        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toARes.refusal)
+        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toBRes.refusal)
+        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toARes.refusal)
         assertEquals("a refused file changed B", bBefore, booksOf(dbB))
         assertEquals("a refused file changed A", aBefore, booksOf(dbA))
         for (db in listOf(dbA, dbB)) {
@@ -187,4 +188,5 @@ class SharedBoxWalletTest {
             for ((payId, rows) in placed) assertTrue("payment $payId over-placed", rows.sumOf { it.amountMinor } <= db.ledgerDao().entry(payId)!!.amountMinor)
         }
     }
+
 }

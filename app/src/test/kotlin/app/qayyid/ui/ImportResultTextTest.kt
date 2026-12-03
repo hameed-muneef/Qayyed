@@ -63,4 +63,15 @@ class ImportResultTextTest {
         val (other, _) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.LEDGER))
         assertEquals(S.boxImportFailed, other)
     }
+
+    @Test fun aPlacementClashNamesTheSituationAndTheScreenThatClearsIt() {
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.PLACEMENT_CONFLICT))
+        assertTrue(bad)
+        assertEquals(S.boxImportPlacementClash, text)
+        // The way out is the screen's own title, not a description of it, and the house closing line says nothing moved.
+        assertTrue("the screen is named by its title", text.contains(S.allocTitle))
+        assertTrue("the house line", text.contains("لم يتغير شيء في دفترك"))
+        // A clash must never fall back to the generic failure: the merchant would have no way out.
+        assertFalse(text.contains(S.boxImportFailed))
+    }
 }
