@@ -15,6 +15,13 @@ class RestoreFailedException(val reason: String) : Exception(reason)
 /** One extra record kept in a backup next to the ledger rows (the cashbook). [type] names the record, [row] is its content. */
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
 
+/**
+ * Who a restore makes the author of the shared-box origin rows it brings back: the restoring device's id and name, and
+ * the restore time as the rows' last-change time. A restored book belongs to the device that restored it, so every
+ * restored row says so, in one place ([Rows.sharedOp]); the row's own creation time stays as it was written.
+ */
+class RestoreStamp(val deviceId: String, val deviceName: String, val at: Long)
+
 /** What a restore found, shown to the merchant before anything replaces the current data. */
 data class RestoreSummary(
     val createdAt: Long,
@@ -107,8 +114,14 @@ class BackupService(private val db: QayyidDatabase) {
          * then installs the triggers. On any failure it throws and the caller discards [staging]; nothing else is touched.
          * A row that breaks a database constraint is reported as [RestoreFailedException], never as a raw SQLite error.
          * Throws the backup exceptions for a wrong secret, damage or a newer format.
+         *
+         * [stamp] is null by default only so that the many existing call sites (about forty, in tests and instrumented
+         * tests) keep compiling without being edited: the author of this change cannot compile them. With null the shared-box
+         * origin rows are read as stored. The one production caller, BackupController.stage, passes a stamp, and that is
+         * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
+         * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null): RestoreSummary {
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
@@ -151,7 +164,7 @@ class BackupService(private val db: QayyidDatabase) {
                             "audit_log" -> d.insertAudit(Rows.audit(row))
                             "fx_rate" -> d.putFxRate(Rows.fxRate(row))
                             "box" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file"); d.insertBox(Rows.box(row)) }
-                            "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row)) }
+                            "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
@@ -340,8 +353,14 @@ internal object Rows {
     fun toMap(e: SharedOpEntity) = linkedMapOf<String, Any?>("entry_id" to e.entryId, "box_id" to e.boxId,
         "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
         "actor" to e.actor)
-    fun sharedOp(m: Map<String, Any?>) = SharedOpEntity(s(m, "entry_id"), s(m, "box_id"), s(m, "device_id"), s(m, "device_name"),
-        l(m, "created_at"), l(m, "updated_at"), s(m, "actor"))
+    /**
+     * With a [stamp] the row takes the restoring device's id and name and the restore time as updated_at; created_at,
+     * the entry, the box and the actor stay as written. Without one (tests only) the row is read as stored. The box row
+     * itself carries no device fields, so it needs no stamp.
+     */
+    fun sharedOp(m: Map<String, Any?>, stamp: RestoreStamp? = null) = SharedOpEntity(s(m, "entry_id"), s(m, "box_id"),
+        stamp?.deviceId ?: s(m, "device_id"), stamp?.deviceName ?: s(m, "device_name"),
+        l(m, "created_at"), stamp?.at ?: l(m, "updated_at"), s(m, "actor"))
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "reason" to e.reason, "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))

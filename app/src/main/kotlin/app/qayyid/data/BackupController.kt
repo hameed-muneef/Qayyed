@@ -16,6 +16,7 @@ import app.qayyid.database.DatabaseSwap
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.RestoreFailedException
+import app.qayyid.database.RestoreStamp
 import app.qayyid.database.RestoreSummary
 import java.io.File
 import java.io.OutputStream
@@ -132,7 +133,9 @@ class BackupController(private val app: QayyidApp) {
         val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, QayyidApp.STAGING_NAME, key)
         try {
-            val summary = BackupService.restoreInto(staging, bytes, secret)
+            // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
+            val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp)
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
             stagedCashbook.delete()
             summary.cashbook?.let { rec ->

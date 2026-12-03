@@ -365,4 +365,25 @@ class BackupServiceTest {
         try { BackupService.restoreInto(staging(), newer, Secret.Password(pw)); fail("a newer file was read") }
         catch (e: NewerFormatException) { assertEquals(6, e.found) }
     }
+
+    /**
+     * A restored origin row says this device wrote it, at the restore time, and keeps its own creation time, entry, box
+     * and actor. Not covered: the controller building the stamp from the phone's settings (a device test).
+     */
+    @Test fun aRestoredOriginRowCarriesTheRestoringDevicesStamp() {
+        repo.ensureBox("box-1", "صندوق")
+        val id = src.ledgerDao().allEntries().first().id
+        src.ledgerDao().insertSharedOp(SharedOpEntity(id, "box-1", "dev-a", "هاتف أ", 10L, 20L, "a"))
+
+        val dst = staging()
+        BackupService.restoreInto(dst, export(), Secret.Password(pw), RestoreStamp("dev-new", "هاتف جديد", 9_000L))
+        val row = dst.ledgerDao().allSharedOps().single()
+        assertEquals("dev-new", row.deviceId)
+        assertEquals("هاتف جديد", row.deviceName)
+        assertEquals(9_000L, row.updatedAt)
+        assertEquals(10L, row.createdAt)
+        assertEquals(id, row.entryId)
+        assertEquals("box-1", row.boxId)
+        assertEquals("a", row.actor)
+    }
 }
