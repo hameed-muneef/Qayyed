@@ -413,4 +413,48 @@ class WalletMovementTest {
         repo.replaceAllocations(pay, same + (big.id to Minor(5_000))).ok()
         assertEquals(0L, Store(db).walletPlacedOn(big.id))
     }
+
+    /**
+     * One debt holding BOTH a hand row and a wallet row from the same payment, then an unchanged save of the distribution
+     * screen. The screen shows one amount per debt, so it saves one row per debt: the two rows become one, and because
+     * the old rows carried two origins the single row is a hand placement. Totals are untouched; what changes is the
+     * label: walletPlacedOn reads 0 afterwards although 2,000 of that debt did come from the wallet. Recorded as it is.
+     */
+    @Test fun aDebtWithBothAHandRowAndAWalletRowKeepsItsTotalsOnAnUnchangedSave() {
+        val d = debt(3_000, "2026-01-02")
+        val pay = repo.recordPayment(cust, R, "YER", Minor(7_000), "2026-01-01").ok()
+        repo.allocate(pay.id, d.id, Minor(1_000)).ok()
+        assertEquals(2_000L, repo.collectFromWallet(cust, "YER", Minor(2_000)).ok())
+        assertEquals(2_000L, Store(db).walletPlacedOn(d.id))
+        val before = repo.walletState(cust, "YER")
+        val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).groupBy { it.debtEntryId }.mapValues { (_, v) -> Minor(v.sumOf { it.amountMinor }) }
+        assertEquals(mapOf(d.id to Minor(3_000)), same)
+        repo.replaceAllocations(pay.id, same).ok()
+        val after = repo.walletState(cust, "YER")
+        assertEquals(before.total, after.total)
+        assertEquals(before.manualCredit, after.manualCredit)
+        assertEquals(before.openDebts.sumOf { it.second }, after.openDebts.sumOf { it.second })
+        assertEquals(3_000L, db.ledgerDao().activeAllocationsOfPayment(pay.id).sumOf { it.amountMinor })
+        assertEquals("the two rows became one hand row", 1, db.ledgerDao().activeAllocationsOfPayment(pay.id).size)
+        assertEquals("the wallet label is lost on a mixed debt", 0L, Store(db).walletPlacedOn(d.id))
+    }
+
+    /** A two-debt wallet payment where the merchant changes only one amount: only that debt becomes a hand placement. */
+    @Test fun changingOneOfTwoWalletDebtsMakesOnlyThatOneManual() {
+        val small = debt(1_000, "2026-01-02")
+        val b1 = debt(2_000, "2026-01-06")
+        val b2 = debt(4_000, "2026-01-07")
+        val pay = repo.recordPayment(cust, R, "YER", Minor(7_000), "2026-01-01").ok()
+        repo.allocate(pay.id, small.id, Minor(1_000)).ok()
+        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).associate { it.debtEntryId to Minor(it.amountMinor) }
+        assertEquals(2_000L, Store(db).walletPlacedOn(b1.id)); assertEquals(4_000L, Store(db).walletPlacedOn(b2.id))
+        repo.replaceAllocations(pay.id, same + (b2.id to Minor(3_000))).ok()
+        assertEquals("unchanged debt keeps the wallet label", 2_000L, Store(db).walletPlacedOn(b1.id))
+        assertEquals("the changed debt is the merchant's own", 0L, Store(db).walletPlacedOn(b2.id))
+        val rows = db.ledgerDao().activeAllocationsOfPayment(pay.id)
+        assertEquals(AllocationEntity.ORIGIN_MANUAL, rows.first { it.debtEntryId == b2.id }.origin)
+        assertEquals(3_000L, rows.first { it.debtEntryId == b2.id }.amountMinor)
+        assertEquals(AllocationEntity.ORIGIN_WALLET, rows.first { it.debtEntryId == b1.id }.origin)
+    }
 }
