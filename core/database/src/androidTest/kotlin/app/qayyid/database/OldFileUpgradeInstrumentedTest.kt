@@ -47,8 +47,15 @@ class OldFileUpgradeInstrumentedTest {
     /**
      * The asset is in the clear, because a file checked into git cannot be encrypted with a key only this test knows. It
      * is exported into an encrypted file here, so what the app opens is the same schema and the same rows a real old
-     * install holds, encrypted with this key. SQLCipher refuses to rekey a plaintext database and says so in its own
-     * error; its supported route for exactly this is ATTACH plus sqlcipher_export, which is what this does.
+     * install holds, encrypted with this key.
+     *
+     * The direction of the export matters. SQLCipher's documented route for turning a plaintext book into an encrypted
+     * one is an ENCRYPTED main database with the plaintext file attached under an empty key (API reference, example 5).
+     * Doing it the other way round - a plaintext main attaching an encrypted file - leaves the destination in the clear:
+     * the plaintext connection has no codec, so the KEY clause does nothing. The keyed open that follows then reads
+     * that file as corrupt, SQLite's error handler deletes it, the open is retried on a path that no longer exists, and
+     * the test reports "unknown error (code 14): Could not open database", which names neither the export nor the
+     * deletion. That is what the first run of this test said, and it cost a CI cycle to trace.
      */
     private fun encryptedCopy(version: Int): String {
         val name = dbName(version)
@@ -58,18 +65,22 @@ class OldFileUpgradeInstrumentedTest {
         dest.parentFile?.mkdirs()
         ctx.deleteDatabase(name)
         System.loadLibrary("sqlcipher")
-        val src = SQLiteDatabase.openDatabase(plain.path, "", null, SQLiteDatabase.OPEN_READWRITE, null)
+        // CREATE_IF_NECESSARY, not a bare read-write open: the destination is created here, and if anything ever deletes
+        // it mid-test the failure should be a readable one, not a missing-file error that hides its own cause.
+        val enc = SQLiteDatabase.openOrCreateDatabase(dest.path, key, null, null)
         try {
-            src.rawExecSQL("ATTACH DATABASE '" + dest.path.replace("'", "''") + "' AS encrypted KEY '" + key.replace("'", "''") + "'")
-            src.rawExecSQL("SELECT sqlcipher_export('encrypted')")
-            src.rawExecSQL("DETACH DATABASE encrypted")
-        } finally { src.close() }
+            enc.rawExecSQL("ATTACH DATABASE '" + plain.path.replace("'", "''") + "' AS plaintext KEY ''")
+            enc.rawExecSQL("SELECT sqlcipher_export('main', 'plaintext')")
+            enc.rawExecSQL("DETACH DATABASE plaintext")
+            // The version the file was written at has to survive the copy: it is what makes Room run the migrations
+            // rather than open it as a new book. sqlcipher_export does not carry user_version (its own documentation
+            // says so), so it is set here, on the same handle, rather than trusted or reopened to fix.
+            enc.rawExecSQL("PRAGMA user_version = " + version)
+        } finally { enc.close() }
         plain.delete()
-        // The version the file was written at has to survive the copy: it is what makes Room run the migrations rather
-        // than open it as a new book. Set explicitly rather than trusted, because getting it wrong looks like a
-        // brand-new empty database instead of a failure.
-        val enc = SQLiteDatabase.openDatabase(dest.path, key, null, SQLiteDatabase.OPEN_READWRITE, null)
-        try { enc.rawExecSQL("PRAGMA user_version = " + version) } finally { enc.close() }
+        assertTrue("the export wrote no file at " + dest.path, dest.exists() && dest.length() > 0L)
+        assertFalse("the exported file is in the clear, so the export copied nothing into the cipher",
+            isPlaintext(dest))
         return name
     }
 
@@ -140,8 +151,13 @@ class OldFileUpgradeInstrumentedTest {
 
     /** The upgrade must not leave the book in the clear: the file a merchant ends up with is still encrypted. */
     private fun assertStillEncrypted(version: Int) {
+        assertFalse("the upgraded file is plain SQLite", isPlaintext(ctx.getDatabasePath(dbName(version))))
+    }
+
+    /** True when the file still starts with SQLite's own header, which an encrypted file never does. */
+    private fun isPlaintext(file: File): Boolean {
         val header = ByteArray(16)
-        ctx.getDatabasePath(dbName(version)).inputStream().use { it.read(header) }
-        assertFalse("the upgraded file is plain SQLite", String(header, Charsets.ISO_8859_1).startsWith("SQLite format 3"))
+        file.inputStream().use { it.read(header) }
+        return String(header, Charsets.ISO_8859_1).startsWith("SQLite format 3")
     }
 }
