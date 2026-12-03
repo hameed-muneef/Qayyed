@@ -1,0 +1,225 @@
+package app.qayyid.domain
+
+import java.security.MessageDigest
+
+/**
+ * The shared-box file: the text a member sends to the group and the others import. Pure Kotlin, no Android, no I/O.
+ *
+ * Shape, one file per box per day:
+ *
+ *     QAYYID-BOX 1
+ *     box=<id>
+ *     device=<id>
+ *     device_name=<name>
+ *     exported_at=<millis>
+ *     from=<iso date>
+ *     to=<iso date>
+ *     ops=<count>
+ *     checksum=<sha-256 hex of the operations section>
+ *     --
+ *     <one operation per line, tab separated, escaped>
+ *
+ * The rules the import obeys, all of them here so they are testable without a phone:
+ * - A file whose box id is not this book's box is refused whole: a file from another group never mixes in.
+ * - A checksum that does not match is refused whole, and nothing is applied.
+ * - A format version newer than this build understands is refused whole, rather than half-read.
+ * - An operation already present with the same last-modified time and the same payload is already there.
+ * - Otherwise the newer last-modified time wins. Equal times break by device id, so two devices cannot fight over the
+ *   same instant forever.
+ * - An operation whose last-modified time is more than [MAX_SKEW_MILLIS] ahead of the importing device's clock is
+ *   rejected, not applied: a phone with a wild clock cannot win every conflict and corrupt the other books.
+ *
+ * Device clocks drift. Newest-wins trusts the editing device's time, so a badly wrong clock can still win a conflict it
+ * should lose; the skew guard bounds the damage to a day rather than to everything.
+ */
+object SharedBox {
+    const val MAGIC = "QAYYID-BOX"
+    const val FORMAT = 1
+    const val MAX_SKEW_MILLIS = 24L * 60 * 60 * 1000
+
+    /** One ledger operation as the file carries it. [updatedAt] is what newest-wins compares. */
+    class Op(
+        val id: String,
+        val type: String,
+        val partyId: String,
+        val side: String,
+        val currency: String,
+        val amountMinor: Long,
+        val effectMinor: Long,
+        val entryDate: String,
+        val description: String?,
+        val reversesEntryId: String?,
+        val correctionOfId: String?,
+        val actor: String,
+        val purpose: String,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val deviceId: String,
+    ) {
+        /** The same operation, ignoring nothing: two rows are the same only when every stored field matches. */
+        fun sameAs(o: Op): Boolean = id == o.id && type == o.type && partyId == o.partyId && side == o.side &&
+            currency == o.currency && amountMinor == o.amountMinor && effectMinor == o.effectMinor &&
+            entryDate == o.entryDate && description == o.description && reversesEntryId == o.reversesEntryId &&
+            correctionOfId == o.correctionOfId && actor == o.actor && purpose == o.purpose &&
+            createdAt == o.createdAt && updatedAt == o.updatedAt && deviceId == o.deviceId
+    }
+
+    class Header(
+        val boxId: String,
+        val deviceId: String,
+        val deviceName: String,
+        val exportedAt: Long,
+        val from: String,
+        val to: String,
+        val opCount: Int,
+        val checksum: String,
+    )
+
+    class File(val header: Header, val ops: List<Op>)
+
+    enum class ReadError {
+        /** Not one of our files. */
+        BAD_MAGIC,
+        /** A format this build does not understand: refused whole rather than half-read. */
+        NEWER_FORMAT,
+        /** A required line is missing or unreadable. */
+        CORRUPT,
+        /** The operations do not match the checksum: the file was changed on the way. */
+        CHECKSUM,
+        /** The file belongs to another box. */
+        FOREIGN_BOX,
+    }
+
+    class ReadResult(val file: File?, val error: ReadError?) {
+        val ok: Boolean get() = file != null
+    }
+
+    /** Writes the file. [ops] are written in the order given; the caller decides what "this day" means. */
+    fun encode(boxId: String, deviceId: String, deviceName: String, exportedAt: Long, from: String, to: String, ops: List<Op>): String {
+        val body = ops.joinToString("\n") { line(it) }
+        val head = listOf(
+            "$MAGIC $FORMAT",
+            "box=" + esc(boxId),
+            "device=" + esc(deviceId),
+            "device_name=" + esc(deviceName),
+            "exported_at=$exportedAt",
+            "from=" + esc(from),
+            "to=" + esc(to),
+            "ops=${ops.size}",
+            "checksum=" + sha256(body),
+        )
+        return head.joinToString("\n") + "\n--\n" + body + "\n"
+    }
+
+    /** Reads a file, checking everything before any of it is used. [expectedBox] is this book's box, or null when the book has none. */
+    fun decode(text: String, expectedBox: String?): ReadResult {
+        val split = text.split("\n--\n", limit = 2)
+        if (split.size != 2) return ReadResult(null, ReadError.CORRUPT)
+        val headLines = split[0].split("\n").filter { it.isNotBlank() }
+        if (headLines.isEmpty() || !headLines[0].startsWith("$MAGIC ")) return ReadResult(null, ReadError.BAD_MAGIC)
+        val version = headLines[0].removePrefix("$MAGIC ").trim().toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
+        if (version > FORMAT) return ReadResult(null, ReadError.NEWER_FORMAT)
+        val h = HashMap<String, String>()
+        for (l in headLines.drop(1)) {
+            val i = l.indexOf('=')
+            if (i > 0) h[l.substring(0, i)] = unesc(l.substring(i + 1))
+        }
+        val boxId = h["box"] ?: return ReadResult(null, ReadError.CORRUPT)
+        val body = split[1].trimEnd('\n')
+        if (sha256(body) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
+        val count = h["ops"]?.toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
+        val ops = ArrayList<Op>()
+        if (body.isNotEmpty()) for (l in body.split("\n")) {
+            if (l.isBlank()) continue
+            ops += parseLine(l) ?: return ReadResult(null, ReadError.CORRUPT)
+        }
+        if (ops.size != count) return ReadResult(null, ReadError.CORRUPT)
+        if (expectedBox != null && boxId != expectedBox) return ReadResult(null, ReadError.FOREIGN_BOX)
+        return ReadResult(File(Header(boxId, h["device"] ?: "", h["device_name"] ?: "", h["exported_at"]?.toLongOrNull() ?: 0L,
+            h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops), null)
+    }
+
+    enum class Decision {
+        /** Not in this book yet: apply it. */
+        NEW,
+        /** Already here with the same last-modified time and the same content: nothing to do. */
+        SAME,
+        /** Here, and the incoming copy is newer: apply it. */
+        UPDATE,
+        /** Here, and this book's copy is newer or wins the tie: keep it. */
+        LOCAL_WINS,
+        /** Its last-modified time is too far ahead of this device's clock: do not apply it, tell the merchant. */
+        REJECTED_FUTURE,
+    }
+
+    /**
+     * What to do with every incoming operation. Pure, so the whole conflict rule is tested without a database: the
+     * caller applies NEW and UPDATE and reports the rest.
+     */
+    fun merge(local: Map<String, Op>, incoming: List<Op>, importerNow: Long, skew: Long = MAX_SKEW_MILLIS): List<Pair<String, Decision>> =
+        incoming.map { inc ->
+            val here = local[inc.id]
+            val decision = when {
+                inc.updatedAt > importerNow + skew -> Decision.REJECTED_FUTURE
+                here == null -> Decision.NEW
+                here.sameAs(inc) -> Decision.SAME
+                inc.updatedAt > here.updatedAt -> Decision.UPDATE
+                inc.updatedAt < here.updatedAt -> Decision.LOCAL_WINS
+                // Same instant: the device id decides, so two devices cannot both think they won.
+                inc.deviceId > here.deviceId -> Decision.UPDATE
+                else -> Decision.LOCAL_WINS
+            }
+            inc.id to decision
+        }
+
+    // ---- line format: tab separated, backslash escapes, so a description with a tab or a newline survives ----
+
+    private fun line(o: Op): String = listOf(
+        o.id, o.type, o.partyId, o.side, o.currency, o.amountMinor.toString(), o.effectMinor.toString(), o.entryDate,
+        o.description ?: "", o.reversesEntryId ?: "", o.correctionOfId ?: "", o.actor, o.purpose,
+        o.createdAt.toString(), o.updatedAt.toString(), o.deviceId,
+    ).joinToString("\t") { esc(it) }
+
+    private fun parseLine(l: String): Op? {
+        val f = l.split("\t").map { unesc(it) }
+        if (f.size != 16) return null
+        return Op(
+            id = f[0], type = f[1], partyId = f[2], side = f[3], currency = f[4],
+            amountMinor = f[5].toLongOrNull() ?: return null,
+            effectMinor = f[6].toLongOrNull() ?: return null,
+            entryDate = f[7],
+            description = f[8].ifEmpty { null },
+            reversesEntryId = f[9].ifEmpty { null },
+            correctionOfId = f[10].ifEmpty { null },
+            actor = f[11], purpose = f[12],
+            createdAt = f[13].toLongOrNull() ?: return null,
+            updatedAt = f[14].toLongOrNull() ?: return null,
+            deviceId = f[15],
+        )
+    }
+
+    private fun esc(s: String): String = s.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r")
+
+    private fun unesc(s: String): String {
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) {
+                    't' -> { sb.append('\t'); i += 2; continue }
+                    'n' -> { sb.append('\n'); i += 2; continue }
+                    'r' -> { sb.append('\r'); i += 2; continue }
+                    '\\' -> { sb.append('\\'); i += 2; continue }
+                }
+            }
+            sb.append(c); i++
+        }
+        return sb.toString()
+    }
+
+    private fun sha256(s: String): String {
+        val d = MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8))
+        return d.joinToString("") { "%02x".format(it) }
+    }
+}
