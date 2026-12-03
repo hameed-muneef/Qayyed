@@ -302,4 +302,35 @@ class SharedBoxSyncTest {
         assertTrue(line, line.contains("local_date=2026-12-03"))
         assertTrue(line, line.contains("incoming_date=2026-12-02"))
     }
+
+    /**
+     * Two cancellations skipped in one file: each one is named with its own pair of dates and the count says two. And a
+     * file that skipped nothing still carries the key, empty, like the other counters in the line.
+     */
+    @Test fun twoSkippedCancellationsAreEachNamedWithTheirOwnDates() {
+        val (cust, _, payment) = tradeOnA()
+        val debt2 = a.recordDebt(cust, R, "YER", Minor(3_000), "2026-12-01").ok()
+        now += 1000
+        counts(importToB(exportA()))
+        val quiet = daoB().auditAll().last { it.action == "box.import" }.afterJson!!
+        assertTrue(quiet, quiet.contains("\"reversals_already_there_detail\":\"\""))
+
+        now += 86_400_000L
+        val dayStart = now - 1000
+        val aPay = a.reverse(payment, "2026-12-02").ok()
+        val aDebt = a.reverse(debt2.id, "2026-12-04").ok()
+        now += 1000
+        val bPay = b.reverse(payment, "2026-12-03").ok()
+        val bDebt = b.reverse(debt2.id, "2026-12-05").ok()
+        now += 1000
+
+        val c = counts(importToB(exportA(from = dayStart, to = now)))
+        assertEquals(2, c.reversalsAlreadyThere)
+        val line = daoB().auditAll().last { it.action == "box.import" }.afterJson!!
+        assertTrue(line, line.contains("\"reversals_already_there\":\"2\""))
+        assertTrue(line, line.contains("entry=" + aPay.id + " reverses=" + payment + " local=" + bPay.id +
+            " local_date=2026-12-03 incoming_date=2026-12-02"))
+        assertTrue(line, line.contains("entry=" + aDebt.id + " reverses=" + debt2.id + " local=" + bDebt.id +
+            " local_date=2026-12-05 incoming_date=2026-12-04"))
+    }
 }
