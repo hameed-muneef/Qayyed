@@ -85,7 +85,10 @@ object StatementCsv {
 
         val rows = StringBuilder()
         rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
-        var entries = all.filter { it.account == account }
+        // The rows are ordered here, not by the caller: the running balance is only right in date order, and Ledger.entries
+        // keeps insertion order. A stable sort by date keeps the order of entries inside one day as the caller gave it
+        // (StatementExport.rowOrder orders the stored rows by date, creation time and reference before they get here).
+        var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
         if (periodStart != null && periodEnd != null) {
             rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
