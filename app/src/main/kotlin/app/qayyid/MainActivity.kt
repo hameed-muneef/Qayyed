@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.domain.ShopName
 import app.qayyid.ui.importResultText
 import app.qayyid.data.SharedBoxController
 import app.qayyid.data.PrefsBoxIdentity
@@ -409,7 +410,7 @@ fun QayyidRoot(
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
                     else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                    else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(app.qayyid.domain.ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                    else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
@@ -467,7 +468,7 @@ fun QayyidRoot(
             io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(app.qayyid.domain.ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,
