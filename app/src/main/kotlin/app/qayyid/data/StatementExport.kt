@@ -184,12 +184,12 @@ object StatementExport {
         val byIdAll = all.associateBy { it.id }
             var running = opening
             if (period != null) {
-                lines += listOf(cur, StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(running).orEmpty(), "", "").joinToString(",") { csvCell(it) }
+                lines += listOf(cur, StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(side, running).orEmpty(), "", "").joinToString(",") { csvCell(it) }
             }
             for (e in rows) {
                 running += e.effectMinor
                 val label = rowLabel(e, byIdAll, w, reversed)
-                lines += listOf(cur, StatementCsv.dateText(e.entryDate), e.reference, label, if (e.type != "REVERSAL" && e.effectMinor >= 0L) StatementCsv.amount(e.effectMinor) else "", if (e.type != "REVERSAL" && e.effectMinor < 0L) StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(running).orEmpty(), if (e.type == "REVERSAL") StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else "", StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
+                lines += listOf(cur, StatementCsv.dateText(e.entryDate), e.reference, label, if (e.type != "REVERSAL" && e.effectMinor >= 0L) StatementCsv.amount(e.effectMinor) else "", if (e.type != "REVERSAL" && e.effectMinor < 0L) StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else "", StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(running)), app.qayyid.export.Unsigned.rowWord(side, running).orEmpty(), if (e.type == "REVERSAL") StatementCsv.amount(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else "", StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
             }
             // The same decision the single-currency file makes: owed, and the wallet on its own line when there is one.
             for (line in app.qayyid.export.StatementTotals.bottom(running, walletAt(snap, partyId, side, cur, period), side, " (${S.currencyName(cur)})"))
