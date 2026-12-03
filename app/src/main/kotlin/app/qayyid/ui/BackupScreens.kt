@@ -120,6 +120,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
                     BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
                     SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onClick = onRestore)
+                    AutoBackupSection()
                 }
                 Step.PASSWORD -> {
                     OutlinedTextField(pw, { pw = it; err = null }, label = { Text(S.password) }, singleLine = true,

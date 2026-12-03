@@ -521,4 +521,62 @@ object S {
     fun customerShareText(name: String) = "السلام عليكم $name، مرفق كشف حسابك. شكرًا لك."
     const val noWhatsappShare = "لا يوجد تطبيق واتساب على هذا الهاتف. يمكنك حفظ الكشف وإرساله بطريقة أخرى."
     const val whatsappShareFailed = "تعذر فتح واتساب. حاول مرة أخرى."
+
+    // ============================================================================================
+    // PROVISIONAL WORDING - PENDING HAMEED'S APPROVAL. Nothing here is final.
+    //
+    // Every string below is my proposed Arabic for the next-cycle screens, written by me because the
+    // screens cannot be wired without words. Main asked for them in one marked block so that when the
+    // owner approves or edits the list, the change is a value change here and nowhere else.
+    // NO string outside this block is provisional: everything above it is approved wording.
+    // ============================================================================================
+
+    // Filter batch
+    const val filterOverpaid = "رصيد زائد"
+    fun filterNoPaymentSince(days: Int) = "لم يدفع منذ $days يومًا"
+    const val filterTxCount = "عدد الحركات"
+    const val filterGreater = "أكبر من"
+    const val filterLess = "أصغر من"
+    const val filterHideZero = "إخفاء الرصيد الصفري"
+    const val filterSavePreset = "احفظ هذه التصفية"
+    const val filterPresets = "تصفيات محفوظة"
+    const val customerEdit = "تعديل بيانات العميل"
+    const val customerDelete = "حذف العميل"
+    const val customerDeleteWarn = "سيُخفى العميل من القوائم، وتبقى حركاته في الدفتر."
+    const val lastPaymentHeader = "آخر دفعة"
+
+    // Scheduled backups (settings surface)
+    const val autoBackupTitle = "النسخ التلقائي"
+    const val autoBackupToggle = "نسخة احتياطية كل ليلة"
+    const val autoBackupPickFolder = "اختر مجلدًا لحفظ النسخ"
+    const val autoBackupNoFolder = "لم تختر مجلدًا. النسخ تُحفظ داخل التطبيق فقط."
+    fun autoBackupFolder(name: String) = "المجلد: $name"
+    const val autoBackupSavedTree = "آخر نسخة تلقائية حُفظت في المجلد."
+    const val autoBackupSavedApp = "آخر نسخة تلقائية حُفظت داخل التطبيق، لا في المجلد."
+    fun autoBackupSharedFailed(date: String) = "تعذّر الحفظ في المجلد منذ $date. النسخ تُحفظ داخل التطبيق. اختر المجلد مرة أخرى أو أعد منح الإذن."
+    const val autoBackupKeep = "يُحفظ آخر ٧ نسخ، والأقدم يُحذف."
+    const val autoBackupOff = "إيقاف النسخ التلقائي"
+    const val autoBackupOffNote = "النسخ المكتوبة تبقى تُفتح بالمفتاح الذي كتبته."
+    const val autoBackupAskKey = "هذا المجلد فيه نسخ سابقة. اكتب مفتاح الاسترداد الذي كتبته عند تشغيل النسخ التلقائي."
+    const val autoBackupWrongKey = "هذا المفتاح لا يفتح النسخ في هذا المجلد. لم يتغير شيء."
+    const val autoBackupUnreadable = "تعذّر قراءة النسخ في هذا المجلد. لم يتغير شيء. جرّب مجلدًا آخر، أو ملفًا أحدث إن كان لديك."
+    const val autoBackupLostKey = "فقدت المفتاح القديم، استخدم مفتاحًا جديدًا"
+    const val autoBackupLostKeyWarn = "النسخ الموجودة في المجلد تُفتح بالمفتاح القديم فقط. احتفظ بالمفتاحين إن أردت تلك الملفات."
+
+    // Reminder day and time pickers
+    const val reminderDay = "يوم التذكير"
+    const val reminderTime = "وقت التذكير"
+    const val reminderAnyDay = "أي يوم"
+
+    // Edit log screen
+    const val editLogTitle = "سجل التعديلات"
+    const val editLogReason = "سبب التعديل"
+    const val editLogReasonHint = "اختياري: لماذا عدّلت؟"
+    const val editLogBefore = "قبل"
+    const val editLogAfter = "بعد"
+    const val editLogEmpty = "لا توجد تعديلات بعد."
+
+    // Wallet (Fateh's prepaid balance, no screen yet)
+    const val walletBalance = "الرصيد المقدم"
+    const val walletDeposit = "إيداع في المحفظة"
 }
