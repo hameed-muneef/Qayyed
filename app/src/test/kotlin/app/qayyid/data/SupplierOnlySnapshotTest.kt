@@ -3,10 +3,15 @@ package app.qayyid.data
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.PartyEntity
 import app.qayyid.domain.Side
-import kotlin.test.assertEquals
+
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+
+/** kotlin.test is not on this module's test classpath, so the file-local assertion keeps the expected, actual, message order. */
+private fun assertEquals(expected: Any?, actual: Any?, message: String? = null) {
+    if (message == null) org.junit.Assert.assertEquals(expected, actual) else org.junit.Assert.assertEquals(message, expected, actual)
+}
 
 /**
  * C7: a shop with suppliers only (no customers) has real data. HomeScreen is Compose and cannot run on the JVM,
