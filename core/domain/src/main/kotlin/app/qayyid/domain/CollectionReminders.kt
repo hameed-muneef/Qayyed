@@ -172,8 +172,11 @@ object CollectionReminders {
 
         // Snooze wins over everything except dismissal. Report the real next fireable date:
         // at snooze expiry the account may still be FRESH or waiting out its interval.
-        if (state.snoozedUntil != null && today < state.snoozedUntil) {
-            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), state.snoozedUntil, dueAfterDays)
+        // A stored date that is not a real ISO date (a damaged preference) counts as no snooze and no earlier reminder, the way an
+        // unreadable debt date is left out above, instead of throwing out of LocalDate.parse.
+        val snoozedUntil = state.snoozedUntil?.takeIf { IsoDate.isValid(it) }
+        if (snoozedUntil != null && today < snoozedUntil) {
+            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), snoozedUntil, dueAfterDays)
             // Bucket and balance describe the account today; only the fire date comes from the wake assessment.
             return atWake.copy(due = false, bucket = bucket)
         }
@@ -186,7 +189,7 @@ object CollectionReminders {
 
         // A persisted interval of 0 or less would make every assessment due (reminder spam); clamp to 1.
         val interval = (state.intervalDays ?: DEFAULT_INTERVAL_DAYS).coerceAtLeast(1).toLong()
-        val last = state.lastRemindedAt
+        val last = state.lastRemindedAt?.takeIf { IsoDate.isValid(it) }
         return if (last == null) {
             Assessment(partyId, side, currency, bucket, outstanding, oldest, due = true, nextReminderDate = today, remainingWording = wording)
         } else {
