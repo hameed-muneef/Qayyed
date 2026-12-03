@@ -139,7 +139,11 @@ object ScheduledBackup {
             return false
         }
         // Read back equal: the file may carry the final name now. A rename that does not happen is a failed run, not
-        // a finished one, so the part file goes and the night counts as a failure.
+        // a finished one, so the part file goes and the night counts as a failure. A provider may answer the rename
+        // with null instead of throwing, and runCatching turns that into the same null: both are the failure path
+        // below, never a silent success with a .part file left behind. READ: the code path here. EXPECTATION, not read
+        // from this tree: that renameDocument returns null on a refused rename; which storage providers actually do it
+        // cannot be shown by any file in this repository.
         val renamed = runCatching { DocumentsContract.renameDocument(ctx.contentResolver, doc, name) }.getOrNull()
         if (renamed == null) {
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
