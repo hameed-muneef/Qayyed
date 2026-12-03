@@ -66,17 +66,23 @@ object ScheduledBackup {
             val out = AutoBackup.afterRun(treeConfigured = tree != null, treeWrote = treeOk, appWrote = appOk,
                 sharedFailedAt = app.prefs.autoBackupSharedFailedAt, now = now)
             app.prefs.autoBackupSharedFailedAt = out.sharedFailedAt
-            app.prefs.autoBackupLastStatus = when (out.destination) {
-                AutoBackup.Destination.TREE -> STATUS_OK_TREE
-                AutoBackup.Destination.APP -> STATUS_OK_APP
-                AutoBackup.Destination.NONE -> STATUS_FAILED
-            }
+            app.prefs.autoBackupLastStatus = statusOf(out.destination)
             if (out.destination == AutoBackup.Destination.NONE) return
             app.prefs.autoBackupLastAt = now
             ctl.markBackedUp(now)
         } catch (e: Exception) {
             app.prefs.autoBackupLastStatus = STATUS_FAILED
         }
+    }
+
+    /**
+     * The status one run leaves behind for the settings screen to read. Pure, so the case that matters most (the shared
+     * folder failed and the only copy is inside the app) is asserted by a test rather than reasoned about.
+     */
+    fun statusOf(destination: AutoBackup.Destination): String = when (destination) {
+        AutoBackup.Destination.TREE -> STATUS_OK_TREE
+        AutoBackup.Destination.APP -> STATUS_OK_APP
+        AutoBackup.Destination.NONE -> STATUS_FAILED
     }
 
     /** After a reboot or an update: one catch-up run when the phone was off past the fire time and no run happened today. */

@@ -2041,6 +2041,29 @@ class ScreensTest {
         backupAndRestoreRoundTrip()
     }
 
+    /**
+     * The nightly backup that had to fall back to app storage. The settings screen must say the copy is only inside the app,
+     * and keep saying it while the shared folder stays unwritable: the merchant's phone holds the only copy.
+     */
+    @Test fun autoBackupAppOnlyIsShown() = runPart("auto_backup_app") {
+        val qApp = seedShop()
+        qApp.prefs.autoBackupOn = true
+        qApp.prefs.autoBackupLastStatus = app.qayyid.data.ScheduledBackup.STATUS_OK_APP
+        qApp.prefs.autoBackupSharedFailedAt = 1_764_000_000_000L
+        val sc = unlocked()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup")
+            waitTagScroll("auto_backup_app_only")
+            rule.onNodeWithTag("auto_backup_app_only").assertIsDisplayed()
+            rule.onNodeWithText(S.autoBackupSavedApp).assertIsDisplayed()
+            waitTagScroll("auto_backup_shared_failed")
+            shot("auto_backup_app_only")
+        } finally {
+            qApp.prefs.autoBackupOn = false; qApp.prefs.autoBackupLastStatus = null; qApp.prefs.autoBackupSharedFailedAt = 0L
+            sc.close()
+        }
+    }
+
     /** Launch: the app icon on the launcher after leaving the app. */
     @Test fun launcherIconAndEntry() = runPart("launcher") {
         seedShop()
