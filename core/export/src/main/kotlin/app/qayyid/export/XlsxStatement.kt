@@ -34,6 +34,14 @@ object XlsxStatement {
      * cancellation goes in the إلغاء column and in neither of them. The totals are real formulas, so each equals the
      * column beside it, and two more lines take the cancellations back out (see [StatementTotals.cancelledDebts]).
      */
+    /**
+     * A row's figure in the debts column, or null when the row writes nothing there. A cancellation is in neither column:
+     * its figure has the إلغاء column, and it is in neither total. The cell writer and the cached value beside each SUM
+     * both ask these two functions, so the number in the cell and the number the formula would produce cannot disagree.
+     */
+    private fun debtsCellMinor(x: Row): Long? = if (!x.cancel && x.amountMinor >= 0) x.amountMinor else null
+    private fun paymentsCellMinor(x: Row): Long? = if (!x.cancel && x.amountMinor < 0) -x.amountMinor else null
+
     fun build(
         shopName: String?, partyName: String, partyRole: String, currencyName: String, createdDate: String,
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
@@ -100,12 +108,14 @@ object XlsxStatement {
             val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
             row {
                 dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
-                    (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                    (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
+                    (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
+                    (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
                     (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
             }
         }
-        val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
+        // The cached value beside each formula is the sum of exactly what the cells hold, from the same two functions
+        // that write them, so a cancellation cannot be counted in a column it does not appear in.
+        val debts = rows.sumOf { debtsCellMinor(it) ?: 0L }; val pays = rows.sumOf { paymentsCellMinor(it) ?: 0L }
         // Total rows: real formulas, so each total is exactly the column the reader can add up by hand. A cancellation
         // row's figure is in the إلغاء column, never in these two, so no movement is ever counted twice.
         val openRef = if (hasOpening) "B$openingRow" else "0"
@@ -248,14 +258,14 @@ object XlsxStatement {
                 val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
                 row {
                     dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
-                        (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                        (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
+                        (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
+                        (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
                         (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
                 }
             }
             val secLast = r
-            val debts = sec.rows.sumOf { maxOf(it.amountMinor, 0L) }
-            val pays = sec.rows.sumOf { maxOf(-it.amountMinor, 0L) }
+            val debts = sec.rows.sumOf { debtsCellMinor(it) ?: 0L }
+            val pays = sec.rows.sumOf { paymentsCellMinor(it) ?: 0L }
             val openRef = if (hasOpening) "B$openRowNum" else "0"
             val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
             row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }

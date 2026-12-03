@@ -50,6 +50,14 @@ object StatementPdf {
     }
 
     /**
+     * A row's figure in the debts column, or null when the row writes nothing there: a cancellation is in neither column,
+     * it has the إلغاء column and its own total line. The row and the column total below it ask the same function, so the
+     * total can never count a row the column does not show.
+     */
+    private fun debtsCellMinor(type: String, effectMinor: Long): Long? = if (type == "REVERSAL") null else effectMinor.takeIf { it >= 0 }
+    private fun paymentsCellMinor(type: String, effectMinor: Long): Long? = if (type == "REVERSAL") null else (-effectMinor).takeIf { effectMinor < 0 }
+
+    /**
      * A cancellation row's label: the word for the entry it cancels and that entry's date, from the same function the CSV
      * and the text file ask, so all three read "إلغاء قيد: دين 1/1/2026". The figure is not here: it has the إلغاء column.
      * A target that is not in the book (an old row whose entry was deleted) leaves the label at "إلغاء قيد" rather than
@@ -228,14 +236,15 @@ object StatementPdf {
             // A cancellation is neither a payment nor a debt: its figure sits in the إلغاء column, and its label names the
             // entry it cancels and that entry's date, the same words the CSV and the text file print.
             val cancel = e.type == "REVERSAL"
-            val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
-            val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
+            val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+            val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
             tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), if (cancel) money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
         // cancellation line below takes it back out, so nothing is counted twice and the reader can add the column up.
-        val debts = rows.sumOf { maxOf(it.effectMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.effectMinor, 0L) }
+        // The totals sum exactly what the column shows, from the same two functions that write the cells.
+        val debts = rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }; val pays = rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
         tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
         tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
         // The two cancellation totals, each only when the statement has one: a cancelled debt comes off the debts
@@ -469,12 +478,12 @@ object StatementPdf {
                 running += e.effectMinor
                 val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> cancelRowLabel(e.reversesEntryId?.let { byId[it] }) } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
                 val cancel = e.type == "REVERSAL"
-                val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
-                val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
+                val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+                val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
                 tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), if (cancel) money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
             }
-            val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
-            val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
+            val debts = sec.rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }
+            val pays = sec.rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
             tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
             tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
             val cancelEffects = sec.rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
