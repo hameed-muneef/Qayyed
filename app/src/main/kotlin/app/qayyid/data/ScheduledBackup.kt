@@ -85,6 +85,17 @@ object ScheduledBackup {
         AutoBackup.Destination.NONE -> STATUS_FAILED
     }
 
+    /**
+     * One fire, in the order that keeps the chain alive: the next night is armed first, then the run happens. The run
+     * is what the system may kill, so nothing the run does can be allowed to decide whether tomorrow has an alarm; an
+     * arm that fails still lets tonight's run happen. Pure and separate so the order is asserted by a test rather than
+     * read out of a receiver.
+     */
+    fun fire(armNext: () -> Unit, run: () -> Unit) {
+        runCatching { armNext() }
+        run()
+    }
+
     /** After a reboot or an update: one catch-up run when the phone was off past the fire time and no run happened today. */
     fun catchUp(ctx: Context) {
         val app = ctx.applicationContext as QayyidApp
@@ -213,8 +224,17 @@ object ScheduledBackup {
 class ScheduledBackupReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent?) {
         val pending = goAsync()
-        Thread {
-            try { ScheduledBackup.runNow(ctx) } catch (_: Exception) { } finally { runCatching { ScheduledBackup.schedule(ctx) }; pending.finish() }
-        }.start()
+        // The next night is armed BEFORE the run starts, on the main thread, and the run cannot skip it: a run the
+        // system kills (the receiver gets about ten seconds of goAsync) used to leave no alarm at all, because the
+        // only arm sat in the finally block below, and the chain stopped for good while the screen still showed the
+        // last successful backup.
+        ScheduledBackup.fire(
+            armNext = { ScheduledBackup.schedule(ctx) },
+            run = {
+                Thread {
+                    try { ScheduledBackup.runNow(ctx) } catch (_: Exception) { } finally { pending.finish() }
+                }.start()
+            },
+        )
     }
 }
