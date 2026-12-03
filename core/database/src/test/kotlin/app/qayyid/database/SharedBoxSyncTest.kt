@@ -140,6 +140,34 @@ class SharedBoxSyncTest {
         assertEquals(0, daoB().activeAllocationsOfPayment(payment).size)
     }
 
+    /**
+     * Two phones cancel the same payment. A cancellation is a fact about the payment, not a row of its own, so the
+     * second one is the same fact recorded twice: the file must apply and say the cancellation was already here,
+     * instead of being refused whole by the unique index on reverses_entry_id (which must stay, or the money would be
+     * taken off twice).
+     */
+    @Test fun aCancellationThisBookAlreadyHoldsDoesNotRefuseTheWholeFile() {
+        val (cust, debt, payment) = tradeOnA()
+        counts(importToB(exportA()))
+        assertEquals(7_500L, b.outstanding(debt))
+
+        // the next day both phones cancel that same payment, each with its own row id
+        now += 86_400_000L
+        val dayStart = now - 1000
+        a.reverse(payment, "2026-12-02").ok()
+        now += 1000
+        b.reverse(payment, "2026-12-02").ok()
+        now += 1000
+        val file = exportA(from = dayStart, to = now)
+
+        val c = counts(importToB(file))
+        assertEquals(1, c.reversalsAlreadyThere) // the cancellation phone B recorded for itself
+        assertEquals(0, c.entriesAdded)          // and nothing new was written for it
+        assertEquals(10_000L, b.outstanding(debt))
+        assertEquals(a.outstanding(debt), b.outstanding(debt))
+        assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
+    }
+
     @Test fun aPhoneWhoseClockIsADayAheadIsNotAppliedSilently() {
         tradeOnA()
         // a third phone, its clock 30 hours ahead of this one, writes the day

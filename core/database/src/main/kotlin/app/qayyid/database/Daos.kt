@@ -35,6 +35,9 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_entry ORDER BY rowid") fun allEntries(): List<LedgerEntryEntity>
     @Query("SELECT COUNT(*) FROM ledger_entry") fun entryCount(): Int
     @Query("SELECT EXISTS(SELECT 1 FROM ledger_entry WHERE reverses_entry_id = :id)") fun isReversed(id: String): Boolean
+
+    /** The row id of the reversal this book holds for [id], or null when the entry is not reversed here. */
+    @Query("SELECT id FROM ledger_entry WHERE reverses_entry_id = :id LIMIT 1") fun reversalIdOf(id: String): String?
     @Query("UPDATE ledger_entry SET description = :text WHERE id = :id") fun setDescription(id: String, text: String?)
     @Query("UPDATE ledger_entry SET entry_date = :date WHERE id = :id") fun setEntryDate(id: String, date: String)
     @Query("SELECT COALESCE(SUM(effect_minor),0) FROM ledger_entry WHERE party_id=:p AND side=:s AND currency=:c")

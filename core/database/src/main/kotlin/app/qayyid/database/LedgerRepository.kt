@@ -342,6 +342,11 @@ class LedgerRepository(
         val entriesAdded: Int, val entriesUpdated: Int, val entriesAlreadyThere: Int, val entriesKeptLocal: Int,
         val entriesRejectedFuture: Int, val partiesAdded: Int, val partiesUpdated: Int, val partiesRejectedFuture: Int,
         val placementsAdded: Int, val placementsVoided: Int, val placementsAlreadyThere: Int, val placementsKeptLocal: Int,
+        /**
+         * Cancellations in the file for an entry this book had already cancelled with its own row. The same fact
+         * recorded on two phones, so nothing was applied and nothing was refused: the local row stays as it is.
+         */
+        val reversalsAlreadyThere: Int = 0,
     ) {
         /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
         val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
@@ -540,7 +545,7 @@ class LedgerRepository(
         // on the state the file would leave behind, so the merchant hears what happened and what to do about it.
         if (placementConflict(file)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
-        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0
+        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0; var alreadyR = 0
         var aP = 0; var uP = 0; var rP = 0
         var aA = 0; var vA = 0; var sA = 0; var kA = 0
         val boxId = file.header.boxId
@@ -588,9 +593,16 @@ class LedgerRepository(
                     else -> {}
                 }
 
-                // 4. the reversals, now that their targets and the voids on those targets are in place
+                // 4. the reversals, now that their targets and the voids on those targets are in place.
+                //    A reversal is a fact about the entry it reverses, not a row of its own: two phones that cancelled
+                //    the same entry recorded the same fact twice. Keying the merge on the row id made the second one
+                //    look new, and the unique index on reverses_entry_id then refused the WHOLE file - every other row
+                //    in it lost, and no resend could ever fix it. So the key here is the target: if this book already
+                //    holds a cancellation of that entry, the incoming row is counted and the local row is kept.
                 for (o in file.ops) {
                     if (o.type != "REVERSAL") continue
+                    val alreadyHere = o.reversesEntryId?.let { dao.reversalIdOf(it) }
+                    if (alreadyHere != null && alreadyHere != o.id) { alreadyR++; continue }
                     when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
                         app.qayyid.domain.SharedBox.Decision.NEW -> aE++
                         app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
@@ -604,12 +616,13 @@ class LedgerRepository(
                 audit("box.import", "box", boxId, null,
                     json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
                         "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
-                        "placements_added" to aA.toString(), "placements_voided" to vA.toString()))
+                        "placements_added" to aA.toString(), "placements_voided" to vA.toString(),
+                        "reversals_already_there" to alreadyR.toString()))
             }
         } catch (e: Exception) {
             return ImportOutcome(refusal = Refusal.LEDGER)
         }
-        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA))
+        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR))
     }
 
     /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */
