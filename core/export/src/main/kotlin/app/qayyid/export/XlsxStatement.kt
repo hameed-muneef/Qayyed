@@ -140,6 +140,8 @@ object XlsxStatement {
         val openingMinor: Long,
         val rows: List<Row>,
         val closingMinor: Long,
+        /** The customer's wallet balance at the end of this currency's section. Zero writes the file exactly as before. */
+        val walletMinor: Long = 0L,
     )
 
     fun buildCombined(
@@ -181,9 +183,19 @@ object XlsxStatement {
         if (periodLine != null) row { str("A", periodLine) }
 
         r++ // blank line
-        row(24) { str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", "الرصيد النهائي", 2) }
+        // The summary states what is owed, not the net: with a wallet balance the two differ by exactly that balance,
+        // so the wallet gets its own column. A file with no wallet balance anywhere keeps its original three columns.
+        val anyWallet = sections.any { it.walletMinor > 0L }
+        row(24) {
+            str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", "الرصيد النهائي", 2) +
+                (if (anyWallet) str("D", StatementCsv.WALLET_LABEL, 2) else "")
+        }
         for (sec in sections) {
-            row { str("A", sec.currencyCode, 9) + str("B", sec.currencyName, 9) + num("C", sec.closingMinor, 4) }
+            val owed = StatementTotals.bottom(remainingLabel, sec.closingMinor, sec.walletMinor).first().minor
+            row {
+                str("A", sec.currencyCode, 9) + str("B", sec.currencyName, 9) + num("C", owed, 4) +
+                    (if (anyWallet) (if (sec.walletMinor > 0L) num("D", sec.walletMinor, 4) else str("D", "", 9)) else "")
+            }
         }
 
         for (sec in sections) {
@@ -214,7 +226,17 @@ object XlsxStatement {
             val debtTotRow = r
             row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
             val payTotRow = r
-            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$debtTotRow-D$payTotRow", sec.openingMinor + debts - pays, 4) }
+            // The bottom block is the same object the CSV, the text file and the PDF ask. With no wallet balance it is
+            // the one formula row this file has always written, unchanged; with one it is two plain numbers, owed and
+            // wallet, neither of them negative.
+            val net = sec.openingMinor + debts - pays
+            if (sec.walletMinor <= 0L) {
+                row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$debtTotRow-D$payTotRow", net, 4) }
+            } else {
+                for (line in StatementTotals.bottom("$remainingLabel (${sec.currencyName})", net, sec.walletMinor)) {
+                    row(24) { str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", line.minor, 4) }
+                }
+            }
         }
 
         sheet.append("</sheetData>")

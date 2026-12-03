@@ -210,6 +210,8 @@ object StatementPdf {
         val rows: List<app.qayyid.database.LedgerEntryEntity>,
         val reversedIds: Set<String>,
         val closingMinor: Long,
+        /** The customer's wallet balance at the end of this currency's section. Zero draws exactly what this file drew before. */
+        val walletMinor: Long = 0L,
     )
 
     fun fileCombined(
@@ -228,7 +230,8 @@ object StatementPdf {
             val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, cur, period)
             val closing = opening + rows.sumOf { it.effectMinor }
-            CombinedSection(cur, opening, rows, all.mapNotNull { it.reversesEntryId }.toSet(), closing)
+            CombinedSection(cur, opening, rows, all.mapNotNull { it.reversesEntryId }.toSet(), closing,
+                walletMinor = StatementExport.walletAt(snap, partyId, side, cur, period))
         }
         if (sections.isEmpty()) return null
         val out = java.io.ByteArrayOutputStream()
@@ -333,7 +336,7 @@ object StatementPdf {
             if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }
-            val leftH = 28f + sections.size * 22f
+            val leftH = 28f + sections.sumOf { if (it.walletMinor > 0L) 36 else 22 }.toFloat()
             val h = maxOf(76f, rightH, leftH)
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
@@ -343,8 +346,19 @@ object StatementPdf {
             block(remW, bx, 220, tp(10f, grey), right = false, atY = y + 10)
             var by = y + 26f
             for (sec in sections) {
-                block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), bx, 220, tp(13f, tone, true), ltr = true, right = false, atY = by)
-                by += 20f
+                if (sec.walletMinor <= 0L) {
+                    block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), bx, 220, tp(13f, tone, true), ltr = true, right = false, atY = by)
+                    by += 20f
+                } else {
+                    // Owed and the wallet, from the same object the other three files ask, so the combined summary
+                    // cannot disagree with the single-currency statement about the same customer on the same day.
+                    val lines = app.qayyid.export.StatementTotals.bottom(remW, sec.closingMinor, sec.walletMinor)
+                    for ((i, line) in lines.withIndex()) {
+                        block(line.label + " " + money(line.minor) + " " + S.currencyShort(sec.currency), bx, 220,
+                            tp(if (i == 0) 13f else 10f, if (i == 0) tone else grey, i == 0), ltr = true, right = false, atY = by)
+                        by += if (i == 0) 20f else 16f
+                    }
+                }
             }
             y += h + 14f
         }
@@ -363,7 +377,7 @@ object StatementPdf {
             if (y + h + 30f > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE8, 0xEE, 0xFB))
             block("العملة: ${S.currencyName(sec.currency)}", M + 180f, CW - 190, tp(10.5f, navy, true), atY = y + 5)
-            block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), M + 8f, 165, tp(10.5f, tone, true), ltr = true, right = false, atY = y + 5)
+            block(money(sec.closingMinor + sec.walletMinor) + " " + S.currencyShort(sec.currency), M + 8f, 165, tp(10.5f, tone, true), ltr = true, right = false, atY = y + 5)
             hline(y + h, Color.rgb(0xCB, 0xD5, 0xEB))
             y += h; zebra = 0
         }
@@ -391,7 +405,12 @@ object StatementPdf {
             val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
             tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
             tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
-            tableRow(arrayOf("", "", "$remW (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor)), -1, true)
+            if (sec.walletMinor <= 0L) {
+                tableRow(arrayOf("", "", "$remW (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor)), -1, true)
+            } else {
+                for (line in app.qayyid.export.StatementTotals.bottom("$remW (${S.currencyName(sec.currency)})", sec.closingMinor, sec.walletMinor))
+                    tableRow(arrayOf("", "", line.label, "", "", money(line.minor)), -1, true)
+            }
         }
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out)

@@ -164,7 +164,10 @@ object StatementExport {
                 val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
                 lines += listOf(cur, e.entryDate, e.reference, label, StatementCsv.amount(e.effectMinor), StatementCsv.amount(running), StatementCsv.guarded(e.description.orEmpty())).joinToString(",") { csvCell(it) }
             }
-            lines += listOf(cur, "", "", "${w.remaining} (${S.currencyName(cur)})", "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
+            // The same decision the single-currency file makes: owed, and the wallet on its own line when there is one.
+            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", running,
+                    walletAt(snap, partyId, side, cur, period)))
+                lines += listOf(cur, "", "", line.label, "", StatementCsv.amount(line.minor), "").joinToString(",") { csvCell(it) }
         }
         if (!any) return null
         val text = "\uFEFF" + lines.joinToString("\r\n")
@@ -190,7 +193,8 @@ object StatementExport {
                 val label = when (e.type) { "DEBT" -> w.debt; "PAYMENT" -> w.payment; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
                 app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running)
             }
-            app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running)
+            app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running,
+                walletMinor = walletAt(snap, partyId, side, cur, period))
         }
         if (sections.isEmpty()) return null
         val bytes = app.qayyid.export.XlsxStatement.buildCombined(
@@ -253,13 +257,18 @@ object StatementExport {
                     sb.appendLine("${e.entryDate} | $label | ${fmt(e.effectMinor, cur, true)} | الرصيد: ${fmt(running, cur)}$notePart")
                 }
             }
-            sb.appendLine("${w.remaining} (${S.currencyName(cur)}): ${fmt(running, cur)}")
+            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", running,
+                    walletAt(snap, partyId, side, cur, period)))
+                sb.appendLine("${line.label}: ${fmt(line.minor, cur)}")
             closings += cur to running
         }
         sb.appendLine("────────────────────────")
         sb.appendLine("ملخص ${w.remaining}:")
         for ((cur, v) in closings) {
-            sb.appendLine("• ${S.currencyName(cur)}: ${fmt(v, cur)}")
+            // One place decides the bottom block, so the summary says the same thing the section above it says.
+            for (line in app.qayyid.export.StatementTotals.bottom(S.currencyName(cur), v,
+                    walletAt(snap, partyId, side, cur, period)))
+                sb.appendLine("• ${line.label}: ${fmt(line.minor, cur)}")
         }
         return StatementFile(
             named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".txt", period),
