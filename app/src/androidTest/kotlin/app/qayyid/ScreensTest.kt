@@ -858,8 +858,8 @@ class ScreensTest {
             click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row")
-            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row")
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", "ريال يمني"), "the YER row")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row")
             check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
@@ -879,8 +879,8 @@ class ScreensTest {
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
-            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row after the base change")
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", "ريال يمني"), "the YER row after the base change")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row after the base change")
         } finally { runCatching { sc.close() } }
     }
 
@@ -899,13 +899,13 @@ class ScreensTest {
             val sid = st.snapshot().parties.first { it.isSupplier }.id
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after the debt")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", "ريال يمني"), "the payable row after the debt")
             closeSheet("bal_YER")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
             waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
-            checkTextsUnder("bal_YER", listOf("750", "ريال يمني"), "the payable row after the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 750", "ريال يمني"), "the payable row after the payment")
             closeSheet("bal_YER")
             // cancel the payment: the debt comes back to exactly 1,250
             openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
@@ -913,7 +913,7 @@ class ScreensTest {
             waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after cancelling the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", "ريال يمني"), "the payable row after cancelling the payment")
             closeSheet("bal_YER")
             // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
             val db = (ctx as QayyidApp).db()
@@ -1468,8 +1468,11 @@ class ScreensTest {
             rule.onNodeWithText(S.dateYesterday).performClick(); settle()
             click("save_date"); settle()
             waitTag("edit_date")
-            // the date is wrapped in bidi isolates on the card, so match it as a substring
-            check(rule.onAllNodesWithText(yesterday, substring = true).fetchSemanticsNodes().isNotEmpty()) { "the edited date is not shown" }
+            // The card prints every date as day/month/year now, through the same function the documents ask, so the
+            // ISO string the entry stores is not what is on screen. The date is wrapped in bidi isolates, so match the
+            // shown form as a substring.
+            val shownYesterday = app.qayyid.ui.shownDate(yesterday)
+            check(rule.onAllNodesWithText(shownYesterday, substring = true).fetchSemanticsNodes().isNotEmpty()) { "the edited date is not shown: looked for \"" + shownYesterday + "\"" }
         } finally { runCatching { sc.close() } }
     }
 
@@ -2009,7 +2012,12 @@ class ScreensTest {
             waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
             check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
             click("remind_btn_عميل قديم للتذكير_YER"); settle()
-            // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
+            // The app never opens WhatsApp by itself: the reminder is shown first, with its message and the number, and
+            // only "افتح واتساب" hands it over. There is no WhatsApp on the CI emulator, so that step lands on the
+            // failure line and nothing is recorded as opened.
+            waitTag("remind_preview_send"); shot("remind_preview")
+            rule.onNodeWithTag("remind_preview_text").assertTextContains("عميل قديم للتذكير", substring = true) // the message names the party
+            click("remind_preview_send"); settle()
             waitTagScroll("remind_msg")
             check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
             qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
