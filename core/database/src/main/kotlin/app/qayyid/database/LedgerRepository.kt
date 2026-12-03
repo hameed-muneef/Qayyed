@@ -320,6 +320,258 @@ class LedgerRepository(
         Result.Ok(e)
     }
 
+    // ---- shared boxes: where each row came from, the day a device exports, and what one file does on arrival.
+    // The file format and every conflict rule live in domain SharedBox; this side only reads rows, writes rows and
+    // counts what it did. Nothing here decides a balance: the ledger tables change only where a file brings a row this
+    // book does not have, or a change to one of the three fields the ledger lets a merchant edit.
+
+    /** What one import did, so the screen can say it in a line and the merchant can see that nothing went missing. */
+    class ImportCounts(
+        val entriesAdded: Int, val entriesUpdated: Int, val entriesAlreadyThere: Int, val entriesKeptLocal: Int,
+        val entriesRejectedFuture: Int, val partiesAdded: Int, val partiesUpdated: Int, val partiesRejectedFuture: Int,
+        val placementsAdded: Int, val placementsVoided: Int, val placementsAlreadyThere: Int, val placementsKeptLocal: Int,
+    ) {
+        /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
+        val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
+            partiesUpdated == 0 && placementsAdded == 0 && placementsVoided == 0
+    }
+
+    enum class Refusal {
+        /** The file's copy of an entry this book already has disagrees on a field the ledger will not change. */
+        LOCKED_ENTRY,
+        /** The database itself refused a row (a trigger): the whole file was rolled back. */
+        LEDGER,
+    }
+
+    /**
+     * The result of one import: either what landed, or why nothing did. [refusedEntryId] names the row when the file
+     * carried one this book cannot take, so the merchant can be told which entry rather than "something went wrong".
+     */
+    class ImportOutcome(
+        val counts: ImportCounts? = null,
+        val readError: app.qayyid.domain.SharedBox.ReadError? = null,
+        val refusal: Refusal? = null,
+        val refusedEntryId: String? = null,
+    ) {
+        val ok: Boolean get() = counts != null
+    }
+
+    fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
+    fun boxes(): List<BoxEntity> = dao.boxes()
+    fun box(boxId: String): BoxEntity? = dao.box(boxId)
+    fun deleteBox(boxId: String) = dao.deleteBox(boxId)
+
+    /**
+     * When this book last changed a row: when it was written, when the box last saw it change, or the newest thing the
+     * audit trail records for it. The audit trail is why no write path has to report itself: an edit to a description or
+     * a date is in there already, and a row this book created before it had a box is dated from its creation.
+     */
+    private fun entryLastModified(e: LedgerEntryEntity, meta: SharedOpEntity?): Long =
+        maxOf(e.createdAt, meta?.updatedAt ?: 0L, dao.lastEntryEditAt(e.id) ?: 0L)
+
+    private fun partyLastModified(p: PartyEntity): Long =
+        maxOf(p.createdAt, p.archivedAt ?: 0L, dao.lastPartyEditAt(p.id) ?: 0L)
+
+    private fun opOf(e: LedgerEntryEntity, meta: SharedOpEntity?): app.qayyid.domain.SharedBox.Op =
+        app.qayyid.domain.SharedBox.Op(
+            id = e.id, type = e.type, partyId = e.partyId, side = e.side, currency = e.currency,
+            amountMinor = e.amountMinor, effectMinor = e.effectMinor, entryDate = e.entryDate,
+            reference = e.reference, dueDate = e.dueDate, description = e.description,
+            reversesEntryId = e.reversesEntryId, correctionOfId = e.correctionOfId, actor = e.actor,
+            purpose = e.purpose, createdAt = e.createdAt,
+            updatedAt = entryLastModified(e, meta), deviceId = meta?.deviceId ?: "",
+        )
+
+    private fun partyOf(p: PartyEntity, deviceId: String = ""): app.qayyid.domain.SharedBox.Party =
+        app.qayyid.domain.SharedBox.Party(p.id, p.name, p.phone, p.isCustomer, p.isSupplier, p.archivedAt,
+            p.createdAt, partyLastModified(p), deviceId)
+
+    private fun allocOf(a: AllocationEntity): app.qayyid.domain.SharedBox.Allocation =
+        app.qayyid.domain.SharedBox.Allocation(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor, a.createdAt,
+            a.voidedAt, a.origin)
+
+    /**
+     * The file one member sends: everything this book changed between [fromMillis] and [toMillis], with the customers
+     * and the placements it needs to make sense on a phone that has never seen them.
+     *
+     * The two dependencies are why this is not just a query. A reversal exported without the row it reverses is refused
+     * on arrival, and a payment exported without its placements leaves the two phones disagreeing about how much of a
+     * debt is still open. So the window is a seed, and the rows those rows depend on travel with them.
+     */
+    fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String {
+        val ops = ArrayList<app.qayyid.domain.SharedBox.Op>()
+        val allocations = ArrayList<app.qayyid.domain.SharedBox.Allocation>()
+        val partyIds = LinkedHashSet<String>()
+        db.runInTransaction {
+            val entries = dao.allEntries().associateBy { it.id }
+            val allAllocs = dao.allAllocations()
+            val chosen = LinkedHashSet<String>()
+            for (e in entries.values) if (entryLastModified(e, dao.sharedOp(e.id)) in fromMillis..toMillis) chosen += e.id
+            var grew = true
+            while (grew) {
+                grew = false
+                for (id in chosen.toList()) {
+                    val e = entries[id] ?: continue
+                    for (dep in listOfNotNull(e.reversesEntryId, e.correctionOfId)) {
+                        if (entries.containsKey(dep) && chosen.add(dep)) grew = true
+                    }
+                }
+                for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) {
+                    for (dep in listOf(a.paymentEntryId, a.debtEntryId)) {
+                        if (entries.containsKey(dep) && chosen.add(dep)) grew = true
+                    }
+                }
+            }
+            for (id in chosen) {
+                val e = entries[id] ?: continue
+                val meta = dao.sharedOp(id)
+                val at = entryLastModified(e, meta)
+                // Stamp on the way out the first time, and keep the stamp current when the audit trail shows a newer
+                // change. A row restored from a backup has no stamp, so it is dated from its own creation, not from now:
+                // an old row must not win a conflict just because it happened to be exported today.
+                if (meta == null) dao.insertSharedOp(SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor))
+                else if (meta.updatedAt != at) dao.insertSharedOp(SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor))
+                ops += opOf(e, dao.sharedOp(id)!!)
+                partyIds += e.partyId
+            }
+            for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) allocations += allocOf(a)
+        }
+        val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
+        return app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
+            ops, parties, allocations)
+    }
+
+    /** The fields the ledger will not change after a row is written (the entry_locked trigger is the backstop). */
+    private fun lockedFieldsDiffer(local: LedgerEntryEntity, inc: app.qayyid.domain.SharedBox.Op): Boolean =
+        local.reference != inc.reference || local.type != inc.type || local.partyId != inc.partyId ||
+            local.side != inc.side || local.currency != inc.currency || local.amountMinor != inc.amountMinor ||
+            local.effectMinor != inc.effectMinor || local.createdAt != inc.createdAt ||
+            local.reversesEntryId != inc.reversesEntryId || local.correctionOfId != inc.correctionOfId ||
+            local.actor != inc.actor || local.purpose != inc.purpose
+
+    /**
+     * Applies one file. Everything is read and checked first, then the whole apply runs in one transaction, so a file
+     * either lands completely or not at all: the failure mode this whole format exists to prevent is a merchant's book
+     * quietly holding half of somebody else's day.
+     *
+     * A file whose copy of an entry disagrees with this book on a field the ledger locks is refused whole rather than
+     * half-applied, and names the entry. That should be impossible in normal use (the app cannot edit an amount), which
+     * is exactly why it must never be resolved by guessing.
+     */
+    fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
+                  importerNow: Long = clock()): ImportOutcome {
+        val read = app.qayyid.domain.SharedBox.decode(text, expectedBox)
+        if (!read.ok) return ImportOutcome(readError = read.error)
+        val file = read.file!!
+
+        val decisionOf = app.qayyid.domain.SharedBox.merge(
+            file.ops.mapNotNull { o -> dao.entry(o.id)?.let { opOf(it, dao.sharedOp(o.id)) } }.associateBy { it.id },
+            file.ops, importerNow,
+        ).toMap()
+        for (o in file.ops) {
+            if (decisionOf[o.id] != app.qayyid.domain.SharedBox.Decision.UPDATE) continue
+            val local = dao.entry(o.id) ?: continue
+            if (lockedFieldsDiffer(local, o)) return ImportOutcome(refusal = Refusal.LOCKED_ENTRY, refusedEntryId = o.id)
+        }
+
+        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0
+        var aP = 0; var uP = 0; var rP = 0
+        var aA = 0; var vA = 0; var sA = 0; var kA = 0
+        val boxId = file.header.boxId
+        try {
+            db.runInTransaction {
+                // 1. the customers, so no operation can land pointing at somebody this phone has never heard of
+                val localParties = file.parties.mapNotNull { dao.party(it.id) }.associateBy { it.id }
+                for ((id, d) in app.qayyid.domain.SharedBox.mergeParties(localParties.mapValues { partyOf(it.value) }, file.parties, importerNow)) {
+                    val inc = file.parties.first { it.id == id }
+                    val row = PartyEntity(inc.id, inc.name, inc.phone, inc.isCustomer, inc.isSupplier, inc.archivedAt, inc.createdAt)
+                    when (d) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> { dao.upsertParty(row); aP++ }
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.upsertParty(row); uP++ }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE -> rP++
+                        else -> {}
+                    }
+                }
+
+                // 2. every operation that is not a reversal
+                for (o in file.ops) {
+                    if (o.type == "REVERSAL") continue
+                    when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> aE++
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
+                        app.qayyid.domain.SharedBox.Decision.SAME -> sE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        else -> rE++
+                    }
+                }
+
+                // 3. the placements. A void has to land before the reversal of the row it sat on: the ledger refuses to
+                //    reverse a payment or a debt while one of its placements is still live.
+                val localAllocs = file.allocations.mapNotNull { dao.allocation(it.id) }.associateBy { it.id }
+                val allocDecisions = app.qayyid.domain.SharedBox.mergeAllocations(
+                    localAllocs.mapValues { allocOf(it.value) }, file.allocations).toMap()
+                for (a in file.allocations) when (allocDecisions[a.id]!!) {
+                    app.qayyid.domain.SharedBox.Decision.NEW -> {
+                        dao.insertAllocation(AllocationEntity(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor,
+                            a.createdAt, a.voidedAt, a.origin))
+                        aA++
+                    }
+                    app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.voidAllocation(a.id, a.voidedAt ?: importerNow); vA++ }
+                    app.qayyid.domain.SharedBox.Decision.SAME -> sA++
+                    app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kA++
+                    else -> {}
+                }
+
+                // 4. the reversals, now that their targets and the voids on those targets are in place
+                for (o in file.ops) {
+                    if (o.type != "REVERSAL") continue
+                    when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> aE++
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
+                        app.qayyid.domain.SharedBox.Decision.SAME -> sE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        else -> rE++
+                    }
+                }
+
+                // 5. one line in the edit log, so the book's own record says where the rows came from
+                audit("box.import", "box", boxId, null,
+                    json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
+                        "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
+                        "placements_added" to aA.toString(), "placements_voided" to vA.toString()))
+            }
+        } catch (e: Exception) {
+            return ImportOutcome(refusal = Refusal.LEDGER)
+        }
+        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA))
+    }
+
+    /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */
+    private fun applyEntry(boxId: String, o: app.qayyid.domain.SharedBox.Op,
+                           decision: app.qayyid.domain.SharedBox.Decision,
+                           senderDeviceName: String): app.qayyid.domain.SharedBox.Decision {
+        when (decision) {
+            app.qayyid.domain.SharedBox.Decision.NEW -> {
+                dao.insertEntry(LedgerEntryEntity(o.id, o.reference, o.type, o.partyId, o.side, o.currency,
+                    o.amountMinor, o.effectMinor, o.entryDate, o.dueDate, o.description, o.createdAt,
+                    o.reversesEntryId, o.correctionOfId, o.actor, o.purpose))
+                dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            app.qayyid.domain.SharedBox.Decision.UPDATE -> {
+                dao.updateEditable(o.id, o.description, o.dueDate, o.entryDate)
+                dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            app.qayyid.domain.SharedBox.Decision.SAME -> {
+                // the row is already right; the stamp may still be missing (a book that had no box when it was written)
+                if (dao.sharedOp(o.id) == null)
+                    dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            else -> {}
+        }
+        return decision
+    }
+
     /**
      * A deposit into a customer's prepaid wallet. It is an ordinary unallocated RECEIVABLE payment marked
      * [LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT]: under the ledger's own rule an automatic payment covers the account's

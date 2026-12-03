@@ -94,6 +94,14 @@ interface LedgerDao {
     @Query("SELECT * FROM shared_op WHERE entry_id = :entryId") fun sharedOp(entryId: String): SharedOpEntity?
     @Query("SELECT * FROM shared_op WHERE box_id = :boxId ORDER BY updated_at") fun sharedOps(boxId: String): List<SharedOpEntity>
     @Query("SELECT * FROM shared_op WHERE box_id = :boxId AND updated_at >= :from AND updated_at <= :to ORDER BY updated_at") fun sharedOpsBetween(boxId: String, from: Long, to: Long): List<SharedOpEntity>
+    /** Newest change to one entry as the audit trail records it: an edit is picked up here, so no write path has to remember to report itself to the box. */
+    @Query("SELECT MAX(at) FROM audit_log WHERE entity_type = 'ledger_entry' AND entity_id = :id") fun lastEntryEditAt(id: String): Long?
+    @Query("SELECT MAX(at) FROM audit_log WHERE entity_type = 'party' AND entity_id = :id") fun lastPartyEditAt(id: String): Long?
+    /** An imported customer, written whole: the party table has no append-only rule, and a rename is the only change it can take. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertParty(p: PartyEntity)
+    /** The three fields the ledger lets a merchant change after the fact (D-3). Everything financial is locked by trigger. */
+    @Query("UPDATE ledger_entry SET description = :description, due_date = :dueDate, entry_date = :entryDate WHERE id = :id")
+    fun updateEditable(id: String, description: String?, dueDate: String?, entryDate: String)
 
     // audit
     @Insert fun insertAudit(a: AuditEntity)

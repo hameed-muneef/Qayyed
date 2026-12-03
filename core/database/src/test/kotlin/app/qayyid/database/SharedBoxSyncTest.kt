@@ -1,0 +1,253 @@
+package app.qayyid.database
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.domain.Minor
+import app.qayyid.domain.Result
+import app.qayyid.domain.SharedBox
+import app.qayyid.domain.Side
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Two phones in one shared box, played through the merchant situations that matter: a day of trading landing whole on
+ * the other phone, the same file arriving twice, a payment reversed the next day, a phone whose clock is a day ahead,
+ * a file from another shop, a file edited on the way, and a file that tries to change money.
+ *
+ * The clock is set by hand, so "yesterday" and "today" are exact and the conflict rule is tested on real timestamps.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SharedBoxSyncTest {
+    private lateinit var dbA: QayyidDatabase
+    private lateinit var dbB: QayyidDatabase
+    private lateinit var a: LedgerRepository
+    private lateinit var b: LedgerRepository
+    private var now = 1_000_000L
+    private var idSeq = 0
+    private val R = Side.RECEIVABLE
+    private val box = "box-1"
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        a = LedgerRepository(dbA, clock = { now }, newId = { "id-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { now }, newId = { "id-${++idSeq}" })
+        for (r in listOf(a, b)) {
+            r.setupBusiness("Shop", "YE", listOf("YER"))
+            r.ensureBox(box, "دفتر المحل")
+        }
+        now += 1000
+    }
+
+    @After fun tearDown() {
+        dbA.close()
+        dbB.close()
+    }
+
+    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+    private fun daoA() = dbA.ledgerDao()
+    private fun daoB() = dbB.ledgerDao()
+
+    /** The file phone A sends for the whole book, as the export action will build it. */
+    private fun exportA(from: Long = 0L, to: Long = Long.MAX_VALUE, device: String = "dev-a"): String =
+        a.exportBox(box, device, "هاتف أ", now, "2026-12-01", "2026-12-01", from, to)
+
+    private fun importToB(text: String, device: String = "dev-b", at: Long = now): LedgerRepository.ImportOutcome =
+        b.importBox(text, box, device, "هاتف ب", at)
+
+    private fun counts(o: LedgerRepository.ImportOutcome): LedgerRepository.ImportCounts {
+        assertTrue("import refused: readError=${o.readError} refusal=${o.refusal} entry=${o.refusedEntryId}", o.ok)
+        return o.counts!!
+    }
+
+    /** A day of trading on phone A: a customer, a debt, and part of it paid. */
+    private fun tradeOnA(): Triple<String, String, String> {
+        val cust = a.addParty("علي", "777123456", isCustomer = true, isSupplier = false).ok()
+        now += 1000
+        val debt = a.recordDebt(cust, R, "YER", Minor(10_000), "2026-12-01", due = "2026-12-15", description = "دين قديم").ok()
+        now += 1000
+        val payment = a.recordPayment(cust, R, "YER", Minor(2_500), "2026-12-01", allocs = mapOf(debt.id to Minor(2_500))).ok()
+        now += 1000
+        return Triple(cust, debt.id, payment.id)
+    }
+
+    @Test fun aDayOfTradingLandsWholeOnTheOtherPhone() {
+        val (cust, debt, _) = tradeOnA()
+        val c = counts(importToB(exportA()))
+
+        assertEquals(2, c.entriesAdded)
+        assertEquals(1, c.partiesAdded)
+        assertEquals(1, c.placementsAdded)
+        assertEquals("علي", daoB().party(cust)?.name)
+        assertEquals("777123456", daoB().party(cust)?.phone)
+        assertEquals(2, daoB().entryCount())
+        assertEquals(1, daoB().allocationCount())
+        // the two phones agree on the account, on the debt, and on what is still open on it
+        assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
+        assertEquals(a.outstanding(debt), b.outstanding(debt))
+        assertEquals(7_500L, b.outstanding(debt))
+    }
+
+    @Test fun theSameFileArrivingTwiceAddsNothing() {
+        tradeOnA()
+        val file = exportA()
+        counts(importToB(file))
+        val again = counts(importToB(file))
+
+        assertEquals(0, again.entriesAdded)
+        assertEquals(2, again.entriesAlreadyThere)
+        assertEquals(1, again.placementsAlreadyThere)
+        assertEquals(2, daoB().entryCount())
+        assertEquals(1, daoB().allocationCount())
+        assertTrue(again.nothingApplied)
+    }
+
+    @Test fun aReversalTravelsWithTheRowItReversesAndWithTheVoidOnItsPlacement() {
+        val (cust, debt, payment) = tradeOnA()
+        counts(importToB(exportA()))
+        assertEquals(7_500L, b.outstanding(debt))
+
+        // the next day the merchant reverses that payment on phone A
+        now += 86_400_000L
+        val dayStart = now - 1000
+        a.reverse(payment, "2026-12-02").ok()
+        val file = exportA(from = dayStart, to = now)
+
+        // the file carries the reversal, and the payment and the debt it needs to make sense of it
+        val read = SharedBox.decode(file, box)
+        assertTrue("read failed: ${read.error}", read.ok)
+        assertEquals(3, read.file!!.ops.size)
+        assertEquals(1, read.file!!.allocations.size)
+        assertNotNull(read.file!!.allocations.single().voidedAt)
+
+        val c = counts(importToB(file))
+        assertEquals(1, c.entriesAdded)          // the reversal
+        assertEquals(1, c.placementsVoided)      // its placement, voided before the reversal lands
+        assertEquals(10_000L, b.outstanding(debt))  // the debt is open again, on both phones
+        assertEquals(a.outstanding(debt), b.outstanding(debt))
+        assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
+        assertEquals(0, daoB().activeAllocationsOfPayment(payment).size)
+    }
+
+    @Test fun aPhoneWhoseClockIsADayAheadIsNotAppliedSilently() {
+        tradeOnA()
+        // a third phone, its clock 30 hours ahead of this one, writes the day
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        val c = LedgerRepository(dbC, clock = { now + 30L * 60 * 60 * 1000 }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            val cust = c.addParty("خالد", null, isCustomer = true, isSupplier = false).ok()
+            c.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-01").ok()
+            val file = c.exportBox(box, "dev-c", "هاتف ج", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = counts(importToB(file))
+            assertEquals(1, out.entriesRejectedFuture)
+            assertEquals(1, out.partiesRejectedFuture)
+            assertEquals(0, out.entriesAdded)
+            assertTrue("nothing should have landed", out.nothingApplied)
+            assertEquals(0, daoB().entryCount())
+            assertNull(daoB().party(cust))
+        } finally {
+            dbC.close()
+        }
+    }
+
+    @Test fun aFileFromAnotherBoxIsRefusedWhole() {
+        tradeOnA()
+        val other = a.exportBox("box-2", "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        val out = b.importBox(other, box, "dev-b", "هاتف ب", now)
+
+        assertEquals(SharedBox.ReadError.FOREIGN_BOX, out.readError)
+        assertNull(out.counts)
+        assertEquals(0, daoB().entryCount())
+    }
+
+    @Test fun aFileEditedOnTheWayIsRefusedWhole() {
+        tradeOnA()
+        val text = exportA().replace("دين قديم", "دين جديد")
+        val out = b.importBox(text, box, "dev-b", "هاتف ب", now)
+
+        assertEquals(SharedBox.ReadError.CHECKSUM, out.readError)
+        assertEquals(0, daoB().entryCount())
+    }
+
+    @Test fun aNewerDescriptionTravelsAndAnOlderFileDoesNotOverwriteIt() {
+        val (_, debt, _) = tradeOnA()
+        val firstFile = exportA()
+        counts(importToB(firstFile))
+        assertEquals("دين قديم", daoB().entry(debt)?.description)
+
+        // the next day the merchant fixes the wording on phone A
+        now += 86_400_000L
+        a.editNote(debt, "دين قديم - بضاعة").ok()
+        val c = counts(importToB(exportA(from = now - 1000, to = now)))
+        assertEquals(1, c.entriesUpdated)
+        assertEquals("دين قديم - بضاعة", daoB().entry(debt)?.description)
+
+        // the old file arriving again (a phone resending yesterday) must not undo the fix
+        val back = counts(importToB(firstFile))
+        assertEquals(1, back.entriesKeptLocal)
+        assertEquals("دين قديم - بضاعة", daoB().entry(debt)?.description)
+    }
+
+    @Test fun aFileThatTriesToChangeMoneyIsRefusedWholeAndNamesTheEntry() {
+        val (_, debt, _) = tradeOnA()
+        counts(importToB(exportA()))
+
+        val read = SharedBox.decode(exportA(), box)!!
+        val tampered = read.file!!.ops.map { o ->
+            if (o.id != debt) o else SharedBox.Op(o.id, o.type, o.partyId, o.side, o.currency,
+                o.amountMinor + 5_000, o.effectMinor + 5_000, o.entryDate, o.reference, o.dueDate, o.description,
+                o.reversesEntryId, o.correctionOfId, o.actor, o.purpose, o.createdAt, o.updatedAt + 1_000, o.deviceId)
+        }
+        val file = SharedBox.encode(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01",
+            tampered, read.file!!.parties, read.file!!.allocations)
+
+        val out = b.importBox(file, box, "dev-b", "هاتف ب", now)
+        assertEquals(LedgerRepository.Refusal.LOCKED_ENTRY, out.refusal)
+        assertEquals(debt, out.refusedEntryId)
+        assertNull(out.counts)
+        // the book is exactly as it was: the amount the merchant recorded still stands
+        assertEquals(10_000L, daoB().entry(debt)?.amountMinor)
+        assertEquals(2, daoB().entryCount())
+    }
+
+    @Test fun anImportLeavesOneLineInTheEditLog() {
+        tradeOnA()
+        counts(importToB(exportA()))
+
+        val row = daoB().auditAll().single { it.action == "box.import" }
+        assertEquals("box", row.entityType)
+        assertEquals(box, row.entityId)
+        assertTrue(row.afterJson!!.contains("entries_added"))
+        assertTrue(row.afterJson!!.contains("\"device\":\"dev-a\""))
+        assertNull(b.auditBroken())
+    }
+
+    @Test fun onlyWhatChangedInTheDayTravels() {
+        val (cust, _, _) = tradeOnA()
+        val plain = a.recordDebt(cust, R, "YER", Minor(3_000), "2026-12-01", description = "بضاعة").ok()
+        now += 86_400_000L
+        val dayStart = now - 1000
+        a.editNote(plain.id, "بضاعة جديدة").ok()
+
+        val read = SharedBox.decode(exportA(from = dayStart, to = now), box)
+        assertTrue("read failed: ${read.error}", read.ok)
+        // one row changed today, and it stands on its own, so nothing else comes along for the ride
+        assertEquals(1, read.file!!.ops.size)
+        assertEquals(plain.id, read.file!!.ops.single().id)
+        assertEquals(0, read.file!!.allocations.size)
+    }
+}
