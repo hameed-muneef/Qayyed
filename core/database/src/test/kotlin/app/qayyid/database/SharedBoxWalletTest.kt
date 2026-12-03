@@ -137,31 +137,54 @@ class SharedBoxWalletTest {
         same(cust)
     }
 
+    private fun booksOf(db: QayyidDatabase) = db.ledgerDao().allAllocations().map { listOf(it.paymentEntryId, it.debtEntryId, it.amountMinor, it.voidedAt != null) }.sortedBy { it.toString() }
+
     /**
-     * Both phones spend the SAME credit before they have seen each other: A covers a debt from the payment, B collects
-     * the same credit onto another debt. Each file is then more than the payment holds. This records what each phone does
-     * with the other's file today.
+     * Both phones do the SAME thing before they have seen each other: each collects the 6,000 credit onto the same 6,000
+     * debt. The two books end up logically identical (same payment, same debt, same amount) but the placement rows have
+     * different ids, so each file carries a second 6,000 against a payment that holds 6,000: each is refused whole
+     * (Refusal.LEDGER). The merchant sees the generic "تعذّر الحفظ. لم يتغير شيء في دفترك." and the phones stay stuck
+     * although nothing is wrong. Recorded as found; de-duplicating by (payment, debt, amount) is a product decision,
+     * because two merchants could really have meant two placements.
      */
-    @Test fun twoPhonesSpendingTheSameCreditAreRefusedWholeNotHalfApplied() {
+    @Test fun twoPhonesMakingTheIdenticalPlacementAreBothRefusedAlthoughTheirBooksAgree() {
         val (cust, _, _) = creditAndOpenDebt()
-        assertTrue(toB(fileFromA()).ok)            // both phones now hold the same book
-        tick()
-        // A: a new debt of 4,000 arrives and the merchant covers it from the 6,000 held.
-        a.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-03").ok(); tick()
+        assertTrue(toB(fileFromA()).ok); tick()
         assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
-        // B, not yet knowing: collects the same credit onto the open 6,000 debt.
         assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
-        val bBefore = dbB.ledgerDao().allAllocations().size
-        val toBRes = toB(fileFromA())
-        val toARes = toA(fileFromB())
-        println("A9/A2 result: toB ok=${toBRes.ok} refusal=${toBRes.refusal}; toA ok=${toARes.ok} refusal=${toARes.refusal}")
-        // Whatever each phone answered, a refused file must leave its book exactly as it was.
-        if (!toBRes.ok) assertEquals("refused file changed B", bBefore, dbB.ledgerDao().allAllocations().size)
-        // and no phone may hold more placed than its payment: the money cannot be spent twice.
+        same(cust)                                   // the two books already agree on every figure
+        val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
+        val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
+        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toBRes.refusal)
+        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toARes.refusal)
+        assertEquals("a refused file leaves B's book as it was", bBefore, booksOf(dbB))
+        assertEquals("a refused file leaves A's book as it was", aBefore, booksOf(dbA))
+        same(cust)
+    }
+
+    /**
+     * The real different-debts case. A adds an older debt of 4,000 and collects: the credit goes oldest first, 4,000 on the
+     * new debt and 2,000 on the 6,000 one. B, not knowing, collects 6,000 onto the 6,000 debt. Each placement set is
+     * legal alone and they cannot both stand, because together they spend 12,000 of a 6,000 credit. Each file is refused
+     * whole; nothing is half-applied, and no payment is over-placed on either phone.
+     */
+    @Test fun twoPhonesSpendingTheSameCreditOnDifferentDebtsAreRefusedWholeNotHalfApplied() {
+        val (cust, pay, big) = creditAndOpenDebt()
+        assertTrue(toB(fileFromA()).ok); tick()
+        val older = a.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-01").ok(); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(4_000L, dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.debtEntryId == older.id }.amountMinor)
+        assertEquals(2_000L, dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.debtEntryId == big }.amountMinor)
+        assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
+        val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
+        val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
+        assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toBRes.refusal)
+        assertTrue("A took B's file", !toARes.ok); assertEquals(LedgerRepository.Refusal.LEDGER, toARes.refusal)
+        assertEquals("a refused file changed B", bBefore, booksOf(dbB))
+        assertEquals("a refused file changed A", aBefore, booksOf(dbA))
         for (db in listOf(dbA, dbB)) {
             val placed = db.ledgerDao().allAllocations().filter { it.voidedAt == null }.groupBy { it.paymentEntryId }
-            for ((payId, rows) in placed) assertTrue("payment $payId over-placed",
-                rows.sumOf { it.amountMinor } <= (db.ledgerDao().entry(payId)!!.amountMinor))
+            for ((payId, rows) in placed) assertTrue("payment $payId over-placed", rows.sumOf { it.amountMinor } <= db.ledgerDao().entry(payId)!!.amountMinor)
         }
     }
 }

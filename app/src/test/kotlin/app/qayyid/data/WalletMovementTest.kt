@@ -249,7 +249,7 @@ class WalletMovementTest {
         fun open(): Pair<List<Pair<D, Long>>, Long> {
             var pool = ps.filter { !it.rev && it.placed.isEmpty() }.sumOf { it.amt }
             val out = ArrayList<Pair<D, Long>>()
-            for (d in ds.filter { !it.rev }.sortedBy { it.date }) {
+            for (d in ds.filter { !it.rev }.sortedWith(compareBy({ it.date }, { it.id }))) {
                 val left = maxOf(0L, d.amt - placedOn(d))
                 val take = minOf(pool, left); pool -= take
                 if (left - take > 0) out += d to (left - take)
@@ -257,6 +257,8 @@ class WalletMovementTest {
             return out to pool
         }
         fun owed() = open().first.sumOf { it.second }
+        /** The ordered open-debt list as (entry date, open amount), oldest first, ties by id, written here and not read from the code. The wallet state reports the date, not the id, so same-date debts are compared by date and amount only. */
+        fun openList() = open().first.map { it.first.date to it.second }
         fun manual() = ps.filter { !it.rev && it.placed.isNotEmpty() }.sumOf { room(it) }
         fun held() = open().second + manual()
         fun net() = ds.filter { !it.rev }.sumOf { it.amt } - ps.filter { !it.rev }.sumOf { it.amt }
@@ -270,7 +272,7 @@ class WalletMovementTest {
             for ((d, o) in opens) {
                 var dl = o
                 while (dl > 0 && left > 0) {
-                    val p = ps.filter { !it.rev && it.placed.isNotEmpty() && room(it) > 0 }.minByOrNull { it.date } ?: return want - left
+                    val p = ps.filter { !it.rev && it.placed.isNotEmpty() && room(it) > 0 }.minWithOrNull(compareBy({ it.date }, { it.id })) ?: return want - left
                     val take = minOf(dl, room(p), left)
                     p.placed[d.id] = (p.placed[d.id] ?: 0L) + take
                     dl -= take; left -= take
@@ -283,7 +285,10 @@ class WalletMovementTest {
     /**
      * Debts, payments, hand placements, collects (whole and partial), voids of a placement, cancellations, date edits, in
      * two currencies at once, in a seeded random order. After every step the repository's wallet, owed and net balance
-     * must equal the plain-arithmetic [Model]'s. Archiving a customer is not in the walk: it changes no figure.
+     * must equal the plain-arithmetic [Model]'s, including the ORDERED list of open debts (date and amount), so a collect that
+     * settles the wrong debt fails even when the sums agree. The placement order is written in the Model on its own: oldest
+     * debt first by date, same-date entries by id (the rule the code states), and oldest payment first the same way.
+     * NOT covered by this walk: archive, restore from a backup, the shared box, and period statements.
      */
     @Test fun aRandomWalkNeverLetsTheWalletDisagreeWithAPlainArithmeticModel() {
         val rnd = java.util.Random(20261203L); val kr = kotlin.random.Random(20261203)
@@ -339,6 +344,7 @@ class WalletMovementTest {
                         } }
                 }
                 val st = repo.walletState(c, cur)
+                assertEquals("$tag ordered open debts (a collect that settles the wrong debt fails here)", m.openList(), st.openDebts)
                 assertEquals("$tag owed", m.owed(), st.openDebts.sumOf { it.second })
                 assertEquals("$tag held", m.held(), st.total)
                 assertEquals("$tag manual credit", m.manual(), st.manualCredit)

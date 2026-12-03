@@ -2308,7 +2308,7 @@ class ScreensTest {
         val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
-        check(sheetXml.contains("<v>7.00</v>") && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
+        check(Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).any { it.value.contains("2026-03-05") && it.value.contains("<v>7.00</v>") } && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
         check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
         val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
         val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
