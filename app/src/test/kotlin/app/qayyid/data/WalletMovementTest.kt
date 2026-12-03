@@ -25,6 +25,11 @@ import org.robolectric.annotation.Config
  * The rule that keeps the book honest: spending wallet money is never a new payment. The deposit is already in the
  * ledger, so a payment here would leave the deposit standing and reduce the debt as well. A movement is a placement on
  * the payment that holds the credit, and these tests assert the totals cannot move twice.
+ *
+ * Most cases build their credit with manualCredit(), a payment the merchant placed by hand. That is the only credit that
+ * can sit beside an open debt, but it is also why an early bug slipped through: collecting from the wallet counted an
+ * AUTOMATIC payment's full amount as room although the read-time pool had already spent it. The cases at the end start
+ * from automatic payments only, and a seeded random walk checks every collect against the wallet's own figures.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -176,8 +181,8 @@ class WalletMovementTest {
      * on 31 January counts a placement only if it existed then and had not been voided yet, so voiding it on 10 February
      * moves today's wallet and leaves the January figure exactly where it was.
      *
-     * The wider rule: a cancelled debt or payment is dropped from every statement path by the existing live() check,
-     * which is not date-aware either. That is the book's existing behaviour for cancellations and is left alone here.
+     * The same rule covers cancellations: the wallet and the "cancelled" mark on a period statement only count a
+     * cancellation dated on or before the period's last day (see StatementPeriodCancellationTest).
      */
     @Test fun voidingAPlacementAfterThePeriodDoesNotChangeThePeriodsWallet() {
         fun at(date: String) = java.time.LocalDate.parse(date).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -196,5 +201,68 @@ class WalletMovementTest {
         // a manual placement. The total is the same either way, so the kind of credit is what proves the date rule.
         assertEquals(0L, after.wallet(cust, "YER").manualCredit)
         assertEquals("January still sees the manual placement", 6_000L, after.wallet(cust, "YER", "2026-01-31").manualCredit)
+    }
+
+    @Test fun anAutomaticPaymentThatIsAlreadySpentIsNotWalletMoney() {
+        // He paid 1,000 with no placements, then owes 1,300. The pool already covers 1,000 of it: open 300, held 0.
+        debt(1_300, "2026-01-05")
+        repo.recordPayment(cust, R, "YER", Minor(1_000), "2026-01-07").ok()
+        assertEquals(300L, open())
+        assertEquals(0L, held())
+        assertEquals(LedgerError.NothingInWallet, repo.collectFromWallet(cust, "YER").error())
+        assertEquals("nothing may be written", 0, db.ledgerDao().allAllocations().size)
+        assertEquals(300L, open())
+        assertEquals(0L, held())
+    }
+
+    @Test fun collectingTakesTheManualCreditAndLeavesAnExhaustedAutomaticPaymentAlone() {
+        // P (automatic, 1,000) is exhausted on debt A. Q is a manual payment of 1,040 with 1,000 placed: 40 of credit.
+        // Debt B (30) is open. The 30 must come from Q, and P must stay automatic so A stays covered.
+        val a = debt(1_000, "2026-01-02")
+        val p = repo.recordPayment(cust, R, "YER", Minor(1_000), "2026-01-03").ok()
+        val keep = debt(1_000, "2026-01-04")
+        val q = repo.recordPayment(cust, R, "YER", Minor(1_040), "2026-01-05").ok()
+        repo.allocate(q.id, keep.id, Minor(1_000)).ok()
+        debt(30, "2026-01-06")
+        assertEquals(40L, repo.walletState(cust, "YER").manualCredit)
+        assertEquals(30L, open())
+        assertEquals(30L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(0L, open())
+        assertEquals(10L, held())
+        assertTrue("the automatic payment was frozen into a manual one", db.ledgerDao().activeAllocationsOfPayment(p.id).isEmpty())
+        assertEquals(0L, db.ledgerDao().activeAllocationRowsOfDebt(a.id).size.toLong())
+    }
+
+    /** Whatever order things happen in, collecting moves money only from manual credit and keeps the three figures honest. */
+    @Test fun aRandomWalkNeverLetsACollectDisagreeWithTheWallet() {
+        val rnd = java.util.Random(20261203L)
+        repeat(60) { round ->
+            val c = (repo.addParty("P$round", null, isCustomer = true, isSupplier = false) as Result.Ok).value
+            val payments = ArrayList<String>(); val debts = ArrayList<String>()
+            repeat(14) { step ->
+                val date = "2026-02-%02d".format(1 + step)
+                when (rnd.nextInt(4)) {
+                    0 -> debts += repo.recordDebt(c, R, "YER", Minor(100L * (1 + rnd.nextInt(20))), date).ok().id
+                    1 -> payments += repo.recordPayment(c, R, "YER", Minor(100L * (1 + rnd.nextInt(20))), date).ok().id
+                    2 -> if (payments.isNotEmpty() && debts.isNotEmpty())
+                        repo.allocate(payments[rnd.nextInt(payments.size)], debts[rnd.nextInt(debts.size)], Minor(100L * (1 + rnd.nextInt(5))))
+                    else -> {
+                        val before = repo.walletState(c, "YER"); val bal = repo.balance(c, R, "YER")
+                        val owedBefore = before.openDebts.sumOf { it.second }
+                        val r = repo.collectFromWallet(c, "YER")
+                        val after = repo.walletState(c, "YER")
+                        val expected = minOf(before.manualCredit, owedBefore)
+                        if (expected == 0L) assertEquals("round $round step $step", LedgerError.NothingInWallet, r.error())
+                        else {
+                            assertEquals("round $round step $step placed", expected, r.ok())
+                            assertEquals(owedBefore - expected, after.openDebts.sumOf { it.second })
+                            assertEquals(before.total - expected, after.total)
+                        }
+                        assertEquals("net balance must not move", bal, repo.balance(c, R, "YER"))
+                        assertEquals("owed - held = net", repo.balance(c, R, "YER"), after.openDebts.sumOf { it.second } - after.total)
+                    }
+                }
+            }
+        }
     }
 }

@@ -492,7 +492,7 @@ class Store(private val db: QayyidDatabase) {
         //
         // This lives at the save path, never in the repository's own write: a debt arriving in a shared-box file must
         // not create placements here, or this phone would hold placements the sending phone does not have.
-        if (r is Result.Ok && side == Side.RECEIVABLE) repo.collectFromWallet(partyId, currency, manualOnly = true)
+        if (r is Result.Ok && side == Side.RECEIVABLE) repo.collectFromWallet(partyId, currency)
         return r
     }
 
