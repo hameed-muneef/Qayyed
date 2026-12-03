@@ -113,6 +113,41 @@ class ScheduledBackupTest {
         assertEquals(emptyList(), AutoBackup.toDelete(files))
     }
 
+    @Test fun sharedFailureMarkerIsSetOnceAndKeepsTheFirstTime() {
+        val first = AutoBackup.afterRun(treeConfigured = true, treeWrote = false, appWrote = true, sharedFailedAt = 0L, now = 1000L)
+        assertEquals(AutoBackup.Destination.APP, first.destination)
+        assertEquals(1000L, first.sharedFailedAt)
+        // Still failing the next night: the marker keeps the FIRST failure's time, it does not drift forward.
+        val next = AutoBackup.afterRun(treeConfigured = true, treeWrote = false, appWrote = true, sharedFailedAt = first.sharedFailedAt, now = 2000L)
+        assertEquals(1000L, next.sharedFailedAt)
+    }
+
+    @Test fun fallbackCopyNeverClearsTheMarker() {
+        // The peer's condition: the merchant must keep seeing that the shared copy is not happening.
+        val out = AutoBackup.afterRun(treeConfigured = true, treeWrote = false, appWrote = true, sharedFailedAt = 1000L, now = 2000L)
+        assertEquals(AutoBackup.Destination.APP, out.destination)
+        assertEquals(1000L, out.sharedFailedAt)
+    }
+
+    @Test fun successfulSharedWriteClearsTheMarker() {
+        val out = AutoBackup.afterRun(treeConfigured = true, treeWrote = true, appWrote = false, sharedFailedAt = 1000L, now = 3000L)
+        assertEquals(AutoBackup.Destination.TREE, out.destination)
+        assertEquals(0L, out.sharedFailedAt)
+    }
+
+    @Test fun appStorageWithNoFolderPickedLeavesNoMarker() {
+        // No picked folder: app storage is the sanctioned destination, not a failure.
+        val out = AutoBackup.afterRun(treeConfigured = false, treeWrote = false, appWrote = true, sharedFailedAt = 0L, now = 1000L)
+        assertEquals(AutoBackup.Destination.APP, out.destination)
+        assertEquals(0L, out.sharedFailedAt)
+    }
+
+    @Test fun totalFailureWithAPickedFolderMarksIt() {
+        val out = AutoBackup.afterRun(treeConfigured = true, treeWrote = false, appWrote = false, sharedFailedAt = 0L, now = 1000L)
+        assertEquals(AutoBackup.Destination.NONE, out.destination)
+        assertEquals(1000L, out.sharedFailedAt)
+    }
+
     @Test fun nullPasswordAndNullRecoveryHeaderReads() {
         // The header of a scheduled file is readable before any secret is given (the restore screen shows it).
         val header = Qyb.readHeader(ByteArrayInputStream(makeScheduled("x".toByteArray())))

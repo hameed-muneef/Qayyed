@@ -54,17 +54,21 @@ object ScheduledBackup {
             val name = AutoBackup.fileName(LocalClock.today().toString())
             val tree = app.prefs.autoBackupTree?.let(Uri::parse)
             val now = System.currentTimeMillis()
-            when {
-                tree != null && writeToTree(ctx, ctl, tree, name, built) -> {
-                    rotateTree(ctx, tree)
-                    app.prefs.autoBackupLastStatus = STATUS_OK_TREE
-                }
-                writeToAppStorage(ctx, ctl, name, built) -> {
-                    rotateAppStorage(ctx)
-                    app.prefs.autoBackupLastStatus = STATUS_OK_APP
-                }
-                else -> { app.prefs.autoBackupLastStatus = STATUS_FAILED; return }
+            val treeOk = tree != null && writeToTree(ctx, ctl, tree, name, built)
+            if (treeOk) rotateTree(ctx, tree)
+            val appOk = if (treeOk) false else writeToAppStorage(ctx, ctl, name, built)
+            if (appOk) rotateAppStorage(ctx)
+            // The marker rule is pure (AutoBackup.afterRun): a fallback copy never clears a shared-folder failure;
+            // only a successful shared write does.
+            val out = AutoBackup.afterRun(treeConfigured = tree != null, treeWrote = treeOk, appWrote = appOk,
+                sharedFailedAt = app.prefs.autoBackupSharedFailedAt, now = now)
+            app.prefs.autoBackupSharedFailedAt = out.sharedFailedAt
+            app.prefs.autoBackupLastStatus = when (out.destination) {
+                AutoBackup.Destination.TREE -> STATUS_OK_TREE
+                AutoBackup.Destination.APP -> STATUS_OK_APP
+                AutoBackup.Destination.NONE -> STATUS_FAILED
             }
+            if (out.destination == AutoBackup.Destination.NONE) return
             app.prefs.autoBackupLastAt = now
             ctl.markBackedUp(now)
         } catch (e: Exception) {

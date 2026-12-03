@@ -106,6 +106,13 @@ class Prefs(app: QayyidApp) {
     var autoBackupLastAt: Long get() = sp.getLong("auto_backup_last_at", 0L); set(v) { sp.edit().putLong("auto_backup_last_at", v).apply() }
     /** How the last automatic run ended: ScheduledBackup.STATUS_*. Null = never ran. */
     var autoBackupLastStatus: String? get() = sp.getString("auto_backup_last_status", null); set(v) { sp.edit().apply { if (v == null) remove("auto_backup_last_status") else putString("auto_backup_last_status", v) }.apply() }
+    /**
+     * Sticky marker: when the copy to the user-picked shared folder FIRST failed (epoch millis), 0 = no outstanding
+     * failure. Set when a picked folder cannot be written, kept while the failure stands (a fallback copy in app
+     * storage never clears it), and cleared only by a successful shared-folder write - so a one-night folder problem
+     * stays visible on the settings screen until it is actually fixed (peer's condition on the fallback).
+     */
+    var autoBackupSharedFailedAt: Long get() = sp.getLong("auto_backup_shared_failed_at", 0L); set(v) { sp.edit().putLong("auto_backup_shared_failed_at", v).apply() }
 }
 
 sealed interface PinResult {

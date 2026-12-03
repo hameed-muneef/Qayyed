@@ -31,4 +31,23 @@ object AutoBackup {
     /** The ids to delete so the newest [keep] of OUR files stay. Files that are not ours are never returned. */
     fun <T> toDelete(files: List<Entry<T>>, keep: Int = KEEP): List<T> =
         files.filter { isOurs(it.name) }.sortedByDescending { it.lastModified }.drop(keep).map { it.id }
+
+    /** Which destination one run used. */
+    enum class Destination { TREE, APP, NONE }
+
+    /** The recorded outcome of one run: its destination and the new shared-failure marker. */
+    class Outcome(val destination: Destination, val sharedFailedAt: Long)
+
+    /**
+     * The outcome rule. The shared-failure marker is STICKY (peer condition on the app-storage fallback: the
+     * merchant must see that the shared copy did not happen, so he can fix the folder permission): it is set when
+     * a folder is picked but the shared copy did not happen, keeps the FIRST failure's time while the failure
+     * stands, and only a successful shared-folder write clears it. An app-storage copy is a fallback, never a
+     * clear. No picked folder = no marker: app storage is the sanctioned destination then, not a failure.
+     */
+    fun afterRun(treeConfigured: Boolean, treeWrote: Boolean, appWrote: Boolean, sharedFailedAt: Long, now: Long): Outcome {
+        val marker = if (treeConfigured && !treeWrote && sharedFailedAt == 0L) now else if (treeWrote) 0L else sharedFailedAt
+        val dest = if (treeWrote) Destination.TREE else if (appWrote) Destination.APP else Destination.NONE
+        return Outcome(dest, marker)
+    }
 }
