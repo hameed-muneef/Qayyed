@@ -314,4 +314,30 @@ class BackupServiceTest {
         try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw)); fail("disabled currency accepted") }
         catch (_: RestoreFailedException) { }
     }
+
+    /**
+     * The shared box travels with the book: the box row and each entry's origin row come back, the counts say so, and
+     * a restore target that already holds a box is refused like any other non-empty table. A book with no box writes
+     * no box lines at all.
+     */
+    @Test fun theSharedBoxRowsRideInTheBackup() {
+        assertNull("a book with no box writes none", BackupService.restoreInto(staging(), export(), Secret.Password(pw)).counts["box"])
+
+        repo.ensureBox("box-1", "صندوق")
+        val ids = src.ledgerDao().allEntries().map { it.id }
+        src.ledgerDao().insertSharedOp(SharedOpEntity(ids[0], "box-1", "dev-a", "هاتف أ", 10L, 20L, "a"))
+        src.ledgerDao().insertSharedOp(SharedOpEntity(ids[1], "box-1", "dev-b", "هاتف ب", 11L, 21L, "b"))
+
+        val dst = staging()
+        val s = BackupService.restoreInto(dst, export(), Secret.Password(pw))
+        assertEquals(1L, s.counts["box"])
+        assertEquals(2L, s.counts["shared_op"])
+        assertEquals(src.ledgerDao().boxes(), dst.ledgerDao().boxes())
+        assertEquals(src.ledgerDao().allSharedOps(), dst.ledgerDao().allSharedOps())
+
+        val full = staging()
+        full.ledgerDao().insertBox(BoxEntity("other", "x", 1L))
+        try { BackupService.restoreInto(full, export(), Secret.Password(pw)); fail("a staging database with a box was accepted") }
+        catch (_: RestoreFailedException) { }
+    }
 }

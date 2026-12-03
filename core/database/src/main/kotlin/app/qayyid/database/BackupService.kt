@@ -49,9 +49,11 @@ class BackupService(private val db: QayyidDatabase) {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
+        lateinit var boxes: List<BoxEntity>; lateinit var ops: List<SharedOpEntity>
         db.runInTransaction { // one consistent snapshot
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
+            boxes = dao.boxes(); ops = dao.allSharedOps()
         }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 4)
         val md = MessageDigest.getInstance("SHA-256")
@@ -72,11 +74,17 @@ class BackupService(private val db: QayyidDatabase) {
         // Only a version 4 file carries rates: writing them into a file labelled 3 would be a file no build ever made,
         // and the test that proves an old backup still restores has to see the shape an old build actually wrote.
         if (formatVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
+        // The shared box rows (box, shared_op). A book with no box writes none, so its file is the one it always was. A
+        // build that predates them refuses a file that has them ("unknown record type") rather than dropping them.
+        boxes.forEach { line("box", Rows.toMap(it)) }
+        ops.forEach { line("shared_op", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
             "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(),
             "fx_rate" to (if (formatVersion >= 4) fx.size.toLong() else 0L))
+        if (boxes.isNotEmpty()) counts["box"] = boxes.size.toLong()
+        if (ops.isNotEmpty()) counts["shared_op"] = ops.size.toLong()
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
@@ -104,7 +112,8 @@ class BackupService(private val db: QayyidDatabase) {
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
-                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0
+                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0 ||
+                d.boxCount() != 0 || d.sharedOpCount() != 0
             ) fail("staging database is not empty")
             val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
             val createdAt = (header["created_at"] as? Long) ?: 0L
@@ -141,6 +150,8 @@ class BackupService(private val db: QayyidDatabase) {
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
                             "fx_rate" -> d.putFxRate(Rows.fxRate(row))
+                            "box" -> d.insertBox(Rows.box(row))
+                            "shared_op" -> d.insertSharedOp(Rows.sharedOp(row))
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
@@ -162,7 +173,7 @@ class BackupService(private val db: QayyidDatabase) {
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", CASHBOOK)) {
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", "box", "shared_op", CASHBOOK)) {
                     if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
                 }
                 if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
@@ -324,6 +335,13 @@ internal object Rows {
         if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
         return FxRateEntity(code, scaled, date)
     }
+    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt)
+    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"))
+    fun toMap(e: SharedOpEntity) = linkedMapOf<String, Any?>("entry_id" to e.entryId, "box_id" to e.boxId,
+        "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
+        "actor" to e.actor)
+    fun sharedOp(m: Map<String, Any?>) = SharedOpEntity(s(m, "entry_id"), s(m, "box_id"), s(m, "device_id"), s(m, "device_name"),
+        l(m, "created_at"), l(m, "updated_at"), s(m, "actor"))
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "reason" to e.reason, "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))

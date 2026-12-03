@@ -98,6 +98,9 @@ interface LedgerDao {
     @Query("SELECT * FROM box WHERE id = :id") fun box(id: String): BoxEntity?
     @Query("DELETE FROM box WHERE id = :id") fun deleteBox(id: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertSharedOp(op: SharedOpEntity)
+    @Query("SELECT * FROM shared_op ORDER BY updated_at, entry_id") fun allSharedOps(): List<SharedOpEntity>
+    @Query("SELECT COUNT(*) FROM box") fun boxCount(): Int
+    @Query("SELECT COUNT(*) FROM shared_op") fun sharedOpCount(): Int
     @Query("SELECT * FROM shared_op WHERE entry_id = :entryId") fun sharedOp(entryId: String): SharedOpEntity?
     @Query("SELECT * FROM shared_op WHERE box_id = :boxId ORDER BY updated_at") fun sharedOps(boxId: String): List<SharedOpEntity>
     @Query("SELECT * FROM shared_op WHERE box_id = :boxId AND updated_at >= :from AND updated_at <= :to ORDER BY updated_at") fun sharedOpsBetween(boxId: String, from: Long, to: Long): List<SharedOpEntity>
