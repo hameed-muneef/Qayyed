@@ -2293,7 +2293,7 @@ class ScreensTest {
         val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
-        check(sheetXml.contains("دين عنده") && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row must be present and no cancellation row may be in March" }
+        check(sheetXml.contains("<v>7.00</v>") && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
         check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
         val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
         val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
@@ -2301,7 +2301,7 @@ class ScreensTest {
         check(nowXml.contains("ملغى")) { "xlsx: the whole-book statement must show the cancelled debt" }
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
         val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
-        check(String(cp.bytes, Charsets.UTF_8).let { it.contains("دين عنده") && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
+        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("2026-03-05") && l.contains(",7.00,7.00") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
         check(!String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: a debt cancelled after the period must not be marked in that period" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!

@@ -233,37 +233,130 @@ class WalletMovementTest {
         assertEquals(0L, db.ledgerDao().activeAllocationRowsOfDebt(a.id).size.toLong())
     }
 
-    /** Whatever order things happen in, collecting moves money only from manual credit and keeps the three figures honest. */
-    @Test fun aRandomWalkNeverLetsACollectDisagreeWithTheWallet() {
-        val rnd = java.util.Random(20261203L)
-        repeat(60) { round ->
-            val c = (repo.addParty("P$round", null, isCustomer = true, isSupplier = false) as Result.Ok).value
-            val payments = ArrayList<String>(); val debts = ArrayList<String>()
-            repeat(14) { step ->
-                val date = "2026-02-%02d".format(1 + step)
-                when (rnd.nextInt(4)) {
-                    0 -> debts += repo.recordDebt(c, R, "YER", Minor(100L * (1 + rnd.nextInt(20))), date).ok().id
-                    1 -> payments += repo.recordPayment(c, R, "YER", Minor(100L * (1 + rnd.nextInt(20))), date).ok().id
-                    2 -> if (payments.isNotEmpty() && debts.isNotEmpty())
-                        repo.allocate(payments[rnd.nextInt(payments.size)], debts[rnd.nextInt(debts.size)], Minor(100L * (1 + rnd.nextInt(5))))
-                    else -> {
-                        val before = repo.walletState(c, "YER"); val bal = repo.balance(c, R, "YER")
-                        val owedBefore = before.openDebts.sumOf { it.second }
-                        val r = repo.collectFromWallet(c, "YER")
-                        val after = repo.walletState(c, "YER")
-                        val expected = minOf(before.manualCredit, owedBefore)
-                        if (expected == 0L) assertEquals("round $round step $step", LedgerError.NothingInWallet, r.error())
-                        else {
-                            assertEquals("round $round step $step placed", expected, r.ok())
-                            assertEquals(owedBefore - expected, after.openDebts.sumOf { it.second })
-                            assertEquals(before.total - expected, after.total)
-                        }
-                        assertEquals("net balance must not move", bal, repo.balance(c, R, "YER"))
-                        assertEquals("owed - held = net", repo.balance(c, R, "YER"), after.openDebts.sumOf { it.second } - after.total)
-                    }
+    /**
+     * A second model of the wallet, written as plain arithmetic from the rule in the domain's header and sharing no code
+     * with it: payments with no live placement form a pool that is spent on open debts oldest first; a payment with live
+     * placements keeps its leftover as manual credit. The random walk below drives the repository and this model with the
+     * same operations and compares them after every step.
+     */
+    private class Model {
+        class D(val id: String, val amt: Long, var date: String) { var rev = false }
+        class P(val id: String, val amt: Long, var date: String) { var rev = false; val placed = LinkedHashMap<String, Long>() }
+        val ds = ArrayList<D>(); val ps = ArrayList<P>()
+        fun placedOn(d: D) = ps.filter { !it.rev }.sumOf { it.placed[d.id] ?: 0L }
+        fun room(p: P) = p.amt - p.placed.values.sum()
+        /** Open debts after the pool, oldest first, and what the pool has left over. */
+        fun open(): Pair<List<Pair<D, Long>>, Long> {
+            var pool = ps.filter { !it.rev && it.placed.isEmpty() }.sumOf { it.amt }
+            val out = ArrayList<Pair<D, Long>>()
+            for (d in ds.filter { !it.rev }.sortedBy { it.date }) {
+                val left = maxOf(0L, d.amt - placedOn(d))
+                val take = minOf(pool, left); pool -= take
+                if (left - take > 0) out += d to (left - take)
+            }
+            return out to pool
+        }
+        fun owed() = open().first.sumOf { it.second }
+        fun manual() = ps.filter { !it.rev && it.placed.isNotEmpty() }.sumOf { room(it) }
+        fun held() = open().second + manual()
+        fun net() = ds.filter { !it.rev }.sumOf { it.amt } - ps.filter { !it.rev }.sumOf { it.amt }
+        /** What a collect should move, and the placements it should write. */
+        fun collect(amount: Long?): Long {
+            val credit = ps.filter { !it.rev && it.placed.isNotEmpty() }.sumOf { room(it) }
+            val opens = open().first
+            val want = minOf(amount ?: Long.MAX_VALUE, credit, opens.sumOf { it.second })
+            if (want <= 0L) return 0L
+            var left = want
+            for ((d, o) in opens) {
+                var dl = o
+                while (dl > 0 && left > 0) {
+                    val p = ps.filter { !it.rev && it.placed.isNotEmpty() && room(it) > 0 }.minByOrNull { it.date } ?: return want - left
+                    val take = minOf(dl, room(p), left)
+                    p.placed[d.id] = (p.placed[d.id] ?: 0L) + take
+                    dl -= take; left -= take
                 }
             }
+            return want
         }
+    }
+
+    /**
+     * Debts, payments, hand placements, collects (whole and partial), voids of a placement, cancellations, date edits, in
+     * two currencies at once, in a seeded random order. After every step the repository's wallet, owed and net balance
+     * must equal the plain-arithmetic [Model]'s. Archiving a customer is not in the walk: it changes no figure.
+     */
+    @Test fun aRandomWalkNeverLetsTheWalletDisagreeWithAPlainArithmeticModel() {
+        val rnd = java.util.Random(20261203L); val kr = kotlin.random.Random(20261203)
+        var dateSeq = 0
+        fun nextDate() = "2026-03-%02d".format(1 + (dateSeq++ % 28))
+        var editSeq = 0
+        repeat(40) { round ->
+            val c = (repo.addParty("P$round", null, isCustomer = true, isSupplier = false) as Result.Ok).value
+            val models = mapOf("YER" to Model(), "SAR" to Model())
+            dateSeq = 0
+            repeat(24) { step ->
+                val cur = if (rnd.nextBoolean()) "YER" else "SAR"
+                val m = models.getValue(cur)
+                val tag = "round $round step $step $cur"
+                when (rnd.nextInt(9)) {
+                    0 -> if (dateSeq < 28) { val d = nextDate(); val a = 100L * (1 + rnd.nextInt(20))
+                        m.ds += Model.D(repo.recordDebt(c, R, cur, Minor(a), d).ok().id, a, d) }
+                    1 -> if (dateSeq < 28) { val d = nextDate(); val a = 100L * (1 + rnd.nextInt(20))
+                        m.ps += Model.P(repo.recordPayment(c, R, cur, Minor(a), d).ok().id, a, d) }
+                    2 -> { val p = m.ps.filter { !it.rev }.randomOrNull(kr); val d = m.ds.filter { !it.rev }.randomOrNull(kr)
+                        if (p != null && d != null) {
+                            val a = 100L * (1 + rnd.nextInt(5))
+                            val fits = a <= m.room(p) && a <= d.amt - m.placedOn(d)
+                            val r = repo.allocate(p.id, d.id, Minor(a))
+                            assertEquals("$tag allocate accepted", fits, r is Result.Ok)
+                            if (fits) p.placed[d.id] = (p.placed[d.id] ?: 0L) + a
+                        } }
+                    3 -> assertEquals("$tag collect all", m.collect(null).let { if (it == 0L) null else it },
+                        repo.collectFromWallet(c, cur).let { if (it is Result.Ok) it.value else null })
+                    4 -> { val a = 100L * (1 + rnd.nextInt(8))
+                        assertEquals("$tag collect $a", m.collect(a).let { if (it == 0L) null else it },
+                            repo.collectFromWallet(c, cur, Minor(a)).let { if (it is Result.Ok) it.value else null }) }
+                    5 -> { val p = m.ps.filter { !it.rev && it.placed.isNotEmpty() }.randomOrNull(kr)
+                        if (p != null) {
+                            val row = db.ledgerDao().activeAllocationsOfPayment(p.id).random(kr)
+                            repo.voidAllocation(row.id).ok()
+                            val left = (p.placed[row.debtEntryId] ?: 0L) - row.amountMinor
+                            if (left > 0) p.placed[row.debtEntryId] = left else p.placed.remove(row.debtEntryId)
+                        } }
+                    6 -> { val d = m.ds.filter { !it.rev }.randomOrNull(kr)
+                        if (d != null) {
+                            val r = repo.reverse(d.id, "2026-06-01")
+                            if (m.placedOn(d) > 0) assertEquals("$tag debt with placements is refused", LedgerError.DebtHasActiveAllocations, r.error())
+                            else { r.ok(); d.rev = true }
+                        } }
+                    7 -> { val p = m.ps.filter { !it.rev }.randomOrNull(kr)
+                        if (p != null) { repo.reverse(p.id, "2026-06-01").ok(); p.rev = true; p.placed.clear() } }
+                    else -> { val e = (m.ds.filter { !it.rev } + m.ps.filter { !it.rev }).randomOrNull(kr)
+                        if (e != null) {
+                            val nd = "2026-05-%02d".format(1 + (editSeq++ % 28))
+                            val id = if (e is Model.D) e.id else (e as Model.P).id
+                            if (repo.editEntryDate(id, nd) is Result.Ok) { if (e is Model.D) e.date = nd else (e as Model.P).date = nd }
+                        } }
+                }
+                val st = repo.walletState(c, cur)
+                assertEquals("$tag owed", m.owed(), st.openDebts.sumOf { it.second })
+                assertEquals("$tag held", m.held(), st.total)
+                assertEquals("$tag manual credit", m.manual(), st.manualCredit)
+                assertEquals("$tag net balance", m.net(), repo.balance(c, R, cur))
+                assertEquals("$tag owed - held = net", m.net(), st.openDebts.sumOf { it.second } - st.total)
+            }
+        }
+    }
+
+    /** Collecting part of the credit: only that much moves, the rest stays held, a second collect finishes it. */
+    @Test fun collectingPartOfTheCreditMovesOnlyThatMuch() {
+        val small = debt(1_000, "2026-01-02")
+        debt(6_000, "2026-01-06")
+        manualCredit(leftover = 6_000, placedOn = small.id)
+        assertEquals(2_500L, repo.collectFromWallet(cust, "YER", Minor(2_500)).ok())
+        assertEquals(3_500L, open()); assertEquals(3_500L, held())
+        assertEquals(3_500L, repo.collectFromWallet(cust, "YER", Minor(9_999)).ok())
+        assertEquals(0L, open()); assertEquals(0L, held())
     }
 
     /**
@@ -297,6 +390,8 @@ class WalletMovementTest {
         repo.allocate(pay.id, feb.id, Minor(40)).ok()
         val w = Store(db).snapshot().wallet(cust, "YER", "2026-01-31")
         assertEquals("what the January statement prints as the wallet", 40L, w.total)
+        assertEquals("nothing of it is a hand placement", 0L, w.manualCredit)
+        assertEquals("and nothing is owed in January", 0L, w.openDebts.sumOf { it.second })
     }
 
     /**
