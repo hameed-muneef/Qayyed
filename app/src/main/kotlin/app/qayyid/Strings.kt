@@ -633,6 +633,8 @@ object S {
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
+    /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
+    const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."
     const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."

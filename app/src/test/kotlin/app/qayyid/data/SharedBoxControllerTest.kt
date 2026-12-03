@@ -102,7 +102,7 @@ class SharedBoxControllerTest {
         assertNotNull(text)
         assertEquals(1, SharedBox.decode(text!!, code).file!!.ops.size)
 
-        val outcome = b.importText(text)
+        val outcome = b.importText(text)!!
         assertTrue("refused: ${outcome.readError} ${outcome.refusal}", outcome.ok)
         assertEquals(1, outcome.counts!!.entriesAdded)
         assertEquals("علي", storeB.snapshot().parties.single().name)
@@ -130,9 +130,19 @@ class SharedBoxControllerTest {
         val stranger = FakeIdentity("dev-x", "هاتف آخر")
         val other = SharedBoxController(ctx, storeB, stranger)
         other.joinBox("ZZZZ2345")
-        val outcome = other.importText(text)
+        val outcome = other.importText(text)!!
         assertEquals(SharedBox.ReadError.FOREIGN_BOX, outcome.readError)
         assertNull(outcome.counts)
+    }
+
+    @Test fun aPhoneWithNoBoxTakesNoFileFromAnybody() {
+        // no box on B: a book that shares with nobody must not take another shop's day
+        val cust = storeA.addParty("علي", null, customer = true, supplier = false).ok()
+        storeA.addDebt(cust, Side.RECEIVABLE, "YER", 5_000, null, today.toString()).ok()
+        a.createBox("المحل")
+        val text = a.exportDay(today)!!
+        assertNull(b.importText(text))
+        assertEquals(0, storeB.snapshot().entries.size)
     }
 
     @Test fun leavingTheBoxStopsTheSharingAndLeavesTheBookAlone() {

@@ -106,13 +106,18 @@ class SharedBoxController(
     fun shareIntent(text: String, day: LocalDate, title: String) =
         SharedBoxFiles.intent(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName), title)
 
-    /** A file the merchant picked. The box id is required, so a file from another shop can never be applied by accident. */
-    fun importFile(uri: Uri, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome {
+    /**
+     * A file the merchant picked or opened. Null means this phone is in no box: a book that shares with nobody must never
+     * take another shop's file, and the box id being absent is not the same as a file from the wrong box.
+     */
+    fun importFile(uri: Uri, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome? {
+        if (id.boxId == null) return null
         val text = SharedBoxFiles.read(ctx, uri) ?: return unreadable
         return importText(text, now)
     }
 
-    fun importText(text: String, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome {
+    fun importText(text: String, now: Long = System.currentTimeMillis()): LedgerRepository.ImportOutcome? {
+        if (id.boxId == null) return null
         val outcome = store.importBox(text, id.boxId, id.deviceId, id.deviceName, now)
         // Remember only what arrived here. The members list says exactly this and nothing more.
         if (outcome.ok) {

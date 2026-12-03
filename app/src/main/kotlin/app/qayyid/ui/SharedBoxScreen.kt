@@ -193,10 +193,13 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             val outcome = withContext(Dispatchers.IO) { runCatching { ctl.importFile(uri) }.getOrNull() }
-                ?: LedgerRepository.ImportOutcome(readError = SharedBox.ReadError.CORRUPT)
-            result = importResultText(outcome)
+            result = if (outcome == null) S.boxImportNoBox to true
+            else {
+                val text = importResultText(outcome)
+                if (outcome.ok) onChanged()
+                text
+            }
             members = memberRows(prefs.boxMembersSeen())
-            if (outcome.ok) onChanged()
             refreshReady()
         }
     }
