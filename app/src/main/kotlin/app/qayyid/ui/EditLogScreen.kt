@@ -23,9 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
 import app.qayyid.data.Store
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * The edit log: every change the app recorded, newest first, with the old value, the new value and the merchant's
@@ -38,7 +35,6 @@ import java.util.Locale
 fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) {
     var rows by remember { mutableStateOf<List<Store.AuditRow>?>(null) }
     LaunchedEffect(Unit) { rows = runCatching { load() }.getOrDefault(emptyList()) }
-    val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
     Column(Modifier.fillMaxSize()) {
         TopBar(S.editLogTitle, onBack)
         val list = rows
@@ -56,7 +52,7 @@ fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) 
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(r.subject, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(isolate(fmt.format(Date(r.at))) + " · " + actionLabel(r.action), fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(isolate(dateTimeText(r.at)) + " · " + actionLabel(r.action), fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
                         val before = field(r.before)
                         val after = field(r.after)
                         if (before != null || after != null)

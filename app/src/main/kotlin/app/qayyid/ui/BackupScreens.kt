@@ -114,7 +114,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     HeroCard(positive = last != 0L) {
                         Text(S.lastBackup, color = heroMuted(), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
-                        Text(if (last == 0L) S.neverBackedUp else isolate(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(last))),
+                        Text(if (last == 0L) S.neverBackedUp else isolate(dateTimeText(last)),
                             color = if (last == 0L) t.amber else t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("last_backup"))
                     }
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)

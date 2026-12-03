@@ -70,6 +70,15 @@ fun groupTyped(text: String): String {
 
 fun isolate(text: String) = LRI + text + PDI
 
+/**
+ * A moment as the app shows it everywhere: the date, then the time the way [Clock12] writes it, e.g. "2026-12-03 3:05 م".
+ * The phone's own 12/24-hour setting is not consulted: the app decides, so the same moment reads the same on every phone.
+ */
+fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+    return at.toLocalDate().toString() + " " + Clock12.format(at.toLocalTime())
+}
+
 /** Digits typed on the pad ("12.5") to minor units, or null when empty or not a number. */
 fun parseAmount(text: String): Long? {
     if (text.isEmpty() || text == ".") return null

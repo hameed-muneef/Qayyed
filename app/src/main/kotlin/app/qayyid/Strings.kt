@@ -568,7 +568,8 @@ object S {
     val reminderWeekdayNames = listOf("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
     const val reminderDay = "يوم التذكير"
     const val reminderTime = "وقت التذكير"
-    const val errTime = "اكتب الوقت بصيغة 24 ساعة، مثل 17:30"
+    /** The time field shows 12-hour with ص/م, so the message teaches that shape and not a 24-hour one. */
+    const val errTime = "اكتب الوقت مثل 9:00 ص أو 3:05 م"
     const val reminderAnyDay = "أي يوم"
 
     // Edit log screen

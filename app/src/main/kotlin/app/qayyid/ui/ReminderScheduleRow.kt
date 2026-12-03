@@ -42,17 +42,18 @@ fun ReminderScheduleRow(partyId: String, side: Side, currency: String, modifier:
     var state by remember(key) { mutableStateOf(prefs.reminderState(key)) }
     var open by remember { mutableStateOf(false) }
     var day by remember { mutableStateOf(state.dayOfWeek) }
-    var time by remember { mutableStateOf(state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL) }
+    // The field holds what the merchant reads: a 12-hour time with ص/م. What is stored stays "HH:mm".
+    var time by remember { mutableStateOf(Clock12.formatStored(state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL)) }
     var bad by remember { mutableStateOf(false) }
 
     val dayText = state.dayOfWeek?.let { S.reminderWeekdayNames.getOrNull(it - 1) } ?: S.reminderAnyDay
-    val timeText = state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL
+    val timeText = Clock12.formatStored(state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL)
 
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(S.reminderDay + ": " + dayText + " · " + S.reminderTime + ": " + isolate(timeText), fontSize = 13.sp, modifier = Modifier.weight(1f))
         TextButton(onClick = {
             day = state.dayOfWeek
-            time = state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL
+            time = Clock12.formatStored(state.timeOfDay ?: CollectionReminders.FIRE_TIME_LOCAL)
             bad = false
             open = true
         }) { Text(S.changeKind, fontSize = 13.sp) }
@@ -62,7 +63,7 @@ fun ReminderScheduleRow(partyId: String, side: Side, currency: String, modifier:
         onDismissRequest = { open = false },
         confirmButton = {
             TextButton(onClick = {
-                val t = runCatching { LocalTime.parse(time.trim()) }.getOrNull()
+                val t = Clock12.parse(time)
                 if (t == null) { bad = true; return@TextButton }
                 prefs.setReminderSchedule(key, day, "%02d:%02d".format(t.hour, t.minute))
                 state = prefs.reminderState(key)
