@@ -57,6 +57,9 @@ class MigrationV5ToV6Test {
         raw.execSQL("INSERT INTO business(id, name, country, created_at, default_currency, fx_base) VALUES(1, 'Shop', 'YE', 1, '', '')")
         raw.execSQL("INSERT INTO currency(code, minor_exponent, display_decimals, enabled) VALUES('YER', 0, 0, 1)")
         raw.execSQL("INSERT INTO party(id, name, phone, is_customer, is_supplier, created_at, archived_at) VALUES('p1', 'Salem', NULL, 1, 0, 1, NULL)")
+        // One debt, so the test can prove that a row written before the box tables still reads exactly as it did.
+        raw.execSQL("INSERT INTO ledger_entry(id, reference, type, party_id, side, currency, amount_minor, effect_minor, entry_date, due_date, description, created_at, reverses_entry_id, correction_of_id, actor) " +
+            "VALUES('d1', 'D-000001', 'DEBT', 'p1', 'RECEIVABLE', 'YER', 8000000, 8000000, '2026-01-01', NULL, NULL, 1, NULL, NULL, 'merchant')")
 
         // An audit row exactly as v4 wrote it: hash = the v4 chain over the eight fields, no reason anywhere.
         val prev = AuditChain.GENESIS
@@ -93,7 +96,6 @@ class MigrationV5ToV6Test {
             assertEquals(1, dao.sharedOps("box-1").size)
             assertEquals(1, dao.sharedOpsBetween("box-1", 0L, 100L).size)
             assertEquals(0, dao.sharedOpsBetween("box-1", 21L, 100L).size)
-        } finally { db.close() }
         } finally { db.close() }
     }
 }
