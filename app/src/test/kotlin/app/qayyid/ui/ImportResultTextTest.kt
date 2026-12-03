@@ -71,6 +71,10 @@ class ImportResultTextTest {
         // The way out is the screen's own title, not a description of it, and the house closing line says nothing moved.
         assertTrue("the screen is named by its title", text.contains(S.allocTitle))
         assertTrue("the house line", text.contains("لم يتغير شيء في دفترك"))
+        // Both ways out are named with the step that follows them, and so is what to do once the import lands.
+        assertTrue("the merchant's own way out", text.contains("ألغِ توزيعك من «توزيع الدفعة على الديون»، أو ألغِ توزيعه من الجهاز الآخر، ثم أعد الاستيراد"))
+        assertTrue("what to do after the import", text.contains("بعد الاستيراد وزّع الدفعة بنفسك"))
+        assertFalse("the old second way out named the partner as the one to act", text.contains("اطلب من شريكك"))
         // A clash must never fall back to the generic failure: the merchant would have no way out.
         assertFalse(text.contains(S.boxImportFailed))
     }
