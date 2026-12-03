@@ -546,6 +546,7 @@ class LedgerRepository(
         if (placementConflict(file)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0; var alreadyR = 0
+        val alreadyDetail = ArrayList<String>()
         var aP = 0; var uP = 0; var rP = 0
         var aA = 0; var vA = 0; var sA = 0; var kA = 0
         val boxId = file.header.boxId
@@ -602,7 +603,13 @@ class LedgerRepository(
                 for (o in file.ops) {
                     if (o.type != "REVERSAL") continue
                     val alreadyHere = o.reversesEntryId?.let { dao.reversalIdOf(it) }
-                    if (alreadyHere != null && alreadyHere != o.id) { alreadyR++; continue }
+                    if (alreadyHere != null && alreadyHere != o.id) {
+                        alreadyR++
+                        // which row, which entry it cancels, and the two dates, so a different date is visible in the log
+                        alreadyDetail.add("entry=" + o.id + " reverses=" + o.reversesEntryId + " local=" + alreadyHere +
+                            " local_date=" + (dao.entry(alreadyHere)?.entryDate ?: "") + " incoming_date=" + o.entryDate)
+                        continue
+                    }
                     when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
                         app.qayyid.domain.SharedBox.Decision.NEW -> aE++
                         app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
@@ -617,7 +624,8 @@ class LedgerRepository(
                     json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
                         "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
                         "placements_added" to aA.toString(), "placements_voided" to vA.toString(),
-                        "reversals_already_there" to alreadyR.toString()))
+                        "reversals_already_there" to alreadyR.toString(),
+                        "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
             }
         } catch (e: Exception) {
             return ImportOutcome(refusal = Refusal.LEDGER)

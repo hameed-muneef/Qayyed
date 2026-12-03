@@ -278,4 +278,28 @@ class SharedBoxSyncTest {
         assertEquals(plain.id, read.file!!.ops.single().id)
         assertEquals(0, read.file!!.allocations.size)
     }
+
+    /**
+     * The import line names each cancellation that was already here: the incoming row, the entry it cancels, the local
+     * row, and both dates (here they differ, which is the case worth seeing in the log).
+     */
+    @Test fun theImportLineNamesEachCancellationThatWasAlreadyHere() {
+        val (_, _, payment) = tradeOnA()
+        counts(importToB(exportA()))
+        now += 86_400_000L
+        val dayStart = now - 1000
+        val fromA = a.reverse(payment, "2026-12-02").ok()
+        now += 1000
+        val fromB = b.reverse(payment, "2026-12-03").ok()
+        now += 1000
+        counts(importToB(exportA(from = dayStart, to = now)))
+
+        val line = daoB().auditAll().last { it.action == "box.import" }.afterJson!!
+        assertTrue(line, line.contains("\"reversals_already_there\":\"1\""))
+        assertTrue(line, line.contains("entry=" + fromA.id))
+        assertTrue(line, line.contains("reverses=" + payment))
+        assertTrue(line, line.contains("local=" + fromB.id))
+        assertTrue(line, line.contains("local_date=2026-12-03"))
+        assertTrue(line, line.contains("incoming_date=2026-12-02"))
+    }
 }
