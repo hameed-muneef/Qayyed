@@ -14,10 +14,14 @@ class SharedBoxTest {
         id: String, updated: Long = 1000L, device: String = "dev-a", amount: Long = 5000,
         desc: String? = "دين قديم", type: String = "DEBT",
     ) = SharedBox.Op(id, type, "p1", "RECEIVABLE", "YER", amount, if (type == "PAYMENT") -amount else amount,
-        "2026-12-01", desc, null, null, "merchant", "", 900L, updated, device)
+        "2026-12-01", "R-$id", null, desc, null, null, "merchant", "", 900L, updated, device)
 
-    private fun file(ops: List<SharedBox.Op>, box: String = "box-1", parties: List<SharedBox.Party> = emptyList()) =
-        SharedBox.encode(box, "dev-a", "هاتف سالم", 5000L, "2026-12-01", "2026-12-01", ops, parties)
+    private fun file(ops: List<SharedBox.Op>, box: String = "box-1", parties: List<SharedBox.Party> = emptyList(),
+                     allocations: List<SharedBox.Allocation> = emptyList()) =
+        SharedBox.encode(box, "dev-a", "هاتف سالم", 5000L, "2026-12-01", "2026-12-01", ops, parties, allocations)
+
+    private fun alloc(id: String = "a1", amount: Long = 2000, voided: Long? = null) =
+        SharedBox.Allocation(id, "pay-1", "debt-1", amount, 900L, voided, "manual")
 
     private fun party(id: String, name: String = "سالم", updated: Long = 1000L, device: String = "dev-a") =
         SharedBox.Party(id, name, null, true, false, null, 900L, updated, device)
@@ -117,6 +121,51 @@ class SharedBoxTest {
         val text = file(listOf(op("e1")), parties = listOf(party("p1"))).replace("parties=1", "parties=2")
         // The header is not part of the checksum, so this is caught by the count, not the checksum.
         assertEquals(SharedBox.ReadError.CORRUPT, SharedBox.decode(text, "box-1").error)
+    }
+
+    @Test fun allocationsTravelWithTheFile() {
+        val r = SharedBox.decode(file(listOf(op("e1")), allocations = listOf(alloc(), alloc("a2", amount = 700, voided = 1200L))), "box-1")
+        assertTrue(r.ok, "read failed: ${r.error}")
+        assertEquals(2, r.file!!.allocations.size)
+        assertTrue(alloc().sameAs(r.file!!.allocations[0]))
+        assertEquals(1200L, r.file!!.allocations[1].voidedAt)
+    }
+
+    @Test fun changingAPlacementInTheFileBreaksTheChecksum() {
+        val text = file(listOf(op("e1")), allocations = listOf(alloc())).replace("\t2000\t", "\t9000\t")
+        assertEquals(SharedBox.ReadError.CHECKSUM, SharedBox.decode(text, "box-1").error)
+    }
+
+    @Test fun allocationCountMustMatchTheLines() {
+        val text = file(listOf(op("e1")), allocations = listOf(alloc())).replace("allocations=1", "allocations=2")
+        assertEquals(SharedBox.ReadError.CORRUPT, SharedBox.decode(text, "box-1").error)
+    }
+
+    @Test fun aPlacementLandsOnceAndAVoidTravelsButNeverComesBack() {
+        val local = mapOf(
+            "a1" to alloc("a1"),                                  // live here
+            "a2" to alloc("a2", voided = 1500L),                  // voided here
+            "a3" to alloc("a3"),                                  // live here, but the file says a different amount
+        )
+        val d = SharedBox.mergeAllocations(local, listOf(
+            alloc("a1", voided = 2000L),                          // voided there: void it here too
+            alloc("a2"),                                          // live there, voided here: a void is never undone
+            alloc("a3", amount = 999),                            // amounts are never rewritten
+            alloc("a4"),                                          // not here yet: apply
+            alloc("a5", voided = 1600L),                          // already voided there and unknown here: apply as voided
+        ))
+        assertEquals(listOf(
+            SharedBox.Decision.UPDATE,
+            SharedBox.Decision.LOCAL_WINS,
+            SharedBox.Decision.LOCAL_WINS,
+            SharedBox.Decision.NEW,
+            SharedBox.Decision.NEW,
+        ), d.map { it.second })
+    }
+
+    @Test fun anUnchangedPlacementIsAlreadyThere() {
+        assertEquals(listOf(SharedBox.Decision.SAME),
+            SharedBox.mergeAllocations(mapOf("a1" to alloc()), listOf(alloc())).map { it.second })
     }
 
     @Test fun partiesFollowTheSameNewestWinsRule() {

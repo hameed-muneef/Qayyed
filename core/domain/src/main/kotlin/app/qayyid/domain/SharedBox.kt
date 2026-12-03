@@ -18,6 +18,15 @@ import java.security.MessageDigest
  *     checksum=<sha-256 hex of the operations section>
  *     --
  *     <one operation per line, tab separated, escaped>
+ *     --
+ *     <one customer per line, tab separated, escaped>
+ *     --
+ *     <one allocation per line, tab separated, escaped>
+ *
+ * Allocations travel too, and they have to. A payment's money is read at read time (domain Wallet), so the account's
+ * balance is the same with or without them; but "how much of this debt is still open" is not. A file that carried the
+ * payment and left its placements behind would make one phone say the customer still owes 500 and the other say 200,
+ * which is the quiet divergence this whole format exists to prevent.
  *
  * The rules the import obeys, all of them here so they are testable without a phone:
  * - A file whose box id is not this book's box is refused whole: a file from another group never mixes in.
@@ -47,6 +56,9 @@ object SharedBox {
         val amountMinor: Long,
         val effectMinor: Long,
         val entryDate: String,
+        /** The merchant's own reference (D-1, P-7): carried so an imported entry looks the same on every phone. */
+        val reference: String,
+        val dueDate: String?,
         val description: String?,
         val reversesEntryId: String?,
         val correctionOfId: String?,
@@ -59,7 +71,7 @@ object SharedBox {
         /** The same operation, ignoring nothing: two rows are the same only when every stored field matches. */
         fun sameAs(o: Op): Boolean = id == o.id && type == o.type && partyId == o.partyId && side == o.side &&
             currency == o.currency && amountMinor == o.amountMinor && effectMinor == o.effectMinor &&
-            entryDate == o.entryDate && description == o.description && reversesEntryId == o.reversesEntryId &&
+            entryDate == o.entryDate && reference == o.reference && dueDate == o.dueDate && description == o.description && reversesEntryId == o.reversesEntryId &&
             correctionOfId == o.correctionOfId && actor == o.actor && purpose == o.purpose &&
             createdAt == o.createdAt && updatedAt == o.updatedAt && deviceId == o.deviceId
     }
@@ -85,6 +97,25 @@ object SharedBox {
             updatedAt == o.updatedAt && deviceId == o.deviceId
     }
 
+    /**
+     * One placement of a payment's money on a debt. Its amount never changes: money moves by voiding a row and writing
+     * another, so the only thing that can happen to a row after it is written is that it is voided, and a void never
+     * comes back. That is why the merge rule below is monotone instead of newest-wins.
+     */
+    class Allocation(
+        val id: String,
+        val paymentEntryId: String,
+        val debtEntryId: String,
+        val amountMinor: Long,
+        val createdAt: Long,
+        val voidedAt: Long?,
+        val origin: String,
+    ) {
+        fun sameAs(o: Allocation): Boolean = id == o.id && paymentEntryId == o.paymentEntryId &&
+            debtEntryId == o.debtEntryId && amountMinor == o.amountMinor && createdAt == o.createdAt &&
+            voidedAt == o.voidedAt && origin == o.origin
+    }
+
     class Header(
         val boxId: String,
         val deviceId: String,
@@ -96,7 +127,7 @@ object SharedBox {
         val checksum: String,
     )
 
-    class File(val header: Header, val ops: List<Op>, val parties: List<Party>)
+    class File(val header: Header, val ops: List<Op>, val parties: List<Party>, val allocations: List<Allocation>)
 
     enum class ReadError {
         /** Not one of our files. */
@@ -117,9 +148,10 @@ object SharedBox {
 
     /** Writes the file. [ops] are written in the order given; the caller decides what "this day" means. */
     fun encode(boxId: String, deviceId: String, deviceName: String, exportedAt: Long, from: String, to: String,
-               ops: List<Op>, parties: List<Party> = emptyList()): String {
+               ops: List<Op>, parties: List<Party> = emptyList(), allocations: List<Allocation> = emptyList()): String {
         val body = ops.joinToString("\n") { line(it) }
         val partyBody = parties.joinToString("\n") { partyLine(it) }
+        val allocBody = allocations.joinToString("\n") { allocLine(it) }
         val head = listOf(
             "$MAGIC $FORMAT",
             "box=" + esc(boxId),
@@ -130,15 +162,16 @@ object SharedBox {
             "to=" + esc(to),
             "ops=${ops.size}",
             "parties=${parties.size}",
-            "checksum=" + sha256(body + "\n" + partyBody),
+            "allocations=${allocations.size}",
+            "checksum=" + sha256(body + "\n" + partyBody + "\n" + allocBody),
         )
-        return head.joinToString("\n") + "\n--\n" + body + "\n--\n" + partyBody + "\n"
+        return head.joinToString("\n") + "\n--\n" + body + "\n--\n" + partyBody + "\n--\n" + allocBody + "\n"
     }
 
     /** Reads a file, checking everything before any of it is used. [expectedBox] is this book's box, or null when the book has none. */
     fun decode(text: String, expectedBox: String?): ReadResult {
         val split = text.split("\n--\n")
-        if (split.size < 2 || split.size > 3) return ReadResult(null, ReadError.CORRUPT)
+        if (split.size < 2 || split.size > 4) return ReadResult(null, ReadError.CORRUPT)
         val headLines = split[0].split("\n").filter { it.isNotBlank() }
         if (headLines.isEmpty() || !headLines[0].startsWith("$MAGIC ")) return ReadResult(null, ReadError.BAD_MAGIC)
         val version = headLines[0].removePrefix("$MAGIC ").trim().toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
@@ -150,8 +183,11 @@ object SharedBox {
         }
         val boxId = h["box"] ?: return ReadResult(null, ReadError.CORRUPT)
         val body = split[1].trimEnd('\n')
-        val partyBody = if (split.size == 3) split[2].trimEnd('\n') else ""
-        if (sha256(body + "\n" + partyBody) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
+        val partyBody = if (split.size >= 3) split[2].trimEnd('\n') else ""
+        val allocBody = if (split.size >= 4) split[3].trimEnd('\n') else ""
+        // The checksum covers every section after the head, so a file whose operations were edited on the way cannot
+        // pass, and neither can one whose customers or placements were.
+        if (sha256(body + "\n" + partyBody + "\n" + allocBody) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
         val count = h["ops"]?.toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
         val ops = ArrayList<Op>()
         if (body.isNotEmpty()) for (l in body.split("\n")) {
@@ -166,9 +202,15 @@ object SharedBox {
         }
         val partyCount = h["parties"]?.toIntOrNull() ?: 0
         if (parties.size != partyCount) return ReadResult(null, ReadError.CORRUPT)
+        val allocations = ArrayList<Allocation>()
+        if (allocBody.isNotEmpty()) for (l in allocBody.split("\n")) {
+            if (l.isBlank()) continue
+            allocations += parseAlloc(l) ?: return ReadResult(null, ReadError.CORRUPT)
+        }
+        if (allocations.size != (h["allocations"]?.toIntOrNull() ?: 0)) return ReadResult(null, ReadError.CORRUPT)
         if (expectedBox != null && boxId != expectedBox) return ReadResult(null, ReadError.FOREIGN_BOX)
         return ReadResult(File(Header(boxId, h["device"] ?: "", h["device_name"] ?: "", h["exported_at"]?.toLongOrNull() ?: 0L,
-            h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops, parties), null)
+            h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops, parties, allocations), null)
     }
 
     enum class Decision {
@@ -220,29 +262,49 @@ object SharedBox {
             inc.id to decision
         }
 
+    /**
+     * Placements merge by one rule only: a row that is not here yet lands, and a row that is voided on either side is
+     * voided on both. Amounts are never rewritten and a void is never undone, because the alternative is two phones
+     * quietly disagreeing about how much of a debt is still open.
+     */
+    fun mergeAllocations(local: Map<String, Allocation>, incoming: List<Allocation>): List<Pair<String, Decision>> =
+        incoming.map { inc ->
+            val here = local[inc.id]
+            val decision = when {
+                here == null -> Decision.NEW
+                here.sameAs(inc) -> Decision.SAME
+                here.voidedAt != null -> Decision.LOCAL_WINS
+                inc.voidedAt != null -> Decision.UPDATE
+                else -> Decision.LOCAL_WINS
+            }
+            inc.id to decision
+        }
+
     // ---- line format: tab separated, backslash escapes, so a description with a tab or a newline survives ----
 
     private fun line(o: Op): String = listOf(
         o.id, o.type, o.partyId, o.side, o.currency, o.amountMinor.toString(), o.effectMinor.toString(), o.entryDate,
-        o.description ?: "", o.reversesEntryId ?: "", o.correctionOfId ?: "", o.actor, o.purpose,
+        o.reference, o.dueDate ?: "", o.description ?: "", o.reversesEntryId ?: "", o.correctionOfId ?: "", o.actor, o.purpose,
         o.createdAt.toString(), o.updatedAt.toString(), o.deviceId,
     ).joinToString("\t") { esc(it) }
 
     private fun parseLine(l: String): Op? {
         val f = l.split("\t").map { unesc(it) }
-        if (f.size != 16) return null
+        if (f.size != 18) return null
         return Op(
             id = f[0], type = f[1], partyId = f[2], side = f[3], currency = f[4],
             amountMinor = f[5].toLongOrNull() ?: return null,
             effectMinor = f[6].toLongOrNull() ?: return null,
             entryDate = f[7],
-            description = f[8].ifEmpty { null },
-            reversesEntryId = f[9].ifEmpty { null },
-            correctionOfId = f[10].ifEmpty { null },
-            actor = f[11], purpose = f[12],
-            createdAt = f[13].toLongOrNull() ?: return null,
-            updatedAt = f[14].toLongOrNull() ?: return null,
-            deviceId = f[15],
+            reference = f[8],
+            dueDate = f[9].ifEmpty { null },
+            description = f[10].ifEmpty { null },
+            reversesEntryId = f[11].ifEmpty { null },
+            correctionOfId = f[12].ifEmpty { null },
+            actor = f[13], purpose = f[14],
+            createdAt = f[15].toLongOrNull() ?: return null,
+            updatedAt = f[16].toLongOrNull() ?: return null,
+            deviceId = f[17],
         )
     }
 
@@ -259,6 +321,22 @@ object SharedBox {
             isCustomer = f[3] == "1", isSupplier = f[4] == "1",
             archivedAt = f[5].toLongOrNull(), createdAt = f[6].toLongOrNull() ?: return null,
             updatedAt = f[7].toLongOrNull() ?: return null, deviceId = f[8],
+        )
+    }
+
+    private fun allocLine(a: Allocation): String = listOf(
+        a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor.toString(), a.createdAt.toString(),
+        a.voidedAt?.toString() ?: "", a.origin,
+    ).joinToString("\t") { esc(it) }
+
+    private fun parseAlloc(l: String): Allocation? {
+        val f = l.split("\t").map { unesc(it) }
+        if (f.size != 7) return null
+        return Allocation(
+            id = f[0], paymentEntryId = f[1], debtEntryId = f[2],
+            amountMinor = f[3].toLongOrNull() ?: return null,
+            createdAt = f[4].toLongOrNull() ?: return null,
+            voidedAt = f[5].toLongOrNull(), origin = f[6],
         )
     }
 
