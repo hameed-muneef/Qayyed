@@ -46,7 +46,7 @@ object StatementPdf {
         val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
-        write(out, rows, party.name, side, currency, today, period, opening, all.mapNotNull { it.reversesEntryId }.toSet(), snap.business?.name, party.phone,
+        write(out, rows, party.name, side, currency, today, period, opening, StatementExport.reversedAsOf(all, period), snap.business?.name, party.phone,
             walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period))
         return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
@@ -156,7 +156,7 @@ object StatementPdf {
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
             block(remW, bx, 200, tp(10f, grey), right = false, atY = y + 12)
-            val amtH = block(money(closing), bx, 200, tp(22f, tone, true), ltr = true, right = false, atY = y + 27)
+            val amtH = block(money(closing), bx, 200, fitted(tp(22f, tone, true), money(closing), 200), ltr = true, right = false, atY = y + 27)
             block(S.currencyName(currency), bx, 200, tp(10f, grey), right = false, atY = y + 27 + amtH)
             y += h + 14f
         }
@@ -204,6 +204,19 @@ object StatementPdf {
         return pageNo
     }
 
+    /**
+     * The paint, made smaller if the text would not fit [width] on one line. These summary blocks sit at fixed heights,
+     * so text that wraps would run into the line below it; a long amount shrinks instead, down to 7pt, and the box
+     * it sits in never has to grow.
+     */
+    private fun fitted(p: TextPaint, text: String, width: Int): TextPaint {
+        if (p.measureText(text) <= width) return p
+        val q = TextPaint(p)
+        var size = p.textSize
+        while (size > 7f && q.measureText(text) > width) { size -= 0.5f; q.textSize = size }
+        return q
+    }
+
     private class CombinedSection(
         val currency: String,
         val openingMinor: Long,
@@ -230,7 +243,7 @@ object StatementPdf {
             val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, cur, period)
             val closing = opening + rows.sumOf { it.effectMinor }
-            CombinedSection(cur, opening, rows, all.mapNotNull { it.reversesEntryId }.toSet(), closing,
+            CombinedSection(cur, opening, rows, StatementExport.reversedAsOf(all, period), closing,
                 walletMinor = StatementExport.walletAt(snap, partyId, side, cur, period))
         }
         if (sections.isEmpty()) return null
@@ -348,15 +361,17 @@ object StatementPdf {
             var by = y + 26f
             for (sec in sections) {
                 if (sec.walletMinor <= 0L) {
-                    block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), bx, 220, tp(13f, tone, true), ltr = true, right = false, atY = by)
+                    val one = money(sec.closingMinor) + " " + S.currencyShort(sec.currency)
+                    block(one, bx, 220, fitted(tp(13f, tone, true), one, 220), ltr = true, right = false, atY = by)
                     by += 20f
                 } else {
                     // Owed and the wallet, from the same object the other three files ask, so the combined summary
                     // cannot disagree with the single-currency statement about the same customer on the same day.
                     val lines = app.qayyid.export.StatementTotals.bottom(remW, sec.closingMinor, sec.walletMinor)
                     for ((i, line) in lines.withIndex()) {
-                        block(line.label + " " + money(line.minor) + " " + S.currencyShort(sec.currency), bx, 220,
-                            tp(if (i == 0) 13f else 10f, if (i == 0) tone else grey, i == 0), ltr = true, right = false, atY = by)
+                        val text = line.label + " " + money(line.minor) + " " + S.currencyShort(sec.currency)
+                        block(text, bx, 220, fitted(tp(if (i == 0) 13f else 10f, if (i == 0) tone else grey, i == 0), text, 220),
+                            ltr = true, right = false, atY = by)
                         by += if (i == 0) 20f else 16f
                     }
                 }

@@ -583,6 +583,104 @@ class LedgerRepository(
         recordPayment(partyId, Side.RECEIVABLE, currency, amount, date, emptyMap(), description, null,
             LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT)
 
+    // ---- the wallet as a movement ---------------------------------------------------------------------------------
+    // A customer's wallet is the unspent part of the payments he has made (domain Wallet). Spending it is not a new
+    // payment: that money is already in the ledger, so writing a PAYMENT here would leave the deposit standing and
+    // reduce the debt as well, and the same money would be counted twice. A movement is a placement row on the payment
+    // that holds the credit, with its own origin and its own audit action, so it is never disguised as cash.
+
+    /** The debts still open after the pool, with their ids, oldest first: the order wallet money is placed in. */
+    private fun openDebtsInOrder(partyId: String, side: Side, currency: String): List<Pair<LedgerEntryEntity, Long>> {
+        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side.name, currency)
+        val toDebt = HashMap<String, Long>(); val fromPayment = HashMap<String, Long>()
+        for (a in allocs) {
+            toDebt[a.debtEntryId] = (toDebt[a.debtEntryId] ?: 0L) + a.amountMinor
+            fromPayment[a.paymentEntryId] = (fromPayment[a.paymentEntryId] ?: 0L) + a.amountMinor
+        }
+        var pool = 0L
+        for (p in payments) if ((fromPayment[p.id] ?: 0L) == 0L) pool += p.amountMinor
+        val out = ArrayList<Pair<LedgerEntryEntity, Long>>()
+        for (d in debts.sortedWith(compareBy({ it.entryDate }, { it.id }))) {
+            var left = d.amountMinor - (toDebt[d.id] ?: 0L)
+            if (left < 0L) left = 0L
+            if (pool > 0L) { val applied = minOf(pool, left); left -= applied; pool -= applied }
+            if (left > 0L) out += d to left
+        }
+        return out
+    }
+
+    /**
+     * The payments holding unspent credit, oldest first, with the room each has left. [manualOnly] leaves the automatic
+     * pool out on purpose: an automatic payment already covers the debts as they stand at read time, so placing it by
+     * hand would freeze a spread that is meant to follow the debts, and that is how a younger debt got paid while an
+     * older one stayed open.
+     */
+    private fun creditRoom(partyId: String, side: Side, currency: String, manualOnly: Boolean): List<Pair<LedgerEntryEntity, Long>> {
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val fromPayment = HashMap<String, Long>()
+        for (a in dao.liveAllocationsForAccount(partyId, side.name, currency))
+            fromPayment[a.paymentEntryId] = (fromPayment[a.paymentEntryId] ?: 0L) + a.amountMinor
+        return payments.sortedWith(compareBy({ it.entryDate }, { it.id })).mapNotNull { p ->
+            val placed = fromPayment[p.id] ?: 0L
+            if (manualOnly && placed == 0L) return@mapNotNull null
+            val room = p.amountMinor - placed
+            if (room > 0L) p to room else null
+        }
+    }
+
+    /** What one placement did: how much it placed, and which debt each part of it settled. */
+    private class Placement(val placed: Long, val settled: List<Pair<String, Long>>)
+
+    /** Places up to [limit] of the credit in [payments] on [debts] (id and open amount), oldest first. */
+    private fun placeCredit(payments: List<Pair<LedgerEntryEntity, Long>>,
+                            debts: List<Pair<LedgerEntryEntity, Long>>, limit: Long): Placement {
+        if (limit <= 0L) return Placement(0L, emptyList())
+        var left = limit
+        val settled = ArrayList<Pair<String, Long>>()
+        val rooms = payments.map { it.first.id to it.second }.toMutableList()
+        var pi = 0
+        for ((debt, open) in debts) {
+            var debtLeft = open
+            while (debtLeft > 0L && left > 0L) {
+                while (pi < rooms.size && rooms[pi].second <= 0L) pi++
+                if (pi >= rooms.size) return Placement(limit - left, settled)
+                val take = minOf(debtLeft, rooms[pi].second, left)
+                insertAllocation(rooms[pi].first, debt.id, Minor(take), AllocationEntity.ORIGIN_WALLET)
+                rooms[pi] = rooms[pi].first to (rooms[pi].second - take)
+                debtLeft -= take; left -= take
+                settled += debt.id to take
+            }
+        }
+        return Placement(limit - left, settled)
+    }
+
+    /**
+     * Takes money out of a customer's wallet and puts it on what he owes: oldest debt first, up to [amount] or the open
+     * debt, whichever is smaller, and never more than he actually holds. Returns how much was placed, so the screen can
+     * say it. Refused when he holds nothing.
+     */
+    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null, date: String? = null,
+                          manualOnly: Boolean = false): Result<Long> = tx {
+        if (date != null && !IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return@tx err(it) }
+        val rooms = creditRoom(partyId, Side.RECEIVABLE, currency, manualOnly)
+        val available = rooms.sumOf { it.second }
+        val debts = openDebtsInOrder(partyId, Side.RECEIVABLE, currency)
+        val wanted = minOf(amount?.units ?: Long.MAX_VALUE, available, debts.sumOf { it.second })
+        if (wanted <= 0L) return@tx err(LedgerError.NothingInWallet)
+        val placement = placeCredit(rooms, debts, wanted)
+        if (placement.placed <= 0L) return@tx err(LedgerError.NothingInWallet)
+        // The edit log has to answer the customer's question ("where did my balance go") without a search: the party
+        // is the entity, so the row sits in his own history, and the after side names every debt the money settled.
+        audit("wallet.collect", "party", partyId, json("available" to available.toString()),
+            json("placed" to placement.placed.toString(), "currency" to currency, "date" to date,
+                "manual_only" to manualOnly.toString(),
+                "settled" to placement.settled.joinToString(" ") { it.first + ":" + it.second }))
+        Result.Ok(placement.placed)
+    }
+
     /**
      * The wallet state of one customer in one currency, computed from the live ledger each time (nothing stored):
      * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
@@ -600,10 +698,12 @@ class LedgerRepository(
         )
     }
 
-    private fun insertAllocation(paymentId: String, debtId: String, a: Minor): String {
+    private fun insertAllocation(paymentId: String, debtId: String, a: Minor,
+                                 origin: String = AllocationEntity.ORIGIN_MANUAL): String {
         val id = newId()
-        dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null))
-        audit("allocation.create", "payment_allocation", id, null, json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString()))
+        dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null, origin))
+        audit("allocation.create", "payment_allocation", id, null,
+            json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString(), "origin" to origin))
         return id
     }
 

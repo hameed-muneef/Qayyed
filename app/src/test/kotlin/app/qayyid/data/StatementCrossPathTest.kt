@@ -6,6 +6,7 @@ import app.qayyid.domain.Side
 import app.qayyid.export.StatementCsv
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -101,5 +102,20 @@ class StatementCrossPathTest {
         assertEquals("the combined file disagrees with the single one about the closing figure", "1000.00", owedInCombined(combined))
         assertEquals(null, walletInSingle(single))
         assertEquals(null, walletInCombined(combined))
+    }
+
+    /**
+     * One figure, one name. The owed amount is called "remaining" (باقي الدين عنده) everywhere: the Excel summary
+     * header used to say "final balance" and the text summary named the line after the currency.
+     */
+    @Test fun theOwedFigureHasOneNameInTheCombinedTextAndExcelSummaries() {
+        val txt = StatementExport.txtCombined(snap, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes.toString(Charsets.UTF_8)
+        val summary = txt.substringAfter("ملخص $remaining:")
+        assertTrue("text summary owed line must carry the remaining label: $summary", summary.lines().any { it.startsWith("• $remaining") })
+        assertFalse("text summary must not name the owed line after the currency alone", summary.lines().any { it.startsWith("• ريال") })
+        val xlsx = StatementExport.xlsxCombined(snap, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes
+        val parts = StringBuilder()
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xlsx)).use { z -> while (z.nextEntry != null) parts.append(z.readBytes().toString(Charsets.UTF_8)) }
+        assertFalse("excel summary still says final balance", parts.contains("الرصيد النهائي"))
     }
 }

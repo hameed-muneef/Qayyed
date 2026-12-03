@@ -2435,4 +2435,38 @@ class ScreensTest {
         check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
         check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))
     }
+
+    /**
+     * The statement summary with an amount far longer than any real one, as pixels. The PDF cannot be read back under
+     * Robolectric, so this renders the real file on the emulator with PdfRenderer and saves the first page of the single
+     * and the combined statement as screenshots: 99,999,999,999.99 owed, and the same with money held in the wallet.
+     * A person looks at them; nothing here asserts the layout, and a green run does not mean the picture is right.
+     */
+    @Test fun statementSummaryWithAVeryLongAmount() = runPart("statement_long_amount") {
+        val party = app.qayyid.database.PartyEntity("ali", "علي محمد", "777123456", true, false, null, 1L)
+        fun e(id: String, type: String, amt: Long, date: String, purpose: String = "") =
+            app.qayyid.database.LedgerEntryEntity(id, "R-$id", type, "ali", "RECEIVABLE", "YER", amt, if (type == "PAYMENT") -amt else amt,
+                date, null, null, 1L, null, null, "t", purpose)
+        val huge = 9_999_999_999_999L
+        fun render(name: String, snap: app.qayyid.data.Snapshot, combined: Boolean) {
+            val f = if (combined) app.qayyid.data.StatementPdf.fileCombined(snap, "ali", app.qayyid.domain.Side.RECEIVABLE, listOf("YER"), "2026-12-03")
+            else app.qayyid.data.StatementPdf.file(snap, "ali", app.qayyid.domain.Side.RECEIVABLE, "YER", "2026-12-03")
+            val file = File(dir, "$name.pdf").also { it.writeBytes(f!!.bytes) }
+            val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                r.openPage(0).use { pg ->
+                    val bmp = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    pg.render(bmp, null, android.graphics.Matrix().apply { setScale(2f, 2f) }, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    saveBitmap(name, bmp)
+                }
+            }
+        }
+        val owed = app.qayyid.data.Snapshot(null, listOf("YER"), listOf(party), listOf(e("d1", "DEBT", huge, "2026-11-01")))
+        val held = app.qayyid.data.Snapshot(null, listOf("YER"), listOf(party), listOf(
+            e("d1", "DEBT", 100_000, "2026-11-01"), e("p1", "PAYMENT", huge, "2026-11-20", "wallet_deposit")))
+        render("pdf_single_long_owed", owed, false)
+        render("pdf_combined_long_owed", owed, true)
+        render("pdf_combined_long_wallet", held, true)
+    }
 }

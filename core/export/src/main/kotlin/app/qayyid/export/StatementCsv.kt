@@ -53,7 +53,9 @@ object StatementCsv {
         // Collected once: asking "is this entry reversed?" per row would make a large statement
         // quadratic (a 30k-row file would compare 900M times).
         val reversedIds = HashSet<String>()
-        for (e in all) e.reversesId?.let { reversedIds.add(it) }
+        // Only a cancellation dated inside the period counts: a statement that ended before it must not start saying
+        // "cancelled" for an entry that was still standing on its last day.
+        for (e in all) if (to == null || e.entryDate <= to) e.reversesId?.let { reversedIds.add(it) }
         val periodStart = from
         val periodEnd = to
         val opening =

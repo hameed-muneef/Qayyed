@@ -2,6 +2,7 @@ package app.qayyid.data
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.qayyid.database.AllocationEntity
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabase
@@ -153,7 +154,7 @@ class AllocationRuleTest {
 
     // ---------------------------------------------------------------- 4. partly manual: rows stand, the leftover is credit
 
-    @Test fun partlyManualKeepsItsRowsAndTheLeftoverIsCredit() {
+    @Test fun partlyManualKeepsItsRowsAndTheCreditCoversWhatHeOwes() {
         val c = customer("Salem")
         val a = debt(c, 500_000, 30)
         val b = debt(c, 500_000, 10)
@@ -161,13 +162,20 @@ class AllocationRuleTest {
         assertTrue(repo.replaceAllocations(p, mapOf(b to Minor(400_000))) is Result.Ok)
         val before = rows()
 
-        // a debt older than everything arrives after the payment: credit does not spill onto it
+        // A debt older than everything arrives after the payment. The 400,000 the merchant placed by hand stays exactly
+        // where he put it. The 600,000 he left unplaced is credit the merchant himself created, so saving a receivable
+        // debt collects it onto what the customer owes, oldest first, up to what he owes and never more than he holds:
+        // 300,000 settles the new 40-day debt and the other 300,000 goes on the 30-day one. That is a wallet placement,
+        // not a manual row and not a payment, which is why the stored rows grow by two and the wallet empties.
         val c2 = debt(c, 300_000, 40)
 
-        assertEquals(before, rows())
-        val open = snap().openDebts(c, Side.RECEIVABLE, cur)
-        assertEquals(listOf(day(40) to 300_000L, day(30) to 500_000L, day(10) to 100_000L), open)
+        assertEquals("a live row must be the merchant's own or the wallet's", before.size + 2, rows().size)
+        assertEquals("the merchant's own row moved", before, rows().filter { it[0] in before.map { r -> r[0] } })
         assertEquals(400_000L, db.ledgerDao().allocatedToDebt(b))
+        assertEquals("the new debt was not covered by the credit he holds", 300_000L, db.ledgerDao().allocatedToDebt(c2))
+        assertEquals("the rest of his credit did not cover the older debt", 300_000L, db.ledgerDao().allocatedToDebt(a))
+        assertEquals("his wallet should be spent down to nothing, not left standing", emptyList<Pair<String, Long>>(), snap().walletTotals())
+        assertEquals(listOf(day(30) to 200_000L, day(10) to 100_000L), snap().openDebts(c, Side.RECEIVABLE, cur))
     }
 
     // ---------------------------------------------------------------- 4b. withdrawing the last row returns it to automatic
@@ -315,7 +323,11 @@ class AllocationRuleTest {
         for (r in liveRows) {
             val pay = byId[r.paymentEntryId] ?: error("row ${r.id} has no payment")
             val debt = byId[r.debtEntryId] ?: error("row ${r.id} has no debt")
-            assertEquals("every live row is the merchant's own$where", "manual", r.origin)
+            // A live row is the merchant's own placement or the wallet's: since collecting from the wallet is a placement
+            // and never a payment, a customer's prepaid money covering what he owes is a row here too, and its origin says
+            // where it came from. Nothing else about the row changes: same caps, same customer, same currency.
+            assertTrue("a live row must be the merchant's own or the wallet's$where, was " + r.origin,
+                r.origin == AllocationEntity.ORIGIN_MANUAL || r.origin == AllocationEntity.ORIGIN_WALLET)
             assertTrue("row amount must be positive$where", r.amountMinor > 0)
             assertEquals("row must stay on the payment's customer$where", pay.partyId, debt.partyId)
             assertEquals("row must stay on the payment's side$where", pay.side, debt.side)

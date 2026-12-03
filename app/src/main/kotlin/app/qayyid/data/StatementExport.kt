@@ -35,6 +35,13 @@ object StatementExport {
     fun walletAt(snap: Snapshot, partyId: String, side: Side, currency: String, period: StatementPeriod.Period?): Long =
         if (side != Side.RECEIVABLE) 0L else snap.wallet(partyId, currency, period?.to).total
 
+    /**
+     * The entries a statement may call cancelled: those whose cancellation is dated on or before the period's last day.
+     * A cancellation made later is not in that statement, so the entry it cancels still reads as it did on that day.
+     */
+    fun reversedAsOf(all: List<app.qayyid.database.LedgerEntryEntity>, period: StatementPeriod.Period?): Set<String> =
+        all.filter { it.reversesEntryId != null && (period == null || it.entryDate <= period.to) }.mapNotNull { it.reversesEntryId }.toSet()
+
     /** "كشف-علي-ريال-2026-11-29.csv" + a period gives "...-2026-11-29-2026-01-01_2026-02-01.csv": dates only, no words. */
     fun named(file: String, period: StatementPeriod.Period?): String {
         if (period == null) return file
@@ -67,7 +74,7 @@ object StatementExport {
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
         val w = StatementCsv.wording(side)
-        val reversed = all.mapNotNull { it.reversesEntryId }.toSet() // whole account, not just the period
+        val reversed = reversedAsOf(all, period) // whole account, not just the period
         var running = opening
         val xr = rows.map { e ->
             running += e.effectMinor
@@ -90,7 +97,7 @@ object StatementExport {
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
         val w = StatementCsv.wording(side)
-        val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+        val reversed = reversedAsOf(all, period)
         val curName = S.currencyName(currency)
         val curShort = S.currencyShort(currency)
         fun fmt(minor: Long, signed: Boolean = false): String {
@@ -154,7 +161,7 @@ object StatementExport {
             any = true
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
-            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            val reversed = reversedAsOf(all, period)
             var running = opening
             if (period != null) {
                 lines += listOf(cur, "", "", StatementCsv.OPENING_LABEL, "", StatementCsv.amount(running), "").joinToString(",") { csvCell(it) }
@@ -186,7 +193,7 @@ object StatementExport {
             if (all.isEmpty()) return@mapNotNull null
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
-            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            val reversed = reversedAsOf(all, period)
             var running = opening
             val xr = rows.map { e ->
                 running += e.effectMinor
@@ -243,7 +250,7 @@ object StatementExport {
                 .sortedWith(compareBy({ it.entryDate }, { it.id }))
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
-            val reversed = all.mapNotNull { it.reversesEntryId }.toSet()
+            val reversed = reversedAsOf(all, period)
             sb.appendLine("【 ${S.currencyName(cur)} 】")
             if (period != null) sb.appendLine("رصيد سابق: ${fmt(opening, cur)}")
             var running = opening
@@ -266,7 +273,7 @@ object StatementExport {
         sb.appendLine("ملخص ${w.remaining}:")
         for ((cur, v) in closings) {
             // One place decides the bottom block, so the summary says the same thing the section above it says.
-            for (line in app.qayyid.export.StatementTotals.bottom(S.currencyName(cur), v,
+            for (line in app.qayyid.export.StatementTotals.bottom("${w.remaining} (${S.currencyName(cur)})", v,
                     walletAt(snap, partyId, side, cur, period)))
                 sb.appendLine("• ${line.label}: ${fmt(line.minor, cur)}")
         }

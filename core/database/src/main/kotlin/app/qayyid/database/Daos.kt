@@ -70,6 +70,9 @@ interface LedgerDao {
     fun allocatedFromPayment(id: String): Long
     @Query("SELECT COUNT(*) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")
     fun activeAllocationsOfDebt(id: String): Int
+    /** The live rows of one debt, so a screen can say how much of it the wallet covered when it was written. */
+    @Query("SELECT * FROM payment_allocation WHERE debt_entry_id = :id AND voided_at IS NULL ORDER BY created_at, id")
+    fun activeAllocationRowsOfDebt(id: String): List<AllocationEntity>
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE payment_entry_id = :paymentId AND voided_at IS NULL")
     fun voidAllocationsOfPayment(paymentId: String, at: Long)
     @Query("SELECT * FROM payment_allocation WHERE payment_entry_id = :id AND voided_at IS NULL ORDER BY created_at, id") fun activeAllocationsOfPayment(id: String): List<AllocationEntity>

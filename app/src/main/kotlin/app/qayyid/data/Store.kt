@@ -94,6 +94,10 @@ class Snapshot(
 
     private fun live(e: LedgerEntryEntity) = e.type != "REVERSAL" && e.id !in reversedIds
 
+    private val reversalDates: Map<String, String> by lazy { entries.filter { it.reversesEntryId != null }.associate { it.reversesEntryId!! to it.entryDate } }
+    /** Entries whose cancellation is dated on or before [through]: a cancellation made later was not in the book yet that day. */
+    private fun reversedThrough(through: String): Set<String> = reversalDates.filterValues { it <= through }.keys
+
     /** Sum of non-cancelled entries of a type on a side in one currency, dated from..to inclusive (ISO dates compare as text). */
     fun flow(type: String, side: Side, currency: String, from: String, to: String = "9999-12-31"): Long =
         (byKind[Triple(type, side.name, currency)] ?: emptyList()).filter { live(it) && it.entryDate >= from && it.entryDate <= to }
@@ -203,14 +207,25 @@ class Snapshot(
         val side = Side.RECEIVABLE
         // [through] answers "what did he hold on that date", which is what a period statement needs: a deposit made
         // after the period must not appear in a statement that ends before it.
+        val cancelled = if (through == null) reversedIds else reversedThrough(through)
         fun mine(type: String) = entries.filter {
-            it.partyId == partyId && it.side == side.name && it.currency == currency && live(it) && it.type == type &&
+            it.type != "REVERSAL" && it.id !in cancelled && it.partyId == partyId && it.side == side.name && it.currency == currency && it.type == type &&
                 (through == null || it.entryDate <= through)
         }
         val debts = mine("DEBT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
         val payments = mine("PAYMENT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
         val payIds = payments.mapTo(HashSet()) { it.id }
-        val allocs = allocations.filter { it.voidedAt == null && it.paymentEntryId in payIds }
+        // A placement counts on that date only if it existed then and had not been voided yet. Without this a void made
+        // after the period changes a statement the merchant already printed. Created/voided are instants, [through] is
+        // a day, so the day ends at the start of the next one in the device's zone.
+        val endOfDay = through?.let {
+            java.time.LocalDate.parse(it).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        val allocs = allocations.filter {
+            it.paymentEntryId in payIds &&
+                (endOfDay == null || it.createdAt < endOfDay) &&
+                (it.voidedAt == null || (endOfDay != null && (it.voidedAt ?: 0L) >= endOfDay))
+        }
             .map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) }
         return app.qayyid.domain.Wallet.state(debts, payments, allocs)
     }
@@ -361,6 +376,17 @@ class Store(private val db: QayyidDatabase) {
     fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
         repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
 
+    /**
+     * Takes money out of the customer's wallet and puts it on what he owes, oldest debt first, up to [amountMinor] or
+     * the open debt, whichever is smaller. Returns how much was placed so the screen can say it.
+     */
+    fun collectFromWallet(partyId: String, currency: String, amountMinor: Long?, date: String = today()) =
+        repo.collectFromWallet(partyId, currency, amountMinor?.let { Minor(it) }, date)
+
+    /** What the wallet placed on this debt when it was written, so the screen can say it rather than guess. */
+    fun walletPlacedOn(entryId: String): Long =
+        dao.activeAllocationRowsOfDebt(entryId).filter { it.origin == AllocationEntity.ORIGIN_WALLET }.sumOf { it.amountMinor }
+
     /** One day of this book as the text another phone imports. The file format and the conflict rule live in domain. */
     fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
                   fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String =
@@ -459,7 +485,15 @@ class Store(private val db: QayyidDatabase) {
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)
-        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
+        val r = repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
+        // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
+        // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
+        // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
+        //
+        // This lives at the save path, never in the repository's own write: a debt arriving in a shared-box file must
+        // not create placements here, or this phone would hold placements the sending phone does not have.
+        if (r is Result.Ok && side == Side.RECEIVABLE) repo.collectFromWallet(partyId, currency, manualOnly = true)
+        return r
     }
 
     /**

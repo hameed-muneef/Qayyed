@@ -47,6 +47,8 @@ sealed interface LedgerError {
     data object AllocationAlreadyVoided : LedgerError
     data object EntryReversed : LedgerError
     data object DebtHasActiveAllocations : LedgerError
+    /** The customer holds nothing in his wallet, or holds nothing the debts in front of him could use. */
+    data object NothingInWallet : LedgerError
     data object NotAPayment : LedgerError
     data object NotADebt : LedgerError
     data object InvalidDate : LedgerError

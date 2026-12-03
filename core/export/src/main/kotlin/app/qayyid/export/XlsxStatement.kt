@@ -187,7 +187,7 @@ object XlsxStatement {
         // so the wallet gets its own column. A file with no wallet balance anywhere keeps its original three columns.
         val anyWallet = sections.any { it.walletMinor > 0L }
         row(24) {
-            str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", "الرصيد النهائي", 2) +
+            str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", remainingLabel, 2) +
                 (if (anyWallet) str("D", StatementCsv.WALLET_LABEL, 2) else "")
         }
         for (sec in sections) {

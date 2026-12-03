@@ -109,6 +109,13 @@ data class AllocationEntity(
     companion object {
         const val ORIGIN_MANUAL = "manual"
         const val ORIGIN_AUTO = "auto"
+
+        /**
+         * Placed by the wallet rather than by the merchant's hand: a customer's own prepaid money covering what he owes.
+         * Same table, same caps, its own audit action (wallet.collect, wallet.cover) so the book can always say where a
+         * placement came from.
+         */
+        const val ORIGIN_WALLET = "wallet"
     }
 }
 
