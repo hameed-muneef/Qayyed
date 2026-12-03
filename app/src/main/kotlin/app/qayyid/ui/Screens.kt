@@ -580,7 +580,7 @@ fun HomeScreen(
             add(SquareTileItem("home_backup", false) { mod ->
                 val days = if (lastBackup == 0L) -1L else (System.currentTimeMillis() - lastBackup) / 86_400_000L
                 val bad = lastBackup == 0L || days >= 7
-                val subText = if (lastBackup == 0L) S.backupNever else isolate(java.time.Instant.ofEpochMilli(lastBackup).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())
+                val subText = if (lastBackup == 0L) S.backupNever else isolate(app.qayyid.export.StatementCsv.dateText(java.time.Instant.ofEpochMilli(lastBackup).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()))
                 val backupGrad = if (bad) {
                     if (t.isDark) listOf(Color(0xFF423122), Color(0xFF523D28), Color(0xFF3C2F2D))
                     else listOf(Color(0xFF573C22), Color(0xFF704D2B), Color(0xFF523B32))
@@ -997,7 +997,7 @@ fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
     val bad = lastAt == 0L || days >= 7 // 7 days is my assumption, not an owner decision
     val text = when {
         lastAt == 0L -> S.backupNever
-        else -> S.backupOk + ": " + isolate(java.time.Instant.ofEpochMilli(lastAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) + if (bad) " · " + S.backupStale else ""
+        else -> S.backupOk + ": " + isolate(app.qayyid.export.StatementCsv.dateText(java.time.Instant.ofEpochMilli(lastAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())) + if (bad) " · " + S.backupStale else ""
     }
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -1038,7 +1038,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
             Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
+            Text(buildString { append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
@@ -1379,7 +1379,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
                             }
                         } else periodFor(cur)
-                        if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                        if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
                         if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
                             val f = withContext(Dispatchers.Default) {
                                 buildStatementFileFor(cur, stmtFmt, isAllShare, per)
@@ -1604,7 +1604,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 label = S.periodFromLabel,
                                 value = pFrom,
                                 isError = fromBad || (periodBad && !toBad),
-                                supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_from_msg")) },
+                                supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("31/1/2026"), modifier = Modifier.testTag("period_from_msg")) },
                                 tag = "period_from",
                                 modifier = Modifier.weight(1f),
                                 onOpenPicker = { pickingPeriod = "from" },
@@ -1615,7 +1615,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 value = pTo,
                                 isError = toBad || (periodBad && !fromBad),
                                 supportingText = {
-                                    if (toBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_to_msg"))
+                                    if (toBad) Text(S.dateInvalid + " " + isolate("31/1/2026"), modifier = Modifier.testTag("period_to_msg"))
                                     else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg"))
                                 },
                                 tag = "period_to",
@@ -1738,7 +1738,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 SoftButton(S.downloadSelectedFormat(fmtLabel), "profile_download_" + activeStmtCur, Modifier.weight(1f)) {
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
-                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
                                     } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
                                         val f = withContext(Dispatchers.Default) {
                                             buildStatementFileFor(activeStmtCur, stmtFmt, isAllCur, per)
@@ -1757,7 +1757,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
-                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
                                     } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
                                         val f = withContext(Dispatchers.Default) {
                                             buildStatementFileFor(activeStmtCur, "txt", isAllCur, per)
@@ -1889,7 +1889,7 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
                 Text(word, color = if (cancelled) t.textSecondary else t.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (cancelled) Pill(S.cancelled, t.textSecondary, Color.Transparent, outlined = true)
             }
-            Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
+            Text(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
@@ -1953,7 +1953,7 @@ fun AddEntryScreen(
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
-            Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
+            Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(done.entryDate))}", color = t.textSecondary, fontSize = 14.sp)
             Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
                 color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
@@ -2177,7 +2177,7 @@ fun EntryDetailsScreen(
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
                     // Note and date are editable on any entry that is not itself a reversal (D-3); the repo audits both.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary, modifier = Modifier.weight(1f))
+                        Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))}", color = t.textSecondary, modifier = Modifier.weight(1f))
                         if (e.type != "REVERSAL") TextButton(onClick = { dateDraft = e.entryDate; editDate = true }, modifier = Modifier.testTag("edit_date")) { Text(S.changeKind) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2226,7 +2226,7 @@ fun EntryDetailsScreen(
                     onEditDate(entryId, dateDraft) { r ->
                         busy = false
                         if (r is Result.Ok) editDate = false
-                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("2026-01-31") else S.errGeneric
+                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("31/1/2026") else S.errGeneric
                     }
                 }, modifier = Modifier.testTag("save_date")) { Text(S.save) }
             },
@@ -2586,7 +2586,9 @@ private fun PeriodDateField(
         }
     }
     OutlinedTextField(
-        value = value,
+        // The field shows a date the way every document does; the value it holds stays ISO, and the field is
+        // read-only and opened by the picker, so nothing is ever parsed back out of this text.
+        value = shownDate(value),
         onValueChange = {},
         readOnly = true,
         singleLine = true,
@@ -2629,7 +2631,7 @@ internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Uni
         ) {
             Text(S.entryDateLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                isolate(dateIso),
+                isolate(app.qayyid.export.StatementCsv.dateText(dateIso)),
                 color = t.navy,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -2664,7 +2666,7 @@ internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Uni
                 leadingIcon = {
                     CalendarGlyph(if (isCustom) t.onNavy else t.textSecondary)
                 },
-                label = { Text(if (isCustom) isolate(dateIso) else S.dateOther, fontSize = 12.sp, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) },
+                label = { Text(if (isCustom) isolate(app.qayyid.export.StatementCsv.dateText(dateIso)) else S.dateOther, fontSize = 12.sp, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) },
                 shape = RoundedCornerShape(10.dp),
                 colors = qChipColors(),
                 border = qChipBorder(isCustom),

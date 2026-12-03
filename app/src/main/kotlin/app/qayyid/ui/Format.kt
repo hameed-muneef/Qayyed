@@ -131,9 +131,18 @@ fun isolateName(name: String): String =
  * A moment as the app shows it everywhere: the date, then the time the way [Clock12] writes it, e.g. "2026-12-03 3:05 م".
  * The phone's own 12/24-hour setting is not consulted: the app decides, so the same moment reads the same on every phone.
  */
+/**
+ * A date as a person reads it: day/month/year, the same shape every document prints, and empty when there is no date.
+ * The value itself stays ISO everywhere; this is only what the screen shows. A field that a person types into, or one
+ * whose text is parsed back, must not go through here.
+ */
+fun shownDate(iso: String): String = if (iso.isEmpty()) "" else app.qayyid.export.StatementCsv.dateText(iso)
+
 fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
     val at = java.time.Instant.ofEpochMilli(ms).atZone(zone)
-    return at.toLocalDate().toString() + " " + Clock12.format(at.toLocalTime())
+    // The date reads like every other date in the app; the time of day stays beside it, because these lines say when
+    // something last happened.
+    return app.qayyid.export.StatementCsv.dateText(at.toLocalDate().toString()) + " " + Clock12.format(at.toLocalTime())
 }
 
 /** Digits typed on the pad ("12.5") to minor units, or null when empty or not a number. */

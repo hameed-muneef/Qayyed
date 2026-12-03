@@ -71,8 +71,8 @@ class Clock12Test {
     @Test fun aMomentReadsAsDateThenTimeWithNoTwentyFourHourHour() {
         // 2026-12-03T15:05:00Z
         val ms = 1_796_310_300_000L
-        assertEquals("2026-12-03 3:05 م", dateTimeText(ms, java.time.ZoneOffset.UTC))
-        assertEquals("2026-12-03 12:05 م", dateTimeText(ms, java.time.ZoneOffset.ofHours(-3)))
-        assertEquals("2026-12-03 8:05 م", dateTimeText(ms, java.time.ZoneOffset.ofHours(5)))
+        assertEquals("3/12/2026 3:05 م", dateTimeText(ms, java.time.ZoneOffset.UTC))
+        assertEquals("3/12/2026 12:05 م", dateTimeText(ms, java.time.ZoneOffset.ofHours(-3)))
+        assertEquals("3/12/2026 8:05 م", dateTimeText(ms, java.time.ZoneOffset.ofHours(5)))
     }
 }

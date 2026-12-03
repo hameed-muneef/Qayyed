@@ -248,7 +248,7 @@ private fun RateRow(
             supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         // The date gets its own line: sharing one row with two buttons left it ~60dp wide and it came out as "تاريخ ال…",
         // which is no use to a merchant who wants to know when the rate was set. The buttons keep a row of their own.
-        Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
+        Text(S.rateSetOn + ": " + (savedDate?.let { isolate(app.qayyid.export.StatementCsv.dateText(it)) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
             modifier = Modifier.testTag("rate_date_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

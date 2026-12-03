@@ -108,7 +108,7 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
                 ScheduledBackup.STATUS_FAILED -> Text(S.backupFailed, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }
             if (failedAt != 0L) {
-                val d = isolate(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(failedAt)))
+                val d = isolate(app.qayyid.export.StatementCsv.dateText(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(failedAt))))
                 Text(S.autoBackupSharedFailed(d), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_shared_failed"))
             }
             SoftButton(S.autoBackupOff, "auto_backup_off", Modifier.fillMaxWidth()) {
