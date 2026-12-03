@@ -173,20 +173,41 @@ abstract class QayyidDatabase : RoomDatabase() {
                END""",
         )
 
+        /**
+         * The stored mark of the trigger set: a hash of the trigger text, kept in the database header (PRAGMA
+         * application_id). A book that has no mark (0: made before this existed) or an older one is out of date. A change
+         * to any trigger changes the hash, so nobody has to remember to bump a number. 0 is kept free for "no mark".
+         */
+        val TRIGGERS_MARK: Int = TRIGGERS.joinToString("\n").hashCode().let { if (it == 0) 1 else it }
+
         /** The name in a "CREATE TRIGGER name ..." statement. */
         fun triggerName(sql: String): String = Regex("CREATE TRIGGER (\\w+)").find(sql)!!.groupValues[1]
 
+        /** One read: does the book already carry the current trigger set? */
+        fun triggersAreCurrent(db: SupportSQLiteDatabase): Boolean =
+            db.query("PRAGMA application_id").use { it.moveToFirst() && it.getInt(0) == TRIGGERS_MARK }
+
         /**
-         * Install in [androidx.room.RoomDatabase.Callback.onCreate] AND onOpen. Each trigger is dropped by name first, so
-         * running it on a book that already has the trigger replaces the old body instead of throwing: a book created by
-         * an older build otherwise keeps that build's trigger bodies for ever, because onCreate runs once.
+         * Install in [androidx.room.RoomDatabase.Callback.onCreate]. Each trigger is dropped by name first, so running it on
+         * a book that already has the trigger replaces the old body instead of throwing, and the mark is written in the
+         * same transaction, so a book never has the mark without the triggers.
          */
         fun installTriggers(db: SupportSQLiteDatabase) {
             db.beginTransaction()
             try {
                 TRIGGERS.forEach { db.execSQL("DROP TRIGGER IF EXISTS " + triggerName(it)); db.execSQL(it) }
+                db.execSQL("PRAGMA application_id = " + TRIGGERS_MARK)
                 db.setTransactionSuccessful()
             } finally { db.endTransaction() }
+        }
+
+        /**
+         * The onOpen step. A read-only handle does nothing (it cannot write). A book whose mark matches does nothing
+         * either: a normal open is one header read and no write. Otherwise the current set is installed.
+         */
+        fun installTriggersIfStale(db: SupportSQLiteDatabase) {
+            if (db.isReadOnly || triggersAreCurrent(db)) return
+            installTriggers(db)
         }
     }
 }

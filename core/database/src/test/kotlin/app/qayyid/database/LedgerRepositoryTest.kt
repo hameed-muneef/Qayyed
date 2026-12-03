@@ -62,7 +62,8 @@ class LedgerRepositoryTest {
         raw.execSQL("UPDATE ledger_entry SET purpose = 'x' WHERE id = '" + d.id + "'")
         raw.execSQL("UPDATE ledger_entry SET purpose = '' WHERE id = '" + d.id + "'")
 
-        QayyidDatabase.installTriggers(raw)
+        raw.execSQL("PRAGMA application_id = 0") // an old book carries no mark
+        QayyidDatabase.installTriggersIfStale(raw)
 
         // (a) every stored trigger is the current one, whitespace aside
         val stored = HashMap<String, String>()
@@ -388,5 +389,27 @@ class LedgerRepositoryTest {
         assertEquals("backup.restore", last.action)
         assertEquals("backup_meta", last.entityType)
         assertNull(repo.auditBroken())
+    }
+
+    /**
+     * A normal open writes nothing. The mark matches, one trigger is taken away by hand, and the open step runs: the
+     * trigger stays missing, which only happens if the step wrote nothing. Then the mark is cleared and the same step
+     * puts it back. The read-only skip is not covered here (no read-only handle in this fixture).
+     */
+    @Test fun aMatchingMarkSkipsTheInstall() {
+        val raw = db.openHelper.writableDatabase
+        assertTrue(QayyidDatabase.triggersAreCurrent(raw)) // onCreate installed and marked
+        raw.execSQL("DROP TRIGGER entry_no_delete")
+        QayyidDatabase.installTriggersIfStale(raw)
+        raw.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'entry_no_delete'").use { c ->
+            c.moveToFirst(); assertEquals(0, c.getInt(0))
+        }
+        raw.execSQL("PRAGMA application_id = 0")
+        assertTrue(!QayyidDatabase.triggersAreCurrent(raw))
+        QayyidDatabase.installTriggersIfStale(raw)
+        assertTrue(QayyidDatabase.triggersAreCurrent(raw))
+        raw.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name = 'entry_no_delete'").use { c ->
+            c.moveToFirst(); assertEquals(1, c.getInt(0))
+        }
     }
 }
