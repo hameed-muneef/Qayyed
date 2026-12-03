@@ -79,7 +79,7 @@ object StatementCsv {
         rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN)
         var entries = all.filter { it.account == account }
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(opening) ?: "", "")
+            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -97,7 +97,7 @@ object StatementCsv {
             val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
             val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(running) ?: "", cancelCell)
+            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell)
         }
         // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
         // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no

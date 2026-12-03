@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.data.DisplayRates
+import app.qayyid.domain.Side
 
 private const val LRI = "\u2066"
 private const val PDI = "\u2069"
@@ -82,13 +83,13 @@ fun dayNetText(minor: Long, currency: String): String =
  * stands in the party's favour, and nothing at all at zero. The long words (مستحق على العميل, رصيدك عند المورد) belong to
  * the statement summary, not to a list row.
  */
-fun balanceWords(minor: Long): String = app.qayyid.export.Unsigned.rowWord(minor) ?: ""
+fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
 
 /**
  * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the
  * amount owed and never shown as a minus, so the two figures can be read and checked apart.
  */
-fun heldCreditText(minor: Long): String = balanceWords(minor) + " " + formatMinor(minor)
+fun heldCreditText(minor: Long): String = balanceWords(Side.RECEIVABLE, minor) + " " + formatMinor(minor)
 
 /**
  * The reminder sentence for one account, built once so the sheet that shows it and the link that carries it cannot

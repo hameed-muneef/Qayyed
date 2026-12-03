@@ -66,9 +66,9 @@ object StatementExport {
         return (if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}") + " " + curShort
     }
 
-    /** A balance by word and amount, never by sign: "مستحق على العميل 30,000 ر.ي"; zero has no word. */
+    /** A balance by word and amount, never by sign: "مستحق 30,000 ر.ي" for a customer, "عليك 30,000 ر.ي" for a supplier. */
     fun balanceText(side: Side, minor: Long, curShort: String): String =
-        app.qayyid.export.Unsigned.rowWord(minor)?.let { "$it ${plain(minor, curShort)}" } ?: plain(0L, curShort)
+        app.qayyid.export.Unsigned.rowWord(side, minor)?.let { "$it ${plain(minor, curShort)}" } ?: plain(0L, curShort)
 
     /** A movement by column word: "دين 120,000 ر.ي" or "دفعة 70,000 ر.ي". */
     fun moveText(effectMinor: Long, curShort: String, cancel: Boolean = false): String =

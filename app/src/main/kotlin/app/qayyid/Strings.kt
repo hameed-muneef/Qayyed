@@ -88,6 +88,8 @@ object S {
     const val totalCustomerDebt = "إجمالي الدين عند العملاء"
     const val totalSupplierDebt = "إجمالي الدين للموردين"
     const val netLabel = "الصافي"
+    const val netLabelMine = "الصافي لك"
+    const val netLabelOwed = "الصافي عليك"
     const val thisMonth = "هذا الشهر"
     const val collectedMonth = "دُفِعَ لي هذا الشهر"
     const val purchasesMonth = "مشتريات من الموردين"

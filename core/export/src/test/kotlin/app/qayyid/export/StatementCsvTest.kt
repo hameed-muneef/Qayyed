@@ -123,8 +123,9 @@ class StatementCsvTest {
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
-        assertEquals(listOf("1/1", "دين له عندي", "ريال يمني", "100.00", "", "100.00", "مستحق", ""), rows[1])
-        assertEquals(listOf("2/1", "ما دفعته له", "ريال يمني", "", "40.00", "60.00", "مستحق", ""), rows[2])
+        // The supplier page speaks to the shop owner: what he still owes him is "عليك", not "مستحق".
+        assertEquals(listOf("1/1", "دين له عندي", "ريال يمني", "100.00", "", "100.00", "عليك", ""), rows[1])
+        assertEquals(listOf("2/1", "ما دفعته له", "ريال يمني", "", "40.00", "60.00", "عليك", ""), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {

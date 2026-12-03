@@ -74,9 +74,9 @@ class StatementTotalsTest {
 
     @Test fun aRowWordIsShortAndAZeroRowCarriesNone() {
         // Rows say only whether the running balance stands as an amount owed or as money held; the summary says who.
-        assertEquals(Unsigned.ROW_OWED, Unsigned.rowWord(1))
-        assertEquals(Unsigned.ROW_CREDIT, Unsigned.rowWord(-1))
-        assertNull(Unsigned.rowWord(0), "a zero balance shows no word")
+        assertEquals(Unsigned.ROW_OWED, Unsigned.rowWord(Side.RECEIVABLE, 1L))
+        assertEquals(Unsigned.ROW_CREDIT, Unsigned.rowWord(Side.RECEIVABLE, -1L))
+        assertNull(Unsigned.rowWord(Side.RECEIVABLE, 0L), "a zero balance shows no word")
         assertFalse(Unsigned.ROW_OWED.contains("العميل"), "the row word does not name the party")
     }
 }

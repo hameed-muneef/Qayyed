@@ -44,7 +44,7 @@ object StatementPdf {
     }
 
     /** The word for a balance beside its amount; empty at zero, so a zero balance shows no word. */
-    private fun word(minor: Long): String = app.qayyid.export.Unsigned.rowWord(minor) ?: ""
+    private fun word(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
@@ -190,7 +190,7 @@ object StatementPdf {
             y += h; zebra++
         }
         var running = openingMinor
-        if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(running)), -1)
+        if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
         for (e in rows) {
             running += e.effectMinor
             val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد: " + app.qayyid.export.Unsigned.typeWord(if (e.effectMinor < 0) app.qayyid.domain.EntryType.DEBT else app.qayyid.domain.EntryType.PAYMENT) } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
@@ -200,7 +200,7 @@ object StatementPdf {
             val cancel = e.type == "REVERSAL"
             val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
             val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
-            tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+            tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
@@ -431,14 +431,14 @@ object StatementPdf {
         for (sec in sections) {
             sectionBanner(sec)
             var running = sec.openingMinor
-            if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(running)), -1)
+            if (period != null) tableRow(arrayOf(StatementCsv.dayMonth(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running)), -1)
             for (e in sec.rows) {
                 running += e.effectMinor
                 val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد: " + app.qayyid.export.Unsigned.typeWord(if (e.effectMinor < 0) app.qayyid.domain.EntryType.DEBT else app.qayyid.domain.EntryType.PAYMENT) } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
                 val cancel = e.type == "REVERSAL"
                 val pay = if (!cancel && e.effectMinor < 0) money(-e.effectMinor) else ""
                 val debt = if (!cancel && e.effectMinor >= 0) money(e.effectMinor) else ""
-                tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+                tableRow(arrayOf(StatementCsv.dayMonth(e.entryDate), e.reference, if (cancel) label + " " + money(app.qayyid.export.Unsigned.magnitude(e.effectMinor)) else label, pay, debt, money(running), word(side, running)), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
             }
             val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
             val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
@@ -450,7 +450,7 @@ object StatementPdf {
             if (offDebts > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL + " " + money(offDebts), "", "", "", ""), -1, true)
             if (offPays > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL + " " + money(offPays), "", "", "", ""), -1, true)
             if (sec.walletMinor <= 0L) {
-                tableRow(arrayOf("", "", "${app.qayyid.export.Unsigned.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(sec.closingMinor)), -1, true)
+                tableRow(arrayOf("", "", "${app.qayyid.export.Unsigned.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor)), -1, true)
             } else {
                 for (line in app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, " (${S.currencyName(sec.currency)})"))
                     tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: ""), -1, true)

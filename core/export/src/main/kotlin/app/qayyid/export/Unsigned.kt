@@ -28,10 +28,15 @@ object Unsigned {
     /** The short word a single row carries beside its running balance: a row says only that an amount is owed or held. */
     const val ROW_OWED = "مستحق"
     const val ROW_CREDIT = "رصيد"
+    /** The same on a supplier's page, where the shop owner is the reader: what he owes him, and what he holds for him. */
+    const val SUPPLIER_ROW_OWED = "عليك"
+    const val SUPPLIER_ROW_CREDIT = "لك"
 
     /** Column headers: the same words as the row types, so no reader can mistake them. */
     const val DEBT_COLUMN = "دين"
     const val PAYMENT_COLUMN = "دفعة"
+    /** The receipt line for a payment made to a supplier: the money left the till for him, so the receipt names him. */
+    const val SUPPLIER_PAYMENT_ROW = "دفعة للمورد"
     const val BALANCE_COLUMN = "الرصيد"
     /** The column and word for a cancellation row: it is neither a debt nor a payment and is in neither total. */
     const val CANCEL_COLUMN = "إلغاء"
@@ -49,12 +54,16 @@ object Unsigned {
 
     /**
      * The word for a running balance on one row. Short on purpose: the summary says who owes whom, a row only says
-     * whether the balance stands as an amount owed ([ROW_OWED]) or as money held ([ROW_CREDIT]). Zero carries none.
+     * whether the balance stands as an amount owed or as money held. Zero carries none.
+     *
+     * The side decides who is speaking. A customer's page names the party ([ROW_OWED], [ROW_CREDIT]); a supplier's page
+     * addresses the shop owner, who is the one reading it ([SUPPLIER_ROW_OWED], [SUPPLIER_ROW_CREDIT]), the same way
+     * the supplier's summary does ("عليك للمورد", "لك عند المورد").
      */
-    fun rowWord(netMinor: Long): String? = when {
-        netMinor > 0L -> ROW_OWED
-        netMinor < 0L -> ROW_CREDIT
-        else -> null
+    fun rowWord(side: Side, netMinor: Long): String? = when {
+        netMinor == 0L -> null
+        side == Side.RECEIVABLE -> if (netMinor > 0L) ROW_OWED else ROW_CREDIT
+        else -> if (netMinor > 0L) SUPPLIER_ROW_OWED else SUPPLIER_ROW_CREDIT
     }
 
     /** The label of the bottom line: what is still owed, or the credit the party holds. */

@@ -312,6 +312,9 @@ fun HomeScreen(
         val rec = snap.openDebtsTotals()
         val recNet = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
+        // The payables card reads open bills, the same rule the receivables card has always had: a supplier's credit (a
+        // payment no bill used) must not pull down what another supplier is still owed. The net card keeps totals().
+        val payOpen = snap.openDebtsTotals(Side.PAYABLE)
         var openNet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openRec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openPay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -342,14 +345,18 @@ fun HomeScreen(
                     }
                     val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(
-                        title = S.netLabel,
+                        title = when {
+                            net0 > 0L -> S.netLabelMine
+                            net0 < 0L -> S.netLabelOwed
+                            else -> S.netLabel
+                        },
                         subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
                         glyphColor = Color.White,
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
-                        summaryText = balanceWords(net0) + " " + (if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0))),
+                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -429,7 +436,7 @@ fun HomeScreen(
                 }
             })
             add(SquareTileItem("home_pay", openPay) { mod ->
-                val payPrimary = pay.firstOrNull { it.first == c0 }?.second ?: pay.firstOrNull()?.second ?: 0L
+                val payPrimary = payOpen.firstOrNull { it.first == c0 }?.second ?: payOpen.firstOrNull()?.second ?: 0L
                 val plumGrad = if (t.isDark) {
                     listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
                 } else {
@@ -452,7 +459,7 @@ fun HomeScreen(
                     modifier = mod.testTag("card_payable"),
                     pageTag = "page_card_payable",
                 ) {
-                    val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
+                    val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
                         AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
@@ -1172,7 +1179,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
                     bal.forEach { (c, v) ->
-                        val shown = balanceWords(v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
+                        val shown = balanceWords(side, v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
                         if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                     }
@@ -1439,7 +1446,10 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
+                            // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
+                            // "مستحق 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
+                            val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
+                            AmountWithCurrency(shown, accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
@@ -1930,7 +1940,11 @@ fun AddEntryScreen(
         val isCustDone = done.side == "RECEIVABLE"
         // The receipt goes to the customer, so the payment line says "دفعة", the word the files use, not "دفع لي":
         // the ledger screen keeps "دفع لي" because only the shop owner reads it.
-        val txWord = if (done.type == "DEBT") S.debtWord(isCustDone) else app.qayyid.export.Unsigned.PAYMENT_COLUMN
+        val txWord = when {
+            done.type == "DEBT" -> S.debtWord(isCustDone)
+            isCustDone -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
+            else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
+        }
         val bal = now.balance(done.partyId, Side.valueOf(done.side), done.currency)
         var undoing by remember(done.id) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1940,7 +1954,7 @@ fun AddEntryScreen(
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + balanceWords(bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
+            Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
                 color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }

@@ -35,6 +35,26 @@ class SupplierOnlySnapshotTest {
         ),
     )
 
+    @Test fun thePayablesCardReadsOpenBillsAndASupplierCreditNeverPullsItDown() {
+        // 500 billed, 200 paid: 300 is still open, and that is what the payables card shows.
+        assertEquals(listOf("YER" to 30_000L), supplierOnly.openDebtsTotals(Side.PAYABLE))
+        // A second supplier was paid more than his bill: his credit is his own and must not reduce what the first is owed.
+        val withCredit = snap(
+            listOf(party("s1", supplier = true), party("s2", supplier = true)),
+            listOf(
+                entry("e1", "s1", "DEBT", Side.PAYABLE, 50_000, 50_000),
+                entry("e2", "s1", "PAYMENT", Side.PAYABLE, 20_000, -20_000),
+                entry("e3", "s2", "DEBT", Side.PAYABLE, 10_000, 10_000),
+                entry("e4", "s2", "PAYMENT", Side.PAYABLE, 40_000, -40_000),
+            ),
+        )
+        assertEquals(listOf("YER" to 30_000L), withCredit.openDebtsTotals(Side.PAYABLE), "s2's credit never reduces what s1 is owed")
+        // The net, which the net card reads, is the other figure: every entry's effect added up.
+        assertEquals(0L, withCredit.totals(Side.PAYABLE).first { it.first == "YER" }.second)
+        // The two sides never cross: this shop has no customers.
+        assertEquals(emptyList<Pair<String, Long>>(), withCredit.openDebtsTotals())
+    }
+
     @Test fun supplierOnlyShopIsNotTheEmptyHome() {
         assertFalse(showsEmptyHome(supplierOnly))
     }

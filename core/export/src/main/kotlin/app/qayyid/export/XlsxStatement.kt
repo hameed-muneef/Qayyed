@@ -12,7 +12,7 @@ import app.qayyid.domain.Side
  * Layout and labels follow the reference sample (كشف حساب, التاجر/العميل/المورد, العملة, تاريخ الإنشاء, المرجع).
  */
 object XlsxStatement {
-    private fun word(minor: Long) = Unsigned.rowWord(minor) ?: ""
+    private fun word(side: Side, minor: Long) = Unsigned.rowWord(side, minor) ?: ""
 
     /**
      * [cancel] marks a cancellation row: its figure goes in the "إلغاء" column, never in the payment or debt column, and
@@ -91,7 +91,7 @@ object XlsxStatement {
         row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 10) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
-        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(openingMinor), 5) }
+        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(side, openingMinor), 5) }
         r++ // blank line
         row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
@@ -101,7 +101,7 @@ object XlsxStatement {
             row {
                 dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                     (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                    (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx) +
+                    (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
                     (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
             }
         }
@@ -237,7 +237,7 @@ object XlsxStatement {
             r++ // blank separator
             row(24) { str("A", "العملة: ${sec.currencyName}", 1) }
             val openRowNum = if (hasOpening) {
-                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(sec.openingMinor), 5) }
+                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(side, sec.openingMinor), 5) }
                 r
             } else 0
             row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
@@ -249,7 +249,7 @@ object XlsxStatement {
                 row {
                     dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                         (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                        (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx) +
+                        (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
                         (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
                 }
             }
