@@ -93,8 +93,12 @@ object StatementExport {
         if (account !in ledger.accounts()) return null
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today), period),
             StatementCsv.exportAccount(ledger, account, period?.from, period?.to,
-                walletMinor = walletAt(snap, partyId, side, currency, period)))
+                walletMinor = walletAt(snap, partyId, side, currency, period), notes = notesOf(snap.entries)))
     }
+
+    /** The merchant's note of each entry that has one, by entry id, trimmed. A blank note is no note. */
+    fun notesOf(rows: List<app.qayyid.database.LedgerEntryEntity>): Map<String, String> =
+        rows.mapNotNull { e -> e.description?.trim()?.takeIf { it.isNotEmpty() }?.let { e.id to it } }.toMap()
 
     /** Excel (Pro): the same rows as the PDF, as real numbers. */
     /** Balance before [from] for one account, by the same rule the ledger and the CSV use. */
@@ -118,7 +122,7 @@ object StatementExport {
             running += e.effectMinor
             val label = rowLabel(e, byIdAll, w, reversed)
             app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running,
-                    cancel = e.type == "REVERSAL")
+                    cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
             snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
@@ -227,7 +231,7 @@ object StatementExport {
                 running += e.effectMinor
                 val label = rowLabel(e, byIdAll, w, reversed)
                 app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, label, e.effectMinor, running,
-                    cancel = e.type == "REVERSAL")
+                    cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
             }
             app.qayyid.export.XlsxStatement.CurrencySection(cur, S.currencyName(cur), opening, xr, running,
                 walletMinor = walletAt(snap, partyId, side, cur, period))

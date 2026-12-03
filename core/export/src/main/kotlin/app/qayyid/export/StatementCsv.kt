@@ -65,6 +65,8 @@ object StatementCsv {
         currencyLabel: (String) -> String = CurrencyNames::of,
         /** The customer's wallet balance at the end of the statement. Zero writes nothing extra. */
         walletMinor: Long = 0L,
+        /** The merchant's note per entry id. It is the last column; an entry with none, and every other row, leaves the cell empty. */
+        notes: Map<String, String> = emptyMap(),
     ): ByteArray {
         val w = wording(account.side)
         val currencyName = currencyLabel(account.currency)
@@ -82,10 +84,10 @@ object StatementCsv {
             if (periodStart != null && periodEnd != null) ledger.statement(account, periodStart, periodEnd).first else 0L
 
         val rows = StringBuilder()
-        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN)
+        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
         var entries = all.filter { it.account == account }
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "")
+            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -103,14 +105,14 @@ object StatementCsv {
             val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
             val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell)
+            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
         }
         // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
         // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
         // summary line is added here (the other exporters have a bottom block; this one never did).
         if (walletMinor > 0L)
             for (line in StatementTotals.bottom(running, walletMinor, account.side))
-                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "")
+                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 

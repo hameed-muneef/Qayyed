@@ -49,7 +49,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         val header = StatementCsv.exportAccount(l, customerYer).rows().first()
         // Direction is two columns, not a sign: what he owes in "دين", what he paid in "دفعة", both positive.
-        assertEquals(listOf("التاريخ", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء"), header)
+        assertEquals(listOf("التاريخ", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
         val body = StatementCsv.exportAccount(l, customerYer).text()
         assertTrue(body.contains("دين عنده"))
         // The word sits in its own cell of the row, not somewhere in the file: the summary label holds the same word.
@@ -88,7 +88,7 @@ class StatementCsvTest {
         val l = ledger()
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         val header = StatementCsv.exportAccount(l, supplierYer).rows().first()
-        assertEquals(listOf("التاريخ", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء"), header)
+        assertEquals(listOf("التاريخ", "البيان", "العملة", "دين", "دفعة", "الرصيد", "حالة الرصيد", "إلغاء", "ملاحظة"), header)
         val body = StatementCsv.exportAccount(l, supplierYer).text()
         assertTrue(body.contains("دين له عندي"))
         assertFalse(body.contains("دين عنده"))
@@ -211,7 +211,7 @@ class StatementCsvTest {
         assertTrue(text.endsWith("\r\n"))
         assertFalse(Regex("""(?<!\r)\n""").containsMatchIn(text)) // no bare LF anywhere
         assertFalse(text.contains("\r\r"))
-        for (row in csv.rows()) assertEquals(8, row.size, "column count in row $row")
+        for (row in csv.rows()) assertEquals(9, row.size, "column count in row $row")
     }
 
     @Test fun labelAndCurrencyColumnsCarryNoLatinLetters() {

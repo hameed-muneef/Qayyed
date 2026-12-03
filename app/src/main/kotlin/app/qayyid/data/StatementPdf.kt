@@ -29,12 +29,24 @@ object StatementPdf {
     private const val CW = W - 2 * M
     /**
      * date, number, description, payment, debt, running balance, balance word, cancellation (right to left).
+     * The merchant's note is not a column: it is a line under the description inside the same row (see tableRow).
      *
      * The last column holds a cancellation's figure, as the إلغاء column does in the sheet and the CSV, so a cancellation
      * row is in neither the payment nor the debt column and its amount still shows on the page. The width came out of the
      * money columns, which wrap a very long figure onto a second line rather than lose it.
      */
     private val colW = intArrayOf(58, 44, 86, 68, 68, 78, 66, 55) // sums to CW (523)
+    /** The word that opens a note line, so it is never read as part of the label above it. */
+    private const val NOTE_PREFIX = "ملاحظة: "
+
+    /**
+     * A note: right-to-left, wrapped to [width] with no line cap. The cells use layoutOf, which stops at three lines and
+     * cuts with an ellipsis; a merchant's note is words the reader has to see whole, so the row grows instead.
+     */
+    private fun noteLayoutOf(s: String, width: Int, p: TextPaint): StaticLayout =
+        StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setTextDirection(TextDirectionHeuristics.RTL).build()
+
     private const val FOOTER = "تم إنشاء هذا الكشف آلياً بواسطة تطبيق قيّد (Qayyid) لإدارة الحسابات والديون"
 
     /**
@@ -227,12 +239,18 @@ object StatementPdf {
         newPage()
         var zebra = 0
         /** One table row; a new page starts when the measured row would pass the bottom margin (a row taller than a page is drawn anyway). */
-        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false, note: String = "") {
             val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) } // measured once, drawn from the same layouts
-            val h = lays.maxOf { it.height }.toFloat() + 12f
+            val figH = lays.maxOf { it.height }.toFloat()
+            // The merchant's note sits under the label, inside the same row, across the width of the label and every
+            // column to its left (colX(7) is the left edge of the last column). The figures keep their own columns and
+            // their own top line; only the row gets taller, so nothing moves sideways. See noteLayoutOf for the wrapping.
+            val noteLay = if (note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + note, (colX(2) + colW[2] - colX(7)).toInt() - 12, tp(9f, grey))
+            val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
             if (y + h > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
             for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            noteLay?.let { c!!.save(); c!!.translate(colX(7) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
         }
@@ -247,7 +265,7 @@ object StatementPdf {
             val cancel = e.type == "REVERSAL"
             val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
             val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
@@ -470,12 +488,18 @@ object StatementPdf {
             hline(y + h, Color.rgb(0xCB, 0xD5, 0xEB))
             y += h; zebra = 0
         }
-        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
-            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) }
-            val h = lays.maxOf { it.height }.toFloat() + 12f
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false, note: String = "") {
+            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) } // measured once, drawn from the same layouts
+            val figH = lays.maxOf { it.height }.toFloat()
+            // The merchant's note sits under the label, inside the same row, across the width of the label and every
+            // column to its left (colX(7) is the left edge of the last column). The figures keep their own columns and
+            // their own top line; only the row gets taller, so nothing moves sideways. See noteLayoutOf for the wrapping.
+            val noteLay = if (note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + note, (colX(2) + colW[2] - colX(7)).toInt() - 12, tp(9f, grey))
+            val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
             if (y + h > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
             for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            noteLay?.let { c!!.save(); c!!.translate(colX(7) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
         }
@@ -489,7 +513,7 @@ object StatementPdf {
                 val cancel = e.type == "REVERSAL"
                 val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
                 val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4)
+                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
             }
             val debts = sec.rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }
             val pays = sec.rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }

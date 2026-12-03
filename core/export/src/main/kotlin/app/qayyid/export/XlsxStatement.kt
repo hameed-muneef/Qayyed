@@ -14,12 +14,17 @@ import app.qayyid.domain.Side
 object XlsxStatement {
     private fun word(side: Side, minor: Long) = Unsigned.rowWord(side, minor) ?: ""
 
+    /** The header of the column that holds the merchant's note (the same word the combined CSV uses). */
+    const val NOTE_COLUMN = "ملاحظة"
+
     /**
      * [cancel] marks a cancellation row: its figure goes in the "إلغاء" column, never in the payment or debt column, and
      * the two cancellation totals (see [StatementTotals.cancelledDebts]) take it back out of the column it undoes.
      */
     class Row(val date: String, val reference: String, val label: String, val amountMinor: Long, val balanceMinor: Long,
-              val cancel: Boolean = false)
+              val cancel: Boolean = false,
+              /** The merchant's own words for the entry. It has a column of its own (I) and wraps inside its cell. Blank: the cell is empty. */
+              val note: String = "")
 
     /** "#,##0.00" text of a minor-unit amount, to size the columns so nothing shows as ###. */
     private fun shown(minor: Long): String {
@@ -30,7 +35,7 @@ object XlsxStatement {
 
     /**
      * Columns, right to left on the RTL sheet: date | voucher | description | payment | debt | running balance |
-     * balance word | إلغاء. A payment goes in the payment column as a positive number and a debt in the debt column; a
+     * balance word | إلغاء | ملاحظة (the merchant's note, wrapped inside its own cell; the first eight keep their places). A payment goes in the payment column as a positive number and a debt in the debt column; a
      * cancellation goes in the إلغاء column and in neither of them. The totals are real formulas, so each equals the
      * column beside it, and two more lines take the cancellations back out (see [StatementTotals.cancelledDebts]).
      */
@@ -77,7 +82,7 @@ object XlsxStatement {
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         // Right-to-left sheet; the header row stays visible while scrolling (frozen pane under the header).
         sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/></cols>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/><col min="9" max="9" width="34" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
         /** The cells are built AFTER the row number moves, so every cell ref matches its row. */
@@ -101,7 +106,7 @@ object XlsxStatement {
         if (periodLine != null) row { str("A", periodLine) }
         if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(side, openingMinor), 5) }
         r++ // blank line
-        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
         rows.forEachIndexed { i, x ->
             val z = i % 2 == 1 // zebra
@@ -110,7 +115,8 @@ object XlsxStatement {
                 dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                     (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
                     (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
-                    (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
+                    (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx)) +
+                    str("I", x.note, if (z) 15 else 14)
             }
         }
         // The cached value beside each formula is the sum of exactly what the cells hold, from the same two functions
@@ -140,7 +146,7 @@ object XlsxStatement {
             }
         }
         sheet.append("</sheetData>")
-        sheet.append("""<autoFilter ref="A$headerRow:H$lastData"/>""")
+        sheet.append("""<autoFilter ref="A$headerRow:I$lastData"/>""")
         if (periodLine != null) sheet.append("""<mergeCells count="1"><mergeCell ref="A6:C6"/></mergeCells>""") // the period line is wider than column A
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
         if (logoPng != null) sheet.append("""<drawing r:id="rId1"/>""")
@@ -203,7 +209,7 @@ object XlsxStatement {
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"/></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/></cols>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/><col min="9" max="9" width="34" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
@@ -250,7 +256,7 @@ object XlsxStatement {
                 row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(side, sec.openingMinor), 5) }
                 r
             } else 0
-            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
+            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
             val secHeaderRow = r
             val secFirst = r + 1
             sec.rows.forEachIndexed { i, x ->
@@ -260,7 +266,8 @@ object XlsxStatement {
                     dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                         (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
                         (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
-                        (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
+                        (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx)) +
+                    str("I", x.note, if (z) 15 else 14)
                 }
             }
             val secLast = r
@@ -337,5 +344,5 @@ object XlsxStatement {
         return """<c r="$col$rowNo" s="$style"><v>$serial</v></c>"""
     }
 
-    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="d/m/yyyy"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF1E1B4B"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E1B4B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="14"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
+    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="d/m/yyyy"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF1E1B4B"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E1B4B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="16"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 }
