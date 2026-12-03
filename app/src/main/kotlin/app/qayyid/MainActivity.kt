@@ -59,6 +59,7 @@ import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
+import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
@@ -86,6 +87,7 @@ sealed interface Route {
     data object Settings : Route
     data object NewTx : Route
     data object Rates : Route
+    data object EditLog : Route
     data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
     data class Party(val id: String, val side: Side) : Route
@@ -300,6 +302,7 @@ fun QayyidRoot(
                     "backup" -> push(Route.Backup)
                     "security" -> push(Route.Security)
                     "rates" -> push(Route.Rates)
+                    "editlog" -> push(Route.EditLog)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
                     else -> push(Route.Settings)
@@ -369,6 +372,7 @@ fun QayyidRoot(
                 }
             }
         }
+        Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
             onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { _, _ -> } },
             onRemoveRate = { c -> io({ s.removeFxRate(c) }) { _, _ -> } },

@@ -278,6 +278,26 @@ class Store(private val db: QayyidDatabase) {
     private val repo = LedgerRepository(db)
     private val dao = db.ledgerDao()
 
+    /** One row of the edit log, as the screen shows it: who or what changed, the old and new value, and why. */
+    class AuditRow(
+        val at: Long,
+        val action: String,
+        /** Customer or other subject name when the row is about one, else the raw id. */
+        val subject: String,
+        val before: String?,
+        val after: String?,
+        val reason: String?,
+    )
+
+    /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
+    fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
+        val subject = when (a.entityType) {
+            "party" -> dao.party(a.entityId)?.name ?: a.entityId
+            else -> a.entityId
+        }
+        AuditRow(a.at, a.action, subject, a.beforeJson, a.afterJson, a.reason)
+    }
+
     fun snapshot(): Snapshot {
         lateinit var s: Snapshot
         db.runInTransaction {
