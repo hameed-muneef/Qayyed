@@ -1623,12 +1623,44 @@ class ScreensTest {
 
     private fun daysAgo(n: Long): String = java.time.LocalDate.now().minusDays(n).toString()
 
-    /** Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book. */
+    /**
+     * Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book.
+     *
+     * A PIN typed while the activity under it is going away does not register: the pad's digits live in the composition
+     * that is being torn down, so the taps land, the pad stays empty and no error is shown. That is what happened in
+     * settingsThemeFontsAndScreen, where a theme change is followed by a relaunch: the four taps arrived in that window
+     * and the case then waited on Home until the wait timed out, on a screen that was working correctly. So the entry is
+     * repeated while the lock screen is still up and the pad shows no message. A REFUSED PIN shows its own message and
+     * fails here at once, which is the case this must never paper over, and the attempts are written down so a run that
+     * needed three of them says so.
+     */
     private fun unlocked(): ActivityScenario<MainActivity> {
         val sc = ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+        var attempt = 1
+        while (true) {
+            waitTag("pin_title")
+            pad("1234")
+            // The lock screen going away is the only thing that counts as the PIN being entered.
+            if (runCatching { waitGone("pin_title", 5_000) }.isSuccess) break
+            val msg = pinMessage()
+            if (msg.isNotEmpty() || attempt == 3) {
+                saveFile("pin_entry_attempts.txt", ("attempts: " + attempt + " refused: " + msg.isNotEmpty() +
+                    " message: " + msg + " step: " + Step.name).toByteArray())
+                break // the wait below fails with the screen and the taps recorded, which is the evidence worth having
+            }
+            // Nothing registered and nothing refused: clear any partial digits so the next attempt starts at zero.
+            repeat(8) { runCatching { click("key_back") } }
+            attempt++
+        }
+        waitTag("card_receivable"); settle()
         return sc
     }
+
+    /** The lock screen's own message line: empty when it shows nothing, which is how a lost entry is told from a refusal. */
+    private fun pinMessage(): String = runCatching {
+        rule.onAllNodesWithTag("pin_message").fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.trim().orEmpty()
+    }.getOrDefault("")
 
     /** Launch and lock: a launch with no PIN, turning the PIN on through the settings screen, then a relaunch that asks for it. */
     @Test fun launchAndLockScreen() = runPart("launch_lock") {

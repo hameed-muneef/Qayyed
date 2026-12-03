@@ -16,3 +16,4 @@ tools/issuer/ledger.json
 qayyid-data*
 qayyid-ledger-*.json
 *.tgz
+.kotlin/
