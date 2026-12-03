@@ -34,7 +34,7 @@ class StatementEdgeDataTest {
     @Test fun tenThousandRowXlsxIsWellFormedWithoutBidiControls() {
         var run = 0L
         val rows = (0 until 10_000).map { i -> run += 100L + i; XlsxStatement.Row("2026-01-01", "DEBT-%06d".format(i), "دين عنده", 100L + i, run) }
-        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, run)
+        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "2026-11-29", "باقي الدين عنده", rows, run)
         val db = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {

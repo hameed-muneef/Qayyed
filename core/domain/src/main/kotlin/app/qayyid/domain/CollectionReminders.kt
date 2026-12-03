@@ -17,7 +17,7 @@ import java.time.temporal.ChronoUnit
  * - Aging is a pure FIFO estimate (owner-confirmed for v1): when the user explicitly allocates a
  *   payment to a specific debt in the ledger, this estimate can diverge from those allocations.
  *   Allocation-aware open items are a post-v1 item.
- * - Reminder wording (D-23, agreed with the owner): customer "الدين باقي عنده",
+ * - Reminder wording (D-23, agreed with the owner): customer "باقي الدين عنده" (the owner changed the order of the
  *   supplier "الدين باقي له عندي".
  *
  * Deterministic: the current date is always passed in; nothing reads a wall clock.
@@ -236,7 +236,7 @@ object CollectionReminders {
     const val PAYMENT_CUSTOMER = "دفع لي"
     const val DEBT_SUPPLIER = "دين له عندي"
     const val PAYMENT_SUPPLIER = "ما دفعته له"
-    const val REMAINING_CUSTOMER = "الدين باقي عنده"
+    const val REMAINING_CUSTOMER = "باقي الدين عنده"
     const val REMAINING_SUPPLIER = "الدين باقي له عندي"
 
     private val ISO: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

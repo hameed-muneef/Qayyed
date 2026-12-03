@@ -11,7 +11,7 @@ import app.qayyid.domain.Side
  * in one file). Pure Kotlin, no Android; the UI layer saves or shares the bytes.
  *
  * Wording is the owner-agreed wording (D-23), never reworded:
- * customer debt "دين عنده", customer payment "دفع لي", customer remaining "الدين باقي عنده";
+ * customer debt "دين عنده", customer payment "دفع لي", customer remaining "باقي الدين عنده";
  * supplier debt "دين له عندي", supplier payment "ما دفعته له", supplier remaining "الدين باقي له عندي".
  * A reversal row reads "إلغاء قيد" and an entry that was reversed is marked "ملغى" (design-system terms).
  */
@@ -32,7 +32,7 @@ object StatementCsv {
     data class Wording(val debt: String, val payment: String, val remaining: String)
 
     fun wording(side: Side) = when (side) {
-        Side.RECEIVABLE -> Wording("دين عنده", "دفع لي", "الدين باقي عنده")
+        Side.RECEIVABLE -> Wording("دين عنده", "دفع لي", "باقي الدين عنده")
         Side.PAYABLE -> Wording("دين له عندي", "ما دفعته له", "الدين باقي له عندي")
     }
 

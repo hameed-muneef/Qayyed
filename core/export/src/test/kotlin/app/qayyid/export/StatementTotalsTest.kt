@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
  * shop, two when he does, and never a minus sign on a document that goes to the customer's hands.
  */
 class StatementTotalsTest {
-    private val remaining = "الدين باقي عنده"
+    private val remaining = "باقي الدين عنده"
 
     @Test fun aZeroWalletLeavesTheSingleLineExactlyAsItWas() {
         val lines = StatementTotals.bottom(remaining, 12_000, 0)

@@ -14,7 +14,7 @@ import org.junit.Test
  * figure in the document, and neither can carry a minus sign.
  */
 class StatementPdfWalletTest {
-    private val remaining = "الدين باقي عنده"
+    private val remaining = "باقي الدين عنده"
 
     @Test fun aCustomerHoldingMoneyDrawsWhatHeOwesAndWhatHeHoldsWithNoMinusSign() {
         // 1,000.00 debt, 1,500.00 paid into his wallet: net -500.00, wallet 500.00.
