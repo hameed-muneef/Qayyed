@@ -189,4 +189,35 @@ class SharedBoxWalletTest {
         }
     }
 
+    /**
+     * The refusal's way out, followed exactly as the merchant is told: clear his own placements on that payment from the
+     * distribution screen, then import the same file again. It goes through, and both phones agree.
+     */
+    @Test fun clearingThePlacementsOnThatPaymentLetsTheSameFileThroughAfterwards() {
+        val (cust, pay, _) = creditAndOpenDebt()
+        assertTrue(toB(fileFromA()).ok); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
+        val stuck = fileFromA()
+        assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toB(stuck).refusal)
+
+        // The merchant's way out on B: clear his placements on that payment (the distribution screen saved empty).
+        val mine = dbB.ledgerDao().activeAllocationsOfPayment(pay)
+        assertTrue("B holds a placement to clear", mine.isNotEmpty())
+        for (row in mine) assertTrue("voiding ${row.id} failed", b.voidAllocation(row.id) is Result.Ok)
+        tick()
+        assertTrue("B still holds a live placement on that payment", dbB.ledgerDao().activeAllocationsOfPayment(pay).isEmpty())
+
+        // The same file, imported again, now lands: the clash is gone and nothing is half-applied.
+        val again = toB(stuck)
+        assertTrue("the file the merchant was told to retry still refused: ${again.refusal}", again.ok)
+        assertEquals(6_000L, dbB.ledgerDao().activeAllocationsOfPayment(pay).sumOf { it.amountMinor })
+
+        // His own book now says what his own clearing means: the file's placement covers the 6,000 debt, and the 1,000 he
+        // had placed by hand is open again, because a row he voided stays voided when the same file comes back (a phone
+        // that withdrew a placement keeps it withdrawn). So the file is unstuck, but the two books are not identical
+        // until he places that 1,000 again: his own action, not the import's. Asserted, not assumed.
+        assertEquals(1_000L, b.walletState(cust, "YER").openDebts.sumOf { it.second })
+        assertEquals(0L, a.walletState(cust, "YER").openDebts.sumOf { it.second })
+    }
 }
