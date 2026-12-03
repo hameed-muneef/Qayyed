@@ -30,7 +30,10 @@ import java.security.MessageDigest
  *
  * The rules the import obeys, all of them here so they are testable without a phone:
  * - A file whose box id is not this book's box is refused whole: a file from another group never mixes in.
- * - A checksum that does not match is refused whole, and nothing is applied.
+ * - A checksum that does not match is refused whole, and nothing is applied. The checksum is a plain SHA-256 with no key:
+ *   it catches a file damaged or rewritten by accident on the way (a chat app, a truncated copy). It does NOT stop a
+ *   person who edits the file on purpose, because that person can recompute it. What stands between a forged row and
+ *   the book is the book's own rules on every row (a row that breaks them is refused), not this line.
  * - A format version newer than this build understands is refused whole, rather than half-read.
  * - An operation already present with the same last-modified time and the same payload is already there.
  * - Otherwise the newer last-modified time wins. Equal times break by device id, so two devices cannot fight over the
@@ -136,7 +139,7 @@ object SharedBox {
         NEWER_FORMAT,
         /** A required line is missing or unreadable. */
         CORRUPT,
-        /** The operations do not match the checksum: the file was changed on the way. */
+        /** The sections do not match the checksum: the file was damaged or changed on the way. Says nothing about who changed it. */
         CHECKSUM,
         /** The file belongs to another box. */
         FOREIGN_BOX,
@@ -185,8 +188,9 @@ object SharedBox {
         val body = split[1].trimEnd('\n')
         val partyBody = if (split.size >= 3) split[2].trimEnd('\n') else ""
         val allocBody = if (split.size >= 4) split[3].trimEnd('\n') else ""
-        // The checksum covers every section after the head, so a file whose operations were edited on the way cannot
-        // pass, and neither can one whose customers or placements were.
+        // The checksum covers every section after the head, so a file damaged on the way, in any section, does not pass.
+        // It is unkeyed: someone who rewrites a section can rewrite this line too, so it is an accident check, not a
+        // signature. A keyed check (HMAC with a box key) would be a format and key decision, not made here.
         if (sha256(body + "\n" + partyBody + "\n" + allocBody) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
         val count = h["ops"]?.toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
         val ops = ArrayList<Op>()
