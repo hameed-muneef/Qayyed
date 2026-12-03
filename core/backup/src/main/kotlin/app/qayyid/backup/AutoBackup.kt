@@ -8,11 +8,24 @@ object AutoBackup {
     const val PREFIX = "qayyid-auto-"
     const val EXT = ".qyb"
 
+    /** The extension a run writes under while its bytes are still being written and read back. Never a backup. */
+    const val PART_EXT = ".part"
+
     /** How many automatic backups a destination keeps. Older ones are deleted; the newest [KEEP] stay. */
     const val KEEP = 7
 
-    /** The file name one run writes, e.g. qayyid-auto-2026-12-03.qyb. */
+    /** The file name one run writes, e.g. qayyid-auto-2026-12-03.qyb. Only a file that read back clean gets it. */
     fun fileName(isoDate: String): String = "$PREFIX$isoDate$EXT"
+
+    /**
+     * The name a run writes under FIRST, e.g. qayyid-auto-2026-12-03.part. The bytes are written and read back under
+     * this name, and only then is the file renamed to [fileName]. So a run the system kills mid-write leaves a file
+     * [isOurs] refuses: it is never counted as one of our backups and never takes part in rotation.
+     */
+    fun partName(isoDate: String): String = "$PREFIX$isoDate$PART_EXT"
+
+    /** The temporary name that belongs to one final name, so the writer and the renamer cannot disagree about it. */
+    fun partOf(finalName: String): String = finalName.removeSuffix(EXT) + PART_EXT
 
     /**
      * True only for a file one of our runs could have written: our prefix, our extension, and a date in the middle

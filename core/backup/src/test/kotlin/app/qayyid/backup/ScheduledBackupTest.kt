@@ -90,6 +90,28 @@ class ScheduledBackupTest {
         assertFalse(AutoBackup.isOurs("qayyid-auto-2026-12-03.txt"))
     }
 
+    /**
+     * A run writes under the temporary name and only a file that read back clean gets the final one. The rule the fix
+     * rests on is here, in the naming: a killed run's part file is not ours, so no count and no rotation sees it, and it
+     * can never take a good backup's place.
+     */
+    @Test fun aRunWritesUnderAPartNameAndOnlyAFinishedFileCounts() {
+        val final = AutoBackup.fileName("2026-12-03")
+        val part = AutoBackup.partName("2026-12-03")
+        assertEquals("qayyid-auto-2026-12-03.part", part)
+        assertEquals(part, AutoBackup.partOf(final)) // the writer and the renamer cannot disagree
+        assertFalse(AutoBackup.isOurs(part)) // an unfinished file never counts as one of our backups
+        assertTrue(AutoBackup.isOurs(final))
+        fun e(id: Int, name: String, t: Long) = AutoBackup.Entry(id, name, t)
+        // a folder where a killed run left its part file, plus eight finished ones: rotation keeps the newest seven of
+        // OURS and never returns the part file, whatever its timestamp says
+        val files = listOf(e(99, part, 9_999)) + (1..8).map { e(it, AutoBackup.fileName("2026-11-%02d".format(it)), it.toLong()) }
+        val gone = AutoBackup.toDelete(files)
+        assertFalse(gone.contains(99))
+        assertEquals(1, gone.size) // the oldest finished file, and only it
+        assertEquals(1, gone.first())
+    }
+
     @Test fun rotationKeepsTheNewestAndNeverTouchesForeignFiles() {
         fun e(id: Int, name: String, t: Long) = AutoBackup.Entry(id, name, t)
         val files = listOf(

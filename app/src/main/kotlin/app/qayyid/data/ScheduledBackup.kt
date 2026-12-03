@@ -104,15 +104,18 @@ object ScheduledBackup {
 
     /**
      * Writes into the picked folder and only reports success when the bytes read back equal what we built. The
-     * document is created before its content exists, so a failed write would otherwise leave an empty or truncated
-     * file of ours in the merchant's folder: on any failure (or a read-back mismatch) the document is deleted again,
-     * and a delete that itself fails is retried once. A folder we cannot write leaves nothing behind.
+     * document is created under the temporary name ([AutoBackup.partOf]), never under the final one: the final name is
+     * the claim that the bytes are complete, so it is given only after the read-back matched, by a rename. A run the
+     * system kills mid-write therefore leaves a file [AutoBackup.isOurs] refuses, which no count and no rotation sees.
+     * On any failure (or a read-back mismatch, or a rename that did not happen) the document is deleted again, and a
+     * delete that itself fails is retried once. A folder we cannot write leaves nothing behind.
      */
     private fun writeToTree(ctx: Context, ctl: BackupController, tree: Uri, name: String, built: ByteArray): Boolean {
+        val part = AutoBackup.partOf(name)
         val doc = runCatching {
             DocumentsContract.createDocument(ctx.contentResolver,
                 DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
-                "application/octet-stream", name)
+                "application/octet-stream", part)
         }.getOrNull() ?: return false
         val ok = runCatching {
             ctl.writeChecked(built,
@@ -122,18 +125,33 @@ object ScheduledBackup {
         if (!ok) {
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
                 .recoverCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
+            return false
         }
-        return ok
+        // Read back equal: the file may carry the final name now. A rename that does not happen is a failed run, not
+        // a finished one, so the part file goes and the night counts as a failure.
+        val renamed = runCatching { DocumentsContract.renameDocument(ctx.contentResolver, doc, name) }.getOrNull()
+        if (renamed == null) {
+            runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
+                .recoverCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
+            return false
+        }
+        return true
     }
 
-    /** App-private fallback, same rule: a file that did not read back clean is deleted, never left as a backup. */
+    /**
+     * App-private fallback, same rule as the folder: the bytes are written and read back under the temporary name, and
+     * only a file that read back clean is renamed to its final name. A file that did not read back clean is deleted,
+     * never left as a backup, and a rename that fails is a failed run.
+     */
     private fun writeToAppStorage(ctx: Context, ctl: BackupController, name: String, built: ByteArray): Boolean {
-        val f = runCatching { File(appStorageDir(ctx).apply { mkdirs() }, name) }.getOrNull() ?: return false
+        val dir = runCatching { appStorageDir(ctx).apply { mkdirs() } }.getOrNull() ?: return false
+        val f = File(dir, AutoBackup.partOf(name))
         val ok = runCatching {
             ctl.writeChecked(built, { java.io.FileOutputStream(f) as OutputStream }, { f.readBytes() })
         }.getOrDefault(false)
-        if (!ok) runCatching { f.delete() }
-        return ok
+        if (!ok) { runCatching { f.delete() }; return false }
+        if (!runCatching { f.renameTo(File(dir, name)) }.getOrDefault(false)) { runCatching { f.delete() }; return false }
+        return true
     }
 
     /** Our own automatic backups in the picked folder (id = document id), newest first. Never any foreign file. */
