@@ -27,6 +27,22 @@ class StatementPdfCancelLabelTest {
         assertEquals("إلغاء قيد", StatementPdf.cancelRowLabel(null))
     }
 
+    /**
+     * A cancellation total line: the words in the description column, the figure in the إلغاء column, and nothing in
+     * between. Same shape as a cancellation row, so the two lines a reader adds and subtracts sit under the column they
+     * belong to.
+     */
+    @Test fun aCancellationTotalPutsItsFigureInTheCancelColumnAndWordsInTheLabel() {
+        val debt = StatementPdf.cancelTotalCells("إلغاء دين", 70_000L)
+        assertEquals("إلغاء دين", debt[2], "the label column carries the words only")
+        assertEquals("70.00", debt[7], "the figure sits in the إلغاء column")
+        assertEquals(listOf("", "", "إلغاء دين", "", "", "", ""), debt.take(7).toList(), "no other cell carries anything")
+        val pays = StatementPdf.cancelTotalCells("إلغاء دفعة", 25_000L)
+        assertEquals("إلغاء دفعة", pays[2])
+        assertEquals("25.00", pays[7])
+        assertEquals(listOf("", "", "إلغاء دفعة", "", "", "", ""), pays.take(7).toList())
+    }
+
     @Test fun theLabelCarriesTheDateAndNeverTheFigure() {
         val label = StatementPdf.cancelRowLabel(entry("DEBT", "2026-01-01"))
         assertFalse("the figure belongs to the إلغاء column: $label", label.contains("700"))

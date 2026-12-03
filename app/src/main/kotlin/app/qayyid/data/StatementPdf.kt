@@ -55,6 +55,14 @@ object StatementPdf {
      * A target that is not in the book (an old row whose entry was deleted) leaves the label at "إلغاء قيد" rather than
      * inventing a date.
      */
+    /**
+     * The cells of a cancellation total line: the label in the description column and the figure in the إلغاء column,
+     * where a cancellation row's figure sits. No label carries a figure, and every number is in the column it belongs to,
+     * as in the sheet and the CSV.
+     */
+    internal fun cancelTotalCells(label: String, minor: Long): Array<String> =
+        arrayOf("", "", label, "", "", "", "", money(minor))
+
     internal fun cancelRowLabel(target: app.qayyid.database.LedgerEntryEntity?): String {
         val type = target?.type?.let { t -> app.qayyid.domain.EntryType.values().firstOrNull { it.name == t } }
         val date = target?.entryDate?.takeIf { it.isNotBlank() }?.let { StatementCsv.dateText(it) }
@@ -231,13 +239,13 @@ object StatementPdf {
         tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
         tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
         // The two cancellation totals, each only when the statement has one: a cancelled debt comes off the debts
-        // total, a cancelled payment off the payments total, and the figure sits in the label cell exactly as a
+        // total, a cancelled payment off the payments total, and the figure sits in the إلغاء column exactly as a
         // cancellation row's does. Opening + debts - payments - إلغاء دين + إلغاء دفعة reaches the balance below.
         val cancelEffects = rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
         val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
         val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
-        if (offDebts > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL + " " + money(offDebts), "", "", "", "", ""), -1, true)
-        if (offPays > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL + " " + money(offPays), "", "", "", "", ""), -1, true)
+        if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
+        if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
         // One line when the customer holds no money with the shop, two when he does, from the same object the other
         // three exporters ask. money() formats both lines, so the two numbers always look alike.
         for (line in app.qayyid.export.StatementTotals.bottom(closing, walletMinor, side))
@@ -472,8 +480,8 @@ object StatementPdf {
             val cancelEffects = sec.rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
             val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
             val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
-            if (offDebts > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL + " " + money(offDebts), "", "", "", "", ""), -1, true)
-            if (offPays > 0L) tableRow(arrayOf("", "", app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL + " " + money(offPays), "", "", "", "", ""), -1, true)
+            if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
+            if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
             if (sec.walletMinor <= 0L) {
                 tableRow(arrayOf("", "", "${app.qayyid.export.Unsigned.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor), ""), -1, true)
             } else {
