@@ -124,7 +124,6 @@ object XlsxStatement {
         val debts = rows.sumOf { debtsCellMinor(it) ?: 0L }; val pays = rows.sumOf { paymentsCellMinor(it) ?: 0L }
         // Total rows: real formulas, so each total is exactly the column the reader can add up by hand. A cancellation
         // row's figure is in the إلغاء column, never in these two, so no movement is ever counted twice.
-        val openRef = if (hasOpening) "B$openingRow" else "0"
         val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
@@ -134,7 +133,9 @@ object XlsxStatement {
         cancelTotalRows(rows.filter { it.cancel }.map { it.amountMinor })
         // The bottom block comes from StatementTotals, the same object the PDF, the CSV and the text file ask: one line
         // (the net) when the customer holds no money with the shop, two when he does. A wallet line sits below the
-        // remaining line, and the remaining line's formula adds it, so the cell and its value always agree.
+        // remaining line. That figure is a plain number written from the same StatementTotals line the PDF, the CSV and the
+        // text file print, NOT a formula: it does not move if a reader edits a row above it, whereas the two totals above it
+        // are SUM formulas and do. A file opened to be edited can therefore disagree with itself; it is written to be read.
         // The closing figure is the running balance the caller passes, and it is the one the totals above add up to.
         val net = closingMinor
         StatementTotals.bottom(net, walletMinor, side).forEachIndexed { i, line ->
@@ -283,7 +284,6 @@ object XlsxStatement {
             val secLast = r
             val debts = sec.rows.sumOf { debtsCellMinor(it) ?: 0L }
             val pays = sec.rows.sumOf { paymentsCellMinor(it) ?: 0L }
-            val openRef = if (hasOpening) "B$openRowNum" else "0"
             val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
             row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }
             val debtTotRow = r
