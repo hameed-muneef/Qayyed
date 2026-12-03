@@ -73,6 +73,34 @@ object AutoBackup {
      * key; a corrupt or unreadable file counts nowhere - it is skipped, and only when every tried file is one does
      * the verdict become UNREADABLE. Pure so it is JVM-tested; the app side only classifies and counts.
      */
+    /** What the enable flow does next, so the screen only shows words and calls one of these. */
+    enum class EnableAction {
+        /** No backups of ours in the folder: generate a fresh key and show it. */
+        FRESH,
+        /** The folder has our backups and the typed key opened one: enable with THAT key, generate nothing. */
+        WITH_KEY,
+        /** The folder has our backups and no key has been typed yet: ask for the key the merchant wrote down. */
+        ASK_FOR_KEY,
+        /** A readable backup refused the key: refuse, change nothing. */
+        REFUSE,
+        /** Files exist but none could be read, so the key was never judged: say the files are unreadable, change nothing. */
+        UNREADABLE,
+    }
+
+    /**
+     * The enable-flow decision, pure: [hasOurBackups] from the folder listing, [typedKeyProvided] whether the merchant
+     * has typed anything yet, and [check] the verdict once a key was typed. Kept here so the screen has no branch of
+     * its own to get wrong, and so the unsafe path (a new key over a folder of old-key files) is unreachable by
+     * construction: WITH_KEY is the only action that enables while files exist, and it needs a verified key.
+     */
+    fun enableAction(hasOurBackups: Boolean, typedKeyProvided: Boolean, check: KeyCheck?): EnableAction = when {
+        !hasOurBackups -> EnableAction.FRESH
+        !typedKeyProvided || check == null || check == KeyCheck.NO_FILES -> EnableAction.ASK_FOR_KEY
+        check == KeyCheck.VERIFIED -> EnableAction.WITH_KEY
+        check == KeyCheck.MISMATCH -> EnableAction.REFUSE
+        else -> EnableAction.UNREADABLE
+    }
+
     fun keyCheck(tried: Int, opened: Int, wrongKey: Int): KeyCheck = when {
         tried == 0 -> KeyCheck.NO_FILES
         opened > 0 -> KeyCheck.VERIFIED
