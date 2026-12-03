@@ -226,13 +226,25 @@ class LedgerRepository(
         return true
     }
 
+    /**
+     * The party-name rule for what a person types (the shop name's rule, ShopName.clean): invalid when blank or when it
+     * carries a control or format character; too long over PARTY_MAX code points. Input only: the backup reader and the
+     * shared-box import never call this, so a file is never refused over a name.
+     */
+    private fun cleanPartyName(name: String): Result<String> {
+        val clean = app.qayyid.domain.ShopName.clean(name, Int.MAX_VALUE) ?: return err(LedgerError.PartyNameInvalid)
+        if (clean.codePointCount(0, clean.length) > app.qayyid.domain.ShopName.PARTY_MAX) return err(LedgerError.PartyNameTooLong)
+        return Result.Ok(clean)
+    }
+
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
         if (!isCustomer && !isSupplier) return@tx err(LedgerError.PartyNeedsRole)
         // A name is what every list, statement, reminder and file name shows. A blank one would render as an empty row, and
         // a control character (a newline in particular) breaks the statement header it is written into. The store trimmed
         // the name and never checked what was left, so this was a UI rule rather than a book rule.
-        val clean = name.trim()
-        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return@tx err(LedgerError.PartyNameInvalid)
+        // The same rule as the shop name (ShopName.clean): a format character such as a direction override is refused, every
+        // kind of space is one space, a name over PARTY_MAX is refused, not cut. It is written into every statement header and file name.
+        val clean = when (val r = cleanPartyName(name)) { is Result.Ok -> r.value; is Result.Err -> return@tx r }
         val id = newId()
         dao.insertParty(PartyEntity(id, clean, phone, isCustomer, isSupplier, null, clock()))
         audit("party.create", "party", id, null, json("name" to clean))
@@ -245,8 +257,9 @@ class LedgerRepository(
      */
     fun editParty(partyId: String, name: String, phone: String?, reason: String? = null): Result<Unit> = tx {
         val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
-        val clean = name.trim()
-        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return@tx err(LedgerError.PartyNameInvalid)
+        // The same rule as the shop name (ShopName.clean): a format character such as a direction override is refused, every
+        // kind of space is one space, a name over PARTY_MAX is refused, not cut. It is written into every statement header and file name.
+        val clean = when (val r = cleanPartyName(name)) { is Result.Ok -> r.value; is Result.Err -> return@tx r }
         val cleanPhone = phone?.trim()?.ifEmpty { null }
         dao.renameParty(partyId, clean, cleanPhone)
         audit("party.edit", "party", partyId, json("name" to o.name, "phone" to o.phone), json("name" to clean, "phone" to cleanPhone), reason)

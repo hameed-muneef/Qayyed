@@ -129,4 +129,25 @@ class PartyEditDeleteTest {
     @Test fun deleteOfAnUnknownCustomerIsRefused() {
         assertEquals(LedgerError.UnknownParty, repo.deleteParty("nobody").error())
     }
+
+    @Test fun aPartyNameFollowsTheShopNameRule() {
+        // a direction override is refused on add and on edit, as it is for the shop name
+        assertEquals(LedgerError.PartyNameInvalid, repo.addParty("علي\u202Eمحمد", null, true, false).error())
+        assertEquals(LedgerError.PartyNameInvalid, repo.editParty(cust, "علي\u202Eمحمد", null).error())
+        assertEquals("علي", party().name)
+        // every kind of space is one ASCII space, and the edges are trimmed
+        repo.editParty(cust, "\u00A0 علي\u00A0\u3000  محمد\u2009", null).ok()
+        assertEquals("علي محمد", party().name)
+        // the joiners stay
+        repo.editParty(cust, "a\u200Db", null).ok()
+        assertEquals("a\u200Db", party().name)
+        // 120 code points is accepted; one more is refused, on add and on edit, and nothing is written or cut
+        val emoji = "\uD83D\uDE00"
+        repo.editParty(cust, emoji.repeat(120), null).ok()
+        assertEquals(120, party().name.codePointCount(0, party().name.length))
+        assertEquals(LedgerError.PartyNameTooLong, repo.editParty(cust, emoji.repeat(121), null).error())
+        assertEquals(LedgerError.PartyNameTooLong, repo.addParty("x".repeat(121), null, true, false).error())
+        assertEquals(emoji.repeat(120), party().name)
+        assertEquals(120, repo.addParty("x".repeat(120), null, true, false).let { dao().party(it.ok())!!.name.length })
+    }
 }

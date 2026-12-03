@@ -56,6 +56,8 @@ sealed interface LedgerError {
     data object PartyNeedsRole : LedgerError
     /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
     data object PartyNameInvalid : LedgerError
+    /** A party name over [ShopName.PARTY_MAX] code points: refused, never cut, so the merchant sees it and shortens it. */
+    data object PartyNameTooLong : LedgerError
     /** A shop name that is blank, or carries a control character: it is written into every statement header and backup. */
     data object BusinessNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
@@ -82,11 +84,15 @@ sealed interface LedgerError {
 object ShopName {
     const val MAX = 60
 
+    /** A customer's or supplier's name: the same rule, a longer limit. Over it the name is refused (LedgerError.PartyNameTooLong), not cut. */
+    const val PARTY_MAX = 120
+
     private fun refused(c: Int): Boolean =
         c < 0x20 || c == 0x7F || c == 0x85 || c == 0x2028 || c == 0x2029 ||
             (Character.getType(c) == Character.FORMAT.toInt() && c != 0x200C && c != 0x200D)
 
-    fun clean(raw: String): String? {
+    /** [max] is the cut length in code points: the shop name's [MAX] by default, a longer one for a customer or supplier name. */
+    fun clean(raw: String, max: Int = MAX): String? {
         val cps = raw.codePoints().toArray()
         if (cps.any { refused(it) }) return null
         val sb = StringBuilder()
@@ -98,8 +104,8 @@ object ShopName {
         }
         if (sb.isEmpty()) return null
         val out = sb.toString()
-        if (out.codePointCount(0, out.length) <= MAX) return out
-        val cut = out.substring(0, out.offsetByCodePoints(0, MAX)).trimEnd { Character.isSpaceChar(it.code) }
+        if (out.codePointCount(0, out.length) <= max) return out
+        val cut = out.substring(0, out.offsetByCodePoints(0, max)).trimEnd { Character.isSpaceChar(it.code) }
         return cut.ifEmpty { null }
     }
 }
