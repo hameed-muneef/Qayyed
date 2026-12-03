@@ -22,7 +22,7 @@ object Unsigned {
     const val CUSTOMER_CREDIT_SUMMARY = "رصيد العميل"
     const val SUPPLIER_SUMMARY = "باقي الرصيد"
     /** The supplier page names the direction too: what the shop still owes him, or what he holds for the shop. */
-    const val SUPPLIER_OWED_SUMMARY = "باقي للمورد"
+    const val SUPPLIER_OWED_SUMMARY = "باقي عليّ للمورد"
     const val SUPPLIER_CREDIT_SUMMARY = "رصيدك عند المورد"
 
     /** The short word a single row carries beside its running balance: a row says only that an amount is owed or held. */

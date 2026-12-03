@@ -269,6 +269,13 @@ object S {
     const val cashIncomesPlural = "مدخولات"
     const val cashExpensesPlural = "مصروفات"
     const val cashIncomeWord = "مدخول"
+    /** The cashbook net is a word, never a sign: a surplus, a shortfall, or a zero that says neither. */
+    const val cashSurplus = "زيادة"
+    const val cashDeficit = "نقص"
+    const val cashDaySurplus = "زيادة اليوم"
+    const val cashDayDeficit = "نقص اليوم"
+    /** The column that names which of the two a net figure is. */
+    const val cashNetState = "حالة الصافي"
     const val cashExpenseWord = "مصروف"
     const val cashAddIncomeTitle = "إضافة مدخول"
     const val cashAddExpenseTitle = "إضافة مصروف"

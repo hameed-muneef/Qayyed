@@ -508,7 +508,7 @@ fun HomeScreen(
                         glyphColor = Color.White,
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
-                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else formatMoneyEquivalent(monthCash.netMinor, cashCur, signed = true),
+                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else netText(monthCash.netMinor, cashCur),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),

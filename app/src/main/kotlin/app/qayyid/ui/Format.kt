@@ -61,6 +61,23 @@ private fun withEquivalent(plain: String, minor: Long, currency: String, sign: S
 }
 
 /**
+ * A cashbook net in words: "فائض 5,000 ر.ي", "عجز 5,000 ر.ي", and at zero the figure alone. The sign the app used to print
+ * said the same thing in a character the owner asked us to remove, so the word says it instead.
+ */
+fun netText(minor: Long, currency: String, surplus: String = app.qayyid.S.cashSurplus, deficit: String = app.qayyid.S.cashDeficit): String {
+    val plain = formatMoney(app.qayyid.export.Unsigned.magnitude(minor), currency)
+    return when {
+        minor > 0L -> surplus + " " + plain
+        minor < 0L -> deficit + " " + plain
+        else -> plain
+    }
+}
+
+/** The same for one day of the cashbook: "فائض اليوم 5,000 ر.ي" / "عجز اليوم 5,000 ر.ي". */
+fun dayNetText(minor: Long, currency: String): String =
+    netText(minor, currency, app.qayyid.S.cashDaySurplus, app.qayyid.S.cashDayDeficit)
+
+/**
  * The word a balance carries where it sits on a row of a list: "مستحق" when the amount is still owed, "رصيد" when it
  * stands in the party's favour, and nothing at all at zero. The long words (مستحق على العميل, رصيدك عند المورد) belong to
  * the statement summary, not to a list row.
