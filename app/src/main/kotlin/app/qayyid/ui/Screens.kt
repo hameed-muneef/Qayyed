@@ -1470,10 +1470,25 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 }
             })
             add(SquareTileItem("prof_contact", openContact) { mod ->
-                val positiveBals = bal.filter { it.second > 0L }
+                // What he owes is his open debts per currency, the figure the collection list reminds him for; the net
+                // balance is not used, so a customer with credit held is neither skipped nor asked for the wrong sum.
+                val positiveBals = bal.map { (c, _) -> c to snap.openDebts(p.id, app.qayyid.domain.Side.RECEIVABLE, c).sumOf { it.second } }.filter { it.second > 0L }
+                var showProfileRemind by remember { mutableStateOf(false) }
                 val showContactReminder = customers && positiveBals.isNotEmpty()
                 val contactReminderAmt = positiveBals.joinToString(" و ") { (c, v) ->
                     formatMinor(v).filter { it != '\u2066' && it != '\u2069' } + " " + S.currencyShort(c)
+                }
+                if (showProfileRemind && waNumber != null) {
+                    ReminderConfirmDialog(reminderMessageTextFor(p.name, positiveBals), waNumber, onDismiss = { showProfileRemind = false }, onSend = {
+                        showProfileRemind = false
+                        val link = app.qayyid.domain.Phone.whatsappLink(waNumber, reminderMessageTextFor(p.name, positiveBals))
+                        runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
+                            .onSuccess {
+                                val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
+                                positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
+                            }
+                            .onFailure { msg = S.noWhatsapp }
+                    })
                 }
                 CollapsibleCard(
                     title = "التواصل",
@@ -1512,15 +1527,8 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             color = t.tealTint,
                             onColor = t.teal,
                         ) {
-                            if (waNumber == null) msg = S.noPhone else {
-                                val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(isolateName(p.name), contactReminderAmt, ""))
-                                runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
-                                    .onSuccess {
-                                        val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
-                                        positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
-                                    }
-                                    .onFailure { msg = S.noWhatsapp }
-                            }
+                            // The exact message is shown first, the same sheet and the same builder as the collection list.
+                            if (waNumber == null) msg = S.noPhone else showProfileRemind = true
                         }
                     }
                     // The day and time the app reminds this customer, per account he owes in. Setting one re-arms the
@@ -2259,6 +2267,24 @@ fun EntryDetailsScreen(
     }
 }
 
+/** The sheet that shows the exact reminder before WhatsApp opens. Sending stays the merchant's own press. One sheet for every reminder path. */
+@Composable
+fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit, onSend: () -> Unit) {
+    val t = LocalTokens.current
+    QayyidDialog(onDismiss = onDismiss, title = S.remindConfirmTitle,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onSend, modifier = Modifier.testTag("remind_preview_send")) { Text(S.remindConfirmSend) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.testTag("remind_preview_back")) { Text(S.back) } },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(S.remindConfirmNote, color = t.textSecondary, fontSize = 12.sp)
+                Text(message, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("remind_preview_text"))
+                Text(isolate(number), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("remind_preview_number"))
+            }
+        })
+}
+
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
 @Composable
 fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
@@ -2303,22 +2329,11 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     // The exact words are shown before WhatsApp opens, and sending stays the merchant's own press.
     var remindPreview by remember { mutableStateOf<Pair<app.qayyid.data.Snapshot.CollectionItem, String>?>(null) }
     remindPreview?.let { (it0, number) ->
-        QayyidDialog(onDismiss = { remindPreview = null }, title = S.remindConfirmTitle,
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { remindPreview = null; openReminder(it0, number) }, modifier = Modifier.testTag("remind_preview_send")) { Text(S.remindConfirmSend) }
-            },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { remindPreview = null }, modifier = Modifier.testTag("remind_preview_back")) { Text(S.back) } },
-            content = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(S.remindConfirmNote, color = t.textSecondary, fontSize = 12.sp)
-                    Text(reminderMessage(it0), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("remind_preview_text"))
-                    Text(isolate(number), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("remind_preview_number"))
-                }
-            })
+        ReminderConfirmDialog(reminderMessage(it0), number, onDismiss = { remindPreview = null }, onSend = { remindPreview = null; openReminder(it0, number) })
     }
     again?.let { (it0, number) ->
         QayyidDialog(onDismiss = { again = null }, title = S.remindAgainTitle,
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { again = null; openReminder(it0, number) }, modifier = Modifier.testTag("remind_again_yes")) { Text(S.remindAgainYes) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { again = null; remindPreview = it0 to number }, modifier = Modifier.testTag("remind_again_yes")) { Text(S.remindAgainYes) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
             content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
     }

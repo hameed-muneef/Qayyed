@@ -103,9 +103,16 @@ class Snapshot(
         (byKind[Triple(type, side.name, currency)] ?: emptyList()).filter { live(it) && it.entryDate >= from && it.entryDate <= to }
             .sumOf { it.amountMinor }
 
-    /** Customers whose balance is above zero in at least one currency. */
-    fun customersWithBalance(): Int = partiesOf(Side.RECEIVABLE).count { p -> currencies.any { balance(p.id, Side.RECEIVABLE, it) > 0 } }
-    fun suppliersWithBalance(): Int = partiesOf(Side.PAYABLE).count { p -> currencies.any { balance(p.id, Side.PAYABLE, it) > 0 } }
+    /**
+     * Customers who still owe: at least one open debt in at least one currency. This reads the open debts, the same figure
+     * the collection list shows, and NOT the net balance: a customer with 500 open and 600 of credit held has a negative net
+     * but still owes 500, and the home count must not drop him.
+     */
+    fun customersWithBalance(): Int = countWithOpenDebts(Side.RECEIVABLE)
+    /** Suppliers the shop still owes: at least one open bill. Same rule as customers; credit held with a supplier is not netted off. */
+    fun suppliersWithBalance(): Int = countWithOpenDebts(Side.PAYABLE)
+    private fun countWithOpenDebts(side: Side): Int =
+        partiesOf(side).count { p -> currencies.any { c -> openDebts(p.id, side, c).sumOf { it.second } > 0L } }
 
     /** Currencies that have any entry, in the shop's order; falls back to the shop currencies when empty. */
     fun activeCurrencies(): List<String> = currencies.filter { c -> entries.any { it.currency == c } }.ifEmpty { currencies }
