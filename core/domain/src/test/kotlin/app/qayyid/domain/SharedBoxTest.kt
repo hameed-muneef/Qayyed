@@ -16,8 +16,11 @@ class SharedBoxTest {
     ) = SharedBox.Op(id, type, "p1", "RECEIVABLE", "YER", amount, if (type == "PAYMENT") -amount else amount,
         "2026-12-01", desc, null, null, "merchant", "", 900L, updated, device)
 
-    private fun file(ops: List<SharedBox.Op>, box: String = "box-1") =
-        SharedBox.encode(box, "dev-a", "هاتف سالم", 5000L, "2026-12-01", "2026-12-01", ops)
+    private fun file(ops: List<SharedBox.Op>, box: String = "box-1", parties: List<SharedBox.Party> = emptyList()) =
+        SharedBox.encode(box, "dev-a", "هاتف سالم", 5000L, "2026-12-01", "2026-12-01", ops, parties)
+
+    private fun party(id: String, name: String = "سالم", updated: Long = 1000L, device: String = "dev-a") =
+        SharedBox.Party(id, name, null, true, false, null, 900L, updated, device)
 
     @Test fun aFileSurvivesARoundTrip() {
         val ops = listOf(op("e1"), op("e2", type = "PAYMENT", amount = 2000), op("e3", desc = "وصف فيه\tتاب و\nسطر جديد"))
@@ -95,5 +98,41 @@ class SharedBoxTest {
         assertEquals(0, r.file!!.ops.size)
         assertEquals(emptyList(), SharedBox.merge(emptyMap(), r.file!!.ops, 10_000L))
         assertNull(r.error)
+    }
+
+    @Test fun partiesTravelWithTheOperations() {
+        val r = SharedBox.decode(file(listOf(op("e1")), parties = listOf(party("p1"), party("p2", name = "ناصر"))), "box-1")
+        assertTrue(r.ok, "read failed: ${r.error}")
+        assertEquals(2, r.file!!.parties.size)
+        assertEquals("ناصر", r.file!!.parties[1].name)
+        assertTrue(party("p1").sameAs(r.file!!.parties[0]))
+    }
+
+    @Test fun changingAPartyInTheFileBreaksTheChecksum() {
+        val text = file(listOf(op("e1")), parties = listOf(party("p1"))).replace("سالم", "مسالم")
+        assertEquals(SharedBox.ReadError.CHECKSUM, SharedBox.decode(text, "box-1").error)
+    }
+
+    @Test fun partyCountMustMatchTheLines() {
+        val text = file(listOf(op("e1")), parties = listOf(party("p1"))).replace("parties=1", "parties=2")
+        // The header is not part of the checksum, so this is caught by the count, not the checksum.
+        assertEquals(SharedBox.ReadError.CORRUPT, SharedBox.decode(text, "box-1").error)
+    }
+
+    @Test fun partiesFollowTheSameNewestWinsRule() {
+        val local = mapOf("p1" to party("p1", name = "سالم", updated = 2000L))
+        val d = SharedBox.mergeParties(local, listOf(
+            party("p1", name = "سالم علي", updated = 3000L),   // newer: apply
+            party("p1", name = "سالم", updated = 1000L),        // older: keep
+            party("p2", name = "ناصر"),                          // unknown: new
+            party("p3", name = "خالد", updated = 5_000L + SharedBox.MAX_SKEW_MILLIS + 1), // wild clock: rejected
+        ), importerNow = 5_000L)
+        // Incoming order is preserved, so the two copies of p1 are judged separately: newer wins, older loses.
+        assertEquals(listOf(
+            SharedBox.Decision.UPDATE,
+            SharedBox.Decision.LOCAL_WINS,
+            SharedBox.Decision.NEW,
+            SharedBox.Decision.REJECTED_FUTURE,
+        ), d.map { it.second })
     }
 }

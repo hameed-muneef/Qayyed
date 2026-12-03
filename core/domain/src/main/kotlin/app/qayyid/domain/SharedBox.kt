@@ -64,6 +64,27 @@ object SharedBox {
             createdAt == o.createdAt && updatedAt == o.updatedAt && deviceId == o.deviceId
     }
 
+    /**
+     * One customer or supplier as the file carries him. An operation points at a party by id, so a file that carried
+     * only operations would land on a phone that has never heard of the customer and leave a debt with no name; the
+     * parties travel with the operations for that reason.
+     */
+    class Party(
+        val id: String,
+        val name: String,
+        val phone: String?,
+        val isCustomer: Boolean,
+        val isSupplier: Boolean,
+        val archivedAt: Long?,
+        val createdAt: Long,
+        val updatedAt: Long,
+        val deviceId: String,
+    ) {
+        fun sameAs(o: Party): Boolean = id == o.id && name == o.name && phone == o.phone && isCustomer == o.isCustomer &&
+            isSupplier == o.isSupplier && archivedAt == o.archivedAt && createdAt == o.createdAt &&
+            updatedAt == o.updatedAt && deviceId == o.deviceId
+    }
+
     class Header(
         val boxId: String,
         val deviceId: String,
@@ -75,7 +96,7 @@ object SharedBox {
         val checksum: String,
     )
 
-    class File(val header: Header, val ops: List<Op>)
+    class File(val header: Header, val ops: List<Op>, val parties: List<Party>)
 
     enum class ReadError {
         /** Not one of our files. */
@@ -95,8 +116,10 @@ object SharedBox {
     }
 
     /** Writes the file. [ops] are written in the order given; the caller decides what "this day" means. */
-    fun encode(boxId: String, deviceId: String, deviceName: String, exportedAt: Long, from: String, to: String, ops: List<Op>): String {
+    fun encode(boxId: String, deviceId: String, deviceName: String, exportedAt: Long, from: String, to: String,
+               ops: List<Op>, parties: List<Party> = emptyList()): String {
         val body = ops.joinToString("\n") { line(it) }
+        val partyBody = parties.joinToString("\n") { partyLine(it) }
         val head = listOf(
             "$MAGIC $FORMAT",
             "box=" + esc(boxId),
@@ -106,15 +129,16 @@ object SharedBox {
             "from=" + esc(from),
             "to=" + esc(to),
             "ops=${ops.size}",
-            "checksum=" + sha256(body),
+            "parties=${parties.size}",
+            "checksum=" + sha256(body + "\n" + partyBody),
         )
-        return head.joinToString("\n") + "\n--\n" + body + "\n"
+        return head.joinToString("\n") + "\n--\n" + body + "\n--\n" + partyBody + "\n"
     }
 
     /** Reads a file, checking everything before any of it is used. [expectedBox] is this book's box, or null when the book has none. */
     fun decode(text: String, expectedBox: String?): ReadResult {
-        val split = text.split("\n--\n", limit = 2)
-        if (split.size != 2) return ReadResult(null, ReadError.CORRUPT)
+        val split = text.split("\n--\n")
+        if (split.size < 2 || split.size > 3) return ReadResult(null, ReadError.CORRUPT)
         val headLines = split[0].split("\n").filter { it.isNotBlank() }
         if (headLines.isEmpty() || !headLines[0].startsWith("$MAGIC ")) return ReadResult(null, ReadError.BAD_MAGIC)
         val version = headLines[0].removePrefix("$MAGIC ").trim().toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
@@ -126,7 +150,8 @@ object SharedBox {
         }
         val boxId = h["box"] ?: return ReadResult(null, ReadError.CORRUPT)
         val body = split[1].trimEnd('\n')
-        if (sha256(body) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
+        val partyBody = if (split.size == 3) split[2].trimEnd('\n') else ""
+        if (sha256(body + "\n" + partyBody) != h["checksum"]) return ReadResult(null, ReadError.CHECKSUM)
         val count = h["ops"]?.toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
         val ops = ArrayList<Op>()
         if (body.isNotEmpty()) for (l in body.split("\n")) {
@@ -134,9 +159,16 @@ object SharedBox {
             ops += parseLine(l) ?: return ReadResult(null, ReadError.CORRUPT)
         }
         if (ops.size != count) return ReadResult(null, ReadError.CORRUPT)
+        val parties = ArrayList<Party>()
+        if (partyBody.isNotEmpty()) for (l in partyBody.split("\n")) {
+            if (l.isBlank()) continue
+            parties += parseParty(l) ?: return ReadResult(null, ReadError.CORRUPT)
+        }
+        val partyCount = h["parties"]?.toIntOrNull() ?: 0
+        if (parties.size != partyCount) return ReadResult(null, ReadError.CORRUPT)
         if (expectedBox != null && boxId != expectedBox) return ReadResult(null, ReadError.FOREIGN_BOX)
         return ReadResult(File(Header(boxId, h["device"] ?: "", h["device_name"] ?: "", h["exported_at"]?.toLongOrNull() ?: 0L,
-            h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops), null)
+            h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops, parties), null)
     }
 
     enum class Decision {
@@ -172,6 +204,22 @@ object SharedBox {
             inc.id to decision
         }
 
+    /** The same rule for parties, so a customer renamed on one phone is renamed on the others by the same newest-wins. */
+    fun mergeParties(local: Map<String, Party>, incoming: List<Party>, importerNow: Long, skew: Long = MAX_SKEW_MILLIS): List<Pair<String, Decision>> =
+        incoming.map { inc ->
+            val here = local[inc.id]
+            val decision = when {
+                inc.updatedAt > importerNow + skew -> Decision.REJECTED_FUTURE
+                here == null -> Decision.NEW
+                here.sameAs(inc) -> Decision.SAME
+                inc.updatedAt > here.updatedAt -> Decision.UPDATE
+                inc.updatedAt < here.updatedAt -> Decision.LOCAL_WINS
+                inc.deviceId > here.deviceId -> Decision.UPDATE
+                else -> Decision.LOCAL_WINS
+            }
+            inc.id to decision
+        }
+
     // ---- line format: tab separated, backslash escapes, so a description with a tab or a newline survives ----
 
     private fun line(o: Op): String = listOf(
@@ -195,6 +243,22 @@ object SharedBox {
             createdAt = f[13].toLongOrNull() ?: return null,
             updatedAt = f[14].toLongOrNull() ?: return null,
             deviceId = f[15],
+        )
+    }
+
+    private fun partyLine(p: Party): String = listOf(
+        p.id, p.name, p.phone ?: "", if (p.isCustomer) "1" else "0", if (p.isSupplier) "1" else "0",
+        p.archivedAt?.toString() ?: "", p.createdAt.toString(), p.updatedAt.toString(), p.deviceId,
+    ).joinToString("\t") { esc(it) }
+
+    private fun parseParty(l: String): Party? {
+        val f = l.split("\t").map { unesc(it) }
+        if (f.size != 9) return null
+        return Party(
+            id = f[0], name = f[1], phone = f[2].ifEmpty { null },
+            isCustomer = f[3] == "1", isSupplier = f[4] == "1",
+            archivedAt = f[5].toLongOrNull(), createdAt = f[6].toLongOrNull() ?: return null,
+            updatedAt = f[7].toLongOrNull() ?: return null, deviceId = f[8],
         )
     }
 
