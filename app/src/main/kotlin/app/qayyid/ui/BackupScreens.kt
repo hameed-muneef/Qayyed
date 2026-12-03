@@ -176,11 +176,18 @@ fun restoreRatesWarning(formatVersion: Int): String? =
     if (formatVersion < Qyb.RATES_FROM_VERSION) S.restoreNoRates else null
 
 /**
+ * The sentence a restore shows when the file predates the shared box (format below 5) and this phone has a box: the
+ * restore replaces the whole book, the box is not in the file, so it is gone and has to be set up again.
+ */
+fun restoreBoxWarning(formatVersion: Int, thisPhoneHasABox: Boolean): String? =
+    if (thisPhoneHasABox && formatVersion < Qyb.BOX_FROM_VERSION) S.restoreNoBox else null
+
+/**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
  * Split out of [RestoreScreen] so the warnings can be asserted as displayed, not only as chosen.
  */
 @Composable
-internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCommit: () -> Unit) {
+internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBox: Boolean = false, onCommit: () -> Unit) {
     val t = LocalTokens.current
     HeroCard(positive = true) {
         Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
@@ -199,6 +206,9 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCom
     // restoring replaces it, so they go. Said before the confirm, in the owner's words.
     restoreRatesWarning(summary.formatVersion)?.let {
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
+    }
+    restoreBoxWarning(summary.formatVersion, hasBox)?.let {
+        Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
     }
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
@@ -279,7 +289,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, onCommit = {
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.prefs.boxId != null, onCommit = {
                     step = RStep.WORKING
                     scope.launch {
                         try {

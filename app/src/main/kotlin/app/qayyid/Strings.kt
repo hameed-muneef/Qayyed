@@ -575,6 +575,13 @@ object S {
      * owner supplies the final Arabic, and only this line changes when it arrives. Shown only when
      * AutoBackup.backupsStopped says so, which is past two missed nights.
      */
+    /**
+     * Shown before a restore is confirmed, when the file predates the shared box and this phone has one. What it conveys:
+     * the file was made before shared boxes existed, so the box on this phone is not in it, will not come back, and has
+     * to be set up again. PROVISIONAL wording: the developer's text with one standard-Arabic change (a standard phrase in place of a dialect one); the developer picks the final, and only this line
+     * changes when he does.
+     */
+    const val restoreNoBox = "هذا الملف أقدم من الصندوق المشترك، فصندوقك غير موجود فيه، ويجب إعداده من جديد"
     fun autoBackupStale(days: Long) = "آخر نسخة ناجحة قبل $days يومًا"
     const val autoBackupKeep = "يُحفظ آخر ٧ نسخ، والأقدم يُحذف."
     const val autoBackupOff = "إيقاف النسخ التلقائي"
