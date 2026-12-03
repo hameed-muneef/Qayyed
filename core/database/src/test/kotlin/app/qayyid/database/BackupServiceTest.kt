@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.MiniJson
+import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
@@ -339,5 +340,29 @@ class BackupServiceTest {
         full.ledgerDao().insertBox(BoxEntity("other", "x", 1L))
         try { BackupService.restoreInto(full, export(), Secret.Password(pw)); fail("a staging database with a box was accepted") }
         catch (_: RestoreFailedException) { }
+    }
+
+    /**
+     * Format 5 carries the box rows. A book with a box writes a version 5 file; the same book written as version 4 has no
+     * box lines and still restores; a file one version above this build is refused with NewerFormatException, which is
+     * what the restore screen turns into "update the app" (an older build reads a 5 the same way). Not covered: a box
+     * line inside a file labelled below 5 (the reader refuses it, but no fixture here writes one).
+     */
+    @Test fun boxRowsAreFormat5AndAFormat4FileStillRestores() {
+        repo.ensureBox("box-1", "صندوق")
+        assertEquals(5L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
+
+        val v4 = ByteArrayOutputStream()
+        BackupService(src).export(v4, pw, rkBytes, "v4", now = 5L, iterations = 1000, formatVersion = 4)
+        val dst = staging()
+        val s = BackupService.restoreInto(dst, v4.toByteArray(), Secret.Password(pw))
+        assertNull(s.counts["box"])
+        assertEquals(0, dst.ledgerDao().boxCount())
+        assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
+
+        val text = String(export(), Charsets.ISO_8859_1)
+        val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":6").toByteArray(Charsets.ISO_8859_1)
+        try { BackupService.restoreInto(staging(), newer, Secret.Password(pw)); fail("a newer file was read") }
+        catch (e: NewerFormatException) { assertEquals(6, e.found) }
     }
 }

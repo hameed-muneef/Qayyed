@@ -42,8 +42,17 @@ object Qyb {
      * right answer again, because a restore that silently dropped the display currency would hand back a book whose
      * totals look foreign without saying why. Version 3 files still restore: absent keys mean the country currency and
      * no rates, which is exactly what those books had.
+     * Version 5 = the shared box rows (`box`, `shared_op`) are in the file. A build that stops at 4 must refuse such a file
+     * with this exception ("update the app"): without the bump it reaches the record loop in BackupService, meets a type
+     * it does not know and fails the WHOLE restore with the generic "check failed" message.
      */
-    const val FORMAT_VERSION = 4
+    const val FORMAT_VERSION = 5
+
+    /** First version whose files carry exchange rates. The restore screen warns about missing rates below this one only. */
+    const val RATES_FROM_VERSION = 4
+
+    /** First version whose files carry the shared box rows. */
+    const val BOX_FROM_VERSION = 5
     const val CHUNK = 64 * 1024
     const val DEFAULT_ITERATIONS = 600_000
     private const val MAX_ITERATIONS = 5_000_000

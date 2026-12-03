@@ -173,7 +173,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
  * function that a test can assert rather than inside a screen the test cannot reach without the system file picker.
  */
 fun restoreRatesWarning(formatVersion: Int): String? =
-    if (formatVersion < Qyb.FORMAT_VERSION) S.restoreNoRates else null
+    if (formatVersion < Qyb.RATES_FROM_VERSION) S.restoreNoRates else null
 
 /**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
