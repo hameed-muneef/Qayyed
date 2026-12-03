@@ -303,7 +303,13 @@ fun HomeScreen(
         val curs = if (baseCur != null && baseCur in rawCurs) listOf(baseCur) + rawCurs.filter { it != baseCur } else rawCurs
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
-        val rec = snap.totals(Side.RECEIVABLE)
+        // The receivables card shows what customers still owe, not the net: a customer's unspent credit must not pull
+        // down what another customer owes. The net stays what it always was, totals() of the side, and it is the figure
+        // the net tile and every report read. The estimate card is fed what is owed as well: a deposit no debt uses is
+        // money already in the till, and a projection that dropped by it would be predicting less money to collect
+        // because some of it arrived early.
+        val rec = snap.openDebtsTotals()
+        val recNet = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
         var openNet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openRec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -323,8 +329,8 @@ fun HomeScreen(
         val homeTiles = buildList<SquareTileItem> {
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("home_net", openNet) { mod ->
-                    val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
-                    val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
+                    val net = curs.map { c -> c to (recNet.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
+                    val r0 = (recNet.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                     val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                     val net0 = net.firstOrNull()?.second ?: 0L
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50

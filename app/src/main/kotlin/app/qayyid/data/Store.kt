@@ -216,6 +216,28 @@ class Snapshot(
     }
 
     /**
+     * What customers still owe, per currency: every customer's open debts added up.
+     *
+     * This is what the receivables card shows, and it is deliberately NOT [totals]: that figure is the sum of every
+     * entry's effect, so a customer's unspent credit (a payment the debts did not use) pulls it down, and one customer's
+     * credit ends up netting another customer's debt. A card labelled "what customers owe" must show what they owe; the
+     * money the shop is holding for them is its own line ([walletTotals]), and the difference between the two is the
+     * net, which is what [totals] already is.
+     */
+    fun openDebtsTotals(): List<Pair<String, Long>> {
+        val side = Side.RECEIVABLE
+        return currencies.mapNotNull { c ->
+            var total = 0L
+            for (p in parties) {
+                if (!p.isCustomer) continue
+                if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
+                total += openDebts(p.id, side, c).sumOf { it.second }
+            }
+            if (total > 0L) c to total else null
+        }
+    }
+
+    /**
      * What the shop is holding for its customers, per currency: every customer's unspent credit added up.
      *
      * This is money the shop owes back, so it stands on its own line and is never folded into the receivable total, and

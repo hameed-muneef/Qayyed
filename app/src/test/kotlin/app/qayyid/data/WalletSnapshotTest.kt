@@ -60,6 +60,16 @@ class WalletSnapshotTest {
         assertTrue(snap.walletTotals().none { it.first == "USD" })
     }
 
+    @Test fun theEstimateCardDoesNotMoveWhenACustomerDeposits() {
+        // The estimate card is fed what customers owe. A deposit that no debt uses is money already in the till, so it
+        // must not shrink the projection. It used to be fed the net, and the projection dropped by the deposit.
+        val withDeposit = Snapshot(null, listOf("YER"), parties,
+            entries + entry("h2", "PAYMENT", "huda", 5_000, "2026-11-05", purpose = "wallet_deposit"))
+        assertEquals(snap.openDebtsTotals(), withDeposit.openDebtsTotals())
+        assertTrue("the net does move, which is why feeding it to the projection was wrong",
+            snap.totals(Side.RECEIVABLE) != withDeposit.totals(Side.RECEIVABLE))
+    }
+
     @Test fun anArchivedCustomerStillHoldsHisMoney() {
         // Putting a customer away does not take his money out of the till, and the shop still owes it back.
         val archived = PartyEntity("huda", "huda", null, true, false, archivedAt = 9L, createdAt = 1L)
@@ -67,13 +77,23 @@ class WalletSnapshotTest {
         assertEquals(listOf("YER" to 30_000L), s.walletTotals())
     }
 
-    @Test fun theReceivableTotalAndTheWalletNeverDoubleCount() {
-        // The identity the two numbers keep: receivable + held = the debts still open. A deposit lowers what the
-        // customer owes, never the credit line, so no money is counted twice and none goes missing.
-        fun openTotal(s: Snapshot) = s.parties.sumOf { p -> s.openDebts(p.id, Side.RECEIVABLE, "YER").sumOf { it.second } }
-        fun receivable(s: Snapshot) = s.totals(Side.RECEIVABLE).first { it.first == "YER" }.second
+    @Test fun theReceivableCardShowsWhatIsOwedAndTheWalletLineWhatIsHeld() {
+        // سالم holds 500.00 with the shop and ناصر owes 400.00. The card says 400.00 owed, the wallet line says
+        // 800.00 held, and neither is pulled down by the other: one customer's credit must not net another's debt.
+        assertEquals(listOf("YER" to 40_000L), snap.openDebtsTotals())
+        assertEquals(listOf("YER" to 80_000L), snap.walletTotals())
+        // The net, which is what totals() is and what the net tile and the reports read, is the difference.
+        assertEquals(listOf("YER" to -40_000L), snap.totals(Side.RECEIVABLE).filter { it.first == "YER" })
+    }
+
+    @Test fun aWalletDepositNeverPullsDownWhatAnotherCustomerOwes() {
+        // The identity: the card (what is owed) minus the wallet line (what is held) is the net balance, which is
+        // totals(). The old version of this test asserted the opposite, that the card WAS the net, which pinned the
+        // leak instead of guarding it: it would have passed with a customer's credit netting another customer's debt.
+        fun openTotal(s: Snapshot) = s.openDebtsTotals().first { it.first == "YER" }.second
+        fun net(s: Snapshot) = s.totals(Side.RECEIVABLE).first { it.first == "YER" }.second
         fun held(s: Snapshot) = s.walletTotals().first { it.first == "YER" }.second
-        assertEquals(openTotal(snap), receivable(snap) + held(snap))
+        assertEquals(net(snap), openTotal(snap) - held(snap))
 
         // Now ناصر pays 10000 into his wallet: his open debt drops by 10000 and the credit line does not move,
         // because the money is already covering his debt rather than sitting unspent.
@@ -81,6 +101,6 @@ class WalletSnapshotTest {
             entries + entry("n2", "PAYMENT", "nasser", 10_000, "2026-11-05", purpose = "wallet_deposit"))
         assertEquals(openTotal(snap) - 10_000L, openTotal(withDeposit))
         assertEquals(held(snap), held(withDeposit))
-        assertEquals(openTotal(withDeposit), receivable(withDeposit) + held(withDeposit))
+        assertEquals(net(withDeposit), openTotal(withDeposit) - held(withDeposit))
     }
 }
