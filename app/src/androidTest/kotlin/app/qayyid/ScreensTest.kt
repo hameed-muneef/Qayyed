@@ -1841,7 +1841,7 @@ class ScreensTest {
         } finally { sc.close() }
     }
 
-    /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period. */
+    /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period (which that period's statement must not show as cancelled). */
     @Test fun statementFilesAndTotals() = runPart("statement") {
         val qApp = seedShop()
         val st = qApp.store()
@@ -2279,7 +2279,8 @@ class ScreensTest {
                 pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap(if (i == 0) "pdf_long_first" else "pdf_long_last", b)
             }
         }
-        // A debt inside the period that is cancelled AFTER the period ends must still read as cancelled in CSV and Excel (and PDF uses the same ids).
+        // A debt inside the period that is cancelled AFTER the period ends must NOT read as cancelled in that period's CSV and Excel (the PDF uses the same ids):
+        // a statement for a closed period is identical forever, and the cancellation shows in the statement of the period it happened in.
         val rv = (st.addParty("عميل الإلغاء المتأخر", null, true, false) as app.qayyid.domain.Result.Ok).value
         val dbt = (st.addDebt(rv, Side.RECEIVABLE, cur, 700L, null, "2026-03-05") as app.qayyid.domain.Result.Ok).value
         st.cancel(dbt.id) // the reversal is dated today, after the period
@@ -2288,10 +2289,14 @@ class ScreensTest {
         val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
-        check(sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must show as cancelled" }
+        check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
+        val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
+        val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
+            var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
+        check(nowXml.contains("ملغى")) { "xlsx: the whole-book statement must show the cancelled debt" }
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
         val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
-        check(String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: cancelled debt not marked" }
+        check(!String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: a debt cancelled after the period must not be marked in that period" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
         saveFile("statement_long.xlsx", xl.bytes)
