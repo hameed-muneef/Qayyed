@@ -148,6 +148,13 @@ class ScheduledBackupTest {
         assertEquals(1000L, out.sharedFailedAt)
     }
 
+    @Test fun keyCheckVerdicts() {
+        // The reinstall trap: the verdict decides whether enabling keeps an old key or may generate a new one.
+        assertEquals(AutoBackup.KeyCheck.NO_FILES, AutoBackup.keyCheck(tried = 0, opened = 0)) // fresh folder: generate
+        assertEquals(AutoBackup.KeyCheck.VERIFIED, AutoBackup.keyCheck(tried = 3, opened = 1)) // one file opened: keep that key
+        assertEquals(AutoBackup.KeyCheck.MISMATCH, AutoBackup.keyCheck(tried = 3, opened = 0)) // files exist, nothing opened: refuse, generate nothing
+    }
+
     @Test fun nullPasswordAndNullRecoveryHeaderReads() {
         // The header of a scheduled file is readable before any secret is given (the restore screen shows it).
         val header = Qyb.readHeader(ByteArrayInputStream(makeScheduled("x".toByteArray())))

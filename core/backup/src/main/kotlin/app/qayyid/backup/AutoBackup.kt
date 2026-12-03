@@ -50,4 +50,24 @@ object AutoBackup {
         val dest = if (treeWrote) Destination.TREE else if (appWrote) Destination.APP else Destination.NONE
         return Outcome(dest, marker)
     }
+
+    /** What the picked folder plus a typed recovery key told the enable flow. */
+    enum class KeyCheck {
+        /** The folder holds none of our automatic backups: a fresh key can be generated. */
+        NO_FILES,
+        /** The typed key opened at least one of our files: enabling keeps using THAT key. */
+        VERIFIED,
+        /** Our files exist and the typed key opened none of them: refuse visibly, enable nothing, generate nothing. */
+        MISMATCH,
+    }
+
+    /**
+     * The enable-flow verdict from per-file attempts (peer's data-loss closing: after a reinstall, re-enabling must
+     * not strand files written under an older key). Pure so it is JVM-tested; the app side only counts the attempts.
+     */
+    fun keyCheck(tried: Int, opened: Int): KeyCheck = when {
+        tried == 0 -> KeyCheck.NO_FILES
+        opened > 0 -> KeyCheck.VERIFIED
+        else -> KeyCheck.MISMATCH
+    }
 }

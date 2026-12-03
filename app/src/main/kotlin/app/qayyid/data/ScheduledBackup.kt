@@ -9,6 +9,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import app.qayyid.QayyidApp
 import app.qayyid.backup.AutoBackup
+import app.qayyid.backup.Qyb
+import app.qayyid.backup.Secret
 import java.io.File
 import java.io.OutputStream
 import java.time.Instant
@@ -127,7 +129,8 @@ object ScheduledBackup {
         return ok
     }
 
-    private fun rotateTree(ctx: Context, tree: Uri) = runCatching {
+    /** Our own automatic backups in the picked folder (id = document id), newest first. Never any foreign file. */
+    private fun listOurs(ctx: Context, tree: Uri): List<AutoBackup.Entry<String>> {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val entries = ArrayList<AutoBackup.Entry<String>>()
         ctx.contentResolver.query(children,
@@ -135,7 +138,36 @@ object ScheduledBackup {
             null, null, null)?.use { c ->
             while (c.moveToNext()) entries += AutoBackup.Entry(c.getString(0), c.getString(1) ?: "", c.getLong(2))
         }
-        for (id in AutoBackup.toDelete(entries))
+        return entries.filter { AutoBackup.isOurs(it.name) }.sortedByDescending { it.lastModified }
+    }
+
+    /** The enable-flow branch point: true when the picked folder already holds at least one of our automatic backups. */
+    fun folderHasOurBackups(ctx: Context, tree: Uri): Boolean = runCatching { listOurs(ctx, tree).isNotEmpty() }.getOrDefault(false)
+
+    /**
+     * Option-1 enable check (the peer's data-loss closing, flagged for the owner): when the picked folder already
+     * holds our automatic backups, enabling requires the recovery key those files were written under. The typed key
+     * is tried IN MEMORY against our newest files - nothing is written, nothing is generated. Qyb.decrypt resolves
+     * the key wrap before reading any chunk, so a wrong key fails fast as WrongSecretException; a corrupt or
+     * unreadable file is skipped and the next one tried.
+     */
+    fun checkRecoveryKeyForFolder(ctx: Context, tree: Uri, typedKey: String): AutoBackup.KeyCheck {
+        val files = runCatching { listOurs(ctx, tree) }.getOrDefault(emptyList()).take(3)
+        var opened = 0
+        for (f in files) {
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, f.id)
+            val ok = runCatching {
+                val inp = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open")
+                inp.use { Qyb.decrypt(it, Secret.Recovery(typedKey)).read() }
+                true
+            }.getOrDefault(false)
+            if (ok) opened++
+        }
+        return AutoBackup.keyCheck(files.size, opened)
+    }
+
+    private fun rotateTree(ctx: Context, tree: Uri) = runCatching {
+        for (id in AutoBackup.toDelete(listOurs(ctx, tree)))
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
     }
 

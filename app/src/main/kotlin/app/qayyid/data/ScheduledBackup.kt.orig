@@ -1,0 +1,157 @@
+package app.qayyid.data
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import app.qayyid.QayyidApp
+import app.qayyid.backup.AutoBackup
+import java.io.File
+import java.io.OutputStream
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/**
+ * The nightly automatic backup. One inexact alarm a day (the reminders pattern: no exact-alarm permission, a few
+ * minutes of drift is fine), one run that builds and checks the backup in memory before any destination is touched,
+ * then writes it to the SAF folder the user picked once, or to app-private storage when there is no folder or the
+ * folder cannot be written. The destination keeps the newest [AutoBackup.KEEP] of our own files; anything else in
+ * the folder is never touched.
+ *
+ * Unattended by design (owner's answer relayed with the item): the secret is the scheduled-backup recovery key,
+ * stored wrapped by an Android Keystore key; a run never asks for a password. A run that fails records its failure
+ * in prefs instead of throwing, so the alarm chain stays alive and the settings screen can show what happened.
+ */
+object ScheduledBackup {
+    const val FIRE_TIME_LOCAL = "03:00" // my choice: the small hours, when the phone is likely idle; inexact anyway
+    const val STATUS_OK_TREE = "ok_tree"
+    const val STATUS_OK_APP = "ok_app"
+    const val STATUS_FAILED = "failed"
+
+    /** Sets the next nightly alarm, or cancels it when the feature is off. */
+    fun schedule(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = PendingIntent.getBroadcast(ctx, 3, Intent(ctx, ScheduledBackupReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        am.cancel(pi)
+        if ((ctx.applicationContext as QayyidApp).prefs.autoBackupOn)
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, LocalClock.nextFireAt(LocalTime.parse(FIRE_TIME_LOCAL)), pi)
+    }
+
+    /**
+     * One run. Blocking. Never throws: the outcome lands in prefs (autoBackupLastStatus, and on success
+     * autoBackupLastAt plus the shared last-backup moment the backup screen shows).
+     */
+    fun runNow(ctx: Context) {
+        val app = ctx.applicationContext as QayyidApp
+        if (!app.prefs.autoBackupOn) return
+        val ctl = BackupController(app)
+        try {
+            val (built, _) = ctl.buildScheduled()
+            val name = AutoBackup.fileName(LocalClock.today().toString())
+            val tree = app.prefs.autoBackupTree?.let(Uri::parse)
+            val now = System.currentTimeMillis()
+            val treeOk = tree != null && writeToTree(ctx, ctl, tree, name, built)
+            if (treeOk) rotateTree(ctx, tree)
+            val appOk = if (treeOk) false else writeToAppStorage(ctx, ctl, name, built)
+            if (appOk) rotateAppStorage(ctx)
+            // The marker rule is pure (AutoBackup.afterRun): a fallback copy never clears a shared-folder failure;
+            // only a successful shared write does.
+            val out = AutoBackup.afterRun(treeConfigured = tree != null, treeWrote = treeOk, appWrote = appOk,
+                sharedFailedAt = app.prefs.autoBackupSharedFailedAt, now = now)
+            app.prefs.autoBackupSharedFailedAt = out.sharedFailedAt
+            app.prefs.autoBackupLastStatus = when (out.destination) {
+                AutoBackup.Destination.TREE -> STATUS_OK_TREE
+                AutoBackup.Destination.APP -> STATUS_OK_APP
+                AutoBackup.Destination.NONE -> STATUS_FAILED
+            }
+            if (out.destination == AutoBackup.Destination.NONE) return
+            app.prefs.autoBackupLastAt = now
+            ctl.markBackedUp(now)
+        } catch (e: Exception) {
+            app.prefs.autoBackupLastStatus = STATUS_FAILED
+        }
+    }
+
+    /** After a reboot or an update: one catch-up run when the phone was off past the fire time and no run happened today. */
+    fun catchUp(ctx: Context) {
+        val app = ctx.applicationContext as QayyidApp
+        if (!app.prefs.autoBackupOn) return
+        val now = LocalDateTime.now(LocalClock.zone)
+        if (now.toLocalTime().isBefore(LocalTime.parse(FIRE_TIME_LOCAL))) return
+        val last = app.prefs.autoBackupLastAt
+        if (last != 0L && !Instant.ofEpochMilli(last).atZone(LocalClock.zone).toLocalDate().isBefore(now.toLocalDate())) return // already ran today
+        runNow(ctx)
+    }
+
+    /** Remembers the folder the user picked, with a persisted permission so later runs can write without asking. */
+    fun persistTree(ctx: Context, tree: Uri) {
+        ctx.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        (ctx.applicationContext as QayyidApp).prefs.autoBackupTree = tree.toString()
+    }
+
+    /**
+     * Writes into the picked folder and only reports success when the bytes read back equal what we built. The
+     * document is created before its content exists, so a failed write would otherwise leave an empty or truncated
+     * file of ours in the merchant's folder: on any failure (or a read-back mismatch) the document is deleted again,
+     * and a delete that itself fails is retried once. A folder we cannot write leaves nothing behind.
+     */
+    private fun writeToTree(ctx: Context, ctl: BackupController, tree: Uri, name: String, built: ByteArray): Boolean {
+        val doc = runCatching {
+            DocumentsContract.createDocument(ctx.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
+                "application/octet-stream", name)
+        }.getOrNull() ?: return false
+        val ok = runCatching {
+            ctl.writeChecked(built,
+                { ctx.contentResolver.openOutputStream(doc, "w")!! },
+                { ctx.contentResolver.openInputStream(doc)?.use { it.readBytes() } })
+        }.getOrDefault(false)
+        if (!ok) {
+            runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
+                .recoverCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
+        }
+        return ok
+    }
+
+    /** App-private fallback, same rule: a file that did not read back clean is deleted, never left as a backup. */
+    private fun writeToAppStorage(ctx: Context, ctl: BackupController, name: String, built: ByteArray): Boolean {
+        val f = runCatching { File(appStorageDir(ctx).apply { mkdirs() }, name) }.getOrNull() ?: return false
+        val ok = runCatching {
+            ctl.writeChecked(built, { java.io.FileOutputStream(f) as OutputStream }, { f.readBytes() })
+        }.getOrDefault(false)
+        if (!ok) runCatching { f.delete() }
+        return ok
+    }
+
+    private fun rotateTree(ctx: Context, tree: Uri) = runCatching {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        val entries = ArrayList<AutoBackup.Entry<String>>()
+        ctx.contentResolver.query(children,
+            arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+            null, null, null)?.use { c ->
+            while (c.moveToNext()) entries += AutoBackup.Entry(c.getString(0), c.getString(1) ?: "", c.getLong(2))
+        }
+        for (id in AutoBackup.toDelete(entries))
+            runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
+    }
+
+    private fun rotateAppStorage(ctx: Context) = runCatching {
+        val files = (appStorageDir(ctx).listFiles() ?: emptyArray()).map { AutoBackup.Entry(it, it.name, it.lastModified()) }
+        for (f in AutoBackup.toDelete(files)) runCatching { f.delete() }
+    }
+
+    private fun appStorageDir(ctx: Context) = File(ctx.filesDir, "scheduled-backups")
+}
+
+class ScheduledBackupReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent?) {
+        val pending = goAsync()
+        Thread {
+            try { ScheduledBackup.runNow(ctx) } catch (_: Exception) { } finally { runCatching { ScheduledBackup.schedule(ctx) }; pending.finish() }
+        }.start()
+    }
+}

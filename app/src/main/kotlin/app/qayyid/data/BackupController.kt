@@ -67,6 +67,18 @@ class BackupController(private val app: QayyidApp) {
         return RecoveryKey.format(key)
     }
 
+    /**
+     * Enables with an EXISTING recovery key (the picked folder already held our automatic backups and the typed key
+     * opened one of them): stores THAT key under a fresh Keystore wrap. No new key is generated, so every file
+     * already in the folder keeps opening with the key the merchant already wrote down. False when the text is not
+     * a well-formed recovery key; nothing is stored then.
+     */
+    fun enableScheduledBackupWith(typedKey: String): Boolean {
+        val key = RecoveryKey.parse(typedKey) ?: return false
+        storeScheduledKey(key)
+        return true
+    }
+
     /** The scheduled-backup recovery key, or null when there is none or the Keystore wrap no longer opens (never silently replaced). */
     fun scheduledBackupKey(): ByteArray? {
         if (!scheduledKeyFile.exists()) return null
