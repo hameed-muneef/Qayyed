@@ -281,7 +281,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -302,6 +302,8 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             // so both restore with it (they used to sit in prefs, which the backup never carried).
             SoftButton(S.allCurrenciesWord, "settings_currencies", Modifier.fillMaxWidth()) { onCurrencies() }
             SoftButton(S.ratesTitle, "settings_rates", Modifier.fillMaxWidth()) { onRates() }
+            // Sharing the book with a partner's phone: a setting, because it changes how the book is kept, not a daily action.
+            if (onSharedBox != null) SoftButton(S.boxTitle, "settings_box", Modifier.fillMaxWidth()) { onSharedBox() }
             SectionTitle(S.appearance)
             GroupCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

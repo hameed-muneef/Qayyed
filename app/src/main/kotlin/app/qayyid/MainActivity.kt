@@ -39,6 +39,7 @@ import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
+import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookSnapshot
@@ -89,6 +90,7 @@ sealed interface Route {
     data object NewTx : Route
     data object Rates : Route
     data object EditLog : Route
+    data object SharedBox : Route
     data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
     data class Party(val id: String, val side: Side) : Route
@@ -374,6 +376,7 @@ fun QayyidRoot(
             }
         }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
+        Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
             onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { _, _ -> } },
             onRemoveRate = { c -> io({ s.removeFxRate(c) }) { _, _ -> } },
@@ -402,7 +405,7 @@ fun QayyidRoot(
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
-            onCashbookToggle = { cashbookEnabled = it }) { pop() }
+            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

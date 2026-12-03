@@ -618,6 +618,8 @@ object S {
     /** The owner's own line, word for word. Two versions of the same warning is how they drift apart. */
     const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"
     const val boxExportSend = "إرسال الملف"
+    /** The one cancel the shared-box dialogs use: the app had no plain "cancel" button to reuse. */
+    const val boxCancel = "إلغاء"
     const val boxExportHandedOff = "فُتحت قائمة الإرسال. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
     const val boxNagTitle = "لم ترسل حركات اليوم"
     const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
