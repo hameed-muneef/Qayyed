@@ -56,6 +56,28 @@ class StatementCsvTest {
         assertFalse(body.contains("الدين باقي له عندي"))
     }
 
+    // ---- a customer who holds money with the shop: two bottom lines, and no minus sign on either.
+
+    @Test fun aCustomerHoldingMoneyGetsTwoBottomLinesAndNoMinusSign() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
+        l.recordPayment(customerYer, Minor(15_000), "2026-01-02").ok()
+        val tail = StatementCsv.exportAccount(l, customerYer, walletMinor = 5_000).rows().takeLast(2)
+        assertEquals("الدين باقي عنده", tail[0][1])
+        assertEquals("0.00", tail[0][3], "what he owes is the net plus the wallet, and it is not negative")
+        assertEquals(StatementCsv.WALLET_LABEL, tail[1][1])
+        assertEquals("50.00", tail[1][3], "the wallet line carries the balance")
+        assertFalse(tail.joinToString("").contains("-"), "no minus sign on a document the customer reads")
+    }
+
+    @Test fun withoutAWalletTheFileEndsOnItsLastEntryAsItAlwaysHas() {
+        val l = ledger()
+        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer).rows()
+        assertEquals(2, rows.size, "header and one entry, nothing added")
+        assertFalse(rows.joinToString("").contains(StatementCsv.WALLET_LABEL))
+    }
+
     @Test fun supplierHeadersUseTheAgreedWording() {
         val l = ledger()
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")

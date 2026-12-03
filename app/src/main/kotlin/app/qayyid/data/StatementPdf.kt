@@ -46,20 +46,24 @@ object StatementPdf {
         val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
-        write(out, rows, party.name, side, currency, today, period, opening, all.mapNotNull { it.reversesEntryId }.toSet(), snap.business?.name, party.phone)
+        write(out, rows, party.name, side, currency, today, period, opening, all.mapNotNull { it.reversesEntryId }.toSet(), snap.business?.name, party.phone,
+            walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period))
         return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
 
     fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L,
-              reversedIds: Set<String>? = null, shopName: String? = null, partyPhone: String? = null) {
+              reversedIds: Set<String>? = null, shopName: String? = null, partyPhone: String? = null,
+              /** The customer's wallet balance at the end of the statement. Zero keeps the block exactly as it was. */
+              walletMinor: Long = 0L) {
         // Two passes: the first counts the pages so every footer can say "page N of X".
         val count = java.io.ByteArrayOutputStream()
-        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0)
-        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages)
+        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0, walletMinor)
+        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages, walletMinor)
     }
 
     private fun render(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period?,
-                       openingMinor: Long, reversedIds: Set<String>?, shopName: String?, partyPhone: String?, totalPages: Int): Int {
+                       openingMinor: Long, reversedIds: Set<String>?, shopName: String?, partyPhone: String?, totalPages: Int,
+                       walletMinor: Long = 0L): Int {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
         val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
@@ -190,7 +194,10 @@ object StatementPdf {
         val debts = rows.sumOf { maxOf(it.effectMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.effectMinor, 0L) }
         tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
         tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
-        tableRow(arrayOf("", "", remW, "", "", money(closing)), -1, true)
+        // One line when the customer holds no money with the shop, two when he does, from the same object the other
+        // three exporters ask. money() formats both lines, so the two numbers always look alike.
+        for (line in app.qayyid.export.StatementTotals.bottom(remW, closing, walletMinor))
+            tableRow(arrayOf("", "", line.label, "", "", money(line.minor)), -1, true)
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out) // the counting pass only needs the page count: skip encoding a whole discarded PDF
         doc.close()

@@ -5,6 +5,7 @@ import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class XlsxStatementTest {
@@ -33,6 +34,31 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("state=\"frozen\"") && sheet.contains("ySplit=\"7\""), "header row must be frozen")
         assertTrue(sheet.contains("fitToPage"))
         assertTrue(sheet.contains("كشف حساب") && sheet.contains("تاريخ الإنشاء") && sheet.contains("الرقم"))
+    }
+
+    @Test fun aCustomerHoldingMoneyGetsAWalletRowAndNoMinusInTheBottomBlock() {
+        val rows = listOf(
+            XlsxStatement.Row("2026-01-01", "D-000001", "دين عنده", 10_000, 10_000),
+            XlsxStatement.Row("2026-01-02", "P-000002", "دفع لي", -15_000, -5_000),
+        )
+        val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, -5_000, walletMinor = 5_000))
+            .getValue("xl/worksheets/sheet1.xml")
+        assertEquals(1, Regex(StatementCsv.WALLET_LABEL).findAll(sheet).count(), "one wallet line, on the sheet")
+        assertEquals(2, Regex("الدين باقي عنده").findAll(sheet).count(), "the column header and one remaining line, no more")
+        assertTrue(sheet.contains("<v>0.00</v>"), "what he owes is the net plus the wallet, and it is not negative")
+        assertTrue(sheet.contains("<v>50.00</v>"), "the wallet line carries the balance as a real number")
+    }
+
+    @Test fun withoutAWalletTheBottomBlockIsUntouched() {
+        val rows = listOf(
+            XlsxStatement.Row("2026-01-01", "D-000001", "دين عنده", 10_000, 10_000),
+            XlsxStatement.Row("2026-01-02", "P-000002", "دفع لي", -15_000, -5_000),
+        )
+        val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, -5_000))
+            .getValue("xl/worksheets/sheet1.xml")
+        assertFalse(sheet.contains(StatementCsv.WALLET_LABEL), "no wallet line for a customer who holds nothing")
+        assertEquals(2, Regex("الدين باقي عنده").findAll(sheet).count(), "column header and the one remaining line")
+        assertTrue(sheet.contains("<v>-50.00</v>"), "the net stays exactly what it always was")
     }
 
     /** Every cell ref must name the row it sits in (it used to be one row behind, starting at A0). */

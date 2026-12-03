@@ -22,6 +22,12 @@ object StatementCsv {
     /** Owner-approved label for the opening row of a period statement. */
     const val OPENING_LABEL = "الرصيد السابق"
 
+    /**
+     * The second line of a statement's bottom block, for a customer who holds money with the shop. It exists so the
+     * same money is never printed twice: see [StatementTotals].
+     */
+    const val WALLET_LABEL = "رصيد المحفظة عنده"
+
     /** The one source of the D-23 statement wording, shared by CSV, Excel and PDF. */
     data class Wording(val debt: String, val payment: String, val remaining: String)
 
@@ -38,6 +44,8 @@ object StatementCsv {
     fun exportAccount(
         ledger: Ledger, account: AccountKey, from: String? = null, to: String? = null,
         currencyLabel: (String) -> String = CurrencyNames::of,
+        /** The customer's wallet balance at the end of the statement. Zero writes nothing extra. */
+        walletMinor: Long = 0L,
     ): ByteArray {
         val w = wording(account.side)
         val currencyName = currencyLabel(account.currency)
@@ -69,6 +77,12 @@ object StatementCsv {
             running += e.effect
             rows.appendRow(e.entryDate, label, currencyName, Num(amount(e.effect)), Num(amount(running)))
         }
+        // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
+        // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
+        // summary line is added here (the other exporters have a bottom block; this one never did).
+        if (walletMinor > 0L)
+            for (line in StatementTotals.bottom(w.remaining, running, walletMinor))
+                rows.appendRow("", line.label, currencyName, Num(amount(line.minor)), "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 

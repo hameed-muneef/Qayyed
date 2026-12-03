@@ -583,6 +583,8 @@ object S {
     // Wallet (Fateh's prepaid balance, no screen yet)
     const val walletBalance = "الرصيد المقدم"
     const val walletDeposit = "إيداع في المحفظة"
+    /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */
+    const val walletHeldByShop = "أرصدة العملاء عندك"
 
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.

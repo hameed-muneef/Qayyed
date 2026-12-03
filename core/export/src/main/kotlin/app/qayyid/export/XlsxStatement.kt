@@ -37,6 +37,8 @@ object XlsxStatement {
         paymentLabel: String = "دفع",
         /** Small PNG shown top right, beside the title. Null: no picture. */
         logoPng: ByteArray? = null,
+        /** The customer's wallet balance at the end of the statement. Zero keeps the block exactly as it was. */
+        walletMinor: Long = 0L,
     ): ByteArray {
         val sheet = StringBuilder()
         // Period statements carry the balance before the period in the top block (above the header, outside the filter,
@@ -90,7 +92,18 @@ object XlsxStatement {
         val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
         row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", remainingLabel, 9) + str("D", "", 9) + str("E", "", 9) + formula("F", "$openRef+E$totalRow-D${totalRow + 1}", openingMinor + debts - pays, 4) }
+        // The bottom block comes from StatementTotals, the same object the PDF, the CSV and the text file ask: one line
+        // (the net) when the customer holds no money with the shop, two when he does. A wallet line sits below the
+        // remaining line, and the remaining line's formula adds it, so the cell and its value always agree.
+        val net = openingMinor + debts - pays
+        StatementTotals.bottom(remainingLabel, net, walletMinor).forEachIndexed { i, line ->
+            if (i == 0) row(24) {
+                str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) +
+                    formula("F", "$openRef+E$totalRow-D${totalRow + 1}" + (if (walletMinor > 0L) "+F${totalRow + 3}" else ""), line.minor, 4)
+            } else row(24) {
+                str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", line.minor, 4)
+            }
+        }
         sheet.append("</sheetData>")
         sheet.append("""<autoFilter ref="A$headerRow:F$lastData"/>""")
         if (periodLine != null) sheet.append("""<mergeCells count="1"><mergeCell ref="A6:C6"/></mergeCells>""") // the period line is wider than column A

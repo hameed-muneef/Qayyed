@@ -27,6 +27,14 @@ object StatementExport {
         },
     )
 
+    /**
+     * The customer's wallet balance at the end of a statement, by the same rule the profile shows. Nothing for a
+     * supplier: a wallet is a customer's prepaid money. A period statement asks for the balance on its last day, so a
+     * deposit made afterwards stays out of it.
+     */
+    fun walletAt(snap: Snapshot, partyId: String, side: Side, currency: String, period: StatementPeriod.Period?): Long =
+        if (side != Side.RECEIVABLE) 0L else snap.wallet(partyId, currency, period?.to).total
+
     /** "كشف-علي-ريال-2026-11-29.csv" + a period gives "...-2026-11-29-2026-01-01_2026-02-01.csv": dates only, no words. */
     fun named(file: String, period: StatementPeriod.Period?): String {
         if (period == null) return file
@@ -39,7 +47,9 @@ object StatementExport {
         val ledger = ledgerOf(snap)
         val account = AccountKey(partyId, side, currency)
         if (account !in ledger.accounts()) return null
-        return StatementFile(named(StatementCsv.fileName(party.name, currency, today), period), StatementCsv.exportAccount(ledger, account, period?.from, period?.to))
+        return StatementFile(named(StatementCsv.fileName(party.name, currency, today), period),
+            StatementCsv.exportAccount(ledger, account, period?.from, period?.to,
+                walletMinor = walletAt(snap, partyId, side, currency, period)))
     }
 
     /** Excel (Pro): the same rows as the PDF, as real numbers. */
@@ -68,6 +78,7 @@ object StatementExport {
             snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, w.remaining, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
+            walletMinor = walletAt(snap, partyId, side, currency, period),
         )
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
     }
@@ -117,7 +128,10 @@ object StatementExport {
             }
         }
         sb.appendLine("────────────────────────")
-        sb.appendLine("${w.remaining}: ${fmt(running)}")
+        // Same two-line rule as the PDF, the Excel file and the CSV: one line when the customer holds nothing with the
+        // shop, two when he does, and never a minus sign on either.
+        for (line in app.qayyid.export.StatementTotals.bottom(w.remaining, running, walletAt(snap, partyId, side, currency, period)))
+            sb.appendLine("${line.label}: ${fmt(line.minor)}")
         return StatementFile(
             named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".txt", period),
             sb.toString().toByteArray(Charsets.UTF_8),

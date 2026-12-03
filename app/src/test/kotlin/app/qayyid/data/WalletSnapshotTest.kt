@@ -4,6 +4,7 @@ import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.PartyEntity
 import app.qayyid.domain.Side
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -45,5 +46,41 @@ class WalletSnapshotTest {
 
     @Test fun anotherCurrencyIsAnotherWallet() {
         assertEquals(0L, snap.wallet("salem", "USD").total)
+    }
+
+    // ---- the totals screen's own line: what the shop is holding, kept apart from what it is owed.
+
+    @Test fun theWalletLineAddsEveryCustomerInOneCurrency() {
+        // سالم 50000 + هدى 30000. ناصر owes and has paid nothing, so he holds no money of his own.
+        assertEquals(listOf("YER" to 80_000L), snap.walletTotals())
+    }
+
+    @Test fun aCurrencyNobodyHoldsMoneyInHasNoLine() {
+        // An empty line would read as "zero is owed back", so a currency with no credit simply does not appear.
+        assertTrue(snap.walletTotals().none { it.first == "USD" })
+    }
+
+    @Test fun anArchivedCustomerStillHoldsHisMoney() {
+        // Putting a customer away does not take his money out of the till, and the shop still owes it back.
+        val archived = PartyEntity("huda", "huda", null, true, false, archivedAt = 9L, createdAt = 1L)
+        val s = Snapshot(null, listOf("YER"), listOf(archived), entries.filter { it.partyId == "huda" })
+        assertEquals(listOf("YER" to 30_000L), s.walletTotals())
+    }
+
+    @Test fun theReceivableTotalAndTheWalletNeverDoubleCount() {
+        // The identity the two numbers keep: receivable + held = the debts still open. A deposit lowers what the
+        // customer owes, never the credit line, so no money is counted twice and none goes missing.
+        fun openTotal(s: Snapshot) = s.parties.sumOf { p -> s.openDebts(p.id, Side.RECEIVABLE, "YER").sumOf { it.second } }
+        fun receivable(s: Snapshot) = s.totals(Side.RECEIVABLE).first { it.first == "YER" }.second
+        fun held(s: Snapshot) = s.walletTotals().first { it.first == "YER" }.second
+        assertEquals(openTotal(snap), receivable(snap) + held(snap))
+
+        // Now ناصر pays 10000 into his wallet: his open debt drops by 10000 and the credit line does not move,
+        // because the money is already covering his debt rather than sitting unspent.
+        val withDeposit = Snapshot(null, listOf("YER"), parties,
+            entries + entry("n2", "PAYMENT", "nasser", 10_000, "2026-11-05", purpose = "wallet_deposit"))
+        assertEquals(openTotal(snap) - 10_000L, openTotal(withDeposit))
+        assertEquals(held(snap), held(withDeposit))
+        assertEquals(openTotal(withDeposit), receivable(withDeposit) + held(withDeposit))
     }
 }

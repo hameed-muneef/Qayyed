@@ -199,15 +199,42 @@ class Snapshot(
      * the profile and the ledger cannot disagree. Same inputs the repository feeds it: live debts, live payments, live
      * allocation rows.
      */
-    fun wallet(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
+    fun wallet(partyId: String, currency: String, through: String? = null): app.qayyid.domain.Wallet.State {
         val side = Side.RECEIVABLE
-        fun mine(type: String) = entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency && live(it) && it.type == type }
+        // [through] answers "what did he hold on that date", which is what a period statement needs: a deposit made
+        // after the period must not appear in a statement that ends before it.
+        fun mine(type: String) = entries.filter {
+            it.partyId == partyId && it.side == side.name && it.currency == currency && live(it) && it.type == type &&
+                (through == null || it.entryDate <= through)
+        }
         val debts = mine("DEBT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
         val payments = mine("PAYMENT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
         val payIds = payments.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter { it.voidedAt == null && it.paymentEntryId in payIds }
             .map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) }
         return app.qayyid.domain.Wallet.state(debts, payments, allocs)
+    }
+
+    /**
+     * What the shop is holding for its customers, per currency: every customer's unspent credit added up.
+     *
+     * This is money the shop owes back, so it stands on its own line and is never folded into the receivable total, and
+     * the receivable total is never reduced by it either: a deposit is already a payment inside that figure, and adding
+     * the balance on top would count the same money twice. The two numbers keep one identity between them, which
+     * WalletSnapshotTest asserts: receivable + held = the debts still open, because balance = open debts - credit for
+     * every customer. Archived customers are counted: the money is still in the till after a customer is put away.
+     */
+    fun walletTotals(): List<Pair<String, Long>> {
+        val side = Side.RECEIVABLE
+        return currencies.mapNotNull { c ->
+            var total = 0L
+            for (p in parties) {
+                if (!p.isCustomer) continue
+                if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
+                total += wallet(p.id, c).total
+            }
+            if (total > 0L) c to total else null
+        }
     }
 
     /** ISO date of the newest live payment on this account, or null when the customer never paid. The reports column reads this. */

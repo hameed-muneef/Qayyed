@@ -406,6 +406,19 @@ fun HomeScreen(
                     rows.forEach { (c, v) ->
                         AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyName(c), t.textSecondary, 12f)
                     }
+                    // What the shop is holding for its customers, on its own line and in the colour of money it owes
+                    // back. Never added into the total above: a deposit is already a payment inside that total, so
+                    // showing the balance next to it is what keeps the two apart instead of counting them twice.
+                    val held = snap.walletTotals()
+                    if (held.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("wallet_held_label"))
+                        held.forEach { (c, v) ->
+                            AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyName(c), t.textSecondary, 12f,
+                                modifier = Modifier.testTag("wallet_held_" + c))
+                        }
+                    }
                 }
             })
             add(SquareTileItem("home_pay", openPay) { mod ->
