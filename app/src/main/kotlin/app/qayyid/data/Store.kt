@@ -398,8 +398,8 @@ class Store(private val db: QayyidDatabase) {
      * Takes money out of the customer's wallet and puts it on what he owes, oldest debt first, up to [amountMinor] or
      * the open debt, whichever is smaller. Returns how much was placed so the screen can say it.
      */
-    fun collectFromWallet(partyId: String, currency: String, amountMinor: Long?, date: String = today()) =
-        repo.collectFromWallet(partyId, currency, amountMinor?.let { Minor(it) }, date)
+    fun collectFromWallet(partyId: String, currency: String, amountMinor: Long?) =
+        repo.collectFromWallet(partyId, currency, amountMinor?.let { Minor(it) })
 
     /** What the wallet placed on this debt when it was written, so the screen can say it rather than guess. */
     fun walletPlacedOn(entryId: String): Long =

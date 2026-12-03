@@ -315,7 +315,7 @@ class LedgerRepository(
         val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
         // The wallet covers the debt in the same transaction, so a debt is never saved without the cover it was meant to get.
         // An error here means there was nothing to place, which is the normal case: it must not undo the debt.
-        if (collectWallet && side == Side.RECEIVABLE) collectInTx(partyId, currency, null, null)
+        if (collectWallet && side == Side.RECEIVABLE) collectInTx(partyId, currency, null)
         Result.Ok(e)
     }
 
@@ -755,12 +755,11 @@ class LedgerRepository(
      * debt, whichever is smaller, and never more than he actually holds. Returns how much was placed, so the screen can
      * say it. Refused when he holds nothing.
      */
-    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null, date: String? = null): Result<Long> =
-        tx { collectInTx(partyId, currency, amount, date) }
+    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null): Result<Long> =
+        tx { collectInTx(partyId, currency, amount) }
 
     /** The body of [collectFromWallet], for a caller that is already inside a transaction. It writes nothing when it returns an error. */
-    private fun collectInTx(partyId: String, currency: String, amount: Minor?, date: String?): Result<Long> {
-        if (date != null && !IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
+    private fun collectInTx(partyId: String, currency: String, amount: Minor?): Result<Long> {
         checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return err(it) }
         val rooms = creditRoom(partyId, Side.RECEIVABLE, currency)
         val available = rooms.sumOf { it.second }
@@ -772,7 +771,7 @@ class LedgerRepository(
         // The edit log has to answer the customer's question ("where did my balance go") without a search: the party
         // is the entity, so the row sits in his own history, and the after side names every debt the money settled.
         audit("wallet.collect", "party", partyId, json("available" to available.toString()),
-            json("placed" to placement.placed.toString(), "currency" to currency, "date" to date,
+            json("placed" to placement.placed.toString(), "currency" to currency,
                 "settled" to placement.settled.joinToString(" ") { it.first + ":" + it.second }))
         return Result.Ok(placement.placed)
     }

@@ -463,4 +463,18 @@ class WalletMovementTest {
         assertEquals(3_000L, rows.first { it.debtEntryId == b2.id }.amountMinor)
         assertEquals(AllocationEntity.ORIGIN_WALLET, rows.first { it.debtEntryId == b1.id }.origin)
     }
+
+    /**
+     * A wallet collect takes no date: a placement row is stamped with the moment it was made, because a period statement
+     * reads that moment to decide whether the placement existed on the statement's last day. A date typed by the merchant
+     * would move the placement into a statement he already printed. The edit log line carries no date either.
+     */
+    @Test fun aWalletCollectIsStampedWithTheMomentItWasMadeAndLogsNoDate() {
+        val small = debt(1_000, "2026-01-02")
+        debt(6_000, "2026-01-06")
+        manualCredit(leftover = 6_000, placedOn = small.id)
+        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        val row = db.ledgerDao().auditRecent(10).first { it.action == "wallet.collect" }
+        assertTrue(row.afterJson.orEmpty(), !row.afterJson.orEmpty().contains("\"date\""))
+    }
 }
