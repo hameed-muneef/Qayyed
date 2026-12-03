@@ -28,6 +28,10 @@ class LedgerRepository(
         try {
             db.runInTransaction { out = block(); if (out is Result.Err) throw Rollback() }
         } catch (_: Rollback) {
+        } catch (_: android.database.sqlite.SQLiteException) {
+            // The domain checks passed and the database still refused (a trigger or a unique index, as when two saves race).
+            // The transaction is rolled back; the caller gets a result instead of an exception it does not handle.
+            return err(LedgerError.Storage)
         }
         return out!!
     }

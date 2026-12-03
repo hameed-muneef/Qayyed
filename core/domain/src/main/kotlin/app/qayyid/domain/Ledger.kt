@@ -68,6 +68,12 @@ sealed interface LedgerError {
      * every list while the books still say he owes money, so the ledger refuses instead of hiding a debt.
      */
     data object PartyHasBalance : LedgerError
+
+    /**
+     * The database refused the write after the domain checks had passed (a trigger or a unique index: two saves racing).
+     * Nothing was written; the screens show their generic "could not save" line.
+     */
+    data object Storage : LedgerError
 }
 
 /**
