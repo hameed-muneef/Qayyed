@@ -615,16 +615,18 @@ object S {
     fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
     const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
     const val boxExportWarnTitle = "الملف يغادر هاتفك"
-    /** The owner's own line, word for word. Two versions of the same warning is how they drift apart. */
+    /** The warning text exactly as it was given, kept in one copy only, so two versions of the same warning cannot drift apart. */
     const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"
     const val boxExportSend = "إرسال الملف"
     /** The one cancel the shared-box dialogs use: the app had no plain "cancel" button to reuse. */
     const val boxCancel = "إلغاء"
-    const val boxExportHandedOff = "فُتحت قائمة الإرسال. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
+    const val boxExportHandedOff = "فُتح واتساب. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
     const val boxNagTitle = "لم ترسل حركات اليوم"
     const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
     const val boxNagAction = "إرسال الآن"
     const val boxImport = "استيراد ملف"
+    /** The file a partner sends arrives on WhatsApp, and the way into the book is this button: said on the screen, not left to be guessed. */
+    const val boxImportHint = "وصل ملف من شريكك؟ اضغط استيراد ملف واختر الملف الذي وصلك."
     fun boxImportFrom(device: String) = "ملف من هاتف $device"
     const val boxImportConfirm = "استيراد"
     fun boxImportDone(added: Int, updated: Int) = "تمّ. الجديد: " + moves(added) + "، والمحدَّث: " + moves(updated) + "."

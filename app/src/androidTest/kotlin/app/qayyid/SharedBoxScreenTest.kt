@@ -94,13 +94,19 @@ class SharedBoxScreenTest {
 
     @Test fun aRefusedFileIsShownAsARefusal() {
         view(inBox = true, result = S.boxImportForeign to true)
-        rule.onNodeWithTag("box_import_result").assertIsDisplayed()
+        rule.onNodeWithTag("box_result").assertIsDisplayed()
         rule.onNodeWithText(S.boxImportForeign).assertIsDisplayed()
     }
 
-    @Test fun afterTheShareSheetOpensTheScreenDoesNotClaimTheFileWasSent() {
+    @Test fun afterWhatsappOpensTheScreenDoesNotClaimTheFileWasSent() {
         view(inBox = true, ready = 2, handedOff = true)
         rule.onNodeWithTag("box_export_handed_off").assertIsDisplayed()
         rule.onNodeWithText(S.boxExportHandedOff).assertIsDisplayed()
+    }
+
+    @Test fun theWayInIsStatedOnTheScreen() {
+        view(inBox = true)
+        rule.onNodeWithTag("box_import_hint").assertIsDisplayed()
+        rule.onNodeWithText(S.boxImportHint).assertIsDisplayed()
     }
 }

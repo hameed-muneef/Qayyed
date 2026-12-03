@@ -42,17 +42,38 @@ object SharedBoxFiles {
     }
 
     /** Writes [text] into the cache folder and returns the chooser. Throws on a write error: the caller shows the failure. */
-    fun intent(ctx: Context, text: String, name: String, title: String): Intent {
+    fun intent(ctx: Context, text: String, name: String, title: String): Intent =
+        Intent.createChooser(send(ctx, text, name), title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    /**
+     * The same file, sent straight into WhatsApp or WhatsApp Business. Never the all-apps chooser and never the browser: the
+     * merchant is told the file goes to a WhatsApp group, so that is the only place it can go. Throws
+     * ActivityNotFoundException when neither is installed, and the caller says so instead of opening something else.
+     */
+    fun startWhatsapp(ctx: Context, text: String, name: String) {
+        val send = send(ctx, text, name)
+        var last: android.content.ActivityNotFoundException? = null
+        for (pkg in WhatsApp.PACKAGES) {
+            try {
+                ctx.startActivity(Intent(send).setPackage(pkg)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { ctx !is android.app.Activity } ?: 0))
+                return
+            } catch (e: android.content.ActivityNotFoundException) { last = e }
+        }
+        throw last ?: android.content.ActivityNotFoundException()
+    }
+
+    /** The one file, in the cache folder, as a send intent. Old copies go first, so the cache never holds more than this one. */
+    private fun send(ctx: Context, text: String, name: String): Intent {
         val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, name).apply { writeText(text) }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
-        val send = Intent(Intent.ACTION_SEND).apply {
+        return Intent(Intent.ACTION_SEND).apply {
             type = MIME
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        return Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     /** Reads a file the merchant picked. Null means "not a file we can use": too large, or unreadable. */

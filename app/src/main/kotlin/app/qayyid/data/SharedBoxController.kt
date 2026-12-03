@@ -102,9 +102,13 @@ class SharedBoxController(
         return if (SharedBox.decode(text, box).file?.ops?.isEmpty() != false) null else text
     }
 
-    /** Writes [text] to the cache folder and returns the share intent. Null when there is nothing to send. */
-    fun shareIntent(text: String, day: LocalDate, title: String) =
-        SharedBoxFiles.intent(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName), title)
+    /**
+     * Sends [text] into WhatsApp, or WhatsApp Business, and nowhere else. The merchant is told the file goes to a WhatsApp
+     * group, so the app does not open a chooser where he could pick something else. Throws ActivityNotFoundException when
+     * neither is installed: the caller says so and nothing else opens.
+     */
+    fun shareWhatsapp(text: String, day: LocalDate) =
+        SharedBoxFiles.startWhatsapp(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName))
 
     /**
      * A file the merchant picked or opened. Null means this phone is in no box: a book that shares with nobody must never

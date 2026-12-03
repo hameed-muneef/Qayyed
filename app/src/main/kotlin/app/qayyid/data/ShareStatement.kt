@@ -36,7 +36,7 @@ object ShareStatement {
         return Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    private val WA_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+    private val WA_PACKAGES = WhatsApp.PACKAGES
 
     /** Starts the share straight into WhatsApp (or WhatsApp Business) only, never the all-apps chooser. Throws ActivityNotFoundException when neither is installed. */
     fun startWhatsapp(ctx: Context, f: StatementFile, text: String?) {

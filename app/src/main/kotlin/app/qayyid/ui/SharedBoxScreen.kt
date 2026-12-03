@@ -142,10 +142,11 @@ fun SharedBoxView(
                 if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
 
                 result?.let { (text, bad) ->
-                    Text(text, color = if (bad) t.rust else t.text, fontSize = 13.sp, modifier = Modifier.testTag("box_import_result"))
+                    Text(text, color = if (bad) t.rust else t.text, fontSize = 13.sp, modifier = Modifier.testTag("box_result"))
                 }
 
                 SoftButton(S.boxImport, "box_import", onClick = onImport)
+                Text(S.boxImportHint, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_import_hint"))
                 Spacer(Modifier.height(4.dp))
                 SoftButton(S.boxLeave, "box_leave", onClick = onLeave)
             }
@@ -253,11 +254,14 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                     scope.launch {
                         val text = withContext(Dispatchers.IO) { runCatching { ctl.exportDay(today) }.getOrNull() }
                         if (text != null) {
-                            // Only claimed once a share sheet actually opened. On a phone with nothing to send through, the
-                            // merchant is told so instead of reading that his file was handed off when it was not.
-                            val opened = runCatching { ctx.startActivity(ctl.shareIntent(text, today, S.boxExport)) }.isSuccess
-                            handedOff = opened
-                            if (!opened) android.widget.Toast.makeText(ctx, S.errGeneric, android.widget.Toast.LENGTH_LONG).show()
+                            // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
+                            // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
+                            val sent = runCatching { ctl.shareWhatsapp(text, today) }
+                            handedOff = sent.isSuccess
+                            if (sent.isFailure) {
+                                val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
+                                result = why to true
+                            }
                         }
                     }
                 }) { Text(S.boxExportSend) }
