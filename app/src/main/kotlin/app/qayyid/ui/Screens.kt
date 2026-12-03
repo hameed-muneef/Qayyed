@@ -1513,7 +1513,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             onColor = t.teal,
                         ) {
                             if (waNumber == null) msg = S.noPhone else {
-                                val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, contactReminderAmt, ""))
+                                val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(isolateName(p.name), contactReminderAmt, ""))
                                 runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
                                     .onSuccess {
                                         val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
@@ -2292,11 +2292,30 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
         app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
     }
-    fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
+    fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String {
         val amount = formatMinor(it0.openMinor).filter { c -> c != '\u2066' && c != '\u2069' }
-        val link = app.qayyid.domain.Phone.whatsappLink(number, S.customerReminderText(it0.name, amount, S.currencyShort(it0.currency)))
+        return S.customerReminderText(isolateName(it0.name), amount, S.currencyShort(it0.currency))
+    }
+    fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
+        val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessage(it0))
         try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
         catch (_: android.content.ActivityNotFoundException) { remindMsg = S.noWhatsapp }
+    }
+    // The exact words are shown before WhatsApp opens, and sending stays the merchant's own press.
+    var remindPreview by remember { mutableStateOf<Pair<app.qayyid.data.Snapshot.CollectionItem, String>?>(null) }
+    remindPreview?.let { (it0, number) ->
+        QayyidDialog(onDismiss = { remindPreview = null }, title = S.remindConfirmTitle,
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { remindPreview = null; openReminder(it0, number) }, modifier = Modifier.testTag("remind_preview_send")) { Text(S.remindConfirmSend) }
+            },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { remindPreview = null }, modifier = Modifier.testTag("remind_preview_back")) { Text(S.back) } },
+            content = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(S.remindConfirmNote, color = t.textSecondary, fontSize = 12.sp)
+                    Text(reminderMessage(it0), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("remind_preview_text"))
+                    Text(isolate(number), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("remind_preview_number"))
+                }
+            })
     }
     again?.let { (it0, number) ->
         QayyidDialog(onDismiss = { again = null }, title = S.remindAgainTitle,
@@ -2359,7 +2378,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                     val now = System.currentTimeMillis()
                                     if (now - lastTapMs < 2000L) return@SoftButton
                                     lastTapMs = now
-                                    if (recent) again = ci to number else openReminder(ci, number)
+                                    if (recent) again = ci to number else remindPreview = ci to number
                                 }
                             }
                         }

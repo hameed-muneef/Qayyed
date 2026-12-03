@@ -540,6 +540,11 @@ object S {
     // NO string outside this block is provisional: everything above it is approved wording.
     // ============================================================================================
 
+    /** The sheet that shows the exact message before WhatsApp opens: the app never sends anything by itself. */
+    const val remindConfirmTitle = "رسالة التذكير"
+    const val remindConfirmNote = "ستُفتح محادثة واتساب وهذه الرسالة مكتوبة فيها، والإرسال بيدك."
+    const val remindConfirmSend = "افتح واتساب"
+
     // Filter batch
     const val filterOverpaid = "رصيد زائد"
     fun filterNoPaymentSince(days: Int) = "لم يدفع منذ $days يومًا"

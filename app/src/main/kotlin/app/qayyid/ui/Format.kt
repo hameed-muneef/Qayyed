@@ -101,6 +101,14 @@ fun groupTyped(text: String): String {
 fun isolate(text: String) = LRI + text + PDI
 
 /**
+ * A name as it sits inside an Arabic sentence. A Latin name is wrapped so the words after it keep their place; an Arabic
+ * name is left exactly as the merchant typed it. There is no fallback to any other name: if the customer has none, the
+ * sentence is built without one, never with the app's or the shop's.
+ */
+fun isolateName(name: String): String =
+    if (name.any { it in 'A'..'Z' || it in 'a'..'z' }) isolate(name) else name
+
+/**
  * A moment as the app shows it everywhere: the date, then the time the way [Clock12] writes it, e.g. "2026-12-03 3:05 م".
  * The phone's own 12/24-hour setting is not consulted: the app decides, so the same moment reads the same on every phone.
  */
