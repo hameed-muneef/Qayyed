@@ -564,8 +564,11 @@ object S {
     const val autoBackupLostKeyWarn = "النسخ الموجودة في المجلد تُفتح بالمفتاح القديم فقط. احتفظ بالمفتاحين إن أردت تلك الملفات."
 
     // Reminder day and time pickers
+    /** ISO order: index 0 is Monday (1) .. index 6 is Sunday (7). */
+    val reminderWeekdayNames = listOf("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
     const val reminderDay = "يوم التذكير"
     const val reminderTime = "وقت التذكير"
+    const val errTime = "اكتب الوقت بصيغة 24 ساعة، مثل 17:30"
     const val reminderAnyDay = "أي يوم"
 
     // Edit log screen

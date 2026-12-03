@@ -1496,6 +1496,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             }
                         }
                     }
+                    // The day and time the app reminds this customer, per account he owes in. Setting one re-arms the
+                    // alarms, because the app runs at the set of times its accounts are set to.
+                    for ((c, _) in positiveBals) ReminderScheduleRow(p.id, app.qayyid.domain.Side.RECEIVABLE, c)
                     msg?.let { Text(it, color = if (it == S.statementSaved || it == S.statementCopied) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.testTag("profile_msg")) }
                 }
             })
