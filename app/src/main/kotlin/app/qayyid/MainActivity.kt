@@ -1,5 +1,8 @@
 package app.qayyid
 
+import app.qayyid.ui.importResultText
+import app.qayyid.data.SharedBoxController
+import app.qayyid.data.PrefsBoxIdentity
 import app.qayyid.data.BiometricUnlock
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,7 +23,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -192,6 +197,10 @@ fun QayyidRoot(
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
+    // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
+    val rootCtx = androidx.compose.ui.platform.LocalContext.current
+    val boxFile = remember { boxFileUri((rootCtx as? android.app.Activity)?.intent) }
+    var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
     // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
@@ -264,6 +273,21 @@ fun QayyidRoot(
             val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (fresh != null) snap = fresh
             then(written, fresh ?: snap ?: sn)
+        }
+    }
+    LaunchedEffect(boxFile) {
+        val uri = boxFile ?: return@LaunchedEffect
+        val outcome = withContext(Dispatchers.IO) {
+            runCatching { SharedBoxController(app, s, PrefsBoxIdentity(app.prefs)).importFile(uri) }.getOrNull()
+        }
+        if (outcome == null) {
+            boxImport = S.boxImportNoBox to true
+        } else {
+            boxImport = importResultText(outcome)
+            if (outcome.ok) {
+                val fresh = withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
+                if (fresh != null) snap = fresh
+            }
         }
     }
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -477,5 +501,23 @@ fun QayyidRoot(
             }
         }
     }
+    // What an opened file did, over whatever screen the merchant was on. Nothing was applied before this line ran.
+    boxImport?.let { (text, bad) ->
+        AlertDialog(
+            onDismissRequest = { boxImport = null },
+            title = { Text(S.boxImport) },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = { boxImport = null }) { Text(S.ok) } },
+        )
     }
+    }
+}
+
+/** The file a launched intent carries, when it is one of ours. Nothing else opens this app. */
+private fun boxFileUri(intent: android.content.Intent?): android.net.Uri? {
+    if (intent == null) return null
+    val data = intent.data ?: return null
+    val looksOurs = data.toString().endsWith("." + app.qayyid.data.SharedBoxFiles.EXTENSION, ignoreCase = true) ||
+        intent.type == app.qayyid.data.SharedBoxFiles.MIME
+    return if (intent.action == android.content.Intent.ACTION_VIEW && looksOurs) data else null
 }

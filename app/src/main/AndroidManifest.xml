@@ -17,6 +17,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              A shared-box file opened from a chat or a file manager. Deliberately narrow: our own MIME type, or a binary
+              file whose name ends in our extension. This app must never appear as a target for every binary file, and a
+              file that arrives here is still checked before anything is applied.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-qayyid-box" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/octet-stream" android:pathPattern=".*\.qayyidbox" />
+                <data android:scheme="file" android:mimeType="application/octet-stream" android:pathPattern=".*\.qayyidbox" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"
