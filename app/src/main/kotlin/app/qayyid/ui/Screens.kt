@@ -2335,6 +2335,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                     val statuses = listOf(
                         app.qayyid.domain.CollectionFilter.Status.OWES to S.filterHasDebtCust,
                         app.qayyid.domain.CollectionFilter.Status.SETTLED to S.filterSettled,
+                        app.qayyid.domain.CollectionFilter.Status.OVERPAID to S.filterOverpaid,
                     )
                     for ((st, label) in statuses) {
                         val sel = colStatus == st
