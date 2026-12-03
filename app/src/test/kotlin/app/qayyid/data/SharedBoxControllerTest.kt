@@ -31,7 +31,7 @@ class SharedBoxControllerTest {
         override var boxId: String? = null
         override var boxName: String = ""
         val seen = HashMap<String, String>()
-        override fun memberSeen(deviceId: String, date: String) { seen[deviceId] = date }
+        override fun memberSeen(deviceId: String, name: String, date: String) { seen[deviceId] = date }
     }
 
     private lateinit var dbA: QayyidDatabase

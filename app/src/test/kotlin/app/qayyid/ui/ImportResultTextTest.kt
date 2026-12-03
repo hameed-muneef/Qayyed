@@ -1,0 +1,66 @@
+package app.qayyid.ui
+
+import app.qayyid.S
+import app.qayyid.database.LedgerRepository
+import app.qayyid.domain.SharedBox
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * What the merchant reads after a file lands or is refused. Every branch here is a sentence he will act on, so each one is
+ * pinned: a refusal never reads like a success, and a count of rows the clock guard threw out is never dropped.
+ */
+class ImportResultTextTest {
+
+    private fun counts(
+        added: Int = 0, updated: Int = 0, same: Int = 0, kept: Int = 0, rejected: Int = 0,
+        partiesRejected: Int = 0,
+    ) = LedgerRepository.ImportCounts(added, updated, same, kept, rejected, 0, 0, partiesRejected, 0, 0, 0, 0)
+
+    @Test fun aFileThatLandedSaysWhatItAddedAndUpdated() {
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts(added = 3, updated = 1)))
+        assertEquals(S.boxImportDone(3, 1), text)
+        assertFalse(bad)
+    }
+
+    @Test fun aFileWithNothingNewSaysSoRatherThanShowingZeros() {
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts(same = 5)))
+        assertEquals(S.boxImportNothing, text)
+        assertFalse(bad)
+    }
+
+    @Test fun aRowThatWasNewerHereIsCountedAndSaidOutLoud() {
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts(added = 2, kept = 4)))
+        assertTrue(text, text.contains(S.boxImportKept(4)))
+        assertTrue(text, text.contains(S.boxImportDone(2, 0)))
+    }
+
+    @Test fun rowsRefusedByTheClockGuardAreCountedAndNeverSwallowed() {
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts(rejected = 2, partiesRejected = 1)))
+        assertTrue(text, text.contains(S.boxImportRejected(3)))
+        assertFalse("a clock guard is not a refusal of the file", bad)
+    }
+
+    @Test fun everyRefusalReadsAsARefusal() {
+        for (e in SharedBox.ReadError.values()) {
+            val (text, bad) = importResultText(LedgerRepository.ImportOutcome(readError = e))
+            assertTrue("$e should read as bad", bad)
+            assertTrue("$e has no words", text.isNotBlank())
+            assertFalse("$e must not claim a count", text.contains(S.boxImportDone(0, 0)))
+        }
+        for (r in LedgerRepository.Refusal.values()) {
+            val (text, bad) = importResultText(LedgerRepository.ImportOutcome(refusal = r))
+            assertTrue("$r should read as bad", bad)
+            assertTrue("$r has no words", text.isNotBlank())
+        }
+    }
+
+    @Test fun aLockedEntrySaysWhichKindOfProblemItIsRatherThanAFailureInGeneral() {
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.LOCKED_ENTRY))
+        assertEquals(S.boxImportLocked, text)
+        val (other, _) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.LEDGER))
+        assertEquals(S.boxImportFailed, other)
+    }
+}

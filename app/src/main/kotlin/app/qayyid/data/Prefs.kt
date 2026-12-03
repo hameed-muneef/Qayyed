@@ -167,7 +167,7 @@ class Prefs(app: QayyidApp) {
      * The last file this phone received from each member, device id to ISO date. Only what arrived here: the app cannot
      * know what another phone sent, and the members list must never suggest otherwise.
      */
-    fun boxMemberSeen(deviceId: String, date: String) { sp.edit().putString("box_seen_$deviceId", date).apply() }
+    fun boxMemberSeen(deviceId: String, name: String, date: String) { sp.edit().putString("box_seen_$deviceId", name + "|" + date).apply() }
     fun boxMembersSeen(): Map<String, String> =
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
 

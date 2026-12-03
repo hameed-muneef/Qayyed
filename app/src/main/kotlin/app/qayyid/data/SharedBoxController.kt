@@ -17,8 +17,8 @@ interface BoxIdentity {
     var boxName: String
     val deviceId: String
     val deviceName: String
-    /** Records that a file arrived from [deviceId] on [date]. Only what arrived here, never what another phone sent. */
-    fun memberSeen(deviceId: String, date: String) {}
+    /** Records that a file arrived from [deviceId], called [name], on [date]. Only what arrived here. */
+    fun memberSeen(deviceId: String, name: String, date: String) {}
 }
 
 /** The box identity as this app keeps it: in prefs, which also survives a database restore. */
@@ -27,7 +27,7 @@ class PrefsBoxIdentity(private val p: Prefs) : BoxIdentity {
     override var boxName: String get() = p.boxName; set(v) { p.boxName = v }
     override val deviceId: String get() = p.boxDeviceId
     override val deviceName: String get() = p.boxDeviceName
-    override fun memberSeen(deviceId: String, date: String) = p.boxMemberSeen(deviceId, date)
+    override fun memberSeen(deviceId: String, name: String, date: String) = p.boxMemberSeen(deviceId, name, date)
 }
 
 /**
@@ -118,7 +118,7 @@ class SharedBoxController(
         if (outcome.ok) {
             val from = SharedBox.decode(text, id.boxId).file?.header
             if (from != null && from.deviceId.isNotEmpty() && from.deviceId != id.deviceId) {
-                id.memberSeen(from.deviceId, LocalDate.now(zone).toString())
+                id.memberSeen(from.deviceId, from.deviceName, LocalDate.now(zone).toString())
             }
         }
         return outcome
