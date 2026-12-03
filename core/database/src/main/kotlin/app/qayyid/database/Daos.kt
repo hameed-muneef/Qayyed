@@ -85,6 +85,16 @@ interface LedgerDao {
     @Query("SELECT next_value FROM reference_counter WHERE kind = :kind") fun counter(kind: String): Long
     @Query("UPDATE reference_counter SET next_value = next_value + 1 WHERE kind = :kind") fun bumpCounter(kind: String)
 
+    // shared boxes: the box itself, and where each operation came from
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertBox(b: BoxEntity)
+    @Query("SELECT * FROM box ORDER BY created_at") fun boxes(): List<BoxEntity>
+    @Query("SELECT * FROM box WHERE id = :id") fun box(id: String): BoxEntity?
+    @Query("DELETE FROM box WHERE id = :id") fun deleteBox(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertSharedOp(op: SharedOpEntity)
+    @Query("SELECT * FROM shared_op WHERE entry_id = :entryId") fun sharedOp(entryId: String): SharedOpEntity?
+    @Query("SELECT * FROM shared_op WHERE box_id = :boxId ORDER BY updated_at") fun sharedOps(boxId: String): List<SharedOpEntity>
+    @Query("SELECT * FROM shared_op WHERE box_id = :boxId AND updated_at >= :from AND updated_at <= :to ORDER BY updated_at") fun sharedOpsBetween(boxId: String, from: Long, to: Long): List<SharedOpEntity>
+
     // audit
     @Insert fun insertAudit(a: AuditEntity)
     @Query("SELECT * FROM audit_log ORDER BY seq") fun auditAll(): List<AuditEntity>

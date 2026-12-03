@@ -66,7 +66,7 @@ class MigrationV1ToV2Test {
             .allowMainThreadQueries()
             // The full path: a v1 book upgrades through 2 (allocation origin) and 3 (the two currency columns and fx_rate),
             // so this test also proves the 2 to 3 step runs on a real old file rather than only on a fresh install.
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6)
             .build()
         try {
             val dao = db.ledgerDao()

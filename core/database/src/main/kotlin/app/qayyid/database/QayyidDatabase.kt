@@ -9,8 +9,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
+        BoxEntity::class, SharedOpEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
@@ -66,6 +67,19 @@ abstract class QayyidDatabase : RoomDatabase() {
          * v5 adds the merchant's reason to an audit row. Nullable with no default: every existing row stays exactly as
          * it was, its hash still verifies (the reason is hashed only when present), and nothing is rewritten.
          */
+        /**
+         * v6 adds the shared-box tables: the box itself and the per-operation metadata the shared file needs. Two new
+         * tables and nothing else: no existing table is altered, so every row a merchant already has reads exactly as
+         * before and no book is in a box until the merchant makes one.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `box` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `shared_op` (`entry_id` TEXT NOT NULL, `box_id` TEXT NOT NULL, `device_id` TEXT NOT NULL, `device_name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `actor` TEXT NOT NULL, PRIMARY KEY(`entry_id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shared_op_box_id_updated_at` ON `shared_op` (`box_id`, `updated_at`)")
+            }
+        }
+
         val MIGRATION_4_5: Migration = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE audit_log ADD COLUMN reason TEXT")

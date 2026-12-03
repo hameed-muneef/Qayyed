@@ -133,3 +133,30 @@ data class AuditEntity(
     @ColumnInfo(name = "prev_hash") val prevHash: ByteArray,
     val hash: ByteArray,
 )
+
+/**
+ * One shared box: the group a set of operations belongs to. A book without a box is the ordinary single-device book,
+ * and nothing about it changes.
+ */
+@Entity(tableName = "box")
+data class BoxEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/**
+ * Where one ledger operation came from, for the shared-box file: which box, which device wrote it, when it was created
+ * and when it was last changed. Kept beside the entry rather than inside it so the ledger's own table (and every reader
+ * of it) stays exactly as it was. A row here is metadata only: it never decides a balance.
+ */
+@Entity(tableName = "shared_op", indices = [Index(value = ["box_id", "updated_at"])])
+data class SharedOpEntity(
+    @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+    @ColumnInfo(name = "box_id") val boxId: String,
+    @ColumnInfo(name = "device_id") val deviceId: String,
+    @ColumnInfo(name = "device_name") val deviceName: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val actor: String,
+)
