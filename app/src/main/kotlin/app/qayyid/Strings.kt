@@ -375,11 +375,8 @@ object S {
     const val cancelExplain = "لا يُحذف القيد. يُسجَّل قيد إلغاء، ويبقى القيد القديم ظاهرًا في السجل."
     const val comingSoon = "قريبًا"
     const val notDone = "هذا القسم لم يُبنَ بعد"
-    /**
-     * PROVISIONAL, written by the reviewer so the refusal is not silent: Hameed's Arabic replaces it. It must say that the
-     * name is too long and what the limit is (the number is the argument), and that nothing was saved.
-     */
-    fun errPartyNameTooLong(max: Int) = "الاسم أطول من $max حرفًا. اختصره ثم احفظ."
+    /** A typed party name over the limit: refused, not cut. The wording is the developer's, final. [max] is ShopName.PARTY_MAX (120). */
+    fun errPartyNameTooLong(max: Int) = "الاسم يتجاوز الحد المسموح ($max حرفًا)، ولم يُحفظ."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
