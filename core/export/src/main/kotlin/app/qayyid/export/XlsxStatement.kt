@@ -268,7 +268,7 @@ object XlsxStatement {
             // wallet, neither of them negative.
             val net = sec.closingMinor
             if (sec.walletMinor <= 0L) {
-                row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + num("F", Unsigned.magnitude(net), 4) + str("G", word(net), 9) }
+                row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + num("F", Unsigned.magnitude(net), 4) + str("G", word(side, net), 9) }
             } else {
                 for (line in StatementTotals.bottom(net, sec.walletMinor, side, " (${sec.currencyName})")) {
                     row(24) { str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", line.minor, 4) + str("G", line.word ?: "", 9) }
