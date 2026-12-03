@@ -1920,7 +1920,9 @@ fun AddEntryScreen(
         val now = snapshotNow()
         val doneParty = now.party(done.partyId)
         val isCustDone = done.side == "RECEIVABLE"
-        val txWord = if (done.type == "DEBT") S.debtWord(isCustDone) else S.paymentWord(isCustDone)
+        // The receipt goes to the customer, so the payment line says "دفعة", the word the files use, not "دفع لي":
+        // the ledger screen keeps "دفع لي" because only the shop owner reads it.
+        val txWord = if (done.type == "DEBT") S.debtWord(isCustDone) else app.qayyid.export.Unsigned.PAYMENT_COLUMN
         val bal = now.balance(done.partyId, Side.valueOf(done.side), done.currency)
         var undoing by remember(done.id) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
