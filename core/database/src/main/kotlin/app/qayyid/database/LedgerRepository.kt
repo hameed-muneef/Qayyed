@@ -760,7 +760,14 @@ class LedgerRepository(
             dao.voidAllocation(row.id, at)
             audit("allocation.void", "payment_allocation", row.id, json("payment" to paymentId, "debt" to row.debtEntryId), json("reason" to "replaced"))
         }
-        for ((debtId, a) in allocs) insertAllocation(paymentId, debtId, a)
+        // A row the merchant left as it was keeps the origin it had: saving the distribution screen without changing a
+        // wallet placement must not turn it into a hand placement (the debt would stop saying "from the wallet").
+        // Any amount he changed, and any new row, is his own placement.
+        val ownOrigin = ownRows.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.map { it.origin }.distinct().singleOrNull() }
+        for ((debtId, a) in allocs) {
+            val kept = if (a.units == (ownByDebt[debtId] ?: -1L)) ownOrigin[debtId] else null
+            insertAllocation(paymentId, debtId, a, kept ?: AllocationEntity.ORIGIN_MANUAL)
+        }
         Result.Ok(Unit)
     }
 

@@ -298,4 +298,24 @@ class WalletMovementTest {
         val w = Store(db).snapshot().wallet(cust, "YER", "2026-01-31")
         assertEquals("what the January statement prints as the wallet", 40L, w.total)
     }
+
+    /**
+     * The payment's own "edit distribution" screen rewrites its rows. Saving it without touching a wallet placement must
+     * keep that placement a wallet one, so the debt still says where its money came from; changing the amount makes it
+     * the merchant's own placement. The totals are the same either way.
+     */
+    @Test fun savingThePaymentDistributionUnchangedKeepsTheWalletLabel() {
+        val small = debt(1_000, "2026-01-02")
+        val big = debt(6_000, "2026-01-06")
+        manualCredit(leftover = 6_000, placedOn = small.id)
+        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        val pay = db.ledgerDao().allAllocations().first { it.origin == AllocationEntity.ORIGIN_WALLET }.paymentEntryId
+        val same = db.ledgerDao().activeAllocationsOfPayment(pay).associate { it.debtEntryId to Minor(it.amountMinor) }
+        repo.replaceAllocations(pay, same).ok()
+        assertEquals(6_000L, Store(db).walletPlacedOn(big.id))
+        assertEquals(1, db.ledgerDao().activeAllocationsOfPayment(pay).count { it.origin == AllocationEntity.ORIGIN_WALLET })
+        // Changing the amount is the merchant's own placement.
+        repo.replaceAllocations(pay, same + (big.id to Minor(5_000))).ok()
+        assertEquals(0L, Store(db).walletPlacedOn(big.id))
+    }
 }
