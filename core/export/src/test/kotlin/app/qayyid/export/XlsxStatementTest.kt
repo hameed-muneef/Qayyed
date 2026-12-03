@@ -119,7 +119,7 @@ class XlsxStatementTest {
         // The net line is a plain number now, not a formula: a formula cannot carry a word beside it, and the figure
         // must never be a signed net on a document the customer reads.
         assertTrue(sheet.contains("<v>75.00</v>"), "the bottom line is the amount as a number")
-        assertTrue(sheet.contains("<autoFilter ref=\"A7:G9\"/>"), "the filter covers the balance-word column too")
+        assertTrue(sheet.contains("<autoFilter ref=\"A7:H9\"/>"), "the filter covers the balance-word column too")
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
         assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.00"))
@@ -133,7 +133,7 @@ class XlsxStatementTest {
         val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
-        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:G10\"/>"))
+        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:H10\"/>"))
         assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
         assertTrue(sheet.contains("<v>60.00</v>") && sheet.contains("الرصيد السابق"), "the closing line is the amount itself")
         // The label is text; the date beside it is a real Excel date, so the cell holds a serial, not the ISO string.

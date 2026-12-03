@@ -14,7 +14,16 @@ import app.qayyid.domain.Side
 object XlsxStatement {
     private fun word(minor: Long) = Unsigned.rowWord(minor) ?: ""
 
-    class Row(val date: String, val reference: String, val label: String, val amountMinor: Long, val balanceMinor: Long)
+    /**
+     * [cancel] marks a cancellation row: its figure goes in the "إلغاء" column, never in the payment or debt column, and it is
+     * in neither total. [struck] marks an entry that a cancellation in this statement cancels: it stays visible in its own
+     * column but is left out of both totals, so a cancelled pair nets out of both.
+     */
+    class Row(val date: String, val reference: String, val label: String, val amountMinor: Long, val balanceMinor: Long,
+              val cancel: Boolean = false, val struck: Boolean = false) {
+        /** True when the row counts toward the debt and payment totals. */
+        val counted: Boolean get() = !cancel && !struck
+    }
 
     /** "#,##0.00" text of a minor-unit amount, to size the columns so nothing shows as ###. */
     private fun shown(minor: Long): String {
@@ -57,13 +66,13 @@ object XlsxStatement {
         var wide = 17
         for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
         wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
-        val sumW = maxOf(wide, shown(rows.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
+        val sumW = maxOf(wide, shown(rows.filter { it.counted }.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.filter { it.counted }.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         // Right-to-left sheet; the header row stays visible while scrolling (frozen pane under the header).
         sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"><pane ySplit="$headerRow" topLeftCell="A${headerRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$sumW" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
         /** The cells are built AFTER the row number moves, so every cell ref matches its row. */
@@ -80,27 +89,33 @@ object XlsxStatement {
         if (periodLine != null) row { str("A", periodLine) }
         if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(openingMinor), 5) }
         r++ // blank line
-        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
         rows.forEachIndexed { i, x ->
             val z = i % 2 == 1 // zebra
             val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
             row {
                 dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
-                    (if (x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                    (if (x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx)
+                    (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
+                    (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx) +
+                    (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
             }
         }
-        val debts = rows.sumOf { maxOf(it.amountMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.amountMinor, 0L) }
+        val counted = rows.filter { it.counted }
+        val debts = counted.sumOf { maxOf(it.amountMinor, 0L) }; val pays = counted.sumOf { maxOf(-it.amountMinor, 0L) }
+        // The column sums only equal the totals when no row is left out of them; with a cancelled pair the totals are plain numbers.
+        val anyLeftOut = rows.any { !it.counted }
         // Total row: real formulas. Net = opening + debts - payments, the same number as the last running balance.
         val openRef = if (hasOpening) "B$openingRow" else "0"
         val sumFrom = if (rows.isEmpty()) headerRow else firstData // an empty statement sums the (text) header cell: 0, never a reversed range
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4) + str("F", "", 9) }
-        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + (if (anyLeftOut) num("E", debts, 4) else formula("E", "SUM(E$sumFrom:E$lastData)", debts, 4)) + str("F", "", 9) }
+        row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + (if (anyLeftOut) num("D", pays, 4) else formula("D", "SUM(D$sumFrom:D$lastData)", pays, 4)) + str("E", "", 9) + str("F", "", 9) }
         // The bottom block comes from StatementTotals, the same object the PDF, the CSV and the text file ask: one line
         // (the net) when the customer holds no money with the shop, two when he does. A wallet line sits below the
         // remaining line, and the remaining line's formula adds it, so the cell and its value always agree.
-        val net = openingMinor + debts - pays
+        // The closing figure is the running balance the caller passes: with cancellations the two totals no longer add up
+        // to it on their own, because a cancelled pair is in neither of them.
+        val net = closingMinor
         StatementTotals.bottom(net, walletMinor, side).forEachIndexed { i, line ->
             if (i == 0) row(24) {
                 str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) +
@@ -110,7 +125,7 @@ object XlsxStatement {
             }
         }
         sheet.append("</sheetData>")
-        sheet.append("""<autoFilter ref="A$headerRow:G$lastData"/>""")
+        sheet.append("""<autoFilter ref="A$headerRow:H$lastData"/>""")
         if (periodLine != null) sheet.append("""<mergeCells count="1"><mergeCell ref="A6:C6"/></mergeCells>""") // the period line is wider than column A
         sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
         if (logoPng != null) sheet.append("""<drawing r:id="rId1"/>""")
@@ -124,7 +139,7 @@ object XlsxStatement {
             val drawingType = if (logoPng != null) """<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""" else ""
             put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>$png<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>$drawingType</Types>""")
             put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
-            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${esc(sheetName)}'!${'$'}A${'$'}$headerRow:${'$'}G${'$'}$lastData</definedName></definedNames></workbook>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${esc(sheetName)}'!${'$'}A${'$'}$headerRow:${'$'}H${'$'}$lastData</definedName></definedNames></workbook>""")
             put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
             put("xl/styles.xml", STYLES)
             put("xl/worksheets/sheet1.xml", sheet.toString())
@@ -173,7 +188,7 @@ object XlsxStatement {
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
         sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"/></sheetViews>""")
-        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/></cols>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/></cols>""")
         sheet.append("<sheetData>")
         var r = 0
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
@@ -213,7 +228,7 @@ object XlsxStatement {
                 row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(sec.openingMinor), 5) }
                 r
             } else 0
-            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) }
+            row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) }
             val secHeaderRow = r
             val secFirst = r + 1
             sec.rows.forEachIndexed { i, x ->
@@ -221,23 +236,26 @@ object XlsxStatement {
                 val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
                 row {
                     dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
-                        (if (x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
-                        (if (x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx)
+                        (if (!x.cancel && x.amountMinor < 0) num("D", -x.amountMinor, nm) else str("D", "", tx)) +
+                        (if (!x.cancel && x.amountMinor >= 0) num("E", x.amountMinor, nm) else str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(x.balanceMinor), tx) +
+                        (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx))
                 }
             }
             val secLast = r
-            val debts = sec.rows.sumOf { maxOf(it.amountMinor, 0L) }
-            val pays = sec.rows.sumOf { maxOf(-it.amountMinor, 0L) }
+            val counted = sec.rows.filter { it.counted }
+            val debts = counted.sumOf { maxOf(it.amountMinor, 0L) }
+            val pays = counted.sumOf { maxOf(-it.amountMinor, 0L) }
+            val anyLeftOut = sec.rows.any { !it.counted }
             val openRef = if (hasOpening) "B$openRowNum" else "0"
             val sumFrom = if (sec.rows.isEmpty()) secHeaderRow else secFirst
-            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4) + str("F", "", 9) }
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $debtLabel", 9) + str("D", "", 9) + (if (anyLeftOut) num("E", debts, 4) else formula("E", "SUM(E$sumFrom:E$secLast)", debts, 4)) + str("F", "", 9) }
             val debtTotRow = r
-            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4) + str("E", "", 9) + str("F", "", 9) }
+            row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "إجمالي $paymentLabel", 9) + (if (anyLeftOut) num("D", pays, 4) else formula("D", "SUM(D$sumFrom:D$secLast)", pays, 4)) + str("E", "", 9) + str("F", "", 9) }
             val payTotRow = r
             // The bottom block is the same object the CSV, the text file and the PDF ask. With no wallet balance it is
             // the one formula row this file has always written, unchanged; with one it is two plain numbers, owed and
             // wallet, neither of them negative.
-            val net = sec.openingMinor + debts - pays
+            val net = sec.closingMinor
             if (sec.walletMinor <= 0L) {
                 row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + num("F", Unsigned.magnitude(net), 4) + str("G", word(net), 9) }
             } else {

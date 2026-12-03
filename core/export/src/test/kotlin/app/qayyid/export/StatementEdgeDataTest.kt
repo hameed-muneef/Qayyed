@@ -75,7 +75,9 @@ class StatementEdgeDataTest {
         assertTrue(rows[1].contains("دين عنده - ملغى"), rows[1])
         assertTrue(rows[2].contains("إلغاء قيد: دين 1/1"), rows[2])
         val cells = rows[2].split(",")
-        assertEquals("70.00", cells[4], "cancelling a debt takes the amount back out of the payment column, positive")
+        assertEquals("", cells[3], "a cancellation is not a debt")
+        assertEquals("", cells[4], "and not a payment")
+        assertEquals("70.00", cells[7], "its figure is in the cancel column, positive")
         assertEquals("0.00", cells[5], "and the balance ends at zero")
     }
 

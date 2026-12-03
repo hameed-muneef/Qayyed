@@ -33,6 +33,8 @@ object Unsigned {
     const val DEBT_COLUMN = "دين"
     const val PAYMENT_COLUMN = "دفعة"
     const val BALANCE_COLUMN = "الرصيد"
+    /** The column and word for a cancellation row: it is neither a debt nor a payment and is in neither total. */
+    const val CANCEL_COLUMN = "إلغاء"
     const val BALANCE_WORD_COLUMN = "حالة الرصيد"
 
     /** The word for a balance (net effect: positive means the debt side is owed). Null at zero. */

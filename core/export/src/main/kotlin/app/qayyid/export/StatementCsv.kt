@@ -76,10 +76,10 @@ object StatementCsv {
             if (periodStart != null && periodEnd != null) ledger.statement(account, periodStart, periodEnd).first else 0L
 
         val rows = StringBuilder()
-        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN)
+        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN)
         var entries = all.filter { it.account == account }
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(opening) ?: "")
+            rows.appendRow(dayMonth(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(opening) ?: "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -91,18 +91,20 @@ object StatementCsv {
                 EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dayMonth)) }
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
-            // Direction is the column, not a sign: a debt (or the cancelling of a payment) adds to "دين", a payment (or the
-            // cancelling of a debt) to "دفعة". Both numbers are positive and one of the two cells is always empty.
-            val debtCell = if (e.effect >= 0L) Num(amount(e.effect)) else ""
-            val payCell = if (e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(running) ?: "")
+            // Direction is the column, not a sign: a debt adds to "دين", a payment to "دفعة". A cancellation is neither: its
+            // figure sits in its own column "إلغاء" and the label says which entry it cancels. All numbers are positive.
+            val isCancel = e.type == EntryType.REVERSAL
+            val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
+            val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
+            val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
+            rows.appendRow(dayMonth(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(running) ?: "", cancelCell)
         }
         // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
         // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
         // summary line is added here (the other exporters have a bottom block; this one never did).
         if (walletMinor > 0L)
             for (line in StatementTotals.bottom(running, walletMinor, account.side))
-                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "")
+                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 
