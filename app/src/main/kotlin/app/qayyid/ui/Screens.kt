@@ -2204,10 +2204,19 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     // The approved collection filter (owner, Telegram 51931886). Status and sort are the always-visible choices; the rest
     // of the approved options live behind the filter tile and reuse the same CollectionFilter, so the screen and the
     // engine can never disagree about what a filter means.
-    var colStatus by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.qayyid.domain.CollectionFilter.Status.OWES) }
-    var colSort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(app.qayyid.domain.CollectionFilter.Sort.OLDEST) }
-    val colFilter = app.qayyid.domain.CollectionFilter.Filter(status = colStatus, sort = colSort)
-    val shown = remember(snap, todayD, colStatus, colSort) { snap.collection(todayD, colFilter) }
+    // The whole filter is one encoded value, so a saved preset can be applied as easily as a chip: the screen and the
+    // engine can never disagree about what a filter means, and there is only one thing to save.
+    var colEncoded by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(app.qayyid.domain.CollectionFilter.Filter(status = app.qayyid.domain.CollectionFilter.Status.OWES, sort = app.qayyid.domain.CollectionFilter.Sort.OLDEST).encode())
+    }
+    val colFilter = remember(colEncoded) { app.qayyid.domain.CollectionFilter.Filter.decode(colEncoded) }
+    val colStatus = colFilter.status
+    val colSort = colFilter.sort
+    fun setFilter(f: app.qayyid.domain.CollectionFilter.Filter) { colEncoded = f.encode() }
+    val shown = remember(snap, todayD, colEncoded) { snap.collection(todayD, colFilter) }
+    var presets by remember { mutableStateOf(qapp.prefs.collectionPresets()) }
+    var presetNameOpen by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
     var remindTick by remember { mutableStateOf(0) }
     var lastTapMs by remember { mutableStateOf(0L) }
     var remindMsg by remember { mutableStateOf<String?>(null) }
@@ -2349,7 +2358,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         val sel = colStatus == st
                         FilterChip(
                             selected = sel,
-                            onClick = { colStatus = st },
+                            onClick = { setFilter(colFilter.copy(status = st)) },
                             label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
                             shape = RoundedCornerShape(10.dp),
                             colors = qChipColors(),
@@ -2370,7 +2379,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         val sel = colSort == so
                         FilterChip(
                             selected = sel,
-                            onClick = { colSort = so },
+                            onClick = { setFilter(colFilter.copy(sort = so)) },
                             label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
                             shape = RoundedCornerShape(10.dp),
                             colors = qChipColors(),
@@ -2383,7 +2392,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                     if (colSort != app.qayyid.domain.CollectionFilter.Sort.OLDEST) {
                         FilterChip(
                             selected = false,
-                            onClick = { colSort = app.qayyid.domain.CollectionFilter.Sort.OLDEST },
+                            onClick = { setFilter(colFilter.copy(sort = app.qayyid.domain.CollectionFilter.Sort.OLDEST)) },
                             label = { Text(S.periodClearFilter, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
                             shape = RoundedCornerShape(10.dp),
                             colors = qChipColors(),
@@ -2392,6 +2401,46 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         )
                     }
                 }
+                // Saved filters: a preset is the whole filter, applied in one tap. The save chip names the current one.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((presetLabel, enc) in presets) {
+                        val sel = enc == colEncoded
+                        FilterChip(
+                            selected = sel,
+                            onClick = { setFilter(app.qayyid.domain.CollectionFilter.Filter.decode(enc)) },
+                            label = { Text(presetLabel, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_preset_" + presetLabel),
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { presetName = ""; presetNameOpen = true },
+                        label = { Text(S.filterSavePreset, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = qChipColors(),
+                        border = qChipBorder(false),
+                        modifier = Modifier.testTag("col_preset_save"),
+                    )
+                }
+                if (presetNameOpen) AlertDialog(
+                    onDismissRequest = { presetNameOpen = false },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            qapp.prefs.saveCollectionPreset(presetName, colEncoded)
+                            presets = qapp.prefs.collectionPresets()
+                            presetNameOpen = false
+                        }) { Text(S.save) }
+                    },
+                    dismissButton = { TextButton(onClick = { presetNameOpen = false }) { Text(S.ok) } },
+                    title = { Text(S.filterPresets) },
+                    text = {
+                        OutlinedTextField(presetName, { presetName = it }, singleLine = true, label = { Text(S.filterSavePreset) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("col_preset_name"))
+                    },
+                )
             }
             squareTileGrid(collectionTiles)
         }
