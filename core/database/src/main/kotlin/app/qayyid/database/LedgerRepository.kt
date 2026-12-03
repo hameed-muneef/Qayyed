@@ -306,12 +306,17 @@ class LedgerRepository(
     }
 
     fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
-                   due: String? = null, description: String? = null, correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+                   due: String? = null, description: String? = null, correctionOf: String? = null,
+                   collectWallet: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
-        Result.Ok(insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf))
+        val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
+        // The wallet covers the debt in the same transaction, so a debt is never saved without the cover it was meant to get.
+        // An error here means there was nothing to place, which is the normal case: it must not undo the debt.
+        if (collectWallet && side == Side.RECEIVABLE) collectInTx(partyId, currency, null, null)
+        Result.Ok(e)
     }
 
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
@@ -750,22 +755,26 @@ class LedgerRepository(
      * debt, whichever is smaller, and never more than he actually holds. Returns how much was placed, so the screen can
      * say it. Refused when he holds nothing.
      */
-    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null, date: String? = null): Result<Long> = tx {
-        if (date != null && !IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
-        checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return@tx err(it) }
+    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null, date: String? = null): Result<Long> =
+        tx { collectInTx(partyId, currency, amount, date) }
+
+    /** The body of [collectFromWallet], for a caller that is already inside a transaction. It writes nothing when it returns an error. */
+    private fun collectInTx(partyId: String, currency: String, amount: Minor?, date: String?): Result<Long> {
+        if (date != null && !IsoDate.isValid(date)) return err(LedgerError.InvalidDate)
+        checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return err(it) }
         val rooms = creditRoom(partyId, Side.RECEIVABLE, currency)
         val available = rooms.sumOf { it.second }
         val debts = openDebtsInOrder(partyId, Side.RECEIVABLE, currency)
         val wanted = minOf(amount?.units ?: Long.MAX_VALUE, available, debts.sumOf { it.second })
-        if (wanted <= 0L) return@tx err(LedgerError.NothingInWallet)
+        if (wanted <= 0L) return err(LedgerError.NothingInWallet)
         val placement = placeCredit(rooms, debts, wanted)
-        if (placement.placed <= 0L) return@tx err(LedgerError.NothingInWallet)
+        if (placement.placed <= 0L) return err(LedgerError.NothingInWallet)
         // The edit log has to answer the customer's question ("where did my balance go") without a search: the party
         // is the entity, so the row sits in his own history, and the after side names every debt the money settled.
         audit("wallet.collect", "party", partyId, json("available" to available.toString()),
             json("placed" to placement.placed.toString(), "currency" to currency, "date" to date,
                 "settled" to placement.settled.joinToString(" ") { it.first + ":" + it.second }))
-        Result.Ok(placement.placed)
+        return Result.Ok(placement.placed)
     }
 
     /**

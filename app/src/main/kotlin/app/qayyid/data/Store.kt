@@ -503,15 +503,14 @@ class Store(private val db: QayyidDatabase) {
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
         repo.useCurrency(currency)
-        val r = repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
         // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
         // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
         // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
         //
         // This lives at the save path, never in the repository's own write: a debt arriving in a shared-box file must
         // not create placements here, or this phone would hold placements the sending phone does not have.
-        if (r is Result.Ok && side == Side.RECEIVABLE) repo.collectFromWallet(partyId, currency)
-        return r
+        // The cover is part of the same transaction as the debt (collectWallet), so neither can be saved without the other.
+        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true)
     }
 
     /**

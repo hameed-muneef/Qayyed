@@ -251,4 +251,31 @@ class SharedBoxWalletTest {
         assertEquals(1_000L, b.walletState(cust, "YER").openDebts.sumOf { it.second })
         assertEquals(0L, a.walletState(cust, "YER").openDebts.sumOf { it.second })
     }
+
+    /**
+     * A debt saved with collectWallet is covered from the customer's wallet inside the same transaction. Without the flag
+     * (the way a box file writes a debt) nothing is placed. A customer with nothing in the wallet still gets his debt:
+     * "nothing to place" is an answer, not a reason to undo the save.
+     */
+    @Test fun aDebtSavedWithTheFlagIsCoveredInTheSameTransaction() {
+        val cust = a.addParty("علي", null, isCustomer = true, isSupplier = false).ok(); tick()
+        val small = a.recordDebt(cust, R, "YER", Minor(1_000), "2026-12-01").ok(); tick()
+        val pay = a.recordPayment(cust, R, "YER", Minor(7_000), "2026-12-01").ok(); tick()
+        a.allocate(pay.id, small.id, Minor(1_000)).ok(); tick() // 6,000 stays as credit
+
+        val plain = a.recordDebt(cust, R, "YER", Minor(2_000), "2026-12-02").ok(); tick()
+        assertEquals(0, dbA.ledgerDao().activeAllocationRowsOfDebt(plain.id).size)
+
+        val covered = a.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-03", collectWallet = true).ok(); tick()
+        val rows = dbA.ledgerDao().activeAllocationRowsOfDebt(covered.id)
+        assertEquals(4_000L, rows.sumOf { it.amountMinor })
+        assertTrue(rows.all { it.origin == AllocationEntity.ORIGIN_WALLET })
+    }
+
+    @Test fun aDebtForACustomerWithNothingInTheWalletIsStillSaved() {
+        val cust = a.addParty("سالم", null, isCustomer = true, isSupplier = false).ok(); tick()
+        val d = a.recordDebt(cust, R, "YER", Minor(500), "2026-12-01", collectWallet = true)
+        assertTrue("the debt must survive a wallet with nothing in it", d is Result.Ok)
+        assertEquals(500L, a.balance(cust, R, "YER"))
+    }
 }
