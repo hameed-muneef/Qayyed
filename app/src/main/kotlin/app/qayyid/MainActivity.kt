@@ -344,7 +344,7 @@ fun QayyidRoot(
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur, onFail ->
-                io({ s.setup(name, country, listOf(cur)) }, onFail) { _, _ -> stack.clear(); stack.add(Route.Main) }
+                io({ s.setup(name, country, listOf(cur)) }, onFail) { res, _ -> if (res is Result.Ok) { stack.clear(); stack.add(Route.Main) } else { onFail(); android.widget.Toast.makeText(app, S.shopNameBad, android.widget.Toast.LENGTH_LONG).show() } }
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
@@ -460,6 +460,7 @@ fun QayyidRoot(
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } },
+            onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, S.shopNameBad, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->

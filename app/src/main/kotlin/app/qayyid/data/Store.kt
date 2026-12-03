@@ -513,6 +513,7 @@ class Store(private val db: QayyidDatabase) {
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)
+    fun renameShop(name: String) = repo.renameBusiness(name)
 
     fun cancel(entryId: String) = repo.reverse(entryId, today())
 

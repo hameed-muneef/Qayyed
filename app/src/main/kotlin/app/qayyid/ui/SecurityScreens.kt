@@ -24,6 +24,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -281,10 +282,12 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
+    var editName by remember { mutableStateOf<String?>(null) }
+    var nameBad by remember { mutableStateOf(false) }
     val country = snap.business?.country
     val cLabel = S.countries.firstOrNull { it.first == country }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -297,6 +300,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Spacer(Modifier.height(4.dp))
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
             }
+            SoftButton(S.shopNameEdit, "shop_name_edit", Modifier.fillMaxWidth()) { editName = snap.business?.name ?: ""; nameBad = false }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
             // The two currency screens: what the book uses, and what every amount is also shown in. Both live in the book,
             // so both restore with it (they used to sit in prefs, which the backup never carried).
@@ -359,6 +363,23 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             SectionTitle(S.privacyTitle)
             Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }
         }
+    }
+    editName?.let { cur ->
+        QayyidDialog(
+            onDismiss = { editName = null }, title = S.shopNameEdit,
+            content = {
+                OutlinedTextField(cur, { editName = it.take(60); nameBad = false }, label = { Text(S.shopName) }, isError = nameBad,
+                    supportingText = { if (nameBad) Text(if (cur.isBlank()) S.required else S.shopNameBad) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name_field"))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ok = app.qayyid.domain.ShopName.clean(cur)
+                    if (ok == null) nameBad = true else onShopName(ok) { editName = null }
+                }, modifier = Modifier.testTag("shop_name_save")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editName = null }) { Text(S.back) } },
+        )
     }
     if (pick) {
         QayyidDialog(

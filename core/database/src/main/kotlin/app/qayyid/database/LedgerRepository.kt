@@ -54,12 +54,24 @@ class LedgerRepository(
     }
 
     // ---- setup ----
-    fun setupBusiness(name: String, country: String, currencies: List<String>) {
+    fun setupBusiness(name: String, country: String, currencies: List<String>): Result<Unit> {
+        val clean = app.qayyid.domain.ShopName.clean(name) ?: return Result.Err(LedgerError.BusinessNameInvalid)
         db.runInTransaction {
-            dao.insertBusiness(BusinessEntity(name = name, country = country, createdAt = clock()))
+            dao.insertBusiness(BusinessEntity(name = clean, country = country, createdAt = clock()))
             currencies.forEach { dao.insertCurrency(CurrencyEntity(it)) }
-            audit("business.create", "business", "1", null, json("name" to name, "country" to country))
+            audit("business.create", "business", "1", null, json("name" to clean, "country" to country))
         }
+        return Result.Ok(Unit)
+    }
+
+    /** The shop's name, edited. Same rule as first run (ShopName), audited with old and new value like a country change. */
+    fun renameBusiness(newName: String): Result<Unit> = tx {
+        val clean = app.qayyid.domain.ShopName.clean(newName) ?: return@tx err(LedgerError.BusinessNameInvalid)
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        if (b.name == clean) return@tx Result.Ok(Unit)
+        dao.setBusinessName(clean)
+        audit("business.name.change", "business", "1", json("name" to b.name), json("name" to clean))
+        Result.Ok(Unit)
     }
 
     /** Country decides the free currency (D-15). Changing it is audited with old and new value. */

@@ -13,6 +13,8 @@ object S {
     const val start = "ابدأ"
     const val restoreFromBackup = "استرجاع من نسخة"
     const val shopName = "اسم المحل"
+    const val shopNameEdit = "تعديل اسم المحل"
+    const val shopNameBad = "اكتب الاسم في سطر واحد بدون رموز غير مرئية"
     const val country = "الدولة"
     const val currencyNote = "تُحدَّد عملة المحل حسب الدولة. يمكنك تغييرها لاحقًا من الإعدادات."
     const val next = "متابعة"

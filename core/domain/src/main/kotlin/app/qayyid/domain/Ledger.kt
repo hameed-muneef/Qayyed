@@ -56,6 +56,8 @@ sealed interface LedgerError {
     data object PartyNeedsRole : LedgerError
     /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
     data object PartyNameInvalid : LedgerError
+    /** A shop name that is blank, or carries a control character: it is written into every statement header and backup. */
+    data object BusinessNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
     data object FreeLimitReached : LedgerError
     data object UnknownParty : LedgerError
@@ -64,6 +66,20 @@ sealed interface LedgerError {
      * every list while the books still say he owes money, so the ledger refuses instead of hiding a debt.
      */
     data object PartyHasBalance : LedgerError
+}
+
+/**
+ * The one rule for the shop's own name, used at first run and at the edit row. It is the rule the backup reader enforces
+ * on a name (BackupService Rows.nm): a name this accepts is a name that file can restore, and a name this refuses is one
+ * that restore would refuse. Inner runs of spaces collapse to one; a control character (a pasted newline included) is refused.
+ */
+object ShopName {
+    fun clean(raw: String): String? {
+        val t = raw.trim()
+        if (t.isEmpty()) return null
+        if (t.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return null
+        return t.replace(Regex(" {2,}"), " ")
+    }
 }
 
 sealed interface Result<out T> {

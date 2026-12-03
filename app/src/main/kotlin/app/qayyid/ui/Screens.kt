@@ -119,7 +119,7 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(60); showError = false }, label = { Text(S.shopName) },
-                isError = showError, supportingText = { if (showError) Text(S.required) },
+                isError = showError, supportingText = { if (showError) Text(if (name.isBlank()) S.required else S.shopNameBad) },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name"),
             )
             Text(S.country, fontWeight = FontWeight.SemiBold, color = t.text)
@@ -139,10 +139,11 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
         }
         Box(Modifier.padding(16.dp)) {
             BigButton(S.next, "continue", enabled = !busy) {
-                if (name.isBlank()) showError = true
+                val ok = app.qayyid.domain.ShopName.clean(name)
+                if (ok == null) showError = true
                 else {
                     busy = true
-                    onDone(name.trim(), country, S.countries.first { it.first == country }.third) { busy = false }
+                    onDone(ok, country, S.countries.first { it.first == country }.third) { busy = false }
                 }
             }
         }

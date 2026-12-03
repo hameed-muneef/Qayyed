@@ -11,6 +11,7 @@ interface LedgerDao {
     @Insert fun insertBusiness(b: BusinessEntity)
     @Query("SELECT * FROM business WHERE id = 1") fun business(): BusinessEntity?
     @Query("UPDATE business SET country = :country WHERE id = 1") fun setCountry(country: String)
+    @Query("UPDATE business SET name = :name WHERE id = 1") fun setBusinessName(name: String)
     @Insert fun insertCurrency(c: CurrencyEntity)
     @Query("SELECT * FROM currency WHERE code = :code") fun currency(code: String): CurrencyEntity?
     @Query("UPDATE currency SET enabled = :enabled WHERE code = :code") fun setCurrencyEnabled(code: String, enabled: Boolean)

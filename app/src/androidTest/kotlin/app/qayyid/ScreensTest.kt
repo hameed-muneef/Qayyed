@@ -962,6 +962,21 @@ class ScreensTest {
      * tile is only added when the party has at least one currency with movements (Screens.kt, "if (curs.isNotEmpty())"), which is
      * why the sheet's "nothing to export" message guards a code path rather than a screen a user can reach today.
      */
+    /** The shop's name can be edited from Settings: the new name is saved, shown on the settings card, and kept in the book. */
+    @Test fun theShopNameCanBeEditedFromSettings() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); click("menu_settings"); waitTag("shop_name_edit"); click("shop_name_edit")
+            waitTag("shop_name_field")
+            rule.onNodeWithTag("shop_name_field").performTextClearance()
+            rule.onNodeWithTag("shop_name_field").performTextInput("مؤسسة النور")
+            settle()
+            click("shop_name_save"); settle()
+            rule.waitUntil(15_000) { (ctx as QayyidApp).store().snapshot().business?.name == "مؤسسة النور" }
+            rule.onNodeWithText("مؤسسة النور").assertExists()
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun statementExportOpensTheSaveDialogAndIsNeverSilent() {
         var sc = freshApp()
         try {
