@@ -57,17 +57,26 @@ object AutoBackup {
         NO_FILES,
         /** The typed key opened at least one of our files: enabling keeps using THAT key. */
         VERIFIED,
-        /** Our files exist and the typed key opened none of them: refuse visibly, enable nothing, generate nothing. */
+        /** A readable file said the key is wrong: refuse visibly, enable nothing, generate nothing. */
         MISMATCH,
+        /**
+         * Files exist but EVERY tried one was corrupt or unreadable, so no file could judge the key at all. Not a
+         * wrong key: the screen says the files are unreadable, not that the key failed (peer's edge; our call to
+         * distinguish, flagged for the owner).
+         */
+        UNREADABLE,
     }
 
     /**
      * The enable-flow verdict from per-file attempts (peer's data-loss closing: after a reinstall, re-enabling must
-     * not strand files written under an older key). Pure so it is JVM-tested; the app side only counts the attempts.
+     * not strand files written under an older key). [wrongKey] counts the files that were READABLE and refused the
+     * key; a corrupt or unreadable file counts nowhere - it is skipped, and only when every tried file is one does
+     * the verdict become UNREADABLE. Pure so it is JVM-tested; the app side only classifies and counts.
      */
-    fun keyCheck(tried: Int, opened: Int): KeyCheck = when {
+    fun keyCheck(tried: Int, opened: Int, wrongKey: Int): KeyCheck = when {
         tried == 0 -> KeyCheck.NO_FILES
         opened > 0 -> KeyCheck.VERIFIED
-        else -> KeyCheck.MISMATCH
+        wrongKey > 0 -> KeyCheck.MISMATCH
+        else -> KeyCheck.UNREADABLE
     }
 }

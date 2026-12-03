@@ -11,6 +11,7 @@ import app.qayyid.QayyidApp
 import app.qayyid.backup.AutoBackup
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
+import app.qayyid.backup.WrongSecretException
 import java.io.File
 import java.io.OutputStream
 import java.time.Instant
@@ -154,16 +155,22 @@ object ScheduledBackup {
     fun checkRecoveryKeyForFolder(ctx: Context, tree: Uri, typedKey: String): AutoBackup.KeyCheck {
         val files = runCatching { listOurs(ctx, tree) }.getOrDefault(emptyList()).take(3)
         var opened = 0
+        var wrongKey = 0
         for (f in files) {
             val uri = DocumentsContract.buildDocumentUriUsingTree(tree, f.id)
-            val ok = runCatching {
+            val attempt = runCatching {
                 val inp = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("cannot open")
                 inp.use { Qyb.decrypt(it, Secret.Recovery(typedKey)).read() }
-                true
-            }.getOrDefault(false)
-            if (ok) opened++
+            }
+            when {
+                attempt.isSuccess -> opened++
+                // A readable file that refused the key: the verdict can be MISMATCH. Anything else (corrupt
+                // header, truncated chunk, unreadable document) judged nothing and is skipped; only when every
+                // tried file is one does the screen hear UNREADABLE instead of "wrong key".
+                attempt.exceptionOrNull() is WrongSecretException -> wrongKey++
+            }
         }
-        return AutoBackup.keyCheck(files.size, opened)
+        return AutoBackup.keyCheck(files.size, opened, wrongKey)
     }
 
     private fun rotateTree(ctx: Context, tree: Uri) = runCatching {

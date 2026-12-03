@@ -150,9 +150,26 @@ class ScheduledBackupTest {
 
     @Test fun keyCheckVerdicts() {
         // The reinstall trap: the verdict decides whether enabling keeps an old key or may generate a new one.
-        assertEquals(AutoBackup.KeyCheck.NO_FILES, AutoBackup.keyCheck(tried = 0, opened = 0)) // fresh folder: generate
-        assertEquals(AutoBackup.KeyCheck.VERIFIED, AutoBackup.keyCheck(tried = 3, opened = 1)) // one file opened: keep that key
-        assertEquals(AutoBackup.KeyCheck.MISMATCH, AutoBackup.keyCheck(tried = 3, opened = 0)) // files exist, nothing opened: refuse, generate nothing
+        assertEquals(AutoBackup.KeyCheck.NO_FILES, AutoBackup.keyCheck(tried = 0, opened = 0, wrongKey = 0)) // fresh folder: generate
+        assertEquals(AutoBackup.KeyCheck.VERIFIED, AutoBackup.keyCheck(tried = 3, opened = 1, wrongKey = 0)) // one file opened: keep that key
+        assertEquals(AutoBackup.KeyCheck.MISMATCH, AutoBackup.keyCheck(tried = 3, opened = 0, wrongKey = 3)) // readable files refused it: wrong key
+    }
+
+    @Test fun keyCheckAllCorruptIsUnreadableNotWrongKey() {
+        // Every tried file corrupt: nothing judged the key, so the merchant hears "files unreadable", not "key wrong".
+        assertEquals(AutoBackup.KeyCheck.UNREADABLE, AutoBackup.keyCheck(tried = 3, opened = 0, wrongKey = 0))
+    }
+
+    @Test fun keyCheckMixedCorruptAndWrongKeyIsMismatch() {
+        // One corrupt, two readable refusals: a good file DID judge the key, and it failed.
+        assertEquals(AutoBackup.KeyCheck.MISMATCH, AutoBackup.keyCheck(tried = 3, opened = 0, wrongKey = 2))
+    }
+
+    @Test fun keyCheckCorruptSkippedWhenOneReadsFine() {
+        // Two corrupt + one opens: the corrupt ones count nowhere and the verdict is the open.
+        assertEquals(AutoBackup.KeyCheck.VERIFIED, AutoBackup.keyCheck(tried = 3, opened = 1, wrongKey = 0))
+        // Two corrupt + one readable refusal: MISMATCH, never UNREADABLE.
+        assertEquals(AutoBackup.KeyCheck.MISMATCH, AutoBackup.keyCheck(tried = 3, opened = 0, wrongKey = 1))
     }
 
     @Test fun nullPasswordAndNullRecoveryHeaderReads() {
