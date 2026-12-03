@@ -108,6 +108,12 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
                 ScheduledBackup.STATUS_OK_APP -> Text(S.autoBackupSavedApp, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_app_only"))
                 ScheduledBackup.STATUS_FAILED -> Text(S.backupFailed, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             }
+            // A chain that stopped must not look healthy: the status above says what the LAST run did, not when it was.
+            // The rule and the two-day threshold live in AutoBackup.backupsStopped, tested there; this reads the rule.
+            val lastOk = app.prefs.autoBackupLastAt
+            if (AutoBackup.backupsStopped(lastOk, System.currentTimeMillis()))
+                Text(S.autoBackupStale(AutoBackup.overdueDays(lastOk, System.currentTimeMillis())),
+                    color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_stale"))
             if (failedAt != 0L) {
                 val d = isolate(StatementCsv.dateText(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(failedAt))))
                 Text(S.autoBackupSharedFailed(d), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("auto_backup_shared_failed"))

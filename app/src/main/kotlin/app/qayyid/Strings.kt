@@ -570,6 +570,12 @@ object S {
     const val autoBackupSavedTree = "آخر نسخة تلقائية حُفظت في المجلد."
     const val autoBackupSavedApp = "آخر نسخة تلقائية حُفظت داخل التطبيق، لا في المجلد."
     fun autoBackupSharedFailed(date: String) = "تعذّر الحفظ في المجلد منذ $date. النسخ تُحفظ داخل التطبيق. اختر المجلد مرة أخرى أو أعد منح الإذن."
+    /**
+     * The line that says the chain stopped, with the number of days since the last success. PLACEHOLDER wording: the
+     * owner supplies the final Arabic, and only this line changes when it arrives. Shown only when
+     * AutoBackup.backupsStopped says so, which is past two missed nights.
+     */
+    fun autoBackupStale(days: Long) = "آخر نسخة ناجحة قبل $days يومًا"
     const val autoBackupKeep = "يُحفظ آخر ٧ نسخ، والأقدم يُحذف."
     const val autoBackupOff = "إيقاف النسخ التلقائي"
     const val autoBackupOffNote = "النسخ المكتوبة تبقى تُفتح بالمفتاح الذي كتبته."
