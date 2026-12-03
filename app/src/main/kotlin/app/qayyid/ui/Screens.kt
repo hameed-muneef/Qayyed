@@ -1225,7 +1225,7 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
 }
 
 @Composable
-fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit) {
+fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }) {
     val t = LocalTokens.current
     val p = snap.party(partyId)
     val customers = side == Side.RECEIVABLE
@@ -1240,6 +1240,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var openBalance by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openTx by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openContact by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openWallet by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openStatement by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openLog by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         val presets = remember(todayIso) {
@@ -1502,6 +1503,40 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     msg?.let { Text(it, color = if (it == S.statementSaved || it == S.statementCopied) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.testTag("profile_msg")) }
                 }
             })
+            // The prepaid wallet: what the customer has already paid that no debt is using yet. Read from the same
+            // ledger rule as everything else; a deposit is an ordinary payment marked as one.
+            if (curs.isNotEmpty()) {
+                add(SquareTileItem("prof_wallet", openWallet) { mod ->
+                    val walletCur = curs.first()
+                    val ws = snap.wallet(p.id, walletCur)
+                    var amount by remember { mutableStateOf("") }
+                    var walletMsg by remember { mutableStateOf<String?>(null) }
+                    CollapsibleCard(
+                        title = S.walletBalance,
+                        subtitle = S.currencyName(walletCur),
+                        glyph = "◍",
+                        glyphBg = t.tealTint,
+                        glyphColor = t.teal,
+                        summaryText = formatMinor(ws.total).filter { it != '\u2066' && it != '\u2069' },
+                        summaryColor = if (ws.total > 0) t.teal else t.textSecondary,
+                        expanded = openWallet,
+                        onToggle = { openWallet = !openWallet },
+                        modifier = mod,
+                    ) {
+                        Text(S.walletBalance + ": " + formatMinor(ws.total) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
+                        OutlinedTextField(amount, { amount = it; walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"))
+                        walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
+                        BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
+                            val amt = parseAmount(amount)
+                            when {
+                                amt == null || amt <= 0 -> walletMsg = S.errAmount
+                                else -> { amount = ""; onWalletDeposit(walletCur, amt) }
+                            }
+                        }
+                    }
+                })
+            }
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("prof_statement", openStatement) { mod ->
                     val stmtSub = if (pFrom.isNotBlank() || pTo.isNotBlank()) {

@@ -194,6 +194,29 @@ class Snapshot(
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 
+    /**
+     * The customer's prepaid balance in one currency, computed here from the snapshot's own rows by the domain rule, so
+     * the profile and the ledger cannot disagree. Same inputs the repository feeds it: live debts, live payments, live
+     * allocation rows.
+     */
+    fun wallet(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
+        val side = Side.RECEIVABLE
+        fun mine(type: String) = entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency && live(it) && it.type == type }
+        val debts = mine("DEBT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
+        val payments = mine("PAYMENT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
+        val payIds = payments.mapTo(HashSet()) { it.id }
+        val allocs = allocations.filter { it.voidedAt == null && it.paymentEntryId in payIds }
+            .map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) }
+        return app.qayyid.domain.Wallet.state(debts, payments, allocs)
+    }
+
+    /** The customer's prepaid balance in one currency, computed from the live ledger (nothing stored). */
+    fun wallet(partyId: String, currency: String) = repo.walletState(partyId, currency)
+
+    /** Puts money into the customer's wallet: an ordinary unallocated payment marked as a deposit, same checks as any payment. */
+    fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
+        repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
+
     /** ISO date of the newest live payment on this account, or null when the customer never paid. The reports column reads this. */
     fun lastPaymentDate(partyId: String, side: Side, currency: String): String? =
         (byAccount[Triple(partyId, side.name, currency)] ?: emptyList())

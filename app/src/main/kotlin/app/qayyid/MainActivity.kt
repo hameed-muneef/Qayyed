@@ -412,7 +412,10 @@ fun QayyidRoot(
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,
             onDebt = { push(Route.AddEntry(true, r.id, r.side)) },
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
-            onEntry = { push(Route.Details(it)) }, onBack = { pop() })
+            onEntry = { push(Route.Details(it)) }, onBack = { pop() },
+            onWalletDeposit = { cur, amt ->
+                io({ s.depositToWallet(r.id, cur, amt, app.qayyid.data.LocalClock.today().toString()) }) { _, _ -> }
+            })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, done ->
                 io({ if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
