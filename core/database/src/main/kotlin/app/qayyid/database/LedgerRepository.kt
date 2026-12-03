@@ -706,7 +706,7 @@ class LedgerRepository(
         var pool = 0L
         for (p in payments) if ((fromPayment[p.id] ?: 0L) == 0L) pool += p.amountMinor
         val out = ArrayList<Pair<LedgerEntryEntity, Long>>()
-        for (d in debts.sortedWith(compareBy({ it.entryDate }, { it.id }))) {
+        for (d in debts.sortedWith(entryOrder)) {
             var left = d.amountMinor - (toDebt[d.id] ?: 0L)
             if (left < 0L) left = 0L
             if (pool > 0L) { val applied = minOf(pool, left); left -= applied; pool -= applied }
@@ -729,7 +729,7 @@ class LedgerRepository(
         val fromPayment = HashMap<String, Long>()
         for (a in dao.liveAllocationsForAccount(partyId, side.name, currency))
             fromPayment[a.paymentEntryId] = (fromPayment[a.paymentEntryId] ?: 0L) + a.amountMinor
-        return payments.sortedWith(compareBy({ it.entryDate }, { it.id })).mapNotNull { p ->
+        return payments.sortedWith(entryOrder).mapNotNull { p ->
             val placed = fromPayment[p.id] ?: 0L
             if (placed == 0L) return@mapNotNull null
             val room = p.amountMinor - placed
@@ -800,8 +800,8 @@ class LedgerRepository(
         val payments = dao.activeEntries(partyId, side, currency, EntryType.PAYMENT.name)
         val allocs = dao.liveAllocationsForAccount(partyId, side, currency)
         return app.qayyid.domain.Wallet.state(
-            debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) },
-            payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) },
+            debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
+            payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
             allocs.map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) },
         )
     }

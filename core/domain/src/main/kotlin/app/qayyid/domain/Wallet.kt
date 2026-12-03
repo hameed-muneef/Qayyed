@@ -6,9 +6,9 @@ package app.qayyid.domain
  * collection list can never disagree about the same money.
  *
  * The rule, restated: a payment with NO live allocation rows is automatic. Its whole amount joins the pool and covers
- * the debts as they stand NOW, oldest first by (entryDate, id); what the pool does not spend is pool credit. A payment
- * WITH live rows is manual: its rows are its whole coverage, and its leftover is credit that never spills onto other
- * debts. An explicit wallet deposit is an automatic payment marked so the statement can say "deposit"; the balance math
+ * the debts as they stand NOW, oldest first by (entryDate, createdAt, reference); what the pool does not spend is pool
+ * credit. A payment WITH live rows is manual: its rows are its whole coverage, and its leftover is credit that never
+ * spills onto other debts. An explicit wallet deposit is an automatic payment marked so the statement can say "deposit"; the balance math
  * does not distinguish it, because an ordinary unallocated payment is the same money under the same rule.
  *
  * Wallet balance = pool credit + manual credit. Conservation holds exactly:
@@ -17,7 +17,9 @@ package app.qayyid.domain
  * Nothing here can go negative: the pool spends at most itself, and a manual leftover is at most its payment.
  */
 object Wallet {
-    class Entry(val id: String, val amountMinor: Long, val date: String)
+    /** One debt or payment. [created] and [reference] carry the row's own, so a same-day tie follows the write order. */
+    class Entry(val id: String, val amountMinor: Long, val date: String,
+                val created: Long = 0L, val reference: String = id)
     class Alloc(val paymentId: String, val debtId: String, val amountMinor: Long)
 
     data class State(
@@ -45,7 +47,9 @@ object Wallet {
             val placed = fromPayment[p.id] ?: 0L
             if (placed == 0L) pool += p.amountMinor else manual += p.amountMinor - placed
         }
-        val rows = debts.map { CollectionReminders.FifoDebt(it.id, it.date, it.amountMinor - (toDebt[it.id] ?: 0L)) }
+        val rows = debts.map {
+            CollectionReminders.FifoDebt(it.id, it.date, it.amountMinor - (toDebt[it.id] ?: 0L), it.created, it.reference)
+        }
         val open = CollectionReminders.fifoOpen(rows, pool)
         val poolSpent = rows.sumOf { it.amountMinor } - open.sumOf { it.second }
         return State(pool - poolSpent, manual, open)

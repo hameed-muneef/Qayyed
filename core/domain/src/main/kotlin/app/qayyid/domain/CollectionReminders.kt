@@ -97,20 +97,33 @@ object CollectionReminders {
         else -> AgeBucket.SEVERELY_OVERDUE
     }
 
-    /** One debt in the FIFO spread. The id breaks same-date ties, so the order is exactly the order payments were allocated at write time. */
-    class FifoDebt(val id: String, val date: String, val amountMinor: Long)
+    /**
+     * One debt in the FIFO spread. Same-date debts are broken by when the row was written, then by its reference, so the
+     * order is the order the debts were written in rather than an order the random id happens to give. The id is last, so
+     * two rows with the same reference (two phones, two counters) still have a fixed order. The defaults keep a caller
+     * that only has an id on the old rule.
+     */
+    class FifoDebt(val id: String, val date: String, val amountMinor: Long,
+                   val created: Long = 0L, val reference: String = id)
+
+    /** The spread's order: date, then when the debt was written, then its reference, then its id. */
+    private val byDate: Comparator<FifoDebt> =
+        compareBy<FifoDebt>({ it.date }, { it.created })
+            .thenBy(References.order) { it.reference }
+            .thenBy { it.id }
 
     /**
      * D-27 aging estimate: [paymentsMinor] is taken off the oldest debts first.
      * The result lists what is still open as (date, amountMinor) pairs, one per debt still open.
-     * Same-date debts tie-break by id: the same order the write path allocates payments, so a stored
-     * allocation and this spread never disagree about which same-date debt a payment covered first.
+     * Same-date debts tie-break by when they were written and then by reference: the same order the write path
+     * allocates payments, so a stored allocation and this spread never disagree about which same-date debt a payment
+     * covered first.
      */
     fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> {
         require(paymentsMinor >= 0)
         var remaining = paymentsMinor
         val open = ArrayList<Pair<String, Long>>()
-        for (d in debts.sortedWith(compareBy({ it.date }, { it.id }))) {
+        for (d in debts.sortedWith(byDate)) {
             var left = d.amountMinor
             if (remaining > 0) {
                 val applied = minOf(remaining, left)

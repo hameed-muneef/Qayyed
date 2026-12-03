@@ -17,10 +17,14 @@ object StatementExport {
     /**
      * The order of rows inside a statement: the date, then the moment the entry was made, then the reference the reader
      * sees (D-000016). The random id is not a key: it means nothing to anyone and it made two books show one day in two
-     * orders, so the running balance differed row by row. The reference is unique, so the order is total.
+     * orders, so the running balance differed row by row.
+     *
+     * The reference is read as a number where it can be ([app.qayyid.domain.References]), so a reference without the
+     * app's six-digit padding still orders the way a reader counts. This is the same comparator the money path uses
+     * (app.qayyid.database.entryOrder), not a second copy of it, so a statement and the spread it shows cannot disagree
+     * about which same-day debt a payment covered.
      */
-    val rowOrder: Comparator<app.qayyid.database.LedgerEntryEntity> =
-        compareBy<app.qayyid.database.LedgerEntryEntity>({ it.entryDate }, { it.createdAt }, { it.reference })
+    val rowOrder: Comparator<app.qayyid.database.LedgerEntryEntity> = app.qayyid.database.entryOrder
 
     /** The snapshot's stored rows as a read-only domain ledger. Nothing is re-recorded. */
     fun ledgerOf(snap: Snapshot): Ledger = Ledger.ofStoredEntries(

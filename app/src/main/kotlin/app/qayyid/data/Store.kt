@@ -180,7 +180,8 @@ class Snapshot(
         var pool = 0L
         for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
         val rows = es.filter { it.type == "DEBT" }.map {
-            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L))
+            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L),
+                it.createdAt, it.reference)
         }
         return CollectionReminders.fifoOpen(rows, pool)
     }
@@ -190,14 +191,17 @@ class Snapshot(
 
     fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
         val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
-        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor)
+        fun toEntry(e: LedgerEntryEntity) =
+            app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor, e.createdAt, e.reference)
         val ids = es.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
             .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
         // Same split as openDebts: a manual payment's rows are its whole story (its leftover is credit, so the replay
         // gets no amount for it), an automatic payment replays in full, which is exactly how openDebts spreads it.
         val payments = es.filter { it.type == "PAYMENT" }.map { p ->
-            if ((allocFromByPayment[p.id] ?: 0L) > 0L) app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L) else toEntry(p)
+            if ((allocFromByPayment[p.id] ?: 0L) > 0L)
+                app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L, p.createdAt, p.reference)
+            else toEntry(p)
         }
         val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
         val open = openDebts(partyId, Side.RECEIVABLE, currency)
@@ -219,8 +223,12 @@ class Snapshot(
             it.type != "REVERSAL" && it.id !in cancelled && it.partyId == partyId && it.side == side.name && it.currency == currency && it.type == type &&
                 (through == null || it.entryDate <= through)
         }
-        val debts = mine("DEBT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
-        val payments = mine("PAYMENT").map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate) }
+        val debts = mine("DEBT").map {
+            app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference)
+        }
+        val payments = mine("PAYMENT").map {
+            app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference)
+        }
         val payIds = payments.mapTo(HashSet()) { it.id }
         // A placement counts on that date only if it existed then and had not been voided yet. Without this a void made
         // after the period changes a statement the merchant already printed. Created/voided are instants, [through] is
