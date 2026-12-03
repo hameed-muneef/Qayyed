@@ -200,4 +200,23 @@ class ScheduledBackupTest {
         assertEquals(1L, header["created_at"])
         assertNull(header["password"])
     }
+
+    /**
+     * The screen's "backups stopped" line keys on this rule, so the threshold is pinned here rather than in the screen:
+     * two days is a phone that was off, three is a chain that is not running, and a shop that never ran must not be
+     * told anything.
+     */
+    @Test fun overdueDaysPinsTheThresholdAndANeverRunIsNotAStoppedChain() {
+        val zone = java.time.ZoneOffset.UTC // toInstant only accepts a ZoneOffset; a ZoneOffset is a ZoneId, so overdueDays still takes it
+        fun at(day: Int) = java.time.LocalDate.of(2026, 12, day).atTime(12, 0).toInstant(zone).toEpochMilli()
+        val ok = java.time.LocalDate.of(2026, 12, 3).atTime(3, 0).toInstant(zone).toEpochMilli()
+        assertEquals(0L, AutoBackup.overdueDays(ok, at(3), zone))
+        assertEquals(1L, AutoBackup.overdueDays(ok, at(4), zone))
+        assertEquals(2L, AutoBackup.overdueDays(ok, at(5), zone))
+        assertEquals(3L, AutoBackup.overdueDays(ok, at(6), zone))
+        assertFalse(AutoBackup.backupsStopped(ok, at(5), zone)) // two days: a phone that was off
+        assertTrue(AutoBackup.backupsStopped(ok, at(6), zone)) // three: the chain is not running
+        assertEquals(-1L, AutoBackup.overdueDays(0L, at(6), zone))
+        assertFalse(AutoBackup.backupsStopped(0L, at(6), zone)) // never ran: the feature may be off, nothing to say
+    }
 }

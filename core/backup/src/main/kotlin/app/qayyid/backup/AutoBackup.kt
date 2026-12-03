@@ -45,6 +45,28 @@ object AutoBackup {
     fun <T> toDelete(files: List<Entry<T>>, keep: Int = KEEP): List<T> =
         files.filter { isOurs(it.name) }.sortedByDescending { it.lastModified }.drop(keep).map { it.id }
 
+    /**
+     * How many nights in a row may be missed before the screen says the backups stopped. One is a phone that was off
+     * or an alarm the system deferred; two missed nights in a row means the chain itself is not running.
+     */
+    const val STALE_AFTER_DAYS = 2L
+
+    /**
+     * Whole days since the last successful run, or -1 when there has never been one. The settings screen says the
+     * backups stopped only when this passes [STALE_AFTER_DAYS]: before that, one missed night is normal, and a shop
+     * that never turned the feature on must not be told its backups stopped.
+     */
+    fun overdueDays(lastOkAt: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Long {
+        if (lastOkAt <= 0L) return -1L
+        val last = java.time.Instant.ofEpochMilli(lastOkAt).atZone(zone).toLocalDate()
+        val today = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return java.time.temporal.ChronoUnit.DAYS.between(last, today).coerceAtLeast(0L)
+    }
+
+    /** True only when a run has succeeded before and the last one is older than [STALE_AFTER_DAYS]. */
+    fun backupsStopped(lastOkAt: Long, now: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Boolean =
+        overdueDays(lastOkAt, now, zone) > STALE_AFTER_DAYS
+
     /** Which destination one run used. */
     enum class Destination { TREE, APP, NONE }
 
