@@ -210,13 +210,6 @@ class Snapshot(
         return app.qayyid.domain.Wallet.state(debts, payments, allocs)
     }
 
-    /** The customer's prepaid balance in one currency, computed from the live ledger (nothing stored). */
-    fun wallet(partyId: String, currency: String) = repo.walletState(partyId, currency)
-
-    /** Puts money into the customer's wallet: an ordinary unallocated payment marked as a deposit, same checks as any payment. */
-    fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
-        repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
-
     /** ISO date of the newest live payment on this account, or null when the customer never paid. The reports column reads this. */
     fun lastPaymentDate(partyId: String, side: Side, currency: String): String? =
         (byAccount[Triple(partyId, side.name, currency)] ?: emptyList())
@@ -311,6 +304,13 @@ class Store(private val db: QayyidDatabase) {
         val after: String?,
         val reason: String?,
     )
+
+    /** The customer's prepaid balance in one currency, straight from the repository's own rule. */
+    fun wallet(partyId: String, currency: String) = repo.walletState(partyId, currency)
+
+    /** Puts money into the customer's wallet: an ordinary unallocated payment marked as a deposit, same checks as any payment. */
+    fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
+        repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
 
     /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
     fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->

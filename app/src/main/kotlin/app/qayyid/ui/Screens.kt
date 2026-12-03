@@ -1,5 +1,6 @@
 package app.qayyid.ui
 
+import app.qayyid.domain.CollectionFilter.encode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -2244,7 +2245,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     var colEncoded by androidx.compose.runtime.saveable.rememberSaveable {
         mutableStateOf(app.qayyid.domain.CollectionFilter.Filter(status = app.qayyid.domain.CollectionFilter.Status.OWES, sort = app.qayyid.domain.CollectionFilter.Sort.OLDEST).encode())
     }
-    val colFilter = remember(colEncoded) { app.qayyid.domain.CollectionFilter.Filter.decode(colEncoded) }
+    val colFilter = remember(colEncoded) { app.qayyid.domain.CollectionFilter.decode(colEncoded) }
     val colStatus = colFilter.status
     val colSort = colFilter.sort
     fun setFilter(f: app.qayyid.domain.CollectionFilter.Filter) { colEncoded = f.encode() }
@@ -2442,7 +2443,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         val sel = enc == colEncoded
                         FilterChip(
                             selected = sel,
-                            onClick = { setFilter(app.qayyid.domain.CollectionFilter.Filter.decode(enc)) },
+                            onClick = { setFilter(app.qayyid.domain.CollectionFilter.decode(enc)) },
                             label = { Text(presetLabel, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
                             shape = RoundedCornerShape(10.dp),
                             colors = qChipColors(),

@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.qayyid.data.CashKind
+import app.qayyid.data.LocalClock
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
@@ -414,7 +415,7 @@ fun QayyidRoot(
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() },
             onWalletDeposit = { cur, amt ->
-                io({ s.depositToWallet(r.id, cur, amt, app.qayyid.data.LocalClock.today().toString()) }) { _, _ -> }
+                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { _, _ -> }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, done ->
