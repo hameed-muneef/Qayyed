@@ -14,10 +14,18 @@ import app.qayyid.export.StatementCsv
 class StatementFile(val fileName: String, val bytes: ByteArray)
 
 object StatementExport {
+    /**
+     * The order of rows inside a statement: the date, then the moment the entry was made, then the reference the reader
+     * sees (D-000016). The random id is not a key: it means nothing to anyone and it made two books show one day in two
+     * orders, so the running balance differed row by row. The reference is unique, so the order is total.
+     */
+    val rowOrder: Comparator<app.qayyid.database.LedgerEntryEntity> =
+        compareBy<app.qayyid.database.LedgerEntryEntity>({ it.entryDate }, { it.createdAt }, { it.reference })
+
     /** The snapshot's stored rows as a read-only domain ledger. Nothing is re-recorded. */
     fun ledgerOf(snap: Snapshot): Ledger = Ledger.ofStoredEntries(
         snap.currencies.toSet(),
-        snap.entries.sortedWith(compareBy({ it.entryDate }, { it.id })).map {
+        snap.entries.sortedWith(rowOrder).map {
             Entry(
                 id = it.id, type = EntryType.valueOf(it.type),
                 account = AccountKey(it.partyId, Side.valueOf(it.side), it.currency),
@@ -98,7 +106,7 @@ object StatementExport {
 
     fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(rowOrder)
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
@@ -123,7 +131,7 @@ object StatementExport {
 
     fun txt(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(rowOrder)
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
@@ -175,7 +183,7 @@ object StatementExport {
         var any = false
         for (cur in currencies) {
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
-                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+                .sortedWith(rowOrder)
             if (all.isEmpty()) continue
             any = true
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
@@ -208,7 +216,7 @@ object StatementExport {
         val w = StatementCsv.wording(side)
         val sections = currencies.mapNotNull { cur ->
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
-                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+                .sortedWith(rowOrder)
             if (all.isEmpty()) return@mapNotNull null
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
@@ -259,7 +267,7 @@ object StatementExport {
         active.forEachIndexed { idx, cur ->
             if (idx > 0) sb.appendLine("────────────────────────")
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
-                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+                .sortedWith(rowOrder)
             val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
             val reversed = reversedAsOf(all, period)

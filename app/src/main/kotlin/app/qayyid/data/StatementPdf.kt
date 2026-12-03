@@ -91,7 +91,7 @@ object StatementPdf {
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(StatementExport.rowOrder)
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
@@ -308,7 +308,7 @@ object StatementPdf {
         val party = snap.party(partyId) ?: return null
         val sections = currencies.mapNotNull { cur ->
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
-                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+                .sortedWith(StatementExport.rowOrder)
             if (all.isEmpty()) return@mapNotNull null
             val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, cur, period)
