@@ -432,12 +432,12 @@ object S {
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
     /** Arabic number agreement (1, 2, 3 to 10, 11 and up). Numbers stay in Western digits, isolated left-to-right like isolate() in ui/Format.kt. */
-    private fun counted(n: Long, one: String, two: String, few: String, many: String) =
-        if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
+    private fun counted(n: Long, one: String, two: String, few: String, many: String, zero: String? = null) =
+        if (n == 0L && zero != null) zero else if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
     fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
     fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
-    fun suppliersWithDebtCount(n: Long) = counted(n, "مورد واحد له دين", "موردان لهما دين", "موردين لهم دين", "موردًا لهم دين")
-    fun customersWithDebtCount(n: Long) = counted(n, "عميل واحد عليه دين", "عميلان عليهما دين", "عملاء عليهم دين", "عميلًا عليهم دين")
+    fun suppliersWithDebtCount(n: Long) = counted(n, "مورد واحد له دين", "موردان لهما دين", "موردين لهم دين", "موردًا لهم دين", zero = "لا يوجد موردون لهم دين")
+    fun customersWithDebtCount(n: Long) = counted(n, "عميل واحد عليه دين", "عميلان عليهما دين", "عملاء عليهم دين", "عميلًا عليهم دين", zero = "لا يوجد عملاء عليهم دين")
     fun currenciesCount(n: Long) = counted(n, "عملة واحدة", "عملتان", "عملات", "عملة")
     fun secondsCount(n: Long) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
     const val replaceWarning = "سيحلّ محلّ البيانات الحالية على هذا الهاتف."

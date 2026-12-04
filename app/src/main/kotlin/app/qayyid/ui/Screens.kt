@@ -1925,6 +1925,19 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
 /** True when the add-entry form holds something typed that Back would lose: an amount or a note. */
 fun entryFormHasUnsavedContent(amountText: String, note: String): Boolean = amountText.isNotBlank() || note.isNotBlank()
 
+/** True when the form differs from how it opened: typed content, or a party, currency or date that was changed. */
+fun entryFormIsDirty(
+    amountText: String, note: String,
+    partyId: String?, initialPartyId: String?, currency: String, initialCurrency: String, date: String, initialDate: String,
+): Boolean = entryFormHasUnsavedContent(amountText, note) || partyId != initialPartyId || currency != initialCurrency || date != initialDate
+
+/** What Back does on the add-entry form. */
+enum class EntryBack { NOTHING, ASK_LEAVE, CLOSE }
+
+/** While a save is running Back does nothing; else a changed form asks first; else it closes. */
+fun entryBackAction(hasUnsaved: Boolean, busy: Boolean): EntryBack =
+    if (busy) EntryBack.NOTHING else if (hasUnsaved) EntryBack.ASK_LEAVE else EntryBack.CLOSE
+
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
@@ -1941,7 +1954,8 @@ fun AddEntryScreen(
     val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
         ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
     var currency by remember { mutableStateOf(defaultCur) }
-    var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
+    val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
+    var entryDate by remember { mutableStateOf(initialDate) }
     var proPrompt by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -2030,11 +2044,20 @@ fun AddEntryScreen(
 
     val amount = parseAmount(text)
     // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
-    val hasUnsaved = entryFormHasUnsavedContent(text, note)
+    val hasUnsaved = entryFormIsDirty(text, note, partyId, presetParty, currency, defaultCur, entryDate, initialDate)
     var askLeave by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = hasUnsaved) { askLeave = true }
+    // Stays enabled while a save runs and does nothing: a disabled handler would let MainActivity's own Back pop the screen.
+    androidx.activity.compose.BackHandler(enabled = hasUnsaved || busy) {
+        if (entryBackAction(hasUnsaved, busy) == EntryBack.ASK_LEAVE) askLeave = true
+    }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), { if (hasUnsaved) askLeave = true else onClose() })
+        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), {
+            when (entryBackAction(hasUnsaved, busy)) {
+                EntryBack.NOTHING -> {}
+                EntryBack.ASK_LEAVE -> askLeave = true
+                EntryBack.CLOSE -> onClose()
+            }
+        })
         if (askLeave) QayyidDialog(
             onDismiss = { askLeave = false }, title = S.unsavedTitle,
             confirmButton = { TextButton({ askLeave = false; onClose() }, modifier = Modifier.testTag("leave_unsaved")) { Text(S.leaveUnsaved) } },

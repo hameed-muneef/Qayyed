@@ -801,7 +801,9 @@ class ScreensTest {
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
             rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
-            click("back"); waitTag("profile_balance")
+            // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile
+            pressBack(); waitTag("leave_unsaved"); shot("bound_fourteen_digits_leave_dialog")
+            click("leave_unsaved"); waitTag("profile_balance")
             // a fourteen-digit total on the Home tile: 100 more debts at the cap, then the exact total as one string
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
