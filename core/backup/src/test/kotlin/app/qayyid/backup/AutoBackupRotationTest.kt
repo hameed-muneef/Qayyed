@@ -55,4 +55,22 @@ class AutoBackupRotationTest {
         )
         assertEquals(emptyList(), AutoBackup.toDelete(files))
     }
+
+    @Test fun aProviderThatReturnsNoLastModifiedStillKeepsTheNewestByTheDateInTheName() {
+        // Every file reads as 0, in cursor order (name ascending): the newest, just written, must survive.
+        val files = (1..9).map { e("d$it", AutoBackup.fileName("2026-11-%02d".format(it)), 0L) }
+        val del = AutoBackup.toDelete(files)
+        assertEquals(setOf("d1", "d2"), del.toSet())
+        assertTrue("d9" !in del)
+    }
+
+    @Test fun aClockSetBackwardsDoesNotChangeTheOrderAndTheFileJustWrittenIsNeverDeleted() {
+        // Eight older-dated files with later modified times, and today's file dated before all of them.
+        val old = (10..16).map { e("o$it", AutoBackup.fileName("2026-12-$it"), 1_000L + it) }
+        val today = e("today", AutoBackup.fileName("2026-12-03"), 9_999_999L)
+        val del = AutoBackup.toDelete(old + today, justWritten = today.name)
+        assertEquals(emptyList(), del) // 8 files, keep 7: the one beyond the keep is the one just written, so it stays
+        val without = AutoBackup.toDelete(old + today)
+        assertEquals(listOf("today"), without) // the order follows the names, not the modified times
+    }
 }

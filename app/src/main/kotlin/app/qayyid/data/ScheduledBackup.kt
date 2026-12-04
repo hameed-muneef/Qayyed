@@ -58,9 +58,9 @@ object ScheduledBackup {
             val tree = app.prefs.autoBackupTree?.let(Uri::parse)
             val now = System.currentTimeMillis()
             val treeOk = tree != null && writeToTree(ctx, ctl, tree, name, built)
-            if (treeOk) rotateTree(ctx, tree)
+            if (treeOk) rotateTree(ctx, tree, name)
             val appOk = if (treeOk) false else writeToAppStorage(ctx, ctl, name, built)
-            if (appOk) rotateAppStorage(ctx)
+            if (appOk) rotateAppStorage(ctx, name)
             // The marker rule is pure (AutoBackup.afterRun): a fallback copy never clears a shared-folder failure;
             // only a successful shared write does.
             val out = AutoBackup.afterRun(treeConfigured = tree != null, treeWrote = treeOk, appWrote = appOk,
@@ -176,9 +176,9 @@ object ScheduledBackup {
         ctx.contentResolver.query(children,
             arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_LAST_MODIFIED),
             null, null, null)?.use { c ->
-            while (c.moveToNext()) entries += AutoBackup.Entry(c.getString(0), c.getString(1) ?: "", c.getLong(2))
+            while (c.moveToNext()) entries += AutoBackup.Entry(c.getString(0), c.getString(1) ?: "", if (c.isNull(2)) 0L else c.getLong(2))
         }
-        return entries.filter { AutoBackup.isOurs(it.name) }.sortedByDescending { it.lastModified }
+        return AutoBackup.newestFirst(entries)
     }
 
     /** The enable-flow branch point: true when the picked folder already holds at least one of our automatic backups. */
@@ -212,14 +212,14 @@ object ScheduledBackup {
         return AutoBackup.keyCheck(files.size, opened, wrongKey)
     }
 
-    private fun rotateTree(ctx: Context, tree: Uri) = runCatching {
-        for (id in AutoBackup.toDelete(listOurs(ctx, tree)))
+    private fun rotateTree(ctx: Context, tree: Uri, justWritten: String) = runCatching {
+        for (id in AutoBackup.toDelete(listOurs(ctx, tree), justWritten = justWritten))
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id)) }
     }
 
-    private fun rotateAppStorage(ctx: Context) = runCatching {
+    private fun rotateAppStorage(ctx: Context, justWritten: String) = runCatching {
         val files = (appStorageDir(ctx).listFiles() ?: emptyArray()).map { AutoBackup.Entry(it, it.name, it.lastModified()) }
-        for (f in AutoBackup.toDelete(files)) runCatching { f.delete() }
+        for (f in AutoBackup.toDelete(files, justWritten = justWritten)) runCatching { f.delete() }
     }
 
     private fun appStorageDir(ctx: Context) = File(ctx.filesDir, "scheduled-backups")

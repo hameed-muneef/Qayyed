@@ -41,9 +41,24 @@ object AutoBackup {
     /** One file in the destination: an opaque [id] for the delete call, its display [name], and last-modified millis. */
     class Entry<T>(val id: T, val name: String, val lastModified: Long)
 
-    /** The ids to delete so the newest [keep] of OUR files stay. Files that are not ours are never returned. */
-    fun <T> toDelete(files: List<Entry<T>>, keep: Int = KEEP): List<T> =
-        files.filter { isOurs(it.name) }.sortedByDescending { it.lastModified }.drop(keep).map { it.id }
+    /**
+     * Our files, newest first, ordered by the date in the NAME. The provider's last-modified is only a tie-break (a same-day
+     * duplicate): a provider that returns nothing for it (every file reads as 0) or a phone clock set backwards must not
+     * change which file is the newest. A file that is not ours is never in the list.
+     */
+    fun <T> newestFirst(files: List<Entry<T>>): List<Entry<T>> =
+        files.filter { isOurs(it.name) }
+            .sortedWith(compareByDescending<Entry<T>> { dateOf(it.name) }.thenByDescending { it.lastModified }.thenByDescending { it.name })
+
+    /** The yyyy-mm-dd inside one of our file names. Only call it for a name [isOurs] accepted. */
+    private fun dateOf(name: String): String = name.removePrefix(PREFIX).removeSuffix(EXT).substringBefore(' ')
+
+    /**
+     * The ids to delete so the newest [keep] of OUR files stay. Files that are not ours are never returned, and neither is
+     * the file named [justWritten]: the run that just wrote and verified it must never delete it, whatever the order says.
+     */
+    fun <T> toDelete(files: List<Entry<T>>, keep: Int = KEEP, justWritten: String? = null): List<T> =
+        newestFirst(files).drop(keep).filter { it.name != justWritten }.map { it.id }
 
     /**
      * How many nights in a row may be missed before the screen says the backups stopped. One is a phone that was off
