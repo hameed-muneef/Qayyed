@@ -308,8 +308,6 @@ fun CollapsibleCard(
         )
     val titleColor = if (isHero) Color(0xF0FFFFFF) else t.text
     val subColor = if (isHero) Color(0xCCE8EEFF) else t.text.copy(alpha = 0.82f)
-    val indBg = if (isHero) Color(0x24FFFFFF) else t.bg.copy(alpha = 0.7f)
-    val indBorder = if (isHero) Color(0x2EFFFFFF) else t.border.copy(alpha = 0.7f)
 
     Column(
         cardMod
@@ -330,15 +328,6 @@ fun CollapsibleCard(
                 }
             } else {
                 Spacer(Modifier.size(1.dp))
-            }
-            Box(
-                Modifier
-                    .size(28.dp)
-                    .background(indBg, RoundedCornerShape(10.dp))
-                    .border(1.dp, indBorder, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("↗", color = subColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {

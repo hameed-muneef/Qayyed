@@ -1778,7 +1778,12 @@ class ScreensTest {
         val qApp = seedShop()
         val sc = unlocked()
         try {
+            waitTag("card_receivable")
             shot("rtl_home")
+            // V6: no card carries the arrow in its corner any more.
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("↗", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                "a card still shows the corner arrow"
+            }
             fun backOnRight(label: String) {
                 val b = rule.onAllNodesWithTag("back").fetchSemanticsNodes().firstOrNull() ?: rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().firstOrNull()
                 check(b != null) { "$label: no back button found" }
