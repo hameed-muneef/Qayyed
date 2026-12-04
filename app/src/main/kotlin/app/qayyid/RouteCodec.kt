@@ -1,6 +1,6 @@
 package app.qayyid
 
-import app.qayyid.domain.CashKind
+import app.qayyid.data.CashKind
 import app.qayyid.domain.Side
 
 /**
