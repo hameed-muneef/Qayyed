@@ -251,6 +251,16 @@ fun QayyidRoot(
             }
         }
     }
+    // How the cashbook is opened: at start, and again after a restore, so the screen never keeps the snapshot of the book that was replaced.
+    val openCashbook: () -> CashbookSnapshot = {
+        if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
+        val opened = app.cashbook.snapshot()
+        // The file was missing and the last saved copy was opened: say so once, in one plain line.
+        if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
+        }
+        opened
+    }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
     // A refused currency change is shown with the number it is about; the write path decides, this only reports it.
     var currencyRefusal by remember { mutableStateOf<app.qayyid.domain.LedgerError?>(null) }
@@ -276,13 +286,7 @@ fun QayyidRoot(
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
         if (withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } })
             android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
-        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
-            val opened = app.cashbook.snapshot()
-            // The file was missing and the last saved copy was opened: say so once, in one plain line.
-            if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
-                android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
-            }
-            opened })
+        cashRun(openCashbook)
     }
     LaunchedEffect(attempt) {
         try {
@@ -470,6 +474,7 @@ fun QayyidRoot(
                     val ns = withContext(Dispatchers.IO) { app.store() }
                     val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
                     store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                    cashRun(openCashbook) // a restore replaces the cashbook too: show the restored one, not the snapshot of the replaced book
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
