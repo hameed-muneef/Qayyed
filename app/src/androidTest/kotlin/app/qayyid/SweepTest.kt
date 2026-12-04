@@ -300,6 +300,7 @@ class SweepTest {
             runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
             rule.waitUntil(20_000) { has("card_receivable") || has("pin_title") }; settle(); shot("s06_b_home_after_restore")
             say("  S06 NOT A KILL TEST: this runs commit in process and reads the state it leaves. A real process kill between the swap and the cashbook apply is not possible in this test; the unit tests (StagedCashbookTest, CashbookReplaceTest) cover the marker and the retry.")
+            say("  S06 NEEDS-A-DEVICE (restore with the app open): restore from Backup with the cashbook holding other entries; the Home cashbook card and the Cashbook screen must show the restored book's entries and balance without closing the app. The fix (MainActivity reloads the cashbook after a restore) is not exercised by this test.")
             say("  S06 NEEDS-A-DEVICE (system folder picker). On a phone, to pass: More > Backup > pick a folder > the screen says the backup was saved; then Welcome or More > Restore > pick that file > enter the password > the restore screen lists the counts (parties, entries) and a cashbook line that says the backup's cashbook will replace this phone's; confirm > Home shows the backed-up balances and the Cashbook shows the backed-up entries, not the ones made after the backup.")
         }
         scenario(7, "shared box: export a day, import it as another phone") {
