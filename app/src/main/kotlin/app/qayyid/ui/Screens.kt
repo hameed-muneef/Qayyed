@@ -1075,7 +1075,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     java.time.temporal.ChronoUnit.DAYS.between(d, todayD).coerceAtLeast(0L)
                 }
             }.maxOrNull() ?: -1L
-            val latestDate = snap.entriesOf(p.id, side).firstOrNull()?.entryDate ?: ""
+            val latestDate = snap.entriesOf(p.id, side).maxWithOrNull(app.qayyid.database.entryOrder)?.entryDate ?: ""
             p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, maxBal, latestDate))
         }
     }

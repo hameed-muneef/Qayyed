@@ -887,6 +887,39 @@ class ScreensTest {
     }
 
     /**
+     * The party list's default order is by the newest date on the account, not by the row written last.
+     *
+     * Ahmed's latest date is 30 days back, and a debt dated 60 days back was written after it. The account's newest-inserted
+     * row is therefore the 60-day one, and reading that row put Ahmed below Basem, whose only debt is dated 45 days back.
+     * Under the one order the ledger and the statement use, Ahmed's latest date is 30 days back and he belongs above Basem.
+     */
+    @Test fun thePartyListOrdersByTheLatestDateNotByTheNewestRow() {
+        var sc = freshApp()
+        try {
+            val st = (ctx as QayyidApp).store()
+            val today = java.time.LocalDate.now()
+            check(st.addParty("أحمد", null, true, false) is app.qayyid.domain.Result.Ok) { "the first customer was refused" }
+            check(st.addParty("باسم", null, true, false) is app.qayyid.domain.Result.Ok) { "the second customer was refused" }
+            val snap = st.snapshot()
+            val a = snap.parties.first { it.name == "أحمد" }.id
+            val b = snap.parties.first { it.name == "باسم" }.id
+            // Ahmed: the newest date first, then a debt written later and dated a month earlier than it.
+            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(30).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's recent debt was refused" }
+            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(60).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's backdated debt was refused" }
+            // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
+            check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTagScroll("party_أحمد"); waitTagScroll("party_باسم"); settle()
+            shot("party_list_latest_date")
+            val topA = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.top
+            val topB = rule.onNodeWithTag("party_باسم").fetchSemanticsNode().boundsInRoot.top
+            check(topA < topB) {
+                "the account whose latest date is 30 days back sits below one dated 45 days back: أحمد at " + topA + ", باسم at " + topB
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * A supplier from end to end: add, record a payable debt, take a payment, cancel it. Every balance is read exactly from its own
      * row (750 must not pass for 1,750), and the run ends by reading the allocations and the ledger invariants.
      */
