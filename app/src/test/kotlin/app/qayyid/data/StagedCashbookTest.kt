@@ -82,4 +82,14 @@ class StagedCashbookTest {
         c.clearUnreadable()
         assertFalse(unreadable)
     }
+
+    @Test fun aHandOverWhoseOwnCashbookCannotBeOpenedIsNotApplied() {
+        val staged = tmp.newFile("s2").apply { writeText("sealed") }; val pending = File(staged.parentFile, "cashbook.pending3")
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it }, { unreadable }, { unreadable = it })
+        val ok = c.handOff { c.applyPending<String>({ throw IllegalStateException("wrong key") }, { }, unreadableIsOk = false) }
+        assertFalse("restored but not applied, never a plain success", ok)
+        assertTrue("the file is kept", pending.exists())
+        // start-up on the same file still does not block the cashbook
+        assertTrue(c.applyPending<String>({ throw IllegalStateException("wrong key") }, { }))
+    }
 }

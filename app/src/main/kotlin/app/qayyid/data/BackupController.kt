@@ -189,7 +189,8 @@ class BackupController(private val app: QayyidApp) {
         stagedHandoff.clearUnreadable()
         if (!prefs.getBoolean("cashbook_staged_own", false)) stagedHandoff.forget()
         prefs.edit().putBoolean("cashbook_staged_own", false).apply()
-        return stagedHandoff.handOff { applyPending() }
+        // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
+        return stagedHandoff.handOff { applyPending(fromHandOff = true) }
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
@@ -199,9 +200,10 @@ class BackupController(private val app: QayyidApp) {
         { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() },
         { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() })
 
-    private fun applyPending(): Boolean = stagedHandoff.applyPending(
+    private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
         read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging()))) },
-        apply = { snap -> app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)) })
+        apply = { snap -> app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)) },
+        unreadableIsOk = !fromHandOff)
 
     /** True once after a pending cashbook turned out unreadable, so the app says so one time and not on every start. */
     fun takePendingUnreadableNotice(): Boolean {

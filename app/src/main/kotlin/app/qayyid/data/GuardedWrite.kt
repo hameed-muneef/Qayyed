@@ -62,10 +62,12 @@ class StagedCashbook(
      * read it stops the retries: the file is kept (never deleted unread), the flag is set, and true is returned so the
      * cashbook opens with what the phone has. Only a failure to APPLY a file that did read is false, which is worth a retry.
      */
-    fun <T> applyPending(read: () -> T, apply: (T) -> Unit): Boolean {
+    fun <T> applyPending(read: () -> T, apply: (T) -> Unit, unreadableIsOk: Boolean = true): Boolean {
         if (!pending.exists()) return true
         if (unreadableGet()) return true
-        val v = try { read() } catch (e: Exception) { unreadableSet(true); return true }
+        // At start an unreadable file must not block the cashbook, so it answers "nothing to do". In a hand-over it is this
+        // restore's own cashbook that cannot be opened, which is a restore that did not apply it and must not read as one.
+        val v = try { read() } catch (e: Exception) { unreadableSet(true); return unreadableIsOk }
         return try { apply(v); pending.delete(); true } catch (e: Exception) { false }
     }
 
