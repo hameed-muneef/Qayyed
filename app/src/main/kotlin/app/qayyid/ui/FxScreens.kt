@@ -49,6 +49,14 @@ fun countryCurrency(snap: Snapshot): String =
 /** The display currency: the book's choice, else the country currency. It lives in the book now, so it restores with it. */
 fun baseCurrency(snap: Snapshot): String = snap.displayBase
 
+/**
+ * The order the currency chips are read in: the display currency first when the shop has it enabled, then the rest in
+ * the order the shop enabled them. When the display currency is not among the enabled ones (the country-currency
+ * fallback) the enabled order is left exactly as it is, so no currency the shop has not enabled is put in front.
+ */
+fun currencyOrder(base: String, active: List<String>): List<String> =
+    if (base in active) listOf(base) + active.filter { it != base } else active
+
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
 fun EstimateCard(

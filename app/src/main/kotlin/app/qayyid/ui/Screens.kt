@@ -301,7 +301,7 @@ fun HomeScreen(
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
-        val curs = if (baseCur != null && baseCur in rawCurs) listOf(baseCur) + rawCurs.filter { it != baseCur } else rawCurs
+        val curs = currencyOrder(baseCur, rawCurs)
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         // The receivables card shows what customers still owe, not the net: a customer's unspent credit must not pull
