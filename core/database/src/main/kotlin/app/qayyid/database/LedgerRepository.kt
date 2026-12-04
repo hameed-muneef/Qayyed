@@ -420,7 +420,6 @@ class LedgerRepository(
         PARTY_HAS_BALANCE,
     }
 
-    private class ArchiveWithBalance : RuntimeException()
 
     /**
      * The result of one import: either what landed, or why nothing did. [refusedEntryId] names the row when the file
@@ -435,6 +434,8 @@ class LedgerRepository(
         val reactivated: List<String> = emptyList(),
         /** Names of parties this file brought back active after they had been archived on this phone. */
         val cameBack: List<String> = emptyList(),
+        /** Names of parties that arrived archived in the file while this phone holds a non-zero balance on them: kept active. */
+        val keptActive: List<String> = emptyList(),
     ) {
         val ok: Boolean get() = counts != null
     }
@@ -641,6 +642,8 @@ class LedgerRepository(
         val archiving = ArrayList<String>()
         val reactivated = ArrayList<String>()
         val cameBack = ArrayList<String>()
+        val keptActive = ArrayList<String>()
+        val cameBackFrom = LinkedHashMap<String, Long>()
         try {
             db.runInTransaction {
                 // 1. the customers, so no operation can land pointing at somebody this phone has never heard of
@@ -648,7 +651,9 @@ class LedgerRepository(
                 for ((id, d) in app.qayyid.domain.SharedBox.mergeParties(localParties.mapValues { partyOf(it.value) }, file.parties, importerNow)) {
                     val inc = file.parties.first { it.id == id }
                     val row = PartyEntity(inc.id, inc.name, inc.phone, inc.isCustomer, inc.isSupplier, inc.archivedAt, inc.createdAt)
-                    if (inc.archivedAt == null && localParties[id]?.archivedAt != null && d == app.qayyid.domain.SharedBox.Decision.UPDATE) cameBack += inc.name
+                    if (inc.archivedAt == null && localParties[id]?.archivedAt != null && d == app.qayyid.domain.SharedBox.Decision.UPDATE) {
+                        cameBack += inc.name; cameBackFrom[id] = localParties[id]!!.archivedAt!!
+                    }
                     if (inc.archivedAt != null && localParties[id]?.archivedAt == null &&
                         (d == app.qayyid.domain.SharedBox.Decision.UPDATE || d == app.qayyid.domain.SharedBox.Decision.NEW)) archiving += id
                     when (d) {
@@ -658,6 +663,11 @@ class LedgerRepository(
                         else -> {}
                     }
                 }
+
+                // An update that takes a party from archived to active writes the same audit row a reactivation writes. An incoming
+                // update leaves no row of its own, so without this the party's stamp would stay below the archive it replaced, and an
+                // old archived day file imported again would archive it a second time and name it again.
+                for ((id, was) in cameBackFrom) audit("party.reactivate", "party", id, json("archived_at" to was.toString()), json("archived_at" to null), "import: the file brought the party back active")
 
                 // 2. every operation that is not a reversal
                 for (o in file.ops) {
@@ -713,13 +723,6 @@ class LedgerRepository(
                     }
                 }
 
-                // The same guard deleteParty uses, applied to an archive that arrives in a file. It is checked here, after
-                // the file's own entries are in, so an archive that comes with the payment that settles the account is fine;
-                // a balance that is still there refuses the whole file and the transaction rolls back.
-                for (id in archiving) for (side in Side.values()) for (c in dao.allCurrencies()) {
-                    if (dao.balance(id, side.name, c.code) != 0L) throw ArchiveWithBalance()
-                }
-
                 // An archived customer or supplier that this file touched (its row, or any operation naming it) and that now holds
                 // a non-zero balance on any side or in any currency comes back active. The test is the result, not the touch: a
                 // file that settles the account, or one that only edits a description, leaves it archived. Only parties this
@@ -727,7 +730,12 @@ class LedgerRepository(
                 // copy on the other phone and the active copy wins the next merge; without it the archive would come back and the
                 // guard above would refuse the whole file.
                 val touched = LinkedHashSet<String>().apply { file.parties.forEach { add(it.id) }; file.ops.forEach { add(it.partyId) } }
-                reactivated += reactivateArchivedWithBalance(touched, "import: the party has a non-zero balance")
+                // A party that arrives archived while this phone holds a non-zero balance on it is not a reason to refuse the file
+                // (every other row in it would be lost): it is kept active, with the same audit row, and named apart from the others.
+                val names = reactivateArchivedWithBalance(touched, "import: the party has a non-zero balance")
+                for (id in archiving) if (dao.party(id)?.archivedAt == null) dao.party(id)?.name?.let { keptActive += it }
+                val remaining = names.toMutableList(); for (n in keptActive) remaining.remove(n)
+                reactivated += remaining
 
                 // 5. one line in the edit log, so the book's own record says where the rows came from
                 audit("box.import", "box", boxId, null,
@@ -737,8 +745,6 @@ class LedgerRepository(
                         "reversals_already_there" to alreadyR.toString(),
                         "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
             }
-        } catch (e: ArchiveWithBalance) {
-            return ImportOutcome(refusal = Refusal.PARTY_HAS_BALANCE)
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             // A cancelled import is not a refusal by anyone. The transaction has rolled back; the cancellation goes on up.
             throw e
@@ -754,7 +760,7 @@ class LedgerRepository(
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR),
-            reactivated = reactivated.toList(), cameBack = cameBack.toList())
+            reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList())
     }
 
     /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */

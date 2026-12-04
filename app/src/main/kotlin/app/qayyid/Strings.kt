@@ -261,7 +261,10 @@ object S {
     /** After a committed restore whose cashbook could not be applied: the ledger IS restored, only the cashbook copy was not. */
     const val cashRestoredNotApplied = "لم تُطبَّق استعادة الصندوق، ولم يتغيّر الصندوق الحالي. أغلق التطبيق ثم افتحه من جديد لتُعاد المحاولة."
     /** Shown once when the cashbook file was missing and the last saved copy was opened instead. */
-    const val cashRecoveredFromCopy = "ملف الصندوق الحالي غير موجود، فتحنا آخر نسخة محفوظة منه. قد لا تظهر آخر حركة سجّلتها."
+    const val cashRecoveredFromCopy = "ملف الصندوق الحالي غير موجود، فتحنا أحدث حالة وجدناها له. قد لا تظهر آخر حركة سجّلتها."
+    const val cashRestoredNotAppliedTitle = "لم تُطبَّق استعادة الصندوق"
+    const val cashUnavailableTitle = "الصندوق غير متاح الآن"
+    const val cashUnavailableAfterRestore = "تمّت استعادة الدفتر بنجاح، وسيُحمَّل الصندوق عند إعادة فتح التطبيق. أغلق التطبيق ثم افتحه من جديد."
     /** The export section on a book with no currency at all. */
     const val cashNoCurrencyExport = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن تصدير تقرير الصندوق."
     /** The add-entry screen on a book with no currency at all. */
@@ -708,6 +711,7 @@ object S {
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
     const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
     fun boxImportReactivated(names: List<String>) = "عاد إلى القائمة بسبب قيد في هذا الملف، لأن عليه رصيدًا غير صفري: " + names.joinToString("، ")
+    fun boxImportKeptActive(names: List<String>) = "وصل مؤرشفًا من هذا الملف، لكن عليه عندك رصيد غير صفري فبقي نشطًا: " + names.joinToString("، ")
     fun boxImportCameBack(names: List<String>) = "وصل نشطًا من هذا الملف بعد أن كان مؤرشفًا هنا: " + names.joinToString("، ")
     fun restoreReactivated(names: List<String>) = "رصيد غير صفري: سيبقى هؤلاء نشطين ولن يُؤرشفوا: " + names.joinToString("، ")
     const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."

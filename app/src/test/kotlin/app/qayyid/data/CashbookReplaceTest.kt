@@ -73,4 +73,85 @@ class CashbookReplaceTest {
         val s = store(tmp.newFolder())
         assertTrue(s.snapshot().entries.isEmpty()); assertFalse(s.takeRecoveryNotice())
     }
+
+    // ---- repair after a recovery, and the aside as a recovery source ----
+
+    @Test fun afterARecoveryTheCurrentFileExistsAgainAndTheNoticeComesOnce() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc").renameTo(File(d, "cashbook.enc.old"))
+        val s = store(d)
+        assertEquals(2, s.snapshot().entries.size)
+        assertTrue("main is written back", File(d, "cashbook.enc").exists())
+        assertTrue("the source is kept, not consumed", File(d, "cashbook.enc.old").exists())
+        assertTrue(s.takeRecoveryNotice()); assertFalse(s.takeRecoveryNotice())
+        assertEquals(2, store(d).snapshot().entries.size)
+        assertFalse("a later open says nothing, nothing was missing", store(d).also { it.snapshot() }.takeRecoveryNotice())
+    }
+
+    @Test fun aBackupTakenRightAfterARecoveryCarriesTheCashbook() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc").renameTo(File(d, "cashbook.enc.old"))
+        val s = store(d); s.snapshot()
+        val rec = s.backupRecord()
+        assertTrue("the backup has a cashbook", rec != null)
+        assertEquals(2, CashbookCodec.fromMap(rec!!).entries.size)
+    }
+
+    @Test fun theFirstSaveAfterARecoveryKeepsABackupCopy() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc").renameTo(File(d, "cashbook.enc.old"))
+        val s = store(d)
+        s.addEntry(CashKind.INCOME, "c", "YER", 300, "2026-01-03", null)
+        assertTrue("a backup copy exists after the save", File(d, "cashbook.enc.bak").exists())
+        assertEquals(3, store(d).snapshot().entries.size)
+    }
+
+    @Test fun theAsideIsNotDeletedWhileTheCurrentFileIsMissing() {
+        val src = tmp.newFolder(); two(src)
+        val d = tmp.newFolder()
+        // main is missing and the only whole copy is the aside; the replace cannot move its tmp in at all
+        File(d, "cashbook.enc.old").writeBytes(File(src, "cashbook.enc").readBytes())
+        val s = store(d) { a, b -> if (a.name == "cashbook.enc.tmp") false else a.renameTo(b) }
+        try { s.addEntry(CashKind.INCOME, "c", "YER", 300, "2026-01-03", null); fail("a failed replace was reported as saved") } catch (_: IllegalStateException) {}
+        assertEquals("nothing was lost", 2, store(d).snapshot().entries.size)
+    }
+
+    @Test fun theUnfinishedTmpIsTheLastCandidate() {
+        val d = tmp.newFolder(); two(d)
+        val whole = File(d, "cashbook.enc").readBytes()
+        File(d, "cashbook.enc").delete(); File(d, "cashbook.enc.bak").delete(); File(d, "cashbook.enc.old").delete()
+        File(d, "cashbook.enc.tmp").writeBytes(whole)
+        assertEquals("a whole tmp is used when nothing else is left", 2, store(d).snapshot().entries.size)
+        // a torn tmp is not
+        val d2 = tmp.newFolder(); File(d2, "cashbook.enc.tmp").writeBytes(byteArrayOf(1, 2, 3))
+        assertTrue(store(d2).snapshot().entries.isEmpty())
+    }
+
+    @Test fun aStaleAsideIsGoneAfterANormalSave() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc.old").writeBytes(File(d, "cashbook.enc").readBytes())
+        store(d).addEntry(CashKind.INCOME, "c", "YER", 300, "2026-01-03", null)
+        assertFalse(File(d, "cashbook.enc.old").exists())
+    }
+
+    @Test fun anUnreadableMainWithAReadableAsideReportsACopyAndRestoresFromIt() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc.old").writeBytes(File(d, "cashbook.enc").readBytes()) // two entries
+        File(d, "cashbook.enc.bak").delete()
+        File(d, "cashbook.enc").writeBytes(byteArrayOf(9, 9, 9))
+        val s = store(d)
+        try { s.snapshot(); fail("an unreadable cashbook was opened") }
+        catch (e: CashbookUnreadableException) { assertTrue("the aside counts as a copy", e.hasBackupCopy) }
+        assertEquals(2, s.restoreBackupCopy().entries.size)
+        assertEquals(2, store(d).snapshot().entries.size)
+    }
+
+    @Test fun anUnreadableMainWithOnlyAnUnreadableAsideReportsNoCopy() {
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc.bak").delete()
+        File(d, "cashbook.enc.old").writeBytes(byteArrayOf(7, 7))
+        File(d, "cashbook.enc").writeBytes(byteArrayOf(9, 9, 9))
+        try { store(d).snapshot(); fail("an unreadable cashbook was opened") }
+        catch (e: CashbookUnreadableException) { assertFalse(e.hasBackupCopy) }
+    }
 }

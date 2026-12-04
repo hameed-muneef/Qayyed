@@ -26,4 +26,18 @@ class UnreadableViewTest {
         assertFalse(S.cashRestoredNotApplied.contains("تالف"))
         assertTrue(S.cashRestoredNotApplied.contains("أغلق التطبيق"))
     }
+
+    @Test fun theTitleMatchesTheState() {
+        assertEquals(S.cashRestoredNotAppliedTitle, unreadableView(afterRestore = true, hasBackupCopy = false).title)
+        assertFalse("the not-applied title does not say damaged", S.cashRestoredNotAppliedTitle.contains("تالف"))
+        assertEquals(S.cashUnreadableTitle, unreadableView(afterRestore = false, hasBackupCopy = true).title)
+    }
+
+    @Test fun aCashbookThatCouldNotOpenAfterARestoreSaysTheRestoreWorkedAndOffersNoCopy() {
+        val v = unreadableView(afterRestore = true, hasBackupCopy = true, openFailedAfterRestore = true)
+        assertEquals(S.cashUnavailableTitle, v.title); assertEquals(S.cashUnavailableAfterRestore, v.body)
+        assertFalse(v.showRestoreCopy); assertFalse(v.showNoCopyLine)
+        assertTrue(S.cashUnavailableAfterRestore.contains("تمّت استعادة"))
+        assertFalse(S.cashUnavailableTitle.contains("تالف"))
+    }
 }

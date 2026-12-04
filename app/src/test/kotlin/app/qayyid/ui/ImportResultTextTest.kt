@@ -110,4 +110,15 @@ class ImportResultTextTest {
         assertTrue(restoreReactivatedLine(listOf("علي"))!!.contains("علي"))
         assertTrue(restoreReactivatedLine(listOf("علي"))!!.contains("غير صفري"))
     }
+
+    @Test fun namesAreTheNewsSoTheLineDoesNotAlsoSayNothingNew() {
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts(same = 2), reactivated = listOf("أحمد")))
+        assertFalse(text.contains(S.boxImportNothing))
+        assertTrue(text.contains("أحمد"))
+        assertFalse("no blank first line", text.startsWith("\n"))
+        val (kept, _) = importResultText(LedgerRepository.ImportOutcome(counts(same = 2), keptActive = listOf("منى")))
+        assertFalse(kept.contains(S.boxImportNothing)); assertTrue(kept.contains(S.boxImportKeptActive(listOf("منى"))))
+        val (plain, _) = importResultText(LedgerRepository.ImportOutcome(counts(same = 2)))
+        assertEquals(S.boxImportNothing, plain)
+    }
 }

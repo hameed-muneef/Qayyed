@@ -105,10 +105,18 @@ class ArchivedPartyWithBalanceTest {
         val x = a.addParty("مريم", null, isCustomer = true, isSupplier = false).ok(); now += 1000
         assertTrue(b.importBox(exportOf(a, "dev-a"), box, "dev-b", "ب", now).ok); now += 1000
         assertTrue(b.deleteParty(x) is Result.Ok); now += 1000       // B archives X at zero
+        val oldArchiveFile = exportOf(b, "dev-b"); now += 1000       // the archived day, as a file
         a.editParty(x, "مريم علي", null); now += 1000                // A edits X later: an active copy, newer
         val o = b.importBox(exportOf(a, "dev-a"), box, "dev-b", "ب", now)
         assertTrue(o.ok)
         assertEquals(listOf("مريم علي"), o.cameBack)
         assertNull(dbB.ledgerDao().party(x)!!.archivedAt)
+        assertEquals("the status change is in the log", 1, reactivations(dbB))
+        now += 1000
+        // the old archived file, imported again, does not archive it again and does not name it again
+        val again = b.importBox(oldArchiveFile, box, "dev-b", "ب", now)
+        assertTrue(again.ok); assertTrue(again.cameBack.isEmpty()); assertTrue(again.reactivated.isEmpty())
+        assertNull(dbB.ledgerDao().party(x)!!.archivedAt)
+        assertEquals("no second row", 1, reactivations(dbB))
     }
 }

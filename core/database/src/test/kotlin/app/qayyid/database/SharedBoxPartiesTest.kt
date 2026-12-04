@@ -68,7 +68,7 @@ class SharedBoxPartiesTest {
         assertEquals(dayStart, parties.single().archivedAt)
     }
 
-    @Test fun anImportedArchiveIsRefusedWhileThisPhoneStillHasABalanceOnTheCustomer() {
+    @Test fun anImportedArchiveWhileThisPhoneHoldsABalanceKeepsTheCustomerActiveAndTheFileIsNotRefused() {
         val cust = a.addParty("علي", null, isCustomer = true, isSupplier = false).ok()
         now += 1000
         b.importBox(exportA(0L), box, "dev-b", "هاتف ب", now)
@@ -79,8 +79,13 @@ class SharedBoxPartiesTest {
         dbA.ledgerDao().archiveParty(cust, now)
         now += 1000
         val out = b.importBox(exportA(dayStart), box, "dev-b", "هاتف ب", now)
-        assertEquals(LedgerRepository.Refusal.PARTY_HAS_BALANCE, out.refusal)
-        assertNull("the customer who owes money here was not archived", dbB.ledgerDao().party(cust)?.archivedAt)
+        assertNull("the file is not refused", out.refusal)
+        assertTrue(out.ok)
+        assertNull("the customer who owes money here stays active", dbB.ledgerDao().party(cust)?.archivedAt)
+        assertEquals("and is named apart from the others", listOf("علي"), out.keptActive)
+        assertTrue(out.reactivated.isEmpty())
+        val reactRows = dbB.ledgerDao().auditAll().count { it.action == "party.reactivate" && it.entityId == cust }
+        assertEquals("one audit row for the reactivation", 1, reactRows)
     }
 
     @Test fun anImportedArchiveOfASettledCustomerIsApplied() {

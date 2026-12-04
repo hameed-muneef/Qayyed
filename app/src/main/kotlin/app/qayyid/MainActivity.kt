@@ -56,6 +56,7 @@ import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
 import app.qayyid.ui.CashbookScreen
 import app.qayyid.ui.CashbookUnreadableScreen
+import app.qayyid.ui.unreadableView
 import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
@@ -421,8 +422,9 @@ fun QayyidRoot(
             cashSnap = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
+            cashUnreadableTitle = cashError?.let { unreadableView(it.afterRestore, it.hasBackupCopy, it.openFailedAfterRestore).title } ?: S.cashUnreadableTitle,
         )
-        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else CashbookScreen(
+        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else CashbookScreen(
             ledger = sn,
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
@@ -432,7 +434,7 @@ fun QayyidRoot(
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
         )
-        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else AddCashEntryScreen(
+        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else AddCashEntryScreen(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,
@@ -474,7 +476,15 @@ fun QayyidRoot(
                     val ns = withContext(Dispatchers.IO) { app.store() }
                     val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
                     store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
-                    cashRun(openCashbook) // a restore replaces the cashbook too: show the restored one, not the snapshot of the replaced book
+                    // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
+                    // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
+                    cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                    cashLock.withLock {
+                        try { cashSnap = withContext(Dispatchers.IO) { openCashbook() }; cashError = null }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: CashbookUnreadableException) { cashError = e }
+                        catch (e: Exception) { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) }
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

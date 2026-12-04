@@ -213,7 +213,7 @@ object CashbookAggregator {
  * The cashbook cannot be read (damaged, wrong key, newer format, or a legacy file that does not parse). Nothing is shown as empty and
  * nothing is written until the owner decides. [hasBackupCopy] says the last good copy can be put back with [CashbookStore.restoreBackupCopy].
  */
-class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null, val afterRestore: Boolean = false) : Exception("cashbook unreadable: $reason", cause)
+class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null, val afterRestore: Boolean = false, val openFailedAfterRestore: Boolean = false) : Exception("cashbook unreadable: $reason", cause)
 
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
@@ -229,6 +229,8 @@ class CashbookFiles(
 ) {
     private val aside = File(dir, "cashbook.enc.old")
     @Volatile private var recovered = false
+    private var repairTried = false
+    private var recoveryNoticed = false
 
     /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
     fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
@@ -241,18 +243,41 @@ class CashbookFiles(
         CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
     )
 
+    /**
+     * The newest readable recovery copy: the last saved copy (.bak) or the file a replace set aside (.old). A copy that cannot be
+     * read does not count. With the same modification time the saved copy wins (it is a full copy made on a save). Null when neither reads.
+     */
+    private fun recoverySource(): File? =
+        listOf(bak, aside).filter { canRead(it) }.maxWithOrNull(compareBy<File> { it.lastModified() }.thenBy { if (it == bak) 1 else 0 })
+
     private fun canRead(f: File): Boolean = f.exists() && try { readFile(f); true } catch (_: Exception) { false }
 
     /** The current cashbook. A missing cashbook is EMPTY; an unreadable one throws, it is never shown as empty. */
     fun load(): CashbookSnapshot {
         if (main.exists()) {
             try { return readFile(main) }
-            catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, canRead(bak), e) }
+            catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, recoverySource() != null, e) }
         }
         if (legacy != null && legacy.exists()) return migrateLegacy(legacy)
         // The current file is gone (a replace that was interrupted): never an empty book while a readable copy exists. The file that
         // was set aside during a replace is the newest state, then the last saved copy. Opening one of them is not silent.
-        for (f in listOf(aside, bak)) if (f.exists() && canRead(f)) { recovered = true; return readFile(f) }
+        // The unfinished tmp is the last candidate: it is only used when nothing else reads, and only when it reads whole.
+        for (f in listOf(aside, bak, tmp)) if (f.exists() && canRead(f)) {
+            val snap = readFile(f)
+            // Repair, not only read: the copy becomes the current file, so exists() is true again, a backup carries the cashbook,
+            // the next save keeps a backup copy, and the notice cannot come twice. The source stays; the next good replace cleans it.
+            // One attempt per launch: on a read-only or full disk a failed repair is not retried at every load, and the app reads the
+            // recovered state for the session and stays quiet. The write is the same rename a normal save ends with (main is missing, so
+            // nothing is deleted first), and a failure never throws: the merchant has his cashbook either way.
+            if (!repairTried) {
+                repairTried = true
+                val rec = File(dir, "cashbook.enc.rec")
+                val repaired = try { f.copyTo(rec, overwrite = true); rename(rec, main) } catch (_: Exception) { false }
+                if (!repaired) runCatching { rec.delete() }
+            }
+            if (!recoveryNoticed) { recovered = true; recoveryNoticed = true }
+            return snap
+        }
         return CashbookSnapshot.EMPTY
     }
 
@@ -291,8 +316,11 @@ class CashbookFiles(
      * dies between the two renames leaves cashbook.enc.old, which [load] finds and opens.
      */
     private fun replaceMain() {
-        if (rename(tmp, main)) return
-        aside.delete()
+        // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
+        // offered later in place of a newer file.
+        if (rename(tmp, main)) { aside.delete(); return }
+        // While the current file is missing the aside may be the only whole copy left: it is kept.
+        if (main.exists()) aside.delete()
         if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
         if (!rename(tmp, main)) {
             val back = !aside.exists() || rename(aside, main)
@@ -319,7 +347,8 @@ class CashbookFiles(
      * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
      */
     fun restoreBackupCopy(): CashbookSnapshot {
-        val snap = try { readFile(bak) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
+        val src = recoverySource() ?: throw CashbookUnreadableException("no readable backup copy", false)
+        val snap = try { readFile(src) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
         val kept = File(dir, "cashbook.enc.corrupt")
         if (main.exists() && !kept.exists()) main.copyTo(kept, overwrite = false)
         write0(snap)

@@ -161,6 +161,7 @@ fun MainScaffold(
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
+    cashUnreadableTitle: String = S.cashUnreadableTitle,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -185,6 +186,7 @@ fun MainScaffold(
                     cashSnap = cashSnap,
                     onAddCash = onAddCash,
                     cashUnreadable = cashUnreadable,
+                    cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
                 )
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
@@ -278,6 +280,7 @@ fun HomeScreen(
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
+    cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
 ) {
     val t = LocalTokens.current
@@ -509,7 +512,7 @@ fun HomeScreen(
                     }
                     CollapsibleCard(
                         title = S.cashbookTitle,
-                        subtitle = if (cashUnreadable) S.cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
+                        subtitle = if (cashUnreadable) cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
                         glyph = "₪",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,
@@ -524,7 +527,7 @@ fun HomeScreen(
                         modifier = mod.testTag("home_cashbook"),
                     ) {
                         if (cashUnreadable) {
-                            BigButton(S.cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
+                            BigButton(cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
                         } else CashbookHomeCardBody(
                             ledger = snap,
                             cash = cashSnap,

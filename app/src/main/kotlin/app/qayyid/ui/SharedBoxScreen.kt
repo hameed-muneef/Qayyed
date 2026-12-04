@@ -66,13 +66,16 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
             val refused = c.entriesRejectedFuture + c.partiesRejectedFuture
             val partiesOnly = c.entriesAdded == 0 && c.entriesUpdated == 0 && c.placementsAdded == 0 && c.placementsVoided == 0 &&
                 (c.partiesAdded > 0 || c.partiesUpdated > 0)
-            val head = if (c.nothingApplied && refused == 0) S.boxImportNothing
+            val news = r.reactivated.isNotEmpty() || r.cameBack.isNotEmpty() || r.keptActive.isNotEmpty()
+            val head = if (c.nothingApplied && refused == 0 && news) ""
+                else if (c.nothingApplied && refused == 0) S.boxImportNothing
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
             val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
             val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
-            head + kept + rejected + back + came
+            val stayed = if (r.keptActive.isNotEmpty()) "\n" + S.boxImportKeptActive(r.keptActive) else ""
+            (head + kept + rejected + back + came + stayed).trimStart('\n')
         }
     }
     return text to bad

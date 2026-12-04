@@ -32,7 +32,13 @@ for i in $(seq 1 "$REPEAT"); do
   # Each repeat starts from an empty screenshot folder, so repeat-results/N/screens holds only that repeat's own images.
   adb shell rm -rf /data/local/tmp/qscreens
   # Every repeat starts from the app's own data cleared (not the test package): the repeats must not share a PIN, a book or a cashbook.
-  adb shell pm clear app.qayyed >/dev/null 2>&1 || true
+  mkdir -p "repeat-results/$i"
+  if ! adb shell pm clear app.qayyed 2>&1 | tr -d '\r' | grep -qx "Success"; then
+    echo "repeat $i: pm clear app.qayyed FAILED, the repeats would share app data; this repeat is failed" | tee -a "repeat-results/$i/pm_clear.txt" repeat-results/times.txt
+    code=1
+    continue
+  fi
+  echo "repeat $i: pm clear app.qayyed Success" >> "repeat-results/$i/pm_clear.txt"
   # One logcat file per repeat (repeat-results/N/logcat.txt): a failure is read from the run itself, not from a tail. The buffer is
   # made large and emptied first so the file holds this repeat only.
   adb logcat -G 16M >/dev/null 2>&1 || true
