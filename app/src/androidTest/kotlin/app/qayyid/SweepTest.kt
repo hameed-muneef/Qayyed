@@ -310,11 +310,15 @@ class SweepTest {
             val text = ca.exportDay(java.time.LocalDate.now())
             check(text != null) { "the day exported nothing" }
             check(ca.changesIn(text!!) > 0) { "the exported day holds no changes" }
+            // The file carries the party stamped when it was made; this rename is later, so mergeParties (SharedBox.kt:254-263,
+            // "inc.updatedAt < here.updatedAt -> LOCAL_WINS") keeps the local name. The pause keeps the two stamps apart.
+            Thread.sleep(20)
+            check(st.editParty(pid, "علي الجديد", null) is DomainResult.Ok)
             val b = Id("dev-b", "هاتف ب"); b.boxId = a.boxId; b.boxName = a.boxName
             val outcome = SharedBoxController(ctx, st, b).importText(text)
             val (sentence, bad) = importOutcomeText(true, outcome)
             check(!bad) { "import was refused with: " + sentence }
-            check(st.snapshot().party(pid)?.name == "علي الصندوق") { "the imported party name is " + st.snapshot().party(pid)?.name + ", expected exactly علي الصندوق" }
+            check(st.snapshot().party(pid)?.name == "علي الجديد") { "after the import the party name is " + st.snapshot().party(pid)?.name + ", expected exactly علي الجديد (the later local rename wins over the older name in the file)" }
             runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
             rule.waitUntil(20_000) { has("card_receivable") }; shot("s07_a_home_after_import")
             say("  S07 NEEDS-A-DEVICE (two phones). To pass: on phone A create a box and rename one customer today, send the day file; on phone B join the box with the code and open the file: the result says the customer changes were imported and no entries were added (the parties-only sentence), phone B shows the new name, and no balance on B changes. Then the same file again: the result says nothing new arrived.")
