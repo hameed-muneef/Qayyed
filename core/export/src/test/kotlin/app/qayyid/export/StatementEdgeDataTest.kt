@@ -56,6 +56,20 @@ class StatementEdgeDataTest {
         assertFalse(f.any { it in "/\\:*?\"<>|" })
     }
 
+    @Test fun aReservedPeriodSuffixIsCountedInsideTheSameEighty() {
+        val name = "عبد الرحمن بن محمد ".repeat(30)
+        val bare = StatementCsv.fileName(name, "YER", "2026-11-29")
+        // What StatementExport.named adds for a period: "-" then the two ISO dates joined by "_".
+        val suffix = "-2026-01-01_2026-02-01".length
+        val withPeriod = StatementCsv.fileName(name, "YER", "2026-11-29", reserve = suffix)
+        assertTrue(withPeriod.length + suffix <= 80, "name plus period is ${withPeriod.length + suffix} chars")
+        assertTrue(withPeriod.length < bare.length, "the party name gives up the room, not the tail")
+        assertTrue(withPeriod.startsWith("كشف-عبد"), withPeriod)
+        assertTrue(withPeriod.endsWith("-ريال-يمني-2026-11-29.csv"), withPeriod)
+        // Without a period nothing changes, so an unperioded name is exactly as long as it was.
+        assertEquals(bare, StatementCsv.fileName(name, "YER", "2026-11-29", reserve = 0))
+    }
+
     @Test fun zeroBalanceStatementShowsZeroAndNoNegativeZero() {
         val l = Ledger(setOf("YER"))
         l.recordDebt(acc, Minor(5_000), "2026-01-01").ok()

@@ -148,14 +148,18 @@ object StatementCsv {
      * Unsafe characters (/ \ : * ? " < > |) become "-", every run of whitespace or dashes becomes
      * one "-", Arabic is kept as it is, and the whole name is capped at 80 characters (the party
      * name is what gets shortened, so the currency and the date always stay readable).
+     *
+     * [reserve] is room for what the caller adds to this name afterwards, such as a period suffix
+     * or a longer extension. It is taken out of the same 80, so the name the merchant finally sees
+     * still fits; the party name is what gives that room up.
      */
     fun fileName(
         partyName: String, currencyCode: String, date: String,
-        currencyLabel: (String) -> String = CurrencyNames::of,
+        currencyLabel: (String) -> String = CurrencyNames::of, reserve: Int = 0,
     ): String {
         val head = "كشف-"
         val tail = "-" + sanitize(currencyLabel(currencyCode)) + "-" + sanitize(date) + ".csv"
-        val room = (MAX_FILE_NAME - head.length - tail.length).coerceAtLeast(0)
+        val room = (MAX_FILE_NAME - head.length - tail.length - reserve).coerceAtLeast(0)
         return head + sanitize(partyName).take(room) + tail
     }
 

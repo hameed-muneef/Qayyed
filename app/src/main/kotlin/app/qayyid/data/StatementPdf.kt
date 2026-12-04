@@ -117,7 +117,7 @@ object StatementPdf {
         val out = java.io.ByteArrayOutputStream()
         write(out, rows, party.name, side, currency, today, period, opening, StatementExport.reversedAsOf(all, period), snap.business?.name, party.phone,
             walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period), byId = all.associateBy { it.id })
-        return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
+        return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
 
     fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L,
@@ -354,7 +354,7 @@ object StatementPdf {
         val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0, byId)
         renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages, byId)
         return StatementFile(
-            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".pdf", period),
+            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
             out.toByteArray(),
         )
     }

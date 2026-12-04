@@ -54,6 +54,14 @@ object StatementExport {
     fun reversedAsOf(all: List<app.qayyid.database.LedgerEntryEntity>, period: StatementPeriod.Period?): Set<String> =
         all.filter { it.reversesEntryId != null && (period == null || it.entryDate <= period.to) }.mapNotNull { it.reversesEntryId }.toSet()
 
+    /**
+     * Characters [named] adds to a file name for a period: "-" then the two dates joined by "_", so 22 for a pair of
+     * ISO dates. Passed to [StatementCsv.fileName] as its reserve, so the period is counted inside the 80-character
+     * cap instead of being appended past it.
+     */
+    fun periodReserve(period: StatementPeriod.Period?): Int =
+        if (period == null) 0 else 1 + period.from.length + 1 + period.to.length
+
     /** "كشف-علي-ريال-2026-11-29.csv" + a period gives "...-2026-11-29-2026-01-01_2026-02-01.csv": dates only, no words. */
     fun named(file: String, period: StatementPeriod.Period?): String {
         if (period == null) return file
@@ -95,7 +103,7 @@ object StatementExport {
         val ledger = ledgerOf(snap)
         val account = AccountKey(partyId, side, currency)
         if (account !in ledger.accounts()) return null
-        return StatementFile(named(StatementCsv.fileName(party.name, currency, today), period),
+        return StatementFile(named(StatementCsv.fileName(party.name, currency, today, reserve = periodReserve(period)), period),
             StatementCsv.exportAccount(ledger, account, period?.from, period?.to,
                 walletMinor = walletAt(snap, partyId, side, currency, period), notes = notesOf(snap.entries)))
     }
@@ -134,7 +142,7 @@ object StatementExport {
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
             walletMinor = walletAt(snap, partyId, side, currency, period), side = side,
         )
-        return StatementFile(named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".xlsx", period), bytes)
+        return StatementFile(named(StatementCsv.fileName(party.name, currency, today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period), bytes)
     }
 
     fun txt(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
@@ -175,7 +183,7 @@ object StatementExport {
         for (line in app.qayyid.export.StatementTotals.bottom(running, walletAt(snap, partyId, side, currency, period), side))
             sb.appendLine(lineText(line, curShort))
         return StatementFile(
-            named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".txt", period),
+            named(StatementCsv.fileName(party.name, currency, today, reserve = periodReserve(period)).removeSuffix(".csv") + ".txt", period),
             sb.toString().toByteArray(Charsets.UTF_8),
         )
     }
@@ -214,7 +222,7 @@ object StatementExport {
         if (!any) return null
         val text = "\uFEFF" + lines.joinToString("\r\n")
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today), period),
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)), period),
             text.toByteArray(Charsets.UTF_8),
         )
     }
@@ -254,7 +262,7 @@ object StatementExport {
             paymentLabel = w.payment, side = side,
         )
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".xlsx", period),
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period),
             bytes,
         )
     }
@@ -305,7 +313,7 @@ object StatementExport {
                 sb.appendLine("• " + lineText(line, S.currencyShort(cur)))
         }
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".txt", period),
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)).removeSuffix(".csv") + ".txt", period),
             sb.toString().toByteArray(Charsets.UTF_8),
         )
     }
