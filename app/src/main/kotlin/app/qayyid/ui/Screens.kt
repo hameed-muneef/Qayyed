@@ -1428,16 +1428,19 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val primaryBalText = if (bal.isEmpty()) formatMinor(0) else formatMinor(bal.first().second) + " " + S.currencyShort(bal.first().first)
+                // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
+                // carrying the weight and the colour of a figure he has to act on.
+                val nothingOwed = (bal.firstOrNull()?.second ?: 0L) == 0L
                 CollapsibleCard(
                     title = S.remainingWord(customers),
                     subtitle = if (bal.size > 1) "${bal.size} عملات" else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
-                    glyphBg = if (customers) t.tealTint else t.rustTint,
-                    glyphColor = accent,
+                    glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
+                    glyphColor = if (nothingOwed) t.textSecondary else accent,
                     summaryText = primaryBalText,
-                    summaryColor = accent,
+                    summaryColor = if (nothingOwed) t.textSecondary else accent,
                     tint = if (customers) t.tealTint else t.rustTint,
-                    borderColor = accent.copy(alpha = 0.24f),
+                    borderColor = if (nothingOwed) t.border else accent.copy(alpha = 0.24f),
                     expanded = openBalance,
                     onToggle = { openBalance = !openBalance },
                     modifier = mod.testTag("profile_balance"),
