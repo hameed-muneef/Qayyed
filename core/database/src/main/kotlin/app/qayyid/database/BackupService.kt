@@ -30,6 +30,8 @@ data class RestoreSummary(
     val cashbook: Map<String, Any?>? = null,
     /** The container version the file was written with. Below 4 means it carries no rates, and the restore flow says so. */
     val formatVersion: Int = Qyb.FORMAT_VERSION,
+    /** Names of archived customers or suppliers the file carried with a non-zero balance: they were restored active, and the restore says so. */
+    val reactivated: List<String> = emptyList(),
 )
 
 /**
@@ -265,7 +267,10 @@ class BackupService(private val db: QayyidDatabase) {
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
-                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion)
+                // After the manifest balances and the audit head have been checked against the file as written, and as its own step
+                // on the staging database: an archived party with a non-zero balance comes back active, with an audit row.
+                val brought = repo.reactivateArchivedWithBalance(null, "restore: the party has a non-zero balance")
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash

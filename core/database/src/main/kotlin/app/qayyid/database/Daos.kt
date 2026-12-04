@@ -27,6 +27,8 @@ interface LedgerDao {
     @Insert fun insertParty(p: PartyEntity)
     @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
     @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)
+    /** Only for a party that arrived archived and carries a balance: it comes back active (see LedgerRepository.importBox and BackupService). */
+    @Query("UPDATE party SET archived_at = NULL WHERE id = :id") fun unarchiveParty(id: String)
     @Query("UPDATE party SET name = :name, phone = :phone WHERE id = :id") fun renameParty(id: String, name: String, phone: String?)
 
     // entries

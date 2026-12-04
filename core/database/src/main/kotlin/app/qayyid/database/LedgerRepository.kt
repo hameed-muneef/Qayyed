@@ -431,6 +431,10 @@ class LedgerRepository(
         val readError: app.qayyid.domain.SharedBox.ReadError? = null,
         val refusal: Refusal? = null,
         val refusedEntryId: String? = null,
+        /** Names of customers or suppliers who were archived here, were touched by this file, and ended with a non-zero balance: they came back active. */
+        val reactivated: List<String> = emptyList(),
+        /** Names of parties this file brought back active after they had been archived on this phone. */
+        val cameBack: List<String> = emptyList(),
     ) {
         val ok: Boolean get() = counts != null
     }
@@ -584,6 +588,30 @@ class LedgerRepository(
      * half-applied, and names the entry. That should be impossible in normal use (the app cannot edit an amount), which
      * is exactly why it must never be resolved by guessing.
      */
+    /**
+     * The invariant behind every archive: no archived party holds a non-zero balance on any side or in any currency (the same
+     * test [deleteParty] applies). A party that arrives archived and holds one, by a restore or an import, comes back active:
+     * the money is never refused and the party is never kept hidden with a balance. Each one gets an audit row now, through the
+     * normal chain, so the log and the row agree and the party's last change is newer than the archived copy on another phone.
+     * [only] limits the check to those parties (an import looks only at the ones its file touched); null checks every party.
+     * Returns the names, for the report. Accounts come from the entries, so a currency the app has since disabled is covered.
+     */
+    fun reactivateArchivedWithBalance(only: Collection<String>?, reason: String): List<String> {
+        val names = ArrayList<String>()
+        db.runInTransaction {
+            val accounts = dao.accounts()
+            for (p in dao.allParties()) {
+                if (p.archivedAt == null) continue
+                if (only != null && p.id !in only) continue
+                if (accounts.none { it.partyId == p.id && dao.balance(p.id, it.side, it.currency) != 0L }) continue
+                dao.unarchiveParty(p.id)
+                audit("party.reactivate", "party", p.id, json("archived_at" to p.archivedAt.toString()), json("archived_at" to null), reason)
+                names += p.name
+            }
+        }
+        return names
+    }
+
     fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
                   importerNow: Long = clock()): ImportOutcome {
         val read = app.qayyid.domain.SharedBox.decode(text, expectedBox)
@@ -611,6 +639,8 @@ class LedgerRepository(
         var aA = 0; var vA = 0; var sA = 0; var kA = 0
         val boxId = file.header.boxId
         val archiving = ArrayList<String>()
+        val reactivated = ArrayList<String>()
+        val cameBack = ArrayList<String>()
         try {
             db.runInTransaction {
                 // 1. the customers, so no operation can land pointing at somebody this phone has never heard of
@@ -618,6 +648,7 @@ class LedgerRepository(
                 for ((id, d) in app.qayyid.domain.SharedBox.mergeParties(localParties.mapValues { partyOf(it.value) }, file.parties, importerNow)) {
                     val inc = file.parties.first { it.id == id }
                     val row = PartyEntity(inc.id, inc.name, inc.phone, inc.isCustomer, inc.isSupplier, inc.archivedAt, inc.createdAt)
+                    if (inc.archivedAt == null && localParties[id]?.archivedAt != null && d == app.qayyid.domain.SharedBox.Decision.UPDATE) cameBack += inc.name
                     if (inc.archivedAt != null && localParties[id]?.archivedAt == null &&
                         (d == app.qayyid.domain.SharedBox.Decision.UPDATE || d == app.qayyid.domain.SharedBox.Decision.NEW)) archiving += id
                     when (d) {
@@ -689,6 +720,15 @@ class LedgerRepository(
                     if (dao.balance(id, side.name, c.code) != 0L) throw ArchiveWithBalance()
                 }
 
+                // An archived customer or supplier that this file touched (its row, or any operation naming it) and that now holds
+                // a non-zero balance on any side or in any currency comes back active. The test is the result, not the touch: a
+                // file that settles the account, or one that only edits a description, leaves it archived. Only parties this
+                // import touched are looked at. The party gets an audit row now, so its last change is newer than the archived
+                // copy on the other phone and the active copy wins the next merge; without it the archive would come back and the
+                // guard above would refuse the whole file.
+                val touched = LinkedHashSet<String>().apply { file.parties.forEach { add(it.id) }; file.ops.forEach { add(it.partyId) } }
+                reactivated += reactivateArchivedWithBalance(touched, "import: the party has a non-zero balance")
+
                 // 5. one line in the edit log, so the book's own record says where the rows came from
                 audit("box.import", "box", boxId, null,
                     json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
@@ -713,7 +753,8 @@ class LedgerRepository(
             reportRefusal(e)
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
-        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR))
+        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR),
+            reactivated = reactivated.toList(), cameBack = cameBack.toList())
     }
 
     /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */
