@@ -113,12 +113,8 @@ class ScreensTest {
         th.start()
     }
 
-    /** Android 13+ asks for the notification permission when the first person is added; the dialog would cover the flow under test, so it is granted here. */
-    @org.junit.Before fun grantNotifications() {
-        startWatchdog()
-        if (android.os.Build.VERSION.SDK_INT >= 33)
-            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
-    }
+    // The notification grant and the fresh start are one @Before on purpose: JUnit 4 does not fix the order of two, and this
+    // pair has an order that matters. See grantNotificationsThenStartFromAFreshLaunch below.
 
     /** Test-only Pro switch: puts a Pro state on Entitlement (no token, no key, no production code path); false goes back to Free. */
     private fun setPro(on: Boolean) {
@@ -166,8 +162,18 @@ class ScreensTest {
      *
      * A true force-stop cannot run from here: the instrumentation lives inside app.qayyed, so stopping the app stops the
      * run itself. Finishing every activity and launching a new one is the part that clears a bad screen.
+     *
+     * One @Before, not two: JUnit 4 does not guarantee the order of two @Before methods, and this pair has an order that
+     * matters. The notification grant comes first because Android 13+ asks for it when the first person is added and that
+     * dialog would cover the flow under test, so it must already be granted before any activity of this case is on screen.
+     * The fresh start comes second and last, because its whole job is to leave the device in a known state with no window
+     * from an earlier case, so the body has to begin immediately after it with nothing in between.
      */
-    @org.junit.Before fun startFromAFreshLaunch() {
+    @org.junit.Before fun grantNotificationsThenStartFromAFreshLaunch() {
+        startWatchdog()
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+        Step.begin("the fresh start of the test")
         val finished = finishEveryActivity()
         val font = shOut("settings get system font_scale").trim()
         if (font.isNotEmpty() && font != "null" && font != "1.0") sh("settings put system font_scale 1.0")
