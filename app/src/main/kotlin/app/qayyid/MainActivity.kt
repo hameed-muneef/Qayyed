@@ -299,7 +299,10 @@ fun QayyidRoot(
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
         scope.launch {
             val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
+                // A refusal, a storage failure and an unknown one are told apart, and the reason is kept instead of thrown
+                // away: the merchant gets the line for what actually happened, and the log keeps the rest.
+                app.prefs.recordWriteFailure(e)
+                android.widget.Toast.makeText(app, app.qayyid.data.WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
             }
             val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (fresh != null) snap = fresh

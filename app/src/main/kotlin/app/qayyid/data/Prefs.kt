@@ -20,6 +20,17 @@ class Prefs(app: QayyidApp) {
      * Rates are "1 <cur> = x <base>", so they are stored together with the base they were set against (fx_rates_base):
      * a rate is returned only when that base is the one asked for. A mismatch reads as "no rate", never as a wrong number.
      */
+    /**
+     * The last ten failed writes, newest first: kind, time, exception class and message, one per line. Kept so a failure
+     * can be looked at later without a network and without the merchant's data; nothing shows them yet.
+     */
+    val writeFailures: List<String>
+        get() = sp.getString("write_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
+    fun recordWriteFailure(t: Throwable, at: Long = System.currentTimeMillis()) {
+        val next = WriteFailure.appended(writeFailures, WriteFailure.logLine(t, at))
+        sp.edit().putString("write_failures", next.joinToString("\n")).apply()
+    }
+
     private fun isFxKey(k: String) = k.startsWith("fx_") && k != "fx_base" && k != "fx_rates_base"
     fun fxRate(cur: String, base: String): Long? =
         if (sp.getString("fx_rates_base", null).let { it != null && it != base }) null else sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
