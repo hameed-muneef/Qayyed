@@ -342,6 +342,8 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Column(Modifier.weight(1f)) {
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
+                    if (qapp.prefs.remindersScheduleFailed) Text(S.reminderScheduleFailed, color = t.rust, fontSize = 12.sp,
+                        modifier = Modifier.testTag("reminders_schedule_failed"))
                 }
                 Switch(checked = remOn, onCheckedChange = {
                     remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp)

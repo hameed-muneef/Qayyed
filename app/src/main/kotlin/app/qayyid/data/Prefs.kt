@@ -86,6 +86,8 @@ class Prefs(app: QayyidApp) {
     }
     /** Collection reminders on or off. Default on (assumption); on Android 13+ the system also asks for notification permission. */
     var remindersOn: Boolean get() = sp.getBoolean("reminders_on", true); set(v) { sp.edit().putBoolean("reminders_on", v).apply() }
+    /** True when the last startup attempt to schedule the reminders failed; the next successful attempt clears it. */
+    var remindersScheduleFailed: Boolean get() = sp.getBoolean("reminders_schedule_failed", false); set(v) { sp.edit().putBoolean("reminders_schedule_failed", v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString("rem_last_$key", null), snoozedUntil = sp.getString("rem_snooze_$key", null),
         dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 },

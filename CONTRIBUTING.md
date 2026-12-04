@@ -13,6 +13,7 @@
 - Logic that does not need Android goes in `core/domain`, `core/backup` or `core/export` so it runs on a plain JVM. Prefer adding a test there over adding one in `app/`.
 - Tests in `core/*` use `kotlin.test`. Tests in `app/` use JUnit4. Emulator tests are in `core/database/src/androidTest` and `app/src/androidTest`.
 - Database schema changes need a Room migration and an updated schema JSON in `core/database/schemas`.
+- Inside `package app.qayyid`, the name `app` is the `Context` parameter every composable has, so a fully qualified reference must not start with it: `app.qayyid.data.StartupTasks` resolves against the Context and does not compile. Import the type and use it unqualified.
 
 ## Before you open a pull request
 ```

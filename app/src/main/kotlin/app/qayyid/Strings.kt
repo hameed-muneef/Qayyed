@@ -377,6 +377,8 @@ object S {
     const val notDone = "هذا القسم لم يُبنَ بعد"
     /** A typed party name over the limit: refused, not cut. The wording is the developer's, final. [max] is ShopName.PARTY_MAX (120). */
     fun errPartyNameTooLong(max: Int) = "تعذّر الحفظ، فالاسم يتجاوز الحد المسموح ($max حرفًا). البيانات كما هي."
+    /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
+    const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"

@@ -280,7 +280,9 @@ fun QayyidRoot(
             // recorded, so a reminder switch that says "on" with nothing behind it can be found later.
             val record: (String) -> Unit = { app.prefs.recordStartupFailure(it) }
             StartupTasks.attempt("license", record) { withContext(Dispatchers.IO) { app.license.refresh() } }
-            StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
+            // The reminder schedule is the one startup task whose failure gets a line of its own: a switch that says on
+            // with nothing behind it is the case where silence is the harm. One flag, set here, cleared by the next open.
+            app.prefs.remindersScheduleFailed = !StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
             StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
