@@ -862,7 +862,7 @@ class ScreensTest {
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
             checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row")
-            check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
+            check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
             closeSheet("bal_YER")
