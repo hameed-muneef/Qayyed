@@ -78,4 +78,11 @@ class ImportResultTextTest {
         // A clash must never fall back to the generic failure: the merchant would have no way out.
         assertFalse(text.contains(S.boxImportFailed))
     }
+
+    @Test fun aPartiesOnlyImportAndAnArchiveRefusalHaveTheirOwnLines() {
+        val (t, bad) = importResultText(LedgerRepository.ImportOutcome(LedgerRepository.ImportCounts(0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0)))
+        org.junit.Assert.assertEquals("تم استيراد تغييرات العملاء. لم تُضف قيود.", t); org.junit.Assert.assertFalse(bad)
+        val (r, rbad) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.PARTY_HAS_BALANCE))
+        org.junit.Assert.assertEquals("تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء.", r); org.junit.Assert.assertTrue(rbad)
+    }
 }

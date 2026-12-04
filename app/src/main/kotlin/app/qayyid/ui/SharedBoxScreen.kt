@@ -59,11 +59,15 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
         r.readError != null -> S.boxImportCorrupt
         r.refusal == LedgerRepository.Refusal.PLACEMENT_CONFLICT -> S.boxImportPlacementClash
         r.refusal == LedgerRepository.Refusal.LOCKED_ENTRY -> S.boxImportLocked
+        r.refusal == LedgerRepository.Refusal.PARTY_HAS_BALANCE -> S.boxImportPartyHasBalance
         r.refusal != null -> S.boxImportFailed
         else -> {
             val c = r.counts!!
             val refused = c.entriesRejectedFuture + c.partiesRejectedFuture
-            val head = if (c.nothingApplied && refused == 0) S.boxImportNothing else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
+            val partiesOnly = c.entriesAdded == 0 && c.entriesUpdated == 0 && c.placementsAdded == 0 && c.placementsVoided == 0 &&
+                (c.partiesAdded > 0 || c.partiesUpdated > 0)
+            val head = if (c.nothingApplied && refused == 0) S.boxImportNothing
+                else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
             head + kept + rejected

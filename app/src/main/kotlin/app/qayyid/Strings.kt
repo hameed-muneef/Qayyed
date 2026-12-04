@@ -436,6 +436,8 @@ object S {
         if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
     fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
     fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
+    fun suppliersWithDebtCount(n: Long) = counted(n, "مورد واحد له دين", "موردان لهما دين", "موردين لهم دين", "موردًا لهم دين")
+    fun customersWithDebtCount(n: Long) = counted(n, "عميل واحد عليه دين", "عميلان عليهما دين", "عملاء عليهم دين", "عميلًا عليهم دين")
     fun currenciesCount(n: Long) = counted(n, "عملة واحدة", "عملتان", "عملات", "عملة")
     fun secondsCount(n: Long) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
     const val replaceWarning = "سيحلّ محلّ البيانات الحالية على هذا الهاتف."
@@ -445,9 +447,13 @@ object S {
     const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
     const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
     const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
-    const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، فلم يُغيَّر. اختر اسمًا آخر."
-    const val backupWriteBackFailed = "تعذّرت الكتابة، وقد يكون الملف تالفًا. لا تعتمد عليه."
+    const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، ولم يُغيَّر شيء. اختر اسمًا آخر."
+    const val backupWriteBackFailed = "تعذّرت الكتابة، وقد يكون الملف تالفًا الآن. لا تعتمد عليه."
     const val boxExportFailed = "تعذّر تجهيز ملف اليوم. لم يُرسل شيء."
+    const val unsavedTitle = "لم يتم الحفظ"
+    const val unsavedBody = "لديك تغييرات غير محفوظة. هل تريد الخروج بدون حفظ؟"
+    const val leaveUnsaved = "خروج بدون حفظ"
+    const val keepEditing = "متابعة التحرير"
     const val cashFileKept = "ملف الصندوق محفوظ ولم يُحذف."
     const val security = "الأمان"
     // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).
@@ -693,5 +699,7 @@ object S {
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
     const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
+    const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."
+    const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
 }
