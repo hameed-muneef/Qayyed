@@ -33,6 +33,10 @@ for i in $(seq 1 "$REPEAT"); do
   adb shell rm -rf /data/local/tmp/qscreens
   # Every repeat starts from the app's own data cleared (not the test package): the repeats must not share a PIN, a book or a cashbook.
   adb shell pm clear app.qayyed >/dev/null 2>&1 || true
+  # One logcat file per repeat (repeat-results/N/logcat.txt): a failure is read from the run itself, not from a tail. The buffer is
+  # made large and emptied first so the file holds this repeat only.
+  adb logcat -G 16M >/dev/null 2>&1 || true
+  adb logcat -c >/dev/null 2>&1 || true
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
   ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
@@ -44,6 +48,7 @@ for i in $(seq 1 "$REPEAT"); do
     cp -r core/database/build/outputs/androidTest-results "repeat-results/$i/database" 2>/dev/null || true
     cp -r app/build/outputs/androidTest-results "repeat-results/$i/app" 2>/dev/null || true
     adb pull /data/local/tmp/qscreens/. "repeat-results/$i/screens/" >/dev/null 2>&1 || true
+    adb logcat -d -v threadtime > "repeat-results/$i/logcat.txt" 2>/dev/null || true
   fi
 done
 if [ "$QUICK" = 1 ]; then
