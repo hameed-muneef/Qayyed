@@ -245,7 +245,7 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     private fun migrateLegacy(f: File): CashbookSnapshot {
         val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true) }
         catch (e: Exception) { throw CashbookUnreadableException("old cashbook file: " + (e.message ?: e.javaClass.simpleName), false, e) }
-        write(snap)
+        write(snap, keepBackup = false)
         // Only after the encrypted copy reads back equal is the plain file removed.
         if (readFile(main) != snap) { main.delete(); throw CashbookUnreadableException("migration check failed", false) }
         runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
@@ -253,11 +253,16 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
         return snap
     }
 
-    private fun write(snap: CashbookSnapshot) {
+    /**
+     * [keepBackup] says the caller has already read the current file in this call, so it is readable: the backup copy is
+     * made without decrypting the book a second time. The old check here read the whole file again on every save, which
+     * was the second decryption per entry.
+     */
+    private fun write(snap: CashbookSnapshot, keepBackup: Boolean) {
         dir.mkdirs()
         val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
-        if (main.exists() && canRead(main)) {
+        if (keepBackup && main.exists()) {
             val b = File(dir, "cashbook.enc.bak.tmp")
             main.copyTo(b, overwrite = true)
             check(b.renameTo(bak) || (bak.delete() && b.renameTo(bak))) { "could not keep the backup copy" }
@@ -267,13 +272,13 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     }
 
     /** Saves [snap] only on top of a readable (or absent) cashbook. */
-    fun save(snap: CashbookSnapshot) { load(); write(snap) }
+    fun save(snap: CashbookSnapshot) { val had = main.exists(); load(); write(snap, keepBackup = had) }
 
     /**
      * Saves [snap] for a caller that has just loaded the book itself. The readable-or-absent check [save] makes is the
      * same load the caller already did, and doing it again decrypted the whole book a second time on every entry.
      */
-    fun saveLoaded(snap: CashbookSnapshot) { write(snap) }
+    fun saveLoaded(snap: CashbookSnapshot, keepBackup: Boolean) { write(snap, keepBackup = keepBackup) }
 
     /**
      * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
@@ -298,7 +303,7 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     fun exists(): Boolean = main.exists() || (legacy?.exists() == true)
 
     /** Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy. */
-    fun replaceWith(snap: CashbookSnapshot) { write(snap) }
+    fun replaceWith(snap: CashbookSnapshot) { write(snap, keepBackup = main.exists()) }
 }
 
 /** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
@@ -320,10 +325,11 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun wrapperForStaging(): app.qayyid.database.KeyWrapper = wrapper
 
     @Synchronized private fun mutate(f: (CashbookSnapshot) -> CashbookSnapshot): CashbookSnapshot {
+        val had = files.exists()
         val cur = files.load()
         val next = f(cur)
         // The book is already loaded and readable here, so the write does not load it a second time.
-        if (next != cur) files.saveLoaded(next)
+        if (next != cur) files.saveLoaded(next, keepBackup = had)
         return next
     }
 

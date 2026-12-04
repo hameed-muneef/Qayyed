@@ -29,7 +29,8 @@ class CashbookSaveLoadsOnceTest {
         val store = CashbookStore(CashbookFiles(d, w), w)
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 10_000, "2026-03-04", null)
         val firstSave = w.unwraps
-        assertEquals("one read and no second read inside the save", 1, firstSave)
+        // There is no file yet, so the first save has nothing to decrypt at all: zero reads, not one.
+        assertEquals("a fresh book is not decrypted to save it", 0, firstSave)
         // The entry is really on disk: a fresh store reads it back.
         assertEquals(1, CashbookStore(CashbookFiles(d, w), w).snapshot().entries.size)
     }
