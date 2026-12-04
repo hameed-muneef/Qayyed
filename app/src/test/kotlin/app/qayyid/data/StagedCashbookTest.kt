@@ -178,4 +178,32 @@ class StagedCashbookTest {
         assertTrue(withApplied(staged, pending).handOff { withApplied(staged, pending).applyPending({ "snap" }, { applies++ }) })
         assertEquals("the new restore was applied", 1, applies)
     }
+
+    @Test fun aStagedFileWaitingBehindAnEarlierPendingIsNeverSilentlyDiscarded() {
+        // restore 1 was applied but its pending could not be deleted: the pending is still there and the applied marker is up.
+        // restore 2 staged a file and its rename failed: kept and the hand-off flag are up.
+        val staged = tmp.newFile("cashbook.staged.z").apply { writeText("new") }
+        val pending = File(tmp.root, "cashbook.pending.z").apply { writeText("old") }
+        var applied = true; var open2 = true; kept = true
+        val appliedContents = mutableListOf<String>()
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it }, { false }, { }, { open2 }, { open2 = it }, { applied }, { applied = it })
+        val ok = c.retry { c.applyPending<String>({ pending.readText() }, { appliedContents += it }) }
+        c.discard()
+        assertTrue("restore 2's cashbook was applied, not thrown away", ok && appliedContents == listOf("new"))
+        assertFalse("nothing waits any more", staged.exists() || pending.exists() || kept || open2 || applied)
+        assertFalse("the earlier restore was not applied a second time", appliedContents.contains("old"))
+    }
+
+    @Test fun aStagedFileWhoseRenameStillFailsStaysOnDiskAndKeepsWaiting() {
+        val staged = tmp.newFile("cashbook.staged.y").apply { writeText("new") }
+        val pending = File(tmp.root, "cashbook.pending.y").apply { writeText("old") }
+        var applied = true; var open2 = true; kept = true
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it }, { false }, { }, { open2 }, { open2 = it }, { applied }, { applied = it })
+        // the earlier pending goes away but a directory now sits under the pending name, so the rename cannot land
+        val ok = c.retry { val r = c.applyPending<String>({ "x" }, { }); pending.mkdir(); File(pending, "z").writeText("z"); r }
+        c.discard()
+        assertFalse(ok)
+        assertTrue("the staged file is still on disk", staged.exists())
+        assertTrue("and still marked as waiting", kept || open2)
+    }
 }

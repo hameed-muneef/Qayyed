@@ -264,7 +264,7 @@ object S {
     const val cashRecoveredFromCopy = "ملف الصندوق الحالي غير موجود، فتحنا أحدث حالة وجدناها له. قد لا تظهر آخر حركة سجّلتها."
     const val cashRestoredNotAppliedTitle = "لم تُطبَّق استعادة الصندوق"
     const val cashUnavailableTitle = "الصندوق غير متاح الآن"
-    const val cashUnavailableAfterRestore = "تمّت استعادة الدفتر بنجاح، وسيُحمَّل الصندوق عند إعادة فتح التطبيق. أغلق التطبيق ثم افتحه من جديد."
+    const val cashUnavailableAfterRestore = "تمّت استعادة الدفتر بنجاح، لكن تعذّر فتح الصندوق الآن. أغلق التطبيق ثم افتحه من جديد، وسيحاول التطبيق فتحه مرة أخرى."
     /** The export section on a book with no currency at all. */
     const val cashNoCurrencyExport = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن تصدير تقرير الصندوق."
     /** The add-entry screen on a book with no currency at all. */

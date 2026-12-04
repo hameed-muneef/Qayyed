@@ -105,12 +105,25 @@ class StagedCashbook(
     /** Called by the commit as soon as the swap is final: from here until the cashbook is applied, a start must finish the hand-over. */
     fun markHandoffOpen(stagedByThisRestore: Boolean) { if (stagedByThisRestore && staged.exists()) handoffOpenSet(true) }
 
-    /** On start: retries a kept staged file, then applies whatever is pending. */
+    /**
+     * On start: retries a kept staged file, then applies whatever is pending. A staged file is only given up when it was applied: if the
+     * pending that was applied belonged to an earlier restore (its delete had failed), the staged file is still owed, so it is moved in
+     * now and applied too, and the flags that say it is waiting stay up until that has happened.
+     */
     fun retry(apply: () -> Boolean): Boolean {
-        if ((keptGet() || handoffOpenGet()) && staged.exists() && !pending.exists()) {
+        val waiting = (keptGet() || handoffOpenGet()) && staged.exists()
+        if (waiting && !pending.exists()) {
             if (!staged.renameTo(pending)) return false
         }
-        return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
+        if (!apply()) return false
+        if (waiting && staged.exists()) {
+            // The staged file was not the one applied. Its turn comes now that the earlier pending is gone.
+            if (pending.exists() || appliedGet() || !staged.renameTo(pending)) return false
+            appliedSet(false)
+            if (!apply()) return false
+        }
+        keptSet(false); handoffOpenSet(false)
+        return true
     }
 
     /** Removes the staged file, except one that a failed hand-over kept. */

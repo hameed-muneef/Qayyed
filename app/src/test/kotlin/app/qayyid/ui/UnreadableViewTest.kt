@@ -38,6 +38,8 @@ class UnreadableViewTest {
         assertEquals(S.cashUnavailableTitle, v.title); assertEquals(S.cashUnavailableAfterRestore, v.body)
         assertFalse(v.showRestoreCopy); assertFalse(v.showNoCopyLine)
         assertTrue(S.cashUnavailableAfterRestore.contains("تمّت استعادة"))
+        assertTrue("it promises a new attempt, not a result", S.cashUnavailableAfterRestore.contains("سيحاول"))
+        assertFalse(S.cashUnavailableAfterRestore.contains("سيُحمَّل"))
         assertFalse(S.cashUnavailableTitle.contains("تالف"))
     }
 }
