@@ -401,7 +401,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalCustomerDebt,
-                    subtitle = "$custDebtCount ${S.customersWithDebt.keepLastWordsTogether()}",
+                    subtitle = S.customersWithDebtCount(custDebtCount.toLong()).keepLastWordsTogether(),
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -444,7 +444,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalSupplierDebt,
-                    subtitle = "$supDebtCount ${S.suppliersWithDebt.keepLastWordsTogether()}",
+                    subtitle = S.suppliersWithDebtCount(supDebtCount.toLong()).keepLastWordsTogether(),
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -1922,6 +1922,9 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
 
 // ---------- add debt / payment ----------
 
+/** True when the add-entry form holds something typed that Back would lose: an amount or a note. */
+fun entryFormHasUnsavedContent(amountText: String, note: String): Boolean = amountText.isNotBlank() || note.isNotBlank()
+
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
@@ -2026,8 +2029,18 @@ fun AddEntryScreen(
     }
 
     val amount = parseAmount(text)
+    // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
+    val hasUnsaved = entryFormHasUnsavedContent(text, note)
+    var askLeave by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = hasUnsaved) { askLeave = true }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), onClose)
+        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), { if (hasUnsaved) askLeave = true else onClose() })
+        if (askLeave) QayyidDialog(
+            onDismiss = { askLeave = false }, title = S.unsavedTitle,
+            confirmButton = { TextButton({ askLeave = false; onClose() }, modifier = Modifier.testTag("leave_unsaved")) { Text(S.leaveUnsaved) } },
+            dismissButton = { TextButton({ askLeave = false }, modifier = Modifier.testTag("keep_editing")) { Text(S.keepEditing) } },
+            content = { Text(S.unsavedBody, modifier = Modifier.testTag("unsaved_body")) },
+        )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (presetParty == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
