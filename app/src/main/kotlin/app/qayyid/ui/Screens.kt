@@ -1433,10 +1433,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             add(SquareTileItem("prof_balance", openBalance) { mod ->
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
-                val primaryBalText = if (bal.isEmpty()) formatMinor(0) else formatMinor(bal.first().second) + " " + S.currencyShort(bal.first().first)
+                val cardState = balanceCardState(bal)
+                val primaryBalText = cardState.primary?.let { formatMinor(it.second) + " " + S.currencyShort(it.first) } ?: formatMinor(0)
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
-                val nothingOwed = (bal.firstOrNull()?.second ?: 0L) == 0L
+                val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
                     title = S.remainingWord(customers),
                     subtitle = if (bal.size > 1) "${bal.size} عملات" else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
