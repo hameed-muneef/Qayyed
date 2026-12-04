@@ -170,9 +170,11 @@ class ScreensTest {
      * from an earlier case, so the body has to begin immediately after it with nothing in between.
      */
     @org.junit.Before fun grantNotificationsThenStartFromAFreshLaunch() {
-        startWatchdog()
         if (android.os.Build.VERSION.SDK_INT >= 33)
             InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+        // The watchdog starts after the grant, never before it: its 120 s clock would otherwise be running while the system
+        // grants the notification permission, and a slow grant would be reported as the UI having stopped moving.
+        startWatchdog()
         Step.begin("the fresh start of the test")
         val finished = finishEveryActivity()
         val font = shOut("settings get system font_scale").trim()
