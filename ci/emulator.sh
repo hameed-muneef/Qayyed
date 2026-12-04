@@ -13,6 +13,12 @@ if [ -n "$QAYYID_TEST_FILTER" ]; then
   QUICK=1
 fi
 if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
+# The release smoke installs the release APK, which is signed with another key than the debug build the connected tasks
+# install. It removes it at its last line, but a smoke that stops earlier leaves it behind, and the debug install then
+# fails with INSTALL_FAILED_UPDATE_INCOMPATIBLE and the connected run starts zero tests. Whatever the smoke did, start
+# the connected run from a device that holds neither app. The package is app.qayyed (the activity class is app.qayyid).
+adb uninstall app.qayyed >/dev/null 2>&1 || true
+adb uninstall app.qayyed.test >/dev/null 2>&1 || true
 ./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
 code=$?
