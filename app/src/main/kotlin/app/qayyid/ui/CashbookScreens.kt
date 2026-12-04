@@ -1729,7 +1729,9 @@ fun CashbookScreen(
                             }
                             onMain("cashbookShare") {
                                 outcome.onSuccess { send ->
-                                    runCatching { ShareStatement.startSend(ctx, send) }
+                                    // attempt, not runCatching, so it matches the party statement share (Screens statementShare):
+                                    // same call, same meaning, and a cancelled launch must stop rather than read as a failed send.
+                                    attempt { ShareStatement.startSend(ctx, send) }
                                         .onSuccess { exportMsg = null }
                                         .onFailure { e -> exportMsg = false to (if (e is android.content.ActivityNotFoundException) S.noWhatsappShare else S.whatsappShareFailed) }
                                 }.onFailure { exportMsg = false to S.whatsappShareFailed }
