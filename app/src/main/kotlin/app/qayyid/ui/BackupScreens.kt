@@ -190,6 +190,8 @@ fun restoreBoxWarning(formatVersion: Int, thisPhoneHasABox: Boolean): String? =
     if (thisPhoneHasABox && formatVersion < Qyb.BOX_FROM_VERSION) S.restoreNoBox else null
 
 /** The line the confirm screen gives about the cashbook: the backup either carries one (it replaces this phone's) or not (this phone's stays). */
+fun restoreReactivatedLine(names: List<String>): String? = if (names.isEmpty()) null else S.restoreReactivated(names)
+
 fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashbook) S.restoreHasCashbook else S.restoreNoCashbook
 
 /** The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. */
@@ -225,6 +227,7 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
     }
     Text(restoreCashbookLine(summary.cashbook != null), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("restore_cashbook_line"))
+    if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
 }

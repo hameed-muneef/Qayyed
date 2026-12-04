@@ -70,7 +70,9 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
-            head + kept + rejected
+            val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
+            val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
+            head + kept + rejected + back + came
         }
     }
     return text to bad

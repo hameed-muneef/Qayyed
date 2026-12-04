@@ -707,6 +707,9 @@ object S {
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
     const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
+    fun boxImportReactivated(names: List<String>) = "عاد إلى القائمة بسبب قيد في هذا الملف، لأن عليه رصيدًا غير صفري: " + names.joinToString("، ")
+    fun boxImportCameBack(names: List<String>) = "وصل نشطًا من هذا الملف بعد أن كان مؤرشفًا هنا: " + names.joinToString("، ")
+    fun restoreReactivated(names: List<String>) = "رصيد غير صفري: سيبقى هؤلاء نشطين ولن يُؤرشفوا: " + names.joinToString("، ")
     const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."
     const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."

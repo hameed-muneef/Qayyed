@@ -85,4 +85,29 @@ class ImportResultTextTest {
         val (r, rbad) = importResultText(LedgerRepository.ImportOutcome(refusal = LedgerRepository.Refusal.PARTY_HAS_BALANCE))
         org.junit.Assert.assertEquals("تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء.", r); org.junit.Assert.assertTrue(rbad)
     }
+
+    @Test fun aPartyBroughtBackNamesItAndSaysWhy() {
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts(added = 1), reactivated = listOf("أحمد", "سعيد")))
+        assertTrue(text.contains(S.boxImportReactivated(listOf("أحمد", "سعيد"))))
+        assertTrue(text.contains("أحمد، سعيد"))
+        assertTrue(text.contains("غير صفري"))
+        assertTrue(text.contains("بسبب قيد في هذا الملف"))
+        assertFalse(bad)
+    }
+
+    @Test fun aPartyThatArrivedActiveAfterBeingArchivedHereIsNamed() {
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts(updated = 1), cameBack = listOf("منى")))
+        assertTrue(text.contains(S.boxImportCameBack(listOf("منى"))))
+    }
+
+    @Test fun noNamesMeansNoExtraLine() {
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts(added = 3, updated = 1)))
+        assertEquals(S.boxImportDone(3, 1), text)
+    }
+
+    @Test fun restoreLineNamesThePartiesOrIsAbsent() {
+        assertEquals(null, restoreReactivatedLine(emptyList()))
+        assertTrue(restoreReactivatedLine(listOf("علي"))!!.contains("علي"))
+        assertTrue(restoreReactivatedLine(listOf("علي"))!!.contains("غير صفري"))
+    }
 }
