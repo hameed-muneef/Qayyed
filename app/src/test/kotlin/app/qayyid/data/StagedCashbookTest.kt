@@ -50,4 +50,36 @@ class StagedCashbookTest {
         c2.discard()
         assertFalse(staged2.exists())
     }
+
+    @Test fun aKeptFileFromRestoreANeverReachesRestoreBWhichCarriesNoCashbook() {
+        val (c, staged, pending) = make(true)
+        c.handOff { true } // restore A: hand-over failed, file kept
+        File(pending, "x").delete(); pending.delete()
+        c.forget() // restore B carries no cashbook: commit forgets what A left
+        var applied = false
+        assertTrue(c.handOff { applied = true; true })
+        assertFalse("B's ledger got no cashbook from A", applied)
+        assertFalse(staged.exists()); assertFalse(pending.exists()); assertFalse(kept)
+    }
+
+    @Test fun aPendingFileLeftByRestoreAIsForgottenToo() {
+        val (c, staged, pending) = make(false)
+        staged.delete(); pending.writeText("old cashbook")
+        c.forget()
+        assertFalse(pending.exists())
+    }
+
+    private var unreadable = false
+
+    @Test fun aPendingFileThatCannotBeOpenedIsKeptNotRetriedAndDoesNotBlock() {
+        val staged = tmp.newFile("s"); val pending = tmp.newFile("cashbook.pending2").apply { writeText("sealed") }
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it }, { unreadable }, { unreadable = it })
+        var reads = 0
+        assertTrue("the cashbook is not blocked", c.applyPending<String>({ reads++; throw IllegalStateException("wrong key") }, { }))
+        assertTrue("the file is kept, never deleted unread", pending.exists()); assertTrue(unreadable)
+        assertTrue(c.applyPending<String>({ reads++; "x" }, { }))
+        assertEquals("no second attempt", 1, reads)
+        c.clearUnreadable()
+        assertFalse(unreadable)
+    }
 }

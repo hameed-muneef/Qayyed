@@ -82,6 +82,8 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     var saved by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<RestoreSummary, Boolean>?>(null) }
     var last by remember { mutableStateOf(ctl.lastBackupAt) }
+    var undoFailed by remember { mutableStateOf(false) }
+    var failNote by remember { mutableStateOf<String?>(null) }
     val fileName = remember { "qayyid-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".qyb" }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
@@ -92,12 +94,13 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 val r = withContext(Dispatchers.IO) {
                     ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
                         { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
-                        previous = { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
+                        previous = { (ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("no stream")).use { it.readBytes() } },
                         restore = { old -> ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(old) } },
-                        discard = { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) })
+                        discard = { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) },
+                        onUndoFailed = { undoFailed = true })
                 }
                 result = r; last = ctl.lastBackupAt; step = Step.DONE
-            } catch (e: Exception) { step = Step.FAILED }
+            } catch (e: Exception) { failNote = if (e is app.qayyid.data.UnreadableDocumentException) S.backupKeptUnread else if (undoFailed) S.backupWriteBackFailed else null; step = Step.FAILED }
         }
     }
 
@@ -162,6 +165,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 }
                 Step.FAILED -> {
                     Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
+                    failNote?.let { Text(it, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_fail_note")) }
                     BigButton(S.back, "bk_back") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 }
             }
@@ -190,7 +194,7 @@ fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashb
 
 /** The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. */
 fun restoreDoneLines(cashbookApplied: Boolean): List<String> =
-    if (cashbookApplied) listOf(S.restoredDone) else listOf(S.restoredCashNotApplied, S.cashFileKept, S.cashRestoreFailed)
+    if (cashbookApplied) listOf(S.restoredDone) else listOf(S.restoredCashNotApplied, S.cashFileKept)
 
 /**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.

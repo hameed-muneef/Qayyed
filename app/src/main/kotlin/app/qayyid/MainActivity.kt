@@ -273,6 +273,9 @@ fun QayyidRoot(
 
     LaunchedEffect(attempt) {
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
+        // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
+        if (withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } })
+            android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
         cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false); app.cashbook.snapshot() })
     }
     LaunchedEffect(attempt) {

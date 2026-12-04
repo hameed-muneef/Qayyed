@@ -57,8 +57,9 @@ object ScheduledBackup {
             val name = AutoBackup.fileName(LocalClock.today().toString())
             val tree = app.prefs.autoBackupTree?.let(Uri::parse)
             val now = System.currentTimeMillis()
-            val treeOk = tree != null && writeToTree(ctx, ctl, tree, name, built)
-            if (treeOk) rotateTree(ctx, tree, name)
+            val treeName = if (tree != null) writeToTree(ctx, ctl, tree, name, built) else null
+            val treeOk = treeName != null
+            if (treeName != null) rotateTree(ctx, tree!!, treeName)
             val appOk = if (treeOk) false else writeToAppStorage(ctx, ctl, name, built)
             if (appOk) rotateAppStorage(ctx, name)
             // The marker rule is pure (AutoBackup.afterRun): a fallback copy never clears a shared-folder failure;
@@ -121,13 +122,13 @@ object ScheduledBackup {
      * On any failure (or a read-back mismatch, or a rename that did not happen) the document is deleted again, and a
      * delete that itself fails is retried once. A folder we cannot write leaves nothing behind.
      */
-    private fun writeToTree(ctx: Context, ctl: BackupController, tree: Uri, name: String, built: ByteArray): Boolean {
+    private fun writeToTree(ctx: Context, ctl: BackupController, tree: Uri, name: String, built: ByteArray): String? {
         val part = AutoBackup.partOf(name)
         val doc = runCatching {
             DocumentsContract.createDocument(ctx.contentResolver,
                 DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)),
                 "application/octet-stream", part)
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return null
         val ok = runCatching {
             ctl.writeChecked(built,
                 { ctx.contentResolver.openOutputStream(doc, "w")!! },
@@ -136,7 +137,7 @@ object ScheduledBackup {
         if (!ok) {
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
                 .recoverCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
-            return false
+            return null
         }
         // Read back equal: the file may carry the final name now. A rename that does not happen is a failed run, not
         // a finished one, so the part file goes and the night counts as a failure. A provider may answer the rename
@@ -148,9 +149,14 @@ object ScheduledBackup {
         if (renamed == null) {
             runCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
                 .recoverCatching { DocumentsContract.deleteDocument(ctx.contentResolver, doc) }
-            return false
+            return null
         }
-        return true
+        // The name the file actually got: a provider that renames onto a name already taken answers with "... (1).qyb", and
+        // rotation must protect that file, not the name that was asked for.
+        return runCatching {
+            ctx.contentResolver.query(renamed, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: name
     }
 
     /**

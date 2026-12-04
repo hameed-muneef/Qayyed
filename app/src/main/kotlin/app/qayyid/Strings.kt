@@ -444,6 +444,10 @@ object S {
     const val restoreHasCashbook = "تحتوي هذه النسخة على الصندوق، وسيُستبدل الصندوق الحالي."
     const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
     const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
+    const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
+    const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، فلم يُغيَّر. اختر اسمًا آخر."
+    const val backupWriteBackFailed = "تعذّرت الكتابة، وقد يكون الملف تالفًا. لا تعتمد عليه."
+    const val boxExportFailed = "تعذّر تجهيز ملف اليوم. لم يُرسل شيء."
     const val cashFileKept = "ملف الصندوق محفوظ ولم يُحذف."
     const val security = "الأمان"
     // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).

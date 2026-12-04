@@ -12,7 +12,7 @@ class RestoreCashbookLinesTest {
 
     @Test fun theDoneStateNeverReadsAsAPlainSuccessWhenTheCashbookWasNotApplied() {
         assertEquals(listOf(S.restoredDone), restoreDoneLines(true))
-        assertEquals(listOf("تمت الاستعادة، لكن الصندوق لم يُطبَّق.", "ملف الصندوق محفوظ ولم يُحذف.", S.cashRestoreFailed), restoreDoneLines(false))
+        assertEquals(listOf("تمت الاستعادة، لكن الصندوق لم يُطبَّق.", "ملف الصندوق محفوظ ولم يُحذف."), restoreDoneLines(false))
     }
 
     @Test fun everyCurrencyRefusalHasALine() {

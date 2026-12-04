@@ -53,4 +53,20 @@ class GuardedWriteTest {
         assertFalse(GuardedWrite.write(built, { d.open() }, { "short".toByteArray() }, { good }, { old -> d.bytes = old }, { d.deleted = true }))
         assertArrayEquals(good, d.bytes)
     }
+
+    @Test fun aDocumentThatCannotBeReadIsNeitherWrittenNorDeleted() {
+        val d = Doc(good)
+        try {
+            GuardedWrite.write(built, { d.open() }, { d.bytes }, { throw IOException("locked") }, { old -> d.bytes = old }, { d.deleted = true; d.bytes = null })
+            org.junit.Assert.fail("an unreadable document must stop the write")
+        } catch (_: UnreadableDocumentException) { }
+        assertFalse(d.deleted); assertArrayEquals(good, d.bytes)
+    }
+
+    @Test fun aPutBackThatFailsIsToldToTheCaller() {
+        val d = Doc(good, failAfter = 400)
+        var told = false
+        try { GuardedWrite.write(built, { d.open() }, { d.bytes }, { good }, { throw IOException("full") }, { d.deleted = true }, { told = true }) } catch (_: IOException) { }
+        assertTrue(told)
+    }
 }

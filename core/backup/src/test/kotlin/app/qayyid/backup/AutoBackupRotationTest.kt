@@ -73,4 +73,12 @@ class AutoBackupRotationTest {
         val without = AutoBackup.toDelete(old + today)
         assertEquals(listOf("today"), without) // the order follows the names, not the modified times
     }
+
+    @Test fun theFileThatActuallyGotWrittenIsProtectedNotTheNameThatWasAskedFor() {
+        // A provider renamed onto a taken name as "... (1).qyb"; ordered by date it would be the oldest beyond the keep.
+        val files = (3..9).map { e("d$it", AutoBackup.fileName("2026-11-%02d".format(it)), 0L) } +
+            e("dup", "qayyid-auto-2026-11-01 (1).qyb", 0L)
+        assertEquals(listOf("dup"), AutoBackup.toDelete(files, justWritten = "qayyid-auto-2026-11-01.qyb"))
+        assertEquals(emptyList(), AutoBackup.toDelete(files, justWritten = "qayyid-auto-2026-11-01 (1).qyb"))
+    }
 }

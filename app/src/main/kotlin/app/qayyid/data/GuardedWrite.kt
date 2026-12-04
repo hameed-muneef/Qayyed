@@ -13,6 +13,9 @@ import java.io.OutputStream
  * What this does not cover: the process being killed in the middle of the write, which no code after the kill can undo.
  * The scheduled backup covers that with a part file because it owns its folder.
  */
+/** The document being replaced could not be read, so nothing was written and nothing was deleted. */
+class UnreadableDocumentException(cause: Throwable) : java.io.IOException("the document could not be read before writing it", cause)
+
 object GuardedWrite {
     /** True when the document holds exactly [built] at the end; false when it was undone. */
     fun write(
@@ -22,9 +25,16 @@ object GuardedWrite {
         previous: () -> ByteArray?,
         restore: (ByteArray) -> Unit,
         discard: () -> Unit,
+        onUndoFailed: () -> Unit = {},
     ): Boolean {
-        val old = runCatching { previous() }.getOrNull()?.takeIf { it.isNotEmpty() }
-        fun undo() { if (old != null) runCatching { restore(old) } else runCatching { discard() } }
+        // A document we cannot read is a document we must not truncate: a failed read stops here, before a byte is written,
+        // so a good backup that cannot be read is never taken for an empty document and then deleted by the undo below.
+        // Whatever the read throws, an out-of-memory included, comes back as a failed backup rather than a lost one.
+        val old = try { previous()?.takeIf { it.isNotEmpty() } } catch (e: Throwable) { throw UnreadableDocumentException(e) }
+        fun undo() {
+            // A failed put-back is told to the caller: the file may now be truncated, and "not saved" would hide that.
+            if (old != null) runCatching { restore(old) }.onFailure { onUndoFailed() } else runCatching { discard() }
+        }
         val ok = try {
             open().use { it.write(built) }
             readBack()?.contentEquals(built) == true
@@ -44,7 +54,24 @@ class StagedCashbook(
     private val pending: java.io.File,
     private val keptGet: () -> Boolean,
     private val keptSet: (Boolean) -> Unit,
+    private val unreadableGet: () -> Boolean = { false },
+    private val unreadableSet: (Boolean) -> Unit = {},
 ) {
+    /**
+     * Applies the pending file. A file this phone's key cannot open will not open on a retry either, so the first failure to
+     * read it stops the retries: the file is kept (never deleted unread), the flag is set, and true is returned so the
+     * cashbook opens with what the phone has. Only a failure to APPLY a file that did read is false, which is worth a retry.
+     */
+    fun <T> applyPending(read: () -> T, apply: (T) -> Unit): Boolean {
+        if (!pending.exists()) return true
+        if (unreadableGet()) return true
+        val v = try { read() } catch (e: Exception) { unreadableSet(true); return true }
+        return try { apply(v); pending.delete(); true } catch (e: Exception) { false }
+    }
+
+    /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
+    fun clearUnreadable() = unreadableSet(false)
+
     /** After a committed restore. True when there was no cashbook or it was applied; false when it was not applied (the file is kept). */
     fun handOff(apply: () -> Boolean): Boolean {
         if (!staged.exists()) return true
@@ -62,4 +89,11 @@ class StagedCashbook(
 
     /** Removes the staged file, except one that a failed hand-over kept. */
     fun discard() { if (!keptGet()) staged.delete() }
+
+    /**
+     * Forgets everything an earlier restore left behind: a staged file it could not hand over and a pending file it could
+     * not apply. Called by a restore that brings no cashbook of its own, so an older backup's cashbook is never applied to
+     * a newer backup's ledger.
+     */
+    fun forget() { staged.delete(); pending.delete(); keptSet(false) }
 }
