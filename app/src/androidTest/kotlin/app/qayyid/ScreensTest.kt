@@ -1795,7 +1795,10 @@ class ScreensTest {
      * the home never arriving. It fails for that reason, not for a thread id.
      */
     @Test fun theLockScreenLeavesOnItsOwnOnceThePinIsVerified() = runPart("unlock_without_another_event") {
-        seedBook()
+        // seedShop, not seedBook: the assertion after the pad leaves is that the home it was covering is there, and the home's
+        // receivable card only exists when the book has receivables. seedBook leaves an empty home, so that wait could never
+        // pass and the test was red while the app was right.
+        seedShop()
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title")
         Step.begin("the four PIN keys, with nothing else touched afterwards")
@@ -1809,6 +1812,8 @@ class ScreensTest {
                     "was written but the composition never ran. Step: " + Step.name,
             )
         }
+        // The pad is gone (above); this is the other half of the same statement: the home it was covering is up. On the old code
+        // neither line can pass, because the composition never ran again and the pad stays on top of everything.
         waitTag("card_receivable", 10_000)
     }
 

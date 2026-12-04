@@ -1,6 +1,7 @@
 package app.qayyid
 
 import app.qayyid.data.PinTrace
+import app.qayyid.data.WriteTrace
 import app.qayyid.data.WriteFailure
 import app.qayyid.data.StartupTasks
 import app.qayyid.domain.ShopName
@@ -243,15 +244,31 @@ fun QayyidRoot(
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
     // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
     val cashLock = remember { kotlinx.coroutines.sync.Mutex() }
-    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}) {
+    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}, label: String = "") {
         scope.launch {
             cashLock.withLock {
-                try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
+                WriteTrace.log("cashRun[" + label + "] work starts")
+                // Everything after the IO hop is written on the main thread explicitly: the cashbook snapshot, the error and the
+                // screen's own follow-up. A continuation that comes back on a worker leaves the composition waiting for an event
+                // that never comes, and the screen keeps the old state until something else happens to ask for a frame.
+                try {
+                    val fresh = withContext(Dispatchers.IO) { op() }
+                    WriteTrace.log("cashRun[" + label + "] resumed after the IO hop")
+                    withContext(Dispatchers.Main.immediate) {
+                        WriteTrace.log("cashRun[" + label + "] state written and after() runs")
+                        cashSnap = fresh; cashError = null; after()
+                    }
+                }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: CashbookUnreadableException) { cashError = e }
+                catch (e: CashbookUnreadableException) { withContext(Dispatchers.Main.immediate) { cashError = e } }
                 // Any other failure (disk full, a refused value): the screen keeps what it had, the app does not close, the user is told.
                 // The failure is recorded and told apart like every other write: a full phone and a refused value get their own lines.
-                catch (e: Exception) { android.widget.Toast.makeText(app, WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }, android.widget.Toast.LENGTH_LONG).show() }
+                catch (e: Exception) {
+                    val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                    withContext(Dispatchers.Main.immediate) {
+                        android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
     }
@@ -355,17 +372,29 @@ fun QayyidRoot(
      * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
      * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
      */
-    fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
+    fun <T> io(work: () -> T, onFail: () -> Unit = {}, label: String = "", then: (T, Snapshot) -> Unit) {
         scope.launch {
+            WriteTrace.log("io[" + label + "] work starts")
             val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 // A refusal, a storage failure and an unknown one are told apart, and the reason is kept instead of thrown
                 // away: the merchant gets the line for what actually happened, and the log keeps the rest.
                 app.prefs.recordWriteFailure(e)
-                android.widget.Toast.makeText(app, WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    WriteTrace.log("io[" + label + "] failed: onFail runs")
+                    android.widget.Toast.makeText(app, WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail()
+                }
+                return@launch
             }
+            WriteTrace.log("io[" + label + "] resumed after the IO hop")
             val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
-            if (fresh != null) snap = fresh
-            then(written, fresh ?: snap ?: sn)
+            // The snapshot write and the caller's own follow-up (popping a form, pushing the next screen) decide what is on screen
+            // next, so they are written on the main thread explicitly. A continuation that comes back on a worker leaves the
+            // composition waiting for an event that never comes: the form stays up with its save button disabled and nothing moves.
+            withContext(Dispatchers.Main.immediate) {
+                WriteTrace.log("io[" + label + "] state written and then() runs, fresh=" + (fresh != null))
+                if (fresh != null) snap = fresh
+                then(written, fresh ?: snap ?: sn)
+            }
         }
     }
     LaunchedEffect(boxIncoming) {
@@ -451,7 +480,7 @@ fun QayyidRoot(
             ledger = sn,
             cash = cashSnap,
             onSave = { kind, cat, cur, minor, dateIso, note ->
-                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() })
+                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() }, label = "addCashEntry")
             },
             onAddCategory = { kind, name ->
                 cashRun({ app.cashbook.addCategory(kind, name) })
@@ -537,7 +566,7 @@ fun QayyidRoot(
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
-            io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
+            io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
                 else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }

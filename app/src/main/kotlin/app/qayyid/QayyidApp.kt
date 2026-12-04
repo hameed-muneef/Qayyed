@@ -15,6 +15,7 @@ class QayyidApp : Application() {
     override fun onCreate() {
         super.onCreate()
         app.qayyid.data.PinTrace.init(this)
+        app.qayyid.data.WriteTrace.init(this)
         // Nothing heavy at process start. The 09:00 reminder alarm and the boot receiver also start this process, and the app
         // must cost nothing while the phone is idle: the statement logo and fonts now load on first use (StatementBranding),
         // and the shared-file sweep runs off the main thread instead of inside onCreate.
