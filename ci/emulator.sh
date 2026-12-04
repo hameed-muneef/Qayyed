@@ -33,12 +33,19 @@ for i in $(seq 1 "$REPEAT"); do
   adb shell rm -rf /data/local/tmp/qscreens
   # Every repeat starts from the app's own data cleared (not the test package): the repeats must not share a PIN, a book or a cashbook.
   mkdir -p "repeat-results/$i"
-  if ! adb shell pm clear app.qayyed 2>&1 | tr -d '\r' | grep -qx "Success"; then
-    echo "repeat $i: pm clear app.qayyed FAILED, the repeats would share app data; this repeat is failed" | tee -a "repeat-results/$i/pm_clear.txt" repeat-results/times.txt
-    code=1
-    continue
+  # The app is not installed on repeat 1 (it was uninstalled above, and the connected task installs it), so there is nothing to clear:
+  # a missing package is a clean state and is recorded as that. On later repeats the app is installed (leaveApksInstalledAfterRun),
+  # and a clear that does not print Success is recorded. It never skips gradle: the tests still run, and the repeat is failed after.
+  clear_failed=0
+  clear_out=$(adb shell pm clear app.qayyed 2>&1 | tr -d '\r')
+  if [ "$clear_out" = "Success" ]; then
+    echo "repeat $i: pm clear app.qayyed Success" >> "repeat-results/$i/pm_clear.txt"
+  elif [ "$i" = 1 ] && ! adb shell pm list packages app.qayyed 2>/dev/null | tr -d '\r' | grep -qx "package:app.qayyed"; then
+    echo "repeat $i: app.qayyed not installed yet, nothing to clear (clean state)" >> "repeat-results/$i/pm_clear.txt"
+  else
+    clear_failed=1
+    echo "repeat $i: pm clear app.qayyed FAILED (output: $clear_out); the repeats would share app data, this repeat is failed after its tests ran" | tee -a "repeat-results/$i/pm_clear.txt" repeat-results/times.txt
   fi
-  echo "repeat $i: pm clear app.qayyed Success" >> "repeat-results/$i/pm_clear.txt"
   # One logcat file per repeat (repeat-results/N/logcat.txt): a failure is read from the run itself, not from a tail. The buffer is
   # made large and emptied first so the file holds this repeat only.
   adb logcat -G 16M >/dev/null 2>&1 || true
@@ -48,6 +55,7 @@ for i in $(seq 1 "$REPEAT"); do
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
   rc=$?
   [ $rc != 0 ] && code=1
+  [ "$clear_failed" = 1 ] && code=1
   echo "repeat $i of $REPEAT: gradle exit $rc, $(( $(date +%s) - start )) seconds" | tee -a repeat-results/times.txt
   if [ "$REPEAT" != 1 ]; then
     mkdir -p "repeat-results/$i"
