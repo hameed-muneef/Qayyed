@@ -269,10 +269,15 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     /** Saves [snap] only on top of a readable (or absent) cashbook. */
     fun save(snap: CashbookSnapshot) { load(); write(snap) }
 
-    /** Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt. */
+    /**
+     * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
+     * never overwritten: every restore attempt used to write over it, so a second attempt destroyed the only evidence of
+     * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
+     */
     fun restoreBackupCopy(): CashbookSnapshot {
         val snap = try { readFile(bak) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
-        if (main.exists()) main.copyTo(File(dir, "cashbook.enc.corrupt"), overwrite = true)
+        val kept = File(dir, "cashbook.enc.corrupt")
+        if (main.exists() && !kept.exists()) main.copyTo(kept, overwrite = false)
         write0(snap)
         return snap
     }
