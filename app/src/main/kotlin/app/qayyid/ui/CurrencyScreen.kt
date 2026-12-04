@@ -152,16 +152,24 @@ fun CurrenciesScreen(
             dismissButton = { TextButton({ pendingOff = null }, modifier = Modifier.testTag("cur_off_cancel")) { Text(S.back) } },
         )
     }
-    // Only two refusals can reach the merchant from this screen. A plan refusal is not shown: the currency is simply not
-    // offered, because the licensing wording is still an open decision.
-    if (refusal is LedgerError.CurrencyInUse) {
+    // Every refusal on this path is shown. In use has its own line; a storage failure and anything else get the generic
+    // could-not-save line, so a toggle that did not change is never silent. A plan refusal cannot arise from here (the
+    // currency is simply not offered), but if one did it would read as the generic line rather than as nothing.
+    currencyRefusalText(refusal)?.let { text ->
         QayyidDialog(
             onDismiss = onDismissRefusal, title = S.currenciesTitle,
-            content = { Text(S.currencyInUseRefusal, modifier = Modifier.testTag("cur_refusal")) },
+            content = { Text(text, modifier = Modifier.testTag("cur_refusal")) },
             confirmButton = { TextButton(onClick = onDismissRefusal, modifier = Modifier.testTag("cur_refusal_ok")) { Text(S.ok) } },
             dismissButton = {},
         )
     }
+}
+
+/** The line for a refused currency change, or null when nothing was refused. */
+fun currencyRefusalText(refusal: LedgerError?): String? = when (refusal) {
+    null -> null
+    is LedgerError.CurrencyInUse -> S.currencyInUseRefusal
+    else -> S.errGeneric
 }
 
 /** A small label under a currency row. */
