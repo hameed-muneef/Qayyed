@@ -41,4 +41,27 @@ class CashbookCorruptCopyTest {
         store.restoreBackupCopy()
         assertEquals("the first damaged copy survives a second attempt", first.toList(), kept.readBytes().toList())
     }
+
+    /**
+     * A restore replaces a book it never opened. When the current file is the damaged one the merchant is restoring away
+     * from, it must not be copied over the backup copy: that copy is the last readable book and the way back. The check
+     * that used to guard this lived in write(), and passing the caller's fact replaced it.
+     */
+    @Test fun aRestoreDoesNotCopyADamagedCurrentFileOverTheBackupCopy() {
+        val d = tmp.newFolder()
+        val w = FakeWrapper()
+        val store = CashbookStore(CashbookFiles(d, w), w)
+        store.addEntry(CashKind.INCOME, "مبيعات", "YER", 10_000, "2026-03-04", null)
+        // The second save is what makes a backup copy: the first had nothing to keep.
+        store.addEntry(CashKind.INCOME, "مبيعات", "YER", 5_000, "2026-03-05", null)
+        val main = File(d, "cashbook.enc")
+        val bak = File(d, "cashbook.enc.bak")
+        val lastGood = bak.readBytes()
+        // The current book is damaged, which is why the merchant is on the restore screen at all.
+        main.writeBytes(byteArrayOf(7, 7, 7))
+        // The restore path from a backup file: BackupController.applyPendingCashbook -> applyBackupRecord -> replaceWith.
+        store.applyBackupRecord(CashbookCodec.toMap(CashbookSnapshot.EMPTY))
+        assertEquals("the last readable book is still the backup copy", lastGood.toList(), bak.readBytes().toList())
+        assertEquals("the restored book is what the app now reads", 0, store.snapshot().entries.size)
+    }
 }

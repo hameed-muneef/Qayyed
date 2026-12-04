@@ -302,8 +302,16 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     /** True when a cashbook file exists (current or legacy). */
     fun exists(): Boolean = main.exists() || (legacy?.exists() == true)
 
-    /** Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy. */
-    fun replaceWith(snap: CashbookSnapshot) { write(snap, keepBackup = main.exists()) }
+    /**
+     * Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy.
+     *
+     * This is the one caller that has not read the current file: a restore replaces a book it never opened, and the book it
+     * replaces is often the damaged one the merchant is restoring away from. So the readable check stays here. Handing the
+     * caller's optimism to [write] instead copied a damaged cashbook.enc over cashbook.enc.bak, which was the last readable
+     * copy and the only way back from the damage.
+     * The check is a read, not a lock; a file that goes bad between the check and the copy is not covered.
+     */
+    fun replaceWith(snap: CashbookSnapshot) { write(snap, keepBackup = canRead(main)) }
 }
 
 /** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
