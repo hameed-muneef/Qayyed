@@ -1286,7 +1286,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         }
         val bal = snap.balances(p.id, side)
         val accent = if (customers) t.teal else t.rust
-        val allLog = snap.entriesOf(p.id, side).sortedByDescending { it.entryDate }
+        // The ledger screen and the statement are the same sequence read twice, so they use the same order, newest
+        // first: entry date, then the moment the row was written, then the reference, then the id. Sorting by the date
+        // alone left same-day rows in the order they happen to sit in the book, which a restore or a shared-box import
+        // can make differ from the file the merchant sends.
+        val allLog = snap.entriesOf(p.id, side).sortedWith(app.qayyid.database.entryOrder.reversed())
         val activeLogRange = presets.firstOrNull { it.first == logFilter }?.third ?: ("" to "")
         val hasLogFilter = logFilter != "all"
         val log = if (hasLogFilter) {
