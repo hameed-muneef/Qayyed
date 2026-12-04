@@ -49,6 +49,7 @@ import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.data.BiometricUnlock
 import app.qayyid.data.PinResult
+import app.qayyid.data.PinTrace
 import app.qayyid.domain.BiometricRules
 import app.qayyid.data.Snapshot
 import kotlinx.coroutines.delay
@@ -58,6 +59,10 @@ import kotlinx.coroutines.delay
 fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true, busy: Boolean = false, onComplete: (String) -> Unit) {
     val t = LocalTokens.current
     var pin by remember(length, title) { mutableStateOf("") }
+    androidx.compose.runtime.DisposableEffect(length, title) {
+        PinTrace.log("pad entered composition: length=" + length + " digits kept=0 (state created or reset because length or title changed)")
+        onDispose { PinTrace.log("pad left composition or was reset: digits held=" + pin.length) }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("pin_title"))
         Spacer(Modifier.height(16.dp))
@@ -72,12 +77,13 @@ fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true
         else Text(message ?: " ", color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("pin_message"))
         Spacer(Modifier.height(8.dp))
         NumberPad(dot = false) { k ->
-            if (!enabled || busy) return@NumberPad
-            if (k == "⌫") pin = pin.dropLast(1)
+            if (!enabled || busy) { PinTrace.log("key ignored: enabled=" + enabled + " busy=" + busy + " digits held=" + pin.length); return@NumberPad }
+            if (k == "⌫") { pin = pin.dropLast(1); PinTrace.log("backspace: digits held=" + pin.length) }
             else if (pin.length < length) {
                 pin += k
-                if (pin.length == length) { val done = pin; pin = ""; onComplete(done) }
-            }
+                PinTrace.log("key accepted: digits held=" + pin.length + " of " + length)
+                if (pin.length == length) { val done = pin; pin = ""; PinTrace.log("entry complete: digits cleared (reason: complete), handing to the check"); onComplete(done) }
+            } else PinTrace.log("key ignored: already " + pin.length + " of " + length)
         }
     }
 }
@@ -93,6 +99,10 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     // unlock for about a second. It runs on Dispatchers.Default now and only the result comes back to the main thread.
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        PinTrace.log("lock screen composed")
+        onDispose { PinTrace.log("lock screen disposed (a check still running is cancelled with it)") }
+    }
     LaunchedEffect(locked) { // the wait is read from the monotonic clock in PinManager, never from the date on the phone
         while (true) { val r = pm.lockRemainingMs(); left = (r + 999) / 1000; if (r <= 0L) break; delay(500) }
         if (locked) { locked = false; msg = null }
@@ -130,11 +140,14 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         ) {
             Text("🔒", fontSize = 40.sp)
             PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L, busy = busy) { pin ->
+                PinTrace.log("attempt received: length=" + pin.length + " busy=" + busy)
                 if (!busy) {
                     busy = true
+                    PinTrace.log("verification started")
                     scope.launch {
                         val r = withContext(Dispatchers.Default) { pm.verify(pin) }
                         busy = false
+                        PinTrace.log("verification returned: " + r.javaClass.simpleName)
                         when (r) {
                             PinResult.Ok -> onUnlocked()
                             is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"

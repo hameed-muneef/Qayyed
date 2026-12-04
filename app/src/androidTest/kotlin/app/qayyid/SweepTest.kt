@@ -232,7 +232,12 @@ class SweepTest {
             sc!!.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             waitTag("card_receivable"); settle(); shot("s04_a_home")
             val homeCard = textsUnder("card_receivable")
-            check(has(numbers(homeCard), 1250) && has(numbers(homeCard), 200)) { "home receivable card does not show 1,250 and 200: " + homeCard }
+            // Collapsed, the card is the primary currency only (1,250 YER); the second currency is a row inside the opened card.
+            check(has(numbers(homeCard), 1250) && !has(numbers(homeCard), 200)) { "collapsed home receivable card is not the primary currency alone: " + homeCard }
+            click("card_receivable"); settle(); shot("s04_a2_home_card_open")
+            val openCard = textsUnder("card_receivable")
+            check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
+            click("card_receivable"); settle()
             click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
             expectTexts("bal_YER", listOf("مستحق 1,250", YER), "YER row")
@@ -246,8 +251,9 @@ class SweepTest {
         scenario(5, "cashbook expense, delete through the screen, totals follow") {
             fresh()
             val cb = (ctx as QayyidApp).cashbook
-            // the income is older, so the ledger (newest first) lists the expense first and its link is the first link
-            cb.addEntry(CashKind.INCOME, "مبيعات", "YER", 200_000, daysAgo(5), "sweep income")
+                        // Both entries sit inside the current month on any day, because the screen opens on "this month": the income is on the
+            // first of the month, the expense is today (on the first they share a day and the later write is listed first).
+            cb.addEntry(CashKind.INCOME, "مبيعات", "YER", 200_000, java.time.LocalDate.now().withDayOfMonth(1).toString(), "sweep income")
             cb.addEntry(CashKind.EXPENSE, "نقل", "YER", 50_000, daysAgo(0), "sweep expense")
             val incomeId = cb.snapshot().entries.single { it.kind == CashKind.INCOME }.id
             val expenseId = cb.snapshot().entries.single { it.kind == CashKind.EXPENSE }.id

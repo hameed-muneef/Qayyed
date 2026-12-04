@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.PinTrace
 import app.qayyid.data.WriteFailure
 import app.qayyid.data.StartupTasks
 import app.qayyid.domain.ShopName
@@ -208,13 +209,15 @@ class MainActivity : FragmentActivity() {
     }
 
     // A stop/start caused by the system fingerprint prompt is not the user leaving the app: it must not re-lock right after a good finger.
-    override fun onStop() { super.onStop(); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
+    override fun onStop() { super.onStop(); PinTrace.log("activity stopped: biometric prompt active=" + BiometricUnlock.active); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
 
     override fun onStart() {
         super.onStart()
         val app = application as QayyidApp
-        if (BiometricUnlock.active) return
-        if (stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L) lockRequested.value = true
+        if (BiometricUnlock.active) { PinTrace.log("activity started: biometric prompt active, no lock decision"); return }
+        val relock = stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L
+        PinTrace.log("activity started: away=" + (if (stoppedAt > 0) (SystemClock.elapsedRealtime() - stoppedAt).toString() + "ms" else "none") + " limit=" + app.prefs.autoLockSeconds + "s lock requested=" + relock)
+        if (relock) lockRequested.value = true
         stoppedAt = 0L
     }
 }
