@@ -157,3 +157,45 @@ class SharedBoxControllerTest {
         assertEquals(1, storeA.snapshot().entries.size)
     }
 }
+
+/** A storage failure on the box paths is a result the screen can show, never an empty day and never an exception out of a click. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class SharedBoxFailureTest {
+    private class Id : BoxIdentity {
+        override val deviceId = "dev-a"; override val deviceName = "هاتف أ"
+        override var boxId: String? = null; override var boxName: String = ""
+        override fun memberSeen(deviceId: String, name: String, date: String) {}
+    }
+    private val ctx: Context get() = ApplicationProvider.getApplicationContext()
+
+    private fun make(): Triple<QayyidDatabase, SharedBoxController, Id> {
+        val db = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        val store = Store(db); store.setup("Shop", "YE", listOf("YER"))
+        val id = Id()
+        return Triple(db, SharedBoxController(ctx, store, id), id)
+    }
+
+    @Test fun aFailedExportIsFailedNotNothing() {
+        val (db, c, id) = make()
+        id.boxId = "BOX12345"
+        db.openHelper.writableDatabase.execSQL("ALTER TABLE party RENAME TO party_gone")
+        assertTrue(c.exportDayChecked(LocalDate.now()) is SharedBoxController.DayFile.Failed)
+    }
+
+    @Test fun aDayWithNothingIsNothing() {
+        val (db, c, id) = make()
+        c.createBox("دفتر"); 
+        assertTrue(c.exportDayChecked(LocalDate.now()) is SharedBoxController.DayFile.Nothing)
+        db.close()
+    }
+
+    @Test fun createJoinAndLeaveReturnTheFailureAndLeaveTheBoxStateAlone() {
+        val (db, c, id) = make()
+        db.openHelper.writableDatabase.execSQL("ALTER TABLE box RENAME TO box_gone")
+        assertTrue(c.tryCreateBox("دفتر").isFailure); assertNull(id.boxId)
+        assertTrue(c.tryJoinBox("ABCDEFGH").isFailure); assertNull(id.boxId)
+        id.boxId = "ABCDEFGH"
+        assertTrue(c.tryLeaveBox().isFailure); assertEquals("ABCDEFGH", id.boxId)
+    }
+}

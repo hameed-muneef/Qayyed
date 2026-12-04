@@ -99,8 +99,31 @@ class SharedBoxController(
         val (from, to) = dayWindow(day)
         val text = store.exportBox(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
             day.toString(), day.toString(), from, to)
-        return if (SharedBox.decode(text, box).file?.ops?.isEmpty() != false) null else text
+        // A day with only a rename or an archive has no operations but still has something to send.
+        return if (changesIn(text) == 0) null else text
     }
+
+    /** What a file holds that is worth sending: its operations, or, when it has none, the customers it carries. */
+    fun changesIn(text: String): Int {
+        val f = SharedBox.decode(text, id.boxId ?: "").file ?: return 0
+        return if (f.ops.isEmpty()) f.parties.size else f.ops.size
+    }
+
+    /** What exporting a day came to. A failure is its own answer: it must never read as an empty day. */
+    sealed class DayFile {
+        data object Nothing : DayFile()
+        class Ready(val text: String) : DayFile()
+        class Failed(val cause: Exception) : DayFile()
+    }
+
+    fun exportDayChecked(day: LocalDate): DayFile = try {
+        exportDay(day)?.let { DayFile.Ready(it) } ?: DayFile.Nothing
+    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { DayFile.Failed(e) }
+
+    /** Create, join and leave touch storage. A failure comes back as a result instead of escaping a click; the box state is unchanged then. */
+    fun tryCreateBox(name: String): kotlin.Result<String> = runCatching { createBox(name) }
+    fun tryJoinBox(code: String, name: String = ""): kotlin.Result<Boolean> = runCatching { joinBox(code, name) }
+    fun tryLeaveBox(): kotlin.Result<Unit> = runCatching { leaveBox() }
 
     /**
      * Sends [text] into WhatsApp, or WhatsApp Business, and nowhere else. The merchant is told the file goes to a WhatsApp

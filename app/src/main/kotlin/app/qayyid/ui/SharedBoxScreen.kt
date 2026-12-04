@@ -198,8 +198,12 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
 
     fun refreshReady() {
         scope.launch {
-            val text = withContext(Dispatchers.IO) { runCatching { ctl.exportDay(today) }.getOrNull() }
-            ready = text?.let { SharedBox.decode(it, boxId ?: "").file?.ops?.size } ?: 0
+            val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+            ready = when (day) {
+                is SharedBoxController.DayFile.Ready -> ctl.changesIn(day.text)
+                is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true; 0 }
+                else -> 0
+            }
         }
     }
     LaunchedEffect(boxId) { refreshReady() }
@@ -232,19 +236,22 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         handedOff = handedOff,
         result = result,
         onCreate = {
-            val made = ctl.createBox(name)
-            created = made
-            boxId = made
-            boxName = prefs.boxName
-            name = ""
+            ctl.tryCreateBox(name).onSuccess { made ->
+                created = made
+                boxId = made
+                boxName = prefs.boxName
+                name = ""
+            }.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
         },
         onJoin = {
-            if (ctl.joinBox(joinCode, "")) {
+            val joined = ctl.tryJoinBox(joinCode, "")
+            joined.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+            if (joined.getOrNull() == true) {
                 boxId = prefs.boxId
                 boxName = prefs.boxName
                 joinCode = ""
                 joinError = null
-            } else {
+            } else if (joined.isSuccess) {
                 joinError = S.boxWrongCode
             }
         },
@@ -264,7 +271,9 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 TextButton(onClick = {
                     askSend = false
                     scope.launch {
-                        val text = withContext(Dispatchers.IO) { runCatching { ctl.exportDay(today) }.getOrNull() }
+                        val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+                        if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
+                        val text = (day as? SharedBoxController.DayFile.Ready)?.text
                         if (text != null) {
                             // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
                             // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
@@ -289,7 +298,9 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             confirmButton = {
                 TextButton(onClick = {
                     askLeave = false
-                    ctl.leaveBox()
+                    val left = ctl.tryLeaveBox()
+                    left.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+                    if (left.isFailure) return@TextButton
                     boxId = null
                     boxName = ""
                     created = null
