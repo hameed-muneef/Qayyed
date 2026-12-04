@@ -271,7 +271,10 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
         check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
     }
 
-    /** Saves [snap] only on top of a readable (or absent) cashbook. */
+    /**
+     * Saves [snap] only on top of a readable (or absent) cashbook. No production code calls this: it is exercised by the
+     * writer's tests, and the production path is [saveLoaded] through the store's mutate.
+     */
     fun save(snap: CashbookSnapshot) { val had = main.exists(); load(); write(snap, keepBackup = had) }
 
     /**
