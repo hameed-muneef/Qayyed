@@ -129,7 +129,7 @@ class XlsxStatementTest {
         // must never be a signed net on a document the customer reads.
         val netRow = rowsOf(sheet).last { it.contains(Unsigned.CUSTOMER_OWED_SUMMARY) }
         assertTrue(netRow.contains("<v>75.00</v>"), "the bottom line is the amount as a number")
-        assertTrue(sheet.contains("<autoFilter ref=\"A7:H9\"/>"), "the filter covers the balance-word column too")
+        assertTrue(sheet.contains("<autoFilter ref=\"A7:I9\"/>"), "the filter covers the balance-word and note columns, all nine")
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
         assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.00"))
@@ -148,7 +148,7 @@ class XlsxStatementTest {
         val rows = listOf(XlsxStatement.Row("2026-02-01", "D-000002", "دين عنده", 1_000, 6_000))
         val sheet = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال", "2026-11-29", "باقي", rows, 6_000, openingMinor = 5_000, periodLine = "x")).getValue("xl/worksheets/sheet1.xml")
         // title 1, shop 2, date 3, party 4, currency 5, period 6, opening 7, blank 8, header 9, data 10
-        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:H10\"/>"))
+        assertTrue(sheet.contains("<c r=\"B7\"") && sheet.contains("<autoFilter ref=\"A9:I10\"/>"))
         assertTrue(sheet.contains("<mergeCell ref=\"A6:C6\"/>"))
         assertTrue(rowsOf(sheet).single { it.contains(StatementCsv.OPENING_LABEL) }.contains("<v>50.00</v>"), "the opening line is the amount itself")
         assertTrue(rowsOf(sheet).last { it.contains(Unsigned.CUSTOMER_OWED_SUMMARY) }.contains("<v>60.00</v>"), "the closing line is the amount itself")
@@ -176,7 +176,23 @@ class XlsxStatementTest {
         // The creation date is a real Excel date (a serial number with the d/m/yyyy display format), not text.
         assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet), "creation date is a real date value")
         val styles = parts.getValue("xl/styles.xml")
-        assertTrue(styles.contains("""<cellXfs count="14">""") && styles.contains("""readingOrder="1""""))
+        assertTrue(styles.contains("""<cellXfs count="16">""") && styles.contains("""readingOrder="1""""))
         assertTrue(styles.contains("""formatCode="d/m/yyyy""""), "dates display as d/m/yyyy")
+    }
+
+    @Test fun theSheetFilterAndTheWorkbookFilterNameCoverTheSameRange() {
+        // Two places name the filter's extent: the sheet's autoFilter and the workbook's _FilterDatabase name. Excel reads
+        // the name when it opens the filter, so a column added to one and not the other is a filter that hides or keeps
+        // the wrong column depending on the program. This asserts they are the same range, not a literal.
+        val parts = unzip(XlsxStatement.build("محل", "علي", "العميل", "ريال", "2026-11-29", "باقي الدين عنده", emptyList(), 0))
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        val sheetRef = Regex("""<autoFilter ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/>""").find(sheet)
+            ?: error("the sheet has no autoFilter")
+        val nameRef = Regex("""\$([A-Z]+)\$(\d+):\$([A-Z]+)\$(\d+)""").find(parts.getValue("xl/workbook.xml"))
+            ?: error("the workbook has no filter range name")
+        assertEquals(sheetRef.groupValues.subList(1, 5), nameRef.groupValues.subList(1, 5),
+            "the sheet filter and the workbook's filter name must name the same range")
+        assertEquals(listOf("A", "7", "I", "7"), sheetRef.groupValues.subList(1, 5),
+            "the filter covers all nine columns, the note column included")
     }
 }

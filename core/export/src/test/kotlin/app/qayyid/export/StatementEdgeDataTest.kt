@@ -26,8 +26,9 @@ class StatementEdgeDataTest {
         val csv = StatementCsv.exportAccount(l, acc)
         val ms = (System.nanoTime() - t0) / 1_000_000
         val rows = lines(csv)
-        assertEquals(10_001, rows.size)
-        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().split(",")[5], "the balance column, not the word column")
+        assertEquals(10_002, rows.size, "the header, ten thousand rows, and the closing line")
+        assertEquals(StatementCsv.amount(l.balance(acc)), rows[rows.size - 2].split(",")[5], "the balance column, not the word column")
+        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().split(",")[5], "and the closing line agrees with the last row")
         assertTrue(ms < 5_000, "CSV of 10k rows took $ms ms")
     }
 

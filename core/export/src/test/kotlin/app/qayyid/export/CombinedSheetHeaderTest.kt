@@ -72,10 +72,15 @@ class CombinedSheetHeaderTest {
                 ?: error("no frozen pane in the combined sheet")
             val split = frozen.groupValues[1].toInt()
             assertEquals(split + 1, frozen.groupValues[2].toInt(), "the top-left cell is the row under the split")
-            // The row above the split is the last summary row: the summary block, one row per currency, nothing else.
-            assertTrue(rowOf(sheet, split).contains("ملخص"), "row $split is the summary header")
+            // The row above the split is the last summary row: the summary header, then one row per currency, so the
+            // split lands on the last currency row and the header sits above it inside the frozen part.
             assertTrue(rowOf(sheet, split).contains(">" + sections(count).last().currencyCode + "<"), "row $split carries the last currency")
-            assertFalse(rowOf(sheet, split + 1).contains("ملخص"), "the split is not above another summary row")
+            assertFalse(rowOf(sheet, split).contains("ملخص"), "row $split is a currency row, not the summary header")
+            val headerRow = Regex("""<row r="(\d+)"[ >].*?</row>""", RegexOption.DOT_MATCHES_ALL).findAll(sheet)
+                .firstOrNull { it.value.contains("ملخص") } ?: error("no summary header row in the combined sheet")
+            assertTrue(headerRow.groupValues[1].toInt() < split, "the summary header stays above the split")
+            val belowSplit = Regex("""<row r="${split + 1}"[ >].*?</row>""", RegexOption.DOT_MATCHES_ALL).find(sheet)?.value ?: ""
+            assertFalse(belowSplit.contains("ملخص"), "the split is not above another summary row")
         }
     }
 
