@@ -436,6 +436,7 @@ object S {
         if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
     fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
     fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
+    fun currenciesCount(n: Long) = counted(n, "عملة واحدة", "عملتان", "عملات", "عملة")
     fun secondsCount(n: Long) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
     const val replaceWarning = "سيحلّ محلّ البيانات الحالية على هذا الهاتف."
     const val replaceNow = "استبدل البيانات"

@@ -1446,7 +1446,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
                     title = S.remainingWord(customers),
-                    subtitle = if (bal.size > 1) "${bal.size} عملات" else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
+                    subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
                     glyphColor = if (nothingOwed) t.textSecondary else accent,
