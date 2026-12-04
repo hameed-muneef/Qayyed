@@ -202,7 +202,8 @@ class BackupController(private val app: QayyidApp) {
     private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
         { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() },
         { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() },
-        { prefs.getBoolean("cashbook_handoff_open", false) }, { prefs.edit().putBoolean("cashbook_handoff_open", it).commit() })
+        { prefs.getBoolean("cashbook_handoff_open", false) }, { prefs.edit().putBoolean("cashbook_handoff_open", it).commit() },
+        { prefs.getBoolean("cashbook_pending_applied", false) }, { prefs.edit().putBoolean("cashbook_pending_applied", it).commit() })
 
     private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
         read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging()))) },

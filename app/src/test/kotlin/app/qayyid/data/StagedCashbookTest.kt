@@ -147,4 +147,35 @@ class StagedCashbookTest {
         withFlag(staged, pending).markHandoffOpen(true)
         assertFalse(open)
     }
+
+    private var applied = false
+    private fun withApplied(staged: File, pending: File) =
+        StagedCashbook(staged, pending, { kept }, { kept = it }, { false }, { }, { open }, { open = it }, { applied }, { applied = it })
+
+    @Test fun aPendingFileThatCannotBeDeletedIsNotAppliedASecondTime() {
+        val staged = File(tmp.root, "cashbook.staged.d")
+        // a directory with a file inside under the pending name: readable by our fake read, not deletable
+        val pending = File(tmp.root, "cashbook.pending.d"); pending.mkdir(); File(pending, "x").writeText("x")
+        applied = false
+        var applies = 0
+        val c = withApplied(staged, pending)
+        assertTrue(c.applyPending({ "snap" }, { applies++ }))
+        assertEquals(1, applies); assertTrue("the applied marker is up", applied)
+        // the next start: no second application
+        assertTrue(withApplied(staged, pending).applyPending({ "snap" }, { applies++ }))
+        assertEquals("not applied again", 1, applies)
+        // once the file can be deleted, the next start clears the marker and still does not apply
+        File(pending, "x").delete()
+        assertTrue(withApplied(staged, pending).applyPending({ "snap" }, { applies++ }))
+        assertFalse(applied); assertEquals(1, applies)
+    }
+
+    @Test fun aNewRestoreAfterAFailedDeleteIsApplied() {
+        val staged = tmp.newFile("cashbook.staged.e").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.e")
+        applied = true // left by an earlier restore
+        var applies = 0
+        assertTrue(withApplied(staged, pending).handOff { withApplied(staged, pending).applyPending({ "snap" }, { applies++ }) })
+        assertEquals("the new restore was applied", 1, applies)
+    }
 }

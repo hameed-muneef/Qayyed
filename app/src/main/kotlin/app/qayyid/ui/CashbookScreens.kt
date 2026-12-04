@@ -2306,15 +2306,23 @@ fun AddCashEntryScreen(
 }
 
 /** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */
+/** What the unreadable-cashbook screen shows. After a restore that was not applied the cashbook file itself is fine, so there is no copy line and no restore-from-copy action (that copy is the book before its last save). */
+internal data class UnreadableView(val body: String, val showRestoreCopy: Boolean, val showNoCopyLine: Boolean)
+
+internal fun unreadableView(afterRestore: Boolean, hasBackupCopy: Boolean) =
+    if (afterRestore) UnreadableView(S.cashRestoredNotApplied, showRestoreCopy = false, showNoCopyLine = false)
+    else UnreadableView(S.cashUnreadableBody, showRestoreCopy = hasBackupCopy, showNoCopyLine = !hasBackupCopy)
+
 @Composable
 fun CashbookUnreadableScreen(hasBackupCopy: Boolean, afterRestore: Boolean, onRestoreCopy: () -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.cashUnreadableTitle, onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(if (afterRestore) S.cashRestoredNotApplied else S.cashUnreadableBody, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
-            if (hasBackupCopy) BigButton(S.cashRestoreCopy, "cash_restore_copy", Modifier.fillMaxWidth()) { onRestoreCopy() }
-            else Text(S.cashNoCopy, color = t.textSecondary, fontSize = 14.sp)
+            val view = unreadableView(afterRestore, hasBackupCopy)
+            Text(view.body, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
+            if (view.showRestoreCopy) BigButton(S.cashRestoreCopy, "cash_restore_copy", Modifier.fillMaxWidth()) { onRestoreCopy() }
+            else if (view.showNoCopyLine) Text(S.cashNoCopy, color = t.textSecondary, fontSize = 14.sp)
         }
     }
 }

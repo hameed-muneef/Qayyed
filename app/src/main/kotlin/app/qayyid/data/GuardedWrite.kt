@@ -64,6 +64,12 @@ class StagedCashbook(
      */
     private val handoffOpenGet: () -> Boolean = { false },
     private val handoffOpenSet: (Boolean) -> Unit = {},
+    /**
+     * Raised when a pending file was applied but could not be deleted. While it is up the file is never applied again (that would
+     * put an old restore over entries made since), and the next start only retries the delete.
+     */
+    private val appliedGet: () -> Boolean = { false },
+    private val appliedSet: (Boolean) -> Unit = {},
 ) {
     /**
      * Applies the pending file. A file this phone's key cannot open will not open on a retry either, so the first failure to
@@ -71,12 +77,18 @@ class StagedCashbook(
      * cashbook opens with what the phone has. Only a failure to APPLY a file that did read is false, which is worth a retry.
      */
     fun <T> applyPending(read: () -> T, apply: (T) -> Unit, unreadableIsOk: Boolean = true): Boolean {
-        if (!pending.exists()) return true
+        if (!pending.exists()) { appliedSet(false); return true }
+        if (appliedGet()) { if (pending.delete()) appliedSet(false); return true }
         if (unreadableGet()) return true
         // At start an unreadable file must not block the cashbook, so it answers "nothing to do". In a hand-over it is this
         // restore's own cashbook that cannot be opened, which is a restore that did not apply it and must not read as one.
         val v = try { read() } catch (e: Exception) { unreadableSet(true); return unreadableIsOk }
-        return try { apply(v); pending.delete(); true } catch (e: Exception) { false }
+        return try {
+            apply(v)
+            // The restore is in. A file that cannot be deleted must not be applied a second time at the next start.
+            if (!pending.delete()) appliedSet(true)
+            true
+        } catch (e: Exception) { false }
     }
 
     /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
@@ -86,6 +98,7 @@ class StagedCashbook(
     fun handOff(apply: () -> Boolean): Boolean {
         if (!staged.exists()) { handoffOpenSet(false); return true }
         if (!staged.renameTo(pending)) { keptSet(true); return false }
+        appliedSet(false) // a new restore's file is a new file, whatever happened to the last one
         return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
     }
 
@@ -108,5 +121,5 @@ class StagedCashbook(
      * not apply. Called by a restore that brings no cashbook of its own, so an older backup's cashbook is never applied to
      * a newer backup's ledger.
      */
-    fun forget() { staged.delete(); pending.delete(); keptSet(false); handoffOpenSet(false) }
+    fun forget() { staged.delete(); pending.delete(); keptSet(false); handoffOpenSet(false); appliedSet(false) }
 }
