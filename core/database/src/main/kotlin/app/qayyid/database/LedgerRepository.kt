@@ -414,7 +414,11 @@ class LedgerRepository(
          * placements this phone already has. Its own value so the merchant is told the situation and the way out.
          */
         PLACEMENT_CONFLICT,
+        /** The file archives a customer or supplier who still has a balance on this phone, which the ledger's own delete refuses. Nothing was applied. */
+        PARTY_HAS_BALANCE,
     }
+
+    private class ArchiveWithBalance : RuntimeException()
 
     /**
      * The result of one import: either what landed, or why nothing did. [refusedEntryId] names the row when the file
@@ -517,6 +521,9 @@ class LedgerRepository(
             }
             for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) allocations += allocOf(a)
         }
+        // A customer who was only renamed or archived in the window has no chosen operation pointing at him, and still has
+        // to travel: his own last change (partyLastModified) is what selects him.
+        for (p in dao.allParties()) if (partyLastModified(p) in fromMillis..toMillis) partyIds += p.id
         val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
         return app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
             ops, parties, allocations)
@@ -601,6 +608,7 @@ class LedgerRepository(
         var aP = 0; var uP = 0; var rP = 0
         var aA = 0; var vA = 0; var sA = 0; var kA = 0
         val boxId = file.header.boxId
+        val archiving = ArrayList<String>()
         try {
             db.runInTransaction {
                 // 1. the customers, so no operation can land pointing at somebody this phone has never heard of
@@ -608,6 +616,8 @@ class LedgerRepository(
                 for ((id, d) in app.qayyid.domain.SharedBox.mergeParties(localParties.mapValues { partyOf(it.value) }, file.parties, importerNow)) {
                     val inc = file.parties.first { it.id == id }
                     val row = PartyEntity(inc.id, inc.name, inc.phone, inc.isCustomer, inc.isSupplier, inc.archivedAt, inc.createdAt)
+                    if (inc.archivedAt != null && localParties[id]?.archivedAt == null &&
+                        (d == app.qayyid.domain.SharedBox.Decision.UPDATE || d == app.qayyid.domain.SharedBox.Decision.NEW)) archiving += id
                     when (d) {
                         app.qayyid.domain.SharedBox.Decision.NEW -> { dao.upsertParty(row); aP++ }
                         app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.upsertParty(row); uP++ }
@@ -670,6 +680,13 @@ class LedgerRepository(
                     }
                 }
 
+                // The same guard deleteParty uses, applied to an archive that arrives in a file. It is checked here, after
+                // the file's own entries are in, so an archive that comes with the payment that settles the account is fine;
+                // a balance that is still there refuses the whole file and the transaction rolls back.
+                for (id in archiving) for (side in Side.values()) for (c in dao.allCurrencies()) {
+                    if (dao.balance(id, side.name, c.code) != 0L) throw ArchiveWithBalance()
+                }
+
                 // 5. one line in the edit log, so the book's own record says where the rows came from
                 audit("box.import", "box", boxId, null,
                     json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
@@ -678,6 +695,8 @@ class LedgerRepository(
                         "reversals_already_there" to alreadyR.toString(),
                         "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
             }
+        } catch (e: ArchiveWithBalance) {
+            return ImportOutcome(refusal = Refusal.PARTY_HAS_BALANCE)
         } catch (e: Exception) {
             // The outcome the merchant reads is the same for every cause. The cause is not thrown away: it goes to the same
             // sink as every other write path, so the failure log tells a refusal from a full disk from a genuine fault.
