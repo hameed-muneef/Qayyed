@@ -206,13 +206,12 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
+            // The box identity is read once, before the import starts: "this phone has no box" is decided here and
+            // nowhere else, so a file that was refused, damaged or threw cannot be reported as a missing box.
+            val inBox = boxId?.isNotEmpty() == true
             val outcome = withContext(Dispatchers.IO) { runCatching { ctl.importFile(uri) }.getOrNull() }
-            result = if (outcome == null) S.boxImportNoBox to true
-            else {
-                val text = importResultText(outcome)
-                if (outcome.ok) onChanged()
-                text
-            }
+            result = importOutcomeText(inBox, outcome)
+            if (outcome?.ok == true) onChanged()
             members = memberRows(prefs.boxMembersSeen())
             refreshReady()
         }
