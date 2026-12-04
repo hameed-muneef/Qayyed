@@ -28,4 +28,14 @@ class ProfileCardBalanceTest {
     @Test fun aSingleRealBalanceKeepsTheAccent() {
         assertFalse(balanceCardState(listOf("YER" to -500L)).nothingOwed)
     }
+
+    // Two real balances: the collapsed card names the larger amount, not the one whose code sorts first, and the word
+    // beside it carries the direction. Equal magnitudes keep the earlier currency, which is the shop's order.
+    @Test fun theCollapsedCardNamesTheLargestAmountAndATieKeepsTheEarlierCurrency() {
+        val s = balanceCardState(listOf("AED" to 30000L, "SAR" to -50000L))
+        assertFalse("a credit still keeps the accent, as before", s.nothingOwed)
+        assertEquals("the SAR credit is the larger amount, so the card names SAR", "SAR" to -50000L, s.primary)
+        assertEquals("equal magnitudes keep the earlier currency", "AED" to 30000L,
+            balanceCardState(listOf("AED" to 30000L, "SAR" to -30000L)).primary)
+    }
 }

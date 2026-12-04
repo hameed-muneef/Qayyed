@@ -1434,7 +1434,13 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val cardState = balanceCardState(bal)
-                val primaryBalText = cardState.primary?.let { formatMinor(it.second) + " " + S.currencyShort(it.first) } ?: formatMinor(0)
+                // The word carries the direction, so the figure never does: the same short words the open card draws
+                // below, and no sign, because the app prints none in front of a figure. A zero balance carries no word,
+                // so a card with nothing owed still reads "0" and the currency code it always carried.
+                val primaryBalText = cardState.primary?.let { (c, v) ->
+                    listOf(balanceWords(side, v), formatMinor(app.qayyid.export.Unsigned.magnitude(v)), S.currencyShort(c))
+                        .filter { it.isNotEmpty() }.joinToString(" ")
+                } ?: formatMinor(0)
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
