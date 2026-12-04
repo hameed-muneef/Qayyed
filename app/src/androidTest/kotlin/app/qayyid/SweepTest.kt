@@ -251,6 +251,12 @@ class SweepTest {
             cb.addEntry(CashKind.EXPENSE, "نقل", "YER", 50_000, daysAgo(0), "sweep expense")
             val incomeId = cb.snapshot().entries.single { it.kind == CashKind.INCOME }.id
             val expenseId = cb.snapshot().entries.single { it.kind == CashKind.EXPENSE }.id
+            // The Activity holds its cashbook snapshot from launch and only cashRun replaces it, so entries added straight to the
+            // store need a fresh launch before the screen can show them.
+            val stored = cb.snapshot().entries
+            check(stored.size == 2 && stored.all { it.currency == "YER" }) { "entries in the store the Activity uses: " + stored.map { it.kind.name + ":" + it.currency + ":" + it.amountMinor } }
+            runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
+            waitTag("tab_4")
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
             val before = textsUnder("cash_card_expenses")
             check(has(numbers(before), 500)) { "expenses card does not show 500: " + before }

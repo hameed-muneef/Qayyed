@@ -31,6 +31,8 @@ for i in $(seq 1 "$REPEAT"); do
   start=$(date +%s)
   # Each repeat starts from an empty screenshot folder, so repeat-results/N/screens holds only that repeat's own images.
   adb shell rm -rf /data/local/tmp/qscreens
+  # Every repeat starts from the app's own data cleared (not the test package): the repeats must not share a PIN, a book or a cashbook.
+  adb shell pm clear app.qayyed >/dev/null 2>&1 || true
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
   ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
