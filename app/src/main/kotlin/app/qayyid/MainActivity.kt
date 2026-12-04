@@ -268,10 +268,12 @@ fun QayyidRoot(
     }
     LaunchedEffect(attempt) {
         try {
-            // A licence or alarm failure must not stop the books from opening.
-            try { withContext(Dispatchers.IO) { app.license.refresh() } } catch (e: Exception) { }
-            try { Reminders.schedule(app) } catch (e: Exception) { }
-            try { ScheduledBackup.schedule(app) } catch (e: Exception) { }
+            // A licence or alarm failure must not stop the books from opening, but it is no longer silent: each one is
+            // recorded, so a reminder switch that says "on" with nothing behind it can be found later.
+            val record: (String) -> Unit = { app.prefs.recordStartupFailure(it) }
+            app.qayyid.data.StartupTasks.attempt("license", record) { withContext(Dispatchers.IO) { app.license.refresh() } }
+            app.qayyid.data.StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
+            app.qayyid.data.StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn

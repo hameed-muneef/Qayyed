@@ -31,6 +31,14 @@ class Prefs(app: QayyidApp) {
         sp.edit().putString("write_failures", next.joinToString("\n")).apply()
     }
 
+    /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures]. */
+    val startupFailures: List<String>
+        get() = sp.getString("startup_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
+    fun recordStartupFailure(line: String) {
+        val next = WriteFailure.appended(startupFailures, line)
+        sp.edit().putString("startup_failures", next.joinToString("\n")).apply()
+    }
+
     private fun isFxKey(k: String) = k.startsWith("fx_") && k != "fx_base" && k != "fx_rates_base"
     fun fxRate(cur: String, base: String): Long? =
         if (sp.getString("fx_rates_base", null).let { it != null && it != base }) null else sp.getLong("fx_$cur", 0L).takeIf { it > 0 }
