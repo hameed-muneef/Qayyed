@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -253,8 +254,13 @@ fun QayyidRoot(
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
     var attempt by remember { mutableStateOf(0) }
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
+    // The stack as text, kept by the saved state so a phone that kills the app in the background brings the merchant back
+    // where he was instead of the home screen. Whether those screens still make sense is decided after the book loads.
+    var stackText by rememberSaveable { mutableStateOf("") }
+    var stackRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
     if (lockedAtStart || lockRequested.value) {
         LaunchedEffect(Unit) { onBarsChanged(false, false) }
@@ -277,6 +283,17 @@ fun QayyidRoot(
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
+            // The saved stack is read now, not earlier: a screen is kept only if what it names is still in the book, and
+            // the book is only readable here. Before this point the app shows its opening state, never a restored screen.
+            if (!stackRestored) {
+                stackRestored = true
+                val kept = RouteResolution.keep(
+                    RouteCodec.decode(stackText),
+                    partyExists = { id -> sn.party(id) != null },
+                    entryExists = { id -> sn.entries.any { e -> e.id == id } },
+                )
+                if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
+            }
             if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
         } catch (e: Exception) { keyProblem = DbKeyProblem.classify(e); failed = true }
     }
