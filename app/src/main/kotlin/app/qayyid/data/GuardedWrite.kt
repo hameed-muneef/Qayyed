@@ -136,6 +136,12 @@ class StagedCashbook(
     fun refuseIfWaiting() { if (isWaiting()) throw CashbookStillWaitingException() }
 
     /**
+     * Called only after the merchant has been told that the waiting cashbook will be thrown away and agreed: forgets the waiting
+     * cashbook (the staged file, a pending file and every flag), so the new restore can stage. Does nothing when none waits.
+     */
+    fun discardWaiting() { if (isWaiting()) forget() }
+
+    /**
      * Writes a new restore's staged cashbook. Refuses first while an earlier one is waiting, so the write can never truncate
      * the file that is owed to the phone. Nothing is reset: the flags and the waiting file stay exactly as they were.
      */

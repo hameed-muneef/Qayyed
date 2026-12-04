@@ -250,7 +250,7 @@ class CashbookFiles(
      * read does not count. With the same modification time the saved copy wins (it is a full copy made on a save). Null when neither reads.
      */
     private fun recoverySource(): File? =
-        listOf(bak, aside).filter { canRead(it) }.maxWithOrNull(compareBy<File> { it.lastModified() }.thenBy { if (it == bak) 1 else 0 })
+        listOf(bak, aside, keep).filter { canRead(it) }.maxWithOrNull(compareBy<File> { it.lastModified() }.thenBy { if (it == bak) 1 else 0 })
 
     private fun canRead(f: File): Boolean = f.exists() && try { readFile(f); true } catch (_: Exception) { false }
 
@@ -264,7 +264,7 @@ class CashbookFiles(
         // The current file is gone (a replace that was interrupted): never an empty book while a readable copy exists. The file that
         // was set aside during a replace is the newest state, then the last saved copy. Opening one of them is not silent.
         // The unfinished tmp is the last candidate: it is only used when nothing else reads, and only when it reads whole.
-        for (f in listOf(aside, bak, keep, tmp)) if (f.exists() && canRead(f)) {
+        for (f in listOf(aside, bak, tmp, keep)) if (f.exists() && canRead(f)) {
             val snap = readFile(f)
             // Repair, not only read: the copy becomes the current file, so exists() is true again, a backup carries the cashbook,
             // the next save keeps a backup copy, and the notice cannot come twice. The source stays; the next good replace cleans it.

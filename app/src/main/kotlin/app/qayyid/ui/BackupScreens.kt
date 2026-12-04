@@ -248,6 +248,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }
     var cashApplied by remember { mutableStateOf(true) }
+    var askDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -257,13 +258,16 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         }
     }
 
-    fun run() {
+    fun run(discardWaiting: Boolean = false) {
         step = RStep.WORKING
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
         scope.launch {
             try {
-                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec, recovery) }
+                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec, recovery, discardWaiting) }
                 step = RStep.CONFIRM
+            } catch (e: app.qayyid.data.CashbookStillWaitingException) {
+                // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
+                err = null; askDiscard = true; step = RStep.SECRET
             } catch (e: Exception) {
                 err = when (e) {
                     is WrongSecretException -> S.errWrongSecret
@@ -277,6 +281,16 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 step = RStep.SECRET
             }
         }
+    }
+
+    if (askDiscard) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text(S.restoreWaitingTitle) },
+            text = { Text(S.restoreWaitingBody, modifier = Modifier.testTag("restore_waiting_body")) },
+            confirmButton = { androidx.compose.material3.TextButton({ askDiscard = false; run(discardWaiting = true) }, modifier = Modifier.testTag("restore_waiting_continue")) { Text(S.restoreWaitingContinue) } },
+            dismissButton = { androidx.compose.material3.TextButton({ askDiscard = false }, modifier = Modifier.testTag("restore_waiting_cancel")) { Text(S.restoreWaitingCancel) } },
+        )
     }
 
     fun backFromRestore() {

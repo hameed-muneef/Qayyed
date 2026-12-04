@@ -231,4 +231,27 @@ class StagedCashbookTest {
         c.stageNew { it.writeText("cashbook 2") }
         assertEquals("cashbook 2", staged.readText())
     }
+
+    @Test fun afterTheMerchantAgreesTheWaitingCashbookIsGoneAndTheNewRestoreStages() {
+        val (c, staged, pending) = make(true) // restore 1's hand-over failed: kept is up, staged holds cashbook 1
+        assertFalse(c.handOff { true })
+        // refused first, and nothing was touched by the refusal
+        assertTrue(try { c.refuseIfWaiting(); false } catch (e: CashbookStillWaitingException) { true })
+        assertTrue(staged.exists()); assertTrue(kept)
+        // he agrees: the waiting cashbook goes, then the new restore stages
+        c.discardWaiting()
+        assertFalse("the waiting cashbook is gone", staged.exists())
+        assertFalse("and the flag is clear", kept)
+        c.stageNew { it.writeText("cashbook 2") }
+        assertEquals("cashbook 2", staged.readText())
+    }
+
+    @Test fun aRestoreWithoutACashbookAlsoGetsThroughAfterTheMerchantAgrees() {
+        val (c, staged, _) = make(true)
+        assertFalse(c.handOff { true })
+        assertTrue(try { c.refuseIfWaiting(); false } catch (e: CashbookStillWaitingException) { true })
+        c.discardWaiting()
+        c.refuseIfWaiting() // no longer refused; this restore stages no file at all
+        assertFalse(staged.exists()); assertFalse(kept)
+    }
 }

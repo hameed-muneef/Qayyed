@@ -128,9 +128,10 @@ class BackupController(private val app: QayyidApp) {
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
     /** Loads and fully checks the backup in a staging database. Throws on any problem; nothing else is touched. */
-    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false): RestoreSummary {
-        // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten: refuse before anything is touched.
-        stagedHandoff.refuseIfWaiting()
+    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
+        // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
+        // touched. The screen then asks, and calls again with discardWaiting = true once the merchant has agreed.
+        if (!discardWaiting) stagedHandoff.refuseIfWaiting()
         app.deleteDatabase(QayyidApp.STAGING_NAME)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
@@ -139,6 +140,9 @@ class BackupController(private val app: QayyidApp) {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
             val summary = BackupService.restoreInto(staging, bytes, secret, stamp)
+            // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
+            // let go (a wrong password or a damaged file loses nothing).
+            if (discardWaiting) stagedHandoff.discardWaiting()
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
             // Remember whether THIS restore stages a cashbook. A kept file from an earlier restore has the same name, so the file
             // alone cannot say whose it is; commit applies the staged file only when this flag says it is this restore's own.

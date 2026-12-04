@@ -167,4 +167,32 @@ class CashbookReplaceTest {
         File(d, "cashbook.enc.tmp").writeBytes(ByteArray(0))
         assertEquals("the cashbook is still the two entries, not an empty book", 2, store(d).snapshot().entries.size)
     }
+
+    @Test fun aReadableTmpWinsOverTheKeepCopy() {
+        val d = tmp.newFolder(); two(d)
+        val keepBytes = File(d, "cashbook.enc").readBytes()   // a two-entry book
+        // a newer three-entry book, made in another folder
+        val d3 = tmp.newFolder(); val st = store(d3)
+        st.addEntry(CashKind.INCOME, "a", "YER", 100, "2026-01-01", null)
+        st.addEntry(CashKind.INCOME, "b", "YER", 200, "2026-01-02", null)
+        st.addEntry(CashKind.INCOME, "c", "YER", 300, "2026-01-03", null)
+        File(d, "cashbook.enc").delete(); File(d, "cashbook.enc.bak").delete(); File(d, "cashbook.enc.old").delete()
+        File(d, "cashbook.enc.keep").writeBytes(keepBytes)
+        File(d, "cashbook.enc.tmp").writeBytes(File(d3, "cashbook.enc").readBytes())
+        assertEquals("the readable tmp is the newer state, the keep copy only covers a truncated tmp", 3, store(d).snapshot().entries.size)
+        // and a truncated tmp falls back to the keep copy
+        val d2 = tmp.newFolder(); two(d2)
+        File(d2, "cashbook.enc").delete(); File(d2, "cashbook.enc.bak").delete(); File(d2, "cashbook.enc.old").delete()
+        File(d2, "cashbook.enc.keep").writeBytes(keepBytes); File(d2, "cashbook.enc.tmp").writeBytes(ByteArray(0))
+        assertEquals(2, store(d2).snapshot().entries.size)
+    }
+
+    @Test fun theBackupCopyRestoreAlsoUsesTheKeepCopy() {
+        val d = tmp.newFolder(); two(d)
+        val whole = File(d, "cashbook.enc").readBytes()
+        File(d, "cashbook.enc").writeBytes(byteArrayOf(1, 2, 3)) // the current file is damaged
+        File(d, "cashbook.enc.bak").delete(); File(d, "cashbook.enc.old").delete()
+        File(d, "cashbook.enc.keep").writeBytes(whole)
+        assertEquals("restored from the keep copy", 2, store(d).restoreBackupCopy().entries.size)
+    }
 }
