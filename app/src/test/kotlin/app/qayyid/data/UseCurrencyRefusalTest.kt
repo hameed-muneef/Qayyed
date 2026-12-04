@@ -60,4 +60,18 @@ class UseCurrencyRefusalTest {
         assertTrue(store.addDebt(cust, Side.RECEIVABLE, "YER", 1_000, null, "2026-01-01") is Result.Ok)
         assertEquals(0, seen.size)
     }
+
+    @Test fun aFailedEntryLeavesNoCurrencyActiveBehindIt() {
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_currency")
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_entry BEFORE INSERT ON ledger_entry BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        val r = store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01")
+        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals("the currency was added in the same transaction as the entry, so it was rolled back with it", null, db.ledgerDao().currency("USD"))
+    }
+
+    @Test fun aRefusedAmountLeavesNoCurrencyActiveBehindIt() {
+        val r = store.addPayment(cust, Side.RECEIVABLE, "EUR", 0, null, "2026-01-01")
+        assertEquals(LedgerError.AmountNotPositive, (r as Result.Err).error)
+        assertEquals(null, db.ledgerDao().currency("EUR"))
+    }
 }

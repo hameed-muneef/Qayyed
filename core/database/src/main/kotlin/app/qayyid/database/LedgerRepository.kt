@@ -99,11 +99,16 @@ class LedgerRepository(
 
     /** Using a currency in a transaction switches it on (owner, Telegram 33058559). Which currencies a plan may use is a licence matter, not a ledger one. */
     fun useCurrency(code: String): Result<Unit> = tx {
+        useCurrencyInTx(code)
+        Result.Ok(Unit)
+    }
+
+    /** Adds [code] to the book when it is not there. Only for use inside a transaction the caller already holds. */
+    private fun useCurrencyInTx(code: String) {
         if (dao.currency(code) == null) {
             dao.insertCurrency(CurrencyEntity(code))
             audit("currency.enable", "currency", code, null, json("code" to code))
         }
-        Result.Ok(Unit)
     }
 
     /**
@@ -343,9 +348,11 @@ class LedgerRepository(
 
     fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                    due: String? = null, description: String? = null, correctionOf: String? = null,
-                   collectWallet: Boolean = false): Result<LedgerEntryEntity> = tx {
+                   collectWallet: Boolean = false, useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
+        // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
+        if (useCurrency) useCurrencyInTx(currency)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
@@ -357,9 +364,12 @@ class LedgerRepository(
 
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                       allocs: Map<String, Minor> = emptyMap(), description: String? = null,
-                      correctionOf: String? = null, purpose: String = LedgerEntryEntity.PURPOSE_NONE): Result<LedgerEntryEntity> = tx {
+                      correctionOf: String? = null, purpose: String = LedgerEntryEntity.PURPOSE_NONE,
+                      useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Adding the currency is part of this transaction: if the payment is refused or fails, the currency is not left active.
+        if (useCurrency) useCurrencyInTx(currency)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         // Each amount is checked (and capped) before they are added, so the sum cannot overflow.
