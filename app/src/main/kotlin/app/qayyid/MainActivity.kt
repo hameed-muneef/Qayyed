@@ -1,5 +1,7 @@
 package app.qayyid
 
+import app.qayyid.data.WriteFailure
+import app.qayyid.data.StartupTasks
 import app.qayyid.domain.ShopName
 import app.qayyid.ui.importOutcomeText
 import app.qayyid.data.SharedBoxController
@@ -277,9 +279,9 @@ fun QayyidRoot(
             // A licence or alarm failure must not stop the books from opening, but it is no longer silent: each one is
             // recorded, so a reminder switch that says "on" with nothing behind it can be found later.
             val record: (String) -> Unit = { app.prefs.recordStartupFailure(it) }
-            app.qayyid.data.StartupTasks.attempt("license", record) { withContext(Dispatchers.IO) { app.license.refresh() } }
-            app.qayyid.data.StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
-            app.qayyid.data.StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
+            StartupTasks.attempt("license", record) { withContext(Dispatchers.IO) { app.license.refresh() } }
+            StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
+            StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
             store = s; snap = sn
@@ -321,7 +323,7 @@ fun QayyidRoot(
                 // A refusal, a storage failure and an unknown one are told apart, and the reason is kept instead of thrown
                 // away: the merchant gets the line for what actually happened, and the log keeps the rest.
                 app.prefs.recordWriteFailure(e)
-                android.widget.Toast.makeText(app, app.qayyid.data.WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
+                android.widget.Toast.makeText(app, WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
             }
             val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
             if (fresh != null) snap = fresh
