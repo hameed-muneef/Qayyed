@@ -9,11 +9,16 @@ import app.qayyid.domain.LicenseVerifier
 import java.security.MessageDigest
 
 /**
- * Public keys the app trusts for licence tokens (kid to X.509 P-256 key). EMPTY in this build: the owner has not given a public key
- * (OD-13), and the private key must never be in this repository. With no key every token is rejected, so nobody gets Pro by accident.
+ * Public keys the app trusts for licence tokens (kid to X.509 P-256 key). One key is present, kid "k1": a token signed by
+ * the owner's private key verifies against it. A public key is not a secret and it is the only half that belongs in this
+ * repository; the private key must never be here. The map is built from the constant below, so a build with no constant
+ * would trust nothing and reject every token, which is the safe way round: nobody gets Pro by accident.
  */
 object LicenseKeys {
-    /** Paste the owner's PUBLIC key here (base64, the line printed by `qayyid-issuer public`). Never a private key. Empty = no licence works. */
+    /**
+     * The owner's PUBLIC key (base64, the line printed by `qayyid-issuer public`), never a private key. Replacing it
+     * replaces the only key the app trusts; blanking it makes every licence token fail.
+     */
     private const val K1_PUBLIC_SPKI_B64 = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfhW4PJ7hrCxhiyaOJcidRlxI2B8fub3VLbjbHY92NkwbZ8QfT7kUnGH33x+zaeH3eOxARNSeudd5r+/wVvge2w=="
     val PUBLIC_KEYS: Map<String, ByteArray> =
         if (K1_PUBLIC_SPKI_B64.isBlank()) emptyMap() else mapOf("k1" to java.util.Base64.getDecoder().decode(K1_PUBLIC_SPKI_B64))
