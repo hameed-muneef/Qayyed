@@ -186,16 +186,16 @@ class Prefs(app: QayyidApp) {
     var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).apply() }
     /**
      * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
-     * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone else.
+     * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone
+     * else. It is also what the others know this phone by, so two readers at first use must not each make one: the id
+     * that lost the write could already be in a file another phone had received. OnceId takes a lock and makes it once.
      */
     val boxDeviceId: String
-        get() {
-            val existing = sp.getString("box_device_id", null)
-            if (existing != null) return existing
-            val made = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
-            sp.edit().putString("box_device_id", made).apply()
-            return made
-        }
+        get() = OnceId.get(
+            read = { sp.getString("box_device_id", null) },
+            save = { v -> sp.edit().putString("box_device_id", v).apply() },
+            generate = { java.util.UUID.randomUUID().toString().replace("-", "").take(12) },
+        )
     /** What the other phones call this one. Defaults to the phone's own model name. */
     var boxDeviceName: String get() = sp.getString("box_device_name", "") ?: ""; set(v) { sp.edit().putString("box_device_name", v).apply() }
     /**
