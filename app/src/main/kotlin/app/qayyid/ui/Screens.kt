@@ -709,7 +709,9 @@ fun AgingCard(
     }
     CollapsibleCard(
         title = S.agingTitle,
-        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyName(currency)}" else S.allSettled,
+        // One currency form per screen, the short one inside a card: the figure on this card is already "5,000 ر.ي", so the
+        // subtitle names the same currency the same way instead of carrying the full name beside it.
+        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyShort(currency)}" else S.allSettled,
         glyph = "◷",
         glyphBg = Color(0x29FFFFFF),
         glyphColor = Color.White,
