@@ -276,7 +276,13 @@ fun QayyidRoot(
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
         if (withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } })
             android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
-        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true); app.cashbook.snapshot() })
+        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
+            val opened = app.cashbook.snapshot()
+            // The file was missing and the last saved copy was opened: say so once, in one plain line.
+            if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
+            }
+            opened })
     }
     LaunchedEffect(attempt) {
         try {

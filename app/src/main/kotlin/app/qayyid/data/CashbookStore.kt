@@ -220,7 +220,19 @@ class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean
  * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
  * A legacy plain file ([legacy], qayyid_cashbook.json) is migrated once, verified, then overwritten and deleted.
  */
-class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.database.KeyWrapper, private val legacy: File? = null) {
+class CashbookFiles(
+    private val dir: File,
+    private val wrapper: app.qayyid.database.KeyWrapper,
+    private val legacy: File? = null,
+    /** The rename the writer uses. A parameter only so a test can make one step fail; production always uses File.renameTo. */
+    private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+) {
+    private val aside = File(dir, "cashbook.enc.old")
+    @Volatile private var recovered = false
+
+    /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
+    fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
+
     private val main = File(dir, "cashbook.enc")
     private val bak = File(dir, "cashbook.enc.bak")
     private val tmp = File(dir, "cashbook.enc.tmp")
@@ -238,7 +250,9 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
             catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, canRead(bak), e) }
         }
         if (legacy != null && legacy.exists()) return migrateLegacy(legacy)
-        if (bak.exists() && canRead(bak)) throw CashbookUnreadableException("current file missing, a backup copy exists", true)
+        // The current file is gone (a replace that was interrupted): never an empty book while a readable copy exists. The file that
+        // was set aside during a replace is the newest state, then the last saved copy. Opening one of them is not silent.
+        for (f in listOf(aside, bak)) if (f.exists() && canRead(f)) { recovered = true; return readFile(f) }
         return CashbookSnapshot.EMPTY
     }
 
@@ -265,10 +279,26 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
         if (keepBackup && main.exists()) {
             val b = File(dir, "cashbook.enc.bak.tmp")
             main.copyTo(b, overwrite = true)
-            check(b.renameTo(bak) || (bak.delete() && b.renameTo(bak))) { "could not keep the backup copy" }
+            check(rename(b, bak) || (bak.delete() && rename(b, bak))) { "could not keep the backup copy" }
         }
-        // No direct-write fallback: a failed rename leaves the old file whole and throws.
-        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+        replaceMain()
+    }
+
+    /**
+     * Puts the finished tmp file in place of the current one without ever deleting the current one first. The rename onto an
+     * existing file is atomic where the platform allows it. Where it does not, the current file is renamed aside, the new one
+     * renamed in, and the old one deleted only after that; if the second rename fails the old file is put back. A process that
+     * dies between the two renames leaves cashbook.enc.old, which [load] finds and opens.
+     */
+    private fun replaceMain() {
+        if (rename(tmp, main)) return
+        aside.delete()
+        if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
+        if (!rename(tmp, main)) {
+            val back = !aside.exists() || rename(aside, main)
+            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as cashbook.enc.old")
+        }
+        aside.delete()
     }
 
     /**
@@ -299,7 +329,7 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     private fun write0(snap: CashbookSnapshot) {
         val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
-        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+        replaceMain()
     }
 
     /** True when a cashbook file exists (current or legacy). */
@@ -324,6 +354,9 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     )
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
+
+    /** True once after the last saved copy was opened because the current file was missing. */
+    fun takeRecoveryNotice(): Boolean = files.takeRecoveryNotice()
 
     /**
      * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([CashbookAggregator.currencies]), so the

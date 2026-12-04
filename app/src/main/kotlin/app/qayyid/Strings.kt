@@ -260,6 +260,8 @@ object S {
     const val cashUnreadableTitle = "الصندوق تالف"
     /** After a committed restore whose cashbook could not be applied: the ledger IS restored, only the cashbook copy was not. */
     const val cashRestoredNotApplied = "تمت استعادة الدفتر، لكن نسخة الصندوق لم تُطبَّق. الصندوق الحالي كما هو."
+    /** Shown once when the cashbook file was missing and the last saved copy was opened instead. */
+    const val cashRecoveredFromCopy = "ملف الصندوق الحالي غير موجود، فتحنا آخر نسخة محفوظة منه. قد لا تظهر آخر حركة سجّلتها."
     /** The export section on a book with no currency at all. */
     const val cashNoCurrencyExport = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن تصدير تقرير الصندوق."
     /** The add-entry screen on a book with no currency at all. */
