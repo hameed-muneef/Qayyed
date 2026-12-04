@@ -510,7 +510,9 @@ class Store(private val db: QayyidDatabase) {
     fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
 
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
-        repo.useCurrency(currency)
+        // A refused or failed write stops here and comes back as the result, instead of being dropped and the next write run.
+        val used = repo.useCurrency(currency)
+        if (used is Result.Err) return used
         // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
         // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
         // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
@@ -530,7 +532,9 @@ class Store(private val db: QayyidDatabase) {
      * rows, and stored rows always win over the FIFO spread. So: rows mean manual, no rows mean automatic.
      */
     fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
-        repo.useCurrency(currency)
+        // A refused or failed write stops here and comes back as the result, instead of being dropped and the next write run.
+        val used = repo.useCurrency(currency)
+        if (used is Result.Err) return used
         return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null })
     }
 

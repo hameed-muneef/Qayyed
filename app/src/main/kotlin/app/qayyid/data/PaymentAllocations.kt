@@ -75,7 +75,8 @@ class PaymentAllocations(private val db: QayyidDatabase) {
      * auto-allocated beyond [allocs]: the rest stays unallocated and spreads FIFO on read.
      */
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String, allocs: Map<String, Long>): Result<LedgerEntryEntity> {
-        repo.useCurrency(currency)
+        val used = repo.useCurrency(currency)
+        if (used is Result.Err) return used
         val clean = allocs.filterValues { it > 0 }
         return repo.recordPayment(partyId, side, currency, Minor(amount), date, clean.mapValues { (_, v) -> Minor(v) }, note?.trim()?.ifEmpty { null })
     }
