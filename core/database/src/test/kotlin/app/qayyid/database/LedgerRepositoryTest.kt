@@ -130,7 +130,7 @@ class LedgerRepositoryTest {
         assertEquals(LedgerError.DebtHasActiveAllocations, repo.reverse(d.id, "2026-01-01").error())
         repo.reverse(p.id, "2026-01-01").ok()
         assertEquals(LedgerError.AlreadyReversed, repo.reverse(p.id, "2026-01-01").error())
-        assertEquals(1000, repo.outstanding(d.id))
+        assertEquals(1000, repo.outstanding(d.id).get())
         repo.reverse(d.id, "2026-01-01").ok()
         assertEquals(0, repo.balance(cust, R, "YER"))
         assertTrue(repo.verifyAll().isEmpty())
@@ -182,7 +182,7 @@ class LedgerRepositoryTest {
         assertEquals(1, live.size)
         assertEquals(d2.id, live[0].debtEntryId); assertEquals(500, live[0].amountMinor)
         assertEquals(2, db.ledgerDao().allAllocations().count { it.voidedAt != null })
-        assertEquals(700, repo.unallocated(p.id))
+        assertEquals(700, repo.unallocated(p.id).get())
         // mixed rows (plan rows were voided, the manual row lives): the identity still holds
         assertTrue(repo.identityHolds(cust, R, "YER"))
     }
@@ -310,8 +310,8 @@ class LedgerRepositoryTest {
                     assertEquals("seed $seed balance", model.balance(mk(kk)), repo.balance(parties.getValue(kk.first), kk.second, kk.third))
                     assertTrue(repo.identityHolds(parties.getValue(kk.first), kk.second, kk.third))
                 }
-                for (m in debts) assertEquals(model.outstanding(m), repo.outstanding(dbId.getValue(m)))
-                for (m in pays.filter { !model.isReversed(it) }) assertEquals(model.unallocated(m), repo.unallocated(dbId.getValue(m)))
+                for (m in debts) assertEquals(model.outstanding(m), repo.outstanding(dbId.getValue(m)).get())
+                for (m in pays.filter { !model.isReversed(it) }) assertEquals(model.unallocated(m), repo.unallocated(dbId.getValue(m)).get())
             }
             assertNull(repo.auditBroken())
             assertTrue(repo.verifyAll().isEmpty())

@@ -109,4 +109,19 @@ class SupplierOnlySnapshotTest {
     @Test fun partyWithoutEntriesYetIsNotTheEmptyHome() {
         assertFalse(showsEmptyHome(snap(listOf(party("s1", supplier = true)), emptyList())))
     }
+
+    @Test fun theReceivablesCardSumsTheSamePartiesItCounts() {
+        val s = snap(
+            listOf(party("c1", false, customer = true), party("c2", false, customer = true), party("c3", false, customer = true),
+                party("c4", false, customer = true, archived = 5L)),
+            listOf(
+                entry("d1", "c1", "DEBT", Side.RECEIVABLE, 10_000, 10_000),
+                entry("d2", "c2", "DEBT", Side.RECEIVABLE, 20_000, 20_000),
+                entry("d3", "c3", "DEBT", Side.RECEIVABLE, 30_000, 30_000),
+                entry("d4", "c4", "DEBT", Side.RECEIVABLE, 40_000, 40_000),
+            ),
+        )
+        assertEquals(3, s.customersWithBalance(), "three live customers owe")
+        assertEquals(listOf("YER" to 60_000L), s.openDebtsTotals(), "the total is theirs, not 100,000 with the archived one")
+    }
 }

@@ -1863,7 +1863,7 @@ fun AddCashEntryScreen(
 ) {
     val c = rememberCashTokens()
     var kind by remember { mutableStateOf(initialKind) }
-    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf("YER") } }
+    val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(ledger.displayBase).filter { it.isNotEmpty() } } }
     var cur by remember(curs) { mutableStateOf(curs.first()) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }

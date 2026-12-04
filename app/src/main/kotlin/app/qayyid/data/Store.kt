@@ -261,8 +261,9 @@ class Snapshot(
     fun openDebtsTotals(side: Side = Side.RECEIVABLE): List<Pair<String, Long>> {
         return currencies.mapNotNull { c ->
             var total = 0L
-            for (p in parties) {
-                if (if (side == Side.RECEIVABLE) !p.isCustomer else !p.isSupplier) continue
+            // The same party set the count above the card uses (live parties of the side): an archived party's debts are not in
+            // the sum, so the card cannot show three customers over a total that includes a fourth who is put away.
+            for (p in partiesOf(side)) {
                 if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
                 total += openDebts(p.id, side, c).sumOf { it.second }
             }

@@ -19,9 +19,29 @@ if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
 # the connected run from a device that holds neither app. The package is app.qayyed (the activity class is app.qayyid).
 adb uninstall app.qayyed >/dev/null 2>&1 || true
 adb uninstall app.qayyed.test >/dev/null 2>&1 || true
-./gradlew :core:database:connectedDebugAndroidTest :app:connectedDebugAndroidTest \
-  -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
-code=$?
+# QAYYID_REPEAT (workflow_dispatch input `repeat`, default 1) runs the connected tests that many times in this one job. The
+# assertions are the same every time; a test that fails in any repeat fails the job, and every repeat keeps its own reports
+# (repeat-results/N) and its own wall-clock time (repeat-results/times.txt), so a flaky test is named with the repeat it failed in.
+REPEAT="${QAYYID_REPEAT:-1}"
+case "$REPEAT" in ''|*[!0-9]*) REPEAT=1 ;; esac
+[ "$REPEAT" -lt 1 ] && REPEAT=1
+code=0
+mkdir -p repeat-results
+for i in $(seq 1 "$REPEAT"); do
+  start=$(date +%s)
+  if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
+  ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
+    -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
+  rc=$?
+  [ $rc != 0 ] && code=1
+  echo "repeat $i of $REPEAT: gradle exit $rc, $(( $(date +%s) - start )) seconds" | tee -a repeat-results/times.txt
+  if [ "$REPEAT" != 1 ]; then
+    mkdir -p "repeat-results/$i"
+    cp -r core/database/build/outputs/androidTest-results "repeat-results/$i/database" 2>/dev/null || true
+    cp -r app/build/outputs/androidTest-results "repeat-results/$i/app" 2>/dev/null || true
+    adb pull /data/local/tmp/qscreens/. "repeat-results/$i/screens/" >/dev/null 2>&1 || true
+  fi
+done
 if [ "$QUICK" = 1 ]; then
   adb pull /data/local/tmp/qscreens/. screens/ || true
   exit $code

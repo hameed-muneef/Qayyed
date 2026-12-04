@@ -409,6 +409,8 @@ class LedgerRepository(
         LOCKED_ENTRY,
         /** The database itself refused a row (a trigger): the whole file was rolled back. */
         LEDGER,
+        /** Something other than the database failed while importing (a bug, not a refusal): the file was rolled back. */
+        UNEXPECTED,
         /**
          * A placement in the file would leave a payment or a debt holding more money than the row itself, next to the
          * placements this phone already has. Its own value so the merchant is told the situation and the way out.
@@ -697,11 +699,19 @@ class LedgerRepository(
             }
         } catch (e: ArchiveWithBalance) {
             return ImportOutcome(refusal = Refusal.PARTY_HAS_BALANCE)
-        } catch (e: Exception) {
-            // The outcome the merchant reads is the same for every cause. The cause is not thrown away: it goes to the same
-            // sink as every other write path, so the failure log tells a refusal from a full disk from a genuine fault.
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            // A cancelled import is not a refusal by anyone. The transaction has rolled back; the cancellation goes on up.
+            throw e
+        } catch (e: android.database.SQLException) {
+            // The database itself refused a row (a trigger, a constraint, a full disk). The cause goes to the same sink as every
+            // other write path, so the failure log tells a refusal from a full disk.
             reportRefusal(e)
             return ImportOutcome(refusal = Refusal.LEDGER)
+        } catch (e: Exception) {
+            // Not the database's doing: a bug. It rolled back all the same and the merchant reads the same safe sentence, but it is
+            // its own outcome and its own log line, so it is never counted as a database refusal.
+            reportRefusal(e)
+            return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR))
     }
@@ -981,8 +991,11 @@ class LedgerRepository(
 
     // ---- derived quantities ----
     fun balance(partyId: String, side: Side, currency: String) = dao.balance(partyId, side.name, currency)
-    fun outstanding(debtId: String) = dao.entry(debtId)!!.amountMinor - dao.allocatedToDebt(debtId)
-    fun unallocated(paymentId: String) = dao.entry(paymentId)!!.amountMinor - dao.allocatedFromPayment(paymentId)
+    /** What is still open on a debt. A stale id is the same refusal every other lookup here gives, not a crash. */
+    fun outstanding(debtId: String): Result<Long> =
+        dao.entry(debtId)?.let { Result.Ok(it.amountMinor - dao.allocatedToDebt(debtId)) } ?: err(LedgerError.UnknownEntry)
+    fun unallocated(paymentId: String): Result<Long> =
+        dao.entry(paymentId)?.let { Result.Ok(it.amountMinor - dao.allocatedFromPayment(paymentId)) } ?: err(LedgerError.UnknownEntry)
 
     /**
      * balance = sum(outstanding of active debts) - sum(unallocated of active payments).

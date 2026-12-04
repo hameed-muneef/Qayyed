@@ -56,6 +56,14 @@ class StagedCashbook(
     private val keptSet: (Boolean) -> Unit,
     private val unreadableGet: () -> Boolean = { false },
     private val unreadableSet: (Boolean) -> Unit = {},
+    /**
+     * Raised by a committed restore right after the database swap is final and before the staged file is renamed, cleared once
+     * the cashbook is applied. While it is up, a start applies the staged file even though no rename ever failed, which is the
+     * only trace a kill between those two steps leaves. It is not the "own" flag, which is also true after a stage that was
+     * never committed.
+     */
+    private val handoffOpenGet: () -> Boolean = { false },
+    private val handoffOpenSet: (Boolean) -> Unit = {},
 ) {
     /**
      * Applies the pending file. A file this phone's key cannot open will not open on a retry either, so the first failure to
@@ -76,26 +84,29 @@ class StagedCashbook(
 
     /** After a committed restore. True when there was no cashbook or it was applied; false when it was not applied (the file is kept). */
     fun handOff(apply: () -> Boolean): Boolean {
-        if (!staged.exists()) return true
+        if (!staged.exists()) { handoffOpenSet(false); return true }
         if (!staged.renameTo(pending)) { keptSet(true); return false }
-        return apply().also { if (it) keptSet(false) }
+        return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
     }
+
+    /** Called by the commit as soon as the swap is final: from here until the cashbook is applied, a start must finish the hand-over. */
+    fun markHandoffOpen() { if (staged.exists()) handoffOpenSet(true) }
 
     /** On start: retries a kept staged file, then applies whatever is pending. */
     fun retry(apply: () -> Boolean): Boolean {
-        if (keptGet() && staged.exists() && !pending.exists()) {
+        if ((keptGet() || handoffOpenGet()) && staged.exists() && !pending.exists()) {
             if (!staged.renameTo(pending)) return false
         }
-        return apply().also { if (it) keptSet(false) }
+        return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
     }
 
     /** Removes the staged file, except one that a failed hand-over kept. */
-    fun discard() { if (!keptGet()) staged.delete() }
+    fun discard() { if (!keptGet() && !handoffOpenGet()) staged.delete() }
 
     /**
      * Forgets everything an earlier restore left behind: a staged file it could not hand over and a pending file it could
      * not apply. Called by a restore that brings no cashbook of its own, so an older backup's cashbook is never applied to
      * a newer backup's ledger.
      */
-    fun forget() { staged.delete(); pending.delete(); keptSet(false) }
+    fun forget() { staged.delete(); pending.delete(); keptSet(false); handoffOpenSet(false) }
 }

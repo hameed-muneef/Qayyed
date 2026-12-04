@@ -92,4 +92,44 @@ class StagedCashbookTest {
         // start-up on the same file still does not block the cashbook
         assertTrue(c.applyPending<String>({ throw IllegalStateException("wrong key") }, { }))
     }
+
+    private var open = false
+    private fun withFlag(staged: File, pending: File) =
+        StagedCashbook(staged, pending, { kept }, { kept = it }, { false }, { }, { open }, { open = it })
+
+    @Test fun aKillBetweenTheSwapAndTheRenameStillGetsTheCashbookAppliedAtNextStart() {
+        val staged = tmp.newFile("cashbook.staged.k").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.k")
+        kept = false; open = false
+        // the commit: swap is final, the flag goes up, and the process dies before handOff renames anything
+        withFlag(staged, pending).markHandoffOpen()
+        assertTrue(open); assertFalse("no rename ever failed, so the kept flag is not raised", kept)
+        assertTrue(staged.exists()); assertFalse(pending.exists())
+        // a back press or a later stage must not delete it unapplied
+        withFlag(staged, pending).discard()
+        assertTrue("the staged cashbook survived the discard", staged.exists())
+        // next start: a fresh object over the same files and flags
+        var applied = false
+        assertTrue(withFlag(staged, pending).retry { applied = pending.exists(); true })
+        assertTrue("the staged cashbook was applied at start", applied)
+        assertFalse(open); assertFalse(kept)
+    }
+
+    @Test fun withoutTheFlagAStagedFileFromAnUncommittedStageIsNotAppliedAtStart() {
+        val staged = tmp.newFile("cashbook.staged.u").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.u")
+        kept = false; open = false
+        var applied = false
+        withFlag(staged, pending).retry { applied = pending.exists(); true }
+        assertFalse("a stage that was never committed is not applied", applied)
+        assertTrue(staged.exists())
+    }
+
+    @Test fun anAppliedHandOverClearsTheFlag() {
+        val staged = tmp.newFile("cashbook.staged.a").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.a")
+        kept = false; open = false
+        val c = withFlag(staged, pending); c.markHandoffOpen()
+        assertTrue(c.handOff { true }); assertFalse(open)
+    }
 }

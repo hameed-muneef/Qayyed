@@ -172,6 +172,10 @@ class BackupController(private val app: QayyidApp) {
             app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME, companion = keyCompanion()); throw e
         }
         DatabaseSwap.finish(dir, keyCompanion()) // finished restore: the next start must not roll it back
+        // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
+        // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
+        if (prefs.getBoolean("cashbook_staged_own", false) && stagedCashbook.exists())
+            prefs.edit().putBoolean("cashbook_handoff_open", true).commit()
         runCatching { (app as QayyidApp).prefs.clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
@@ -198,7 +202,8 @@ class BackupController(private val app: QayyidApp) {
 
     private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
         { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() },
-        { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() })
+        { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() },
+        { prefs.getBoolean("cashbook_handoff_open", false) }, { prefs.edit().putBoolean("cashbook_handoff_open", it).apply() })
 
     private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
         read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging()))) },

@@ -95,8 +95,8 @@ class SharedBoxSyncTest {
         assertEquals(1, daoB().allocationCount())
         // the two phones agree on the account, on the debt, and on what is still open on it
         assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
-        assertEquals(a.outstanding(debt), b.outstanding(debt))
-        assertEquals(7_500L, b.outstanding(debt))
+        assertEquals(a.outstanding(debt).get(), b.outstanding(debt).get())
+        assertEquals(7_500L, b.outstanding(debt).get())
     }
 
     @Test fun theSameFileArrivingTwiceAddsNothing() {
@@ -116,7 +116,7 @@ class SharedBoxSyncTest {
     @Test fun aReversalTravelsWithTheRowItReversesAndWithTheVoidOnItsPlacement() {
         val (cust, debt, payment) = tradeOnA()
         counts(importToB(exportA()))
-        assertEquals(7_500L, b.outstanding(debt))
+        assertEquals(7_500L, b.outstanding(debt).get())
 
         // the next day the merchant reverses that payment on phone A
         now += 86_400_000L
@@ -134,8 +134,8 @@ class SharedBoxSyncTest {
         val c = counts(importToB(file))
         assertEquals(1, c.entriesAdded)          // the reversal
         assertEquals(1, c.placementsVoided)      // its placement, voided before the reversal lands
-        assertEquals(10_000L, b.outstanding(debt))  // the debt is open again, on both phones
-        assertEquals(a.outstanding(debt), b.outstanding(debt))
+        assertEquals(10_000L, b.outstanding(debt).get())  // the debt is open again, on both phones
+        assertEquals(a.outstanding(debt).get(), b.outstanding(debt).get())
         assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
         assertEquals(0, daoB().activeAllocationsOfPayment(payment).size)
     }
@@ -149,7 +149,7 @@ class SharedBoxSyncTest {
     @Test fun aCancellationThisBookAlreadyHoldsDoesNotRefuseTheWholeFile() {
         val (cust, debt, payment) = tradeOnA()
         counts(importToB(exportA()))
-        assertEquals(7_500L, b.outstanding(debt))
+        assertEquals(7_500L, b.outstanding(debt).get())
 
         // the next day both phones cancel that same payment, each with its own row id
         now += 86_400_000L
@@ -163,8 +163,8 @@ class SharedBoxSyncTest {
         val c = counts(importToB(file))
         assertEquals(1, c.reversalsAlreadyThere) // the cancellation phone B recorded for itself
         assertEquals(0, c.entriesAdded)          // and nothing new was written for it
-        assertEquals(10_000L, b.outstanding(debt))
-        assertEquals(a.outstanding(debt), b.outstanding(debt))
+        assertEquals(10_000L, b.outstanding(debt).get())
+        assertEquals(a.outstanding(debt).get(), b.outstanding(debt).get())
         assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
     }
 

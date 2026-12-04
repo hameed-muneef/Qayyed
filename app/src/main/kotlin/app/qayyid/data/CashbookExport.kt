@@ -56,8 +56,19 @@ object CashbookExport {
         return if (neg) "-$num" else num
     }
 
-    private fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
-        val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf("YER") }
+    /** The book's own base currency; a book with none is refused rather than given a code that may not be its own. */
+    internal fun reportBase(ledger: Snapshot): String {
+        val base = ledger.displayBase
+        check(base.isNotEmpty()) { "this book has no currency to report in" }
+        return base
+    }
+
+    /**
+     * The currencies a report covers. A book with none falls back to its own base currency, never a fixed code that may not be
+     * this ledger's; a book that has no base either has nothing to report in, and that is refused rather than guessed.
+     */
+    internal fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
+        val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(reportBase(ledger)) }
         return if (currencyOrAll == "ALL" && all.size > 1) all else listOf(if (currencyOrAll == "ALL") all.first() else currencyOrAll)
     }
 
