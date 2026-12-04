@@ -319,6 +319,13 @@ fun QayyidRoot(
      * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
      * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
      */
+    /**
+     * For a write whose screen has no place to show an error: a refused or failed write says the same generic line the entry
+     * screens say. The failure log already has its line, written by the storage hook, so only the merchant's line is here.
+     */
+    fun <T> toastIfErr(res: Result<T>) {
+        if (res is Result.Err) android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show()
+    }
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
         scope.launch {
             val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -461,9 +468,9 @@ fun QayyidRoot(
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
-            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { _, _ -> } },
-            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { _, _ -> } },
-            onPickDisplay = { c -> io({ s.setFxBase(c) }) { _, _ -> } },
+            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { res, _ -> toastIfErr(res) } },
+            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { res, _ -> toastIfErr(res) } },
+            onPickDisplay = { c -> io({ s.setFxBase(c) }) { res, _ -> toastIfErr(res) } },
             onBack = { pop() },
         )
         Route.Currencies -> CurrenciesScreen(sn,
@@ -480,13 +487,13 @@ fun QayyidRoot(
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }
             },
-            onSetDefault = { code -> io({ s.setDefaultCurrency(code) }) { _, _ -> } },
+            onSetDefault = { code -> io({ s.setDefaultCurrency(code) }) { res, _ -> toastIfErr(res) } },
             onBack = { pop() },
         )
         is Route.License -> LicenseScreen(app, r.note) { pop() }
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
-        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } },
+        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
             onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
@@ -502,7 +509,7 @@ fun QayyidRoot(
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() },
             onWalletDeposit = { cur, amt ->
-                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { _, _ -> }
+                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ -> toastIfErr(res) }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, done ->
