@@ -78,7 +78,13 @@ object StatementExport {
             else -> byId[e.reversesEntryId].let { t -> app.qayyid.export.Unsigned.reversalLabel(t?.type?.let { EntryType.valueOf(it) }, t?.entryDate?.let(StatementCsv::dateText)) }
         } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
 
-    /** "1,234.5 ر.ي": the figure without any sign, Latin digits, whole amounts without .00. */
+    /**
+     * The readable shape of an amount: "30,000 ر.ي", the figure without any sign, Latin digits, grouped thousands, the
+     * currency's short form after it, and a whole amount without ".00".
+     *
+     * The machine shape, and the rule for which output gets which of the two, is written once at
+     * `StatementCsv.amount`; this is the readable half of it and does not restate the rule.
+     */
     fun plain(minor: Long, curShort: String): String {
         val a = app.qayyid.export.Unsigned.magnitude(minor)
         val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()

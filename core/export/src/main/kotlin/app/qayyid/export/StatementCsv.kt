@@ -132,13 +132,24 @@ object StatementCsv {
     /** A number cell: written as is (a leading minus is a real sign, not a formula). */
     private class Num(val text: String)
 
-    /** 1250 minor units -> "12.50"; always two decimals, no grouping, "-" for negative. Never rounds: minor units are integers. */
+    /**
+     * The machine shape of an amount: 1250 minor units -> "12.50", always two decimals, no grouping, "-" for a
+     * negative. Never rounds: minor units are integers.
+     *
+     * Two shapes, deliberately, and one rule for which output gets which. A figure a program reads or sums (this
+     * file's cells, the Excel sheet) is this shape: plain, ungrouped, two decimals, no currency, because a thousands
+     * comma would force the cell to be quoted and Excel would then read it as text and refuse to sum it. A figure a
+     * person reads as prose (the text file, the PDF, a reminder) is the readable shape, `StatementExport.plain` in the
+     * app: grouped thousands, the currency's short form after it, and a whole amount with no ".00", because "30,000 ر.ي"
+     * reads better than "30000.00 ر.ي" where nothing is summed. The same money, the same currency, two readers, and the
+     * two forms must always carry the same number. This paragraph is where that rule is written; the readable shape's
+     * comment points here instead of restating it.
+     */
     fun amount(units: Long): String {
         val neg = units < 0
         val whole = if (neg) -(units / 100) else units / 100
         val frac = if (neg) -(units % 100) else units % 100
-        // No thousands separator: a comma would force the cell to be quoted and Excel would read
-        // it as text, so the merchant could not sum the column. Excel applies its own grouping.
+        // No thousands separator, per the rule above: Excel applies its own grouping to a real number.
         return (if (neg) "-" else "") + whole + "." + frac.toString().padStart(2, '0')
     }
 
