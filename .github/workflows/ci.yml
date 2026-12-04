@@ -127,6 +127,8 @@ jobs:
         env:
           QAYYID_TEST_FILTER: ${{ inputs.filter }}
           QAYYID_REPEAT: ${{ matrix.api == 30 && (inputs.repeat30 || '10') || (inputs.repeat36 || '3') }}
+          # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
+          QAYYID_REPEAT_TIMEOUT_MINUTES: "45"
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64

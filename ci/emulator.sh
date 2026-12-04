@@ -25,6 +25,15 @@ adb uninstall app.qayyed.test >/dev/null 2>&1 || true
 REPEAT="${QAYYID_REPEAT:-1}"
 case "$REPEAT" in ''|*[!0-9]*) REPEAT=1 ;; esac
 [ "$REPEAT" -lt 1 ] && REPEAT=1
+# One repeat gets QAYYID_REPEAT_TIMEOUT_MINUTES (default 45; a green full run took about 30). A repeat that sits past it is
+# stopped, its reports and logcat are still pulled, and the job gives up with exit 124 instead of waiting for the job cap.
+# A timeout is not a test failure: it has its own line in repeat-results/times.txt, its own file (timeout.txt) and its own
+# annotation, so nobody reads a hang as a failing test.
+LIMIT_MIN="${QAYYID_REPEAT_TIMEOUT_MINUTES:-45}"
+case "$LIMIT_MIN" in ''|*[!0-9]*) LIMIT_MIN=45 ;; esac
+[ "$LIMIT_MIN" -lt 1 ] && LIMIT_MIN=45
+LIMIT_SEC=$(( LIMIT_MIN * 60 ))
+timed_out=0
 code=0
 mkdir -p repeat-results
 for i in $(seq 1 "$REPEAT"); do
@@ -51,20 +60,46 @@ for i in $(seq 1 "$REPEAT"); do
   adb logcat -G 16M >/dev/null 2>&1 || true
   adb logcat -c >/dev/null 2>&1 || true
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
-  ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
+  # timeout -k: TERM at the limit, KILL 60 seconds later if gradle ignores it. Exit 124 is the timeout, 137 is the KILL.
+  timeout -k 60 "$LIMIT_SEC" ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
   rc=$?
-  [ $rc != 0 ] && code=1
+  elapsed=$(( $(date +%s) - start ))
+  this_timeout=0
+  if [ $rc = 124 ] || { [ $rc = 137 ] && [ "$elapsed" -ge "$LIMIT_SEC" ]; }; then this_timeout=1; fi
+  if [ $this_timeout = 1 ]; then
+    timed_out=1
+    code=1
+    echo "repeat $i of $REPEAT: TIMEOUT after $elapsed seconds (limit $LIMIT_MIN minutes, exit $rc). The run was stopped; this is a timeout, not a test failure." | tee -a repeat-results/times.txt repeat-results/timeout.txt
+    echo "::error title=Instrumented tests timed out::repeat $i of $REPEAT passed the $LIMIT_MIN minute limit and was stopped (exit $rc). This is a hang or a slow run, not a failing test; see repeat-results/$i/logcat.txt."
+    # The gradle daemon keeps running after its client is killed: stop it, and stop the instrumentation on the device.
+    timeout 120 ./gradlew --stop >/dev/null 2>&1 || true
+    timeout 60 adb shell am force-stop app.qayyed >/dev/null 2>&1 || true
+    timeout 60 adb shell am force-stop app.qayyed.test >/dev/null 2>&1 || true
+  else
+    [ $rc != 0 ] && code=1
+    echo "repeat $i of $REPEAT: gradle exit $rc, $elapsed seconds" | tee -a repeat-results/times.txt
+  fi
   [ "$clear_failed" = 1 ] && code=1
-  echo "repeat $i of $REPEAT: gradle exit $rc, $(( $(date +%s) - start )) seconds" | tee -a repeat-results/times.txt
-  if [ "$REPEAT" != 1 ]; then
+  # A timed-out repeat always keeps its reports and logcat, whatever REPEAT is. The pulls are bounded too: a wedged device
+  # must not hang the step that exists to get the evidence out.
+  if [ "$REPEAT" != 1 ] || [ $this_timeout = 1 ]; then
     mkdir -p "repeat-results/$i"
     cp -r core/database/build/outputs/androidTest-results "repeat-results/$i/database" 2>/dev/null || true
     cp -r app/build/outputs/androidTest-results "repeat-results/$i/app" 2>/dev/null || true
-    adb pull /data/local/tmp/qscreens/. "repeat-results/$i/screens/" >/dev/null 2>&1 || true
-    adb logcat -d -v threadtime > "repeat-results/$i/logcat.txt" 2>/dev/null || true
+    timeout 180 adb pull /data/local/tmp/qscreens/. "repeat-results/$i/screens/" >/dev/null 2>&1 || true
+    timeout 180 adb logcat -d -v threadtime > "repeat-results/$i/logcat.txt" 2>/dev/null || true
   fi
+  # Give up after a timeout: the next repeat would start on a device that just wedged, and the evidence is already out.
+  [ $this_timeout = 1 ] && break
 done
+if [ "$timed_out" = 1 ]; then
+  # The release smoke ran before the connected tests and its result is still owed; a timeout does not hide it. The process-death
+  # phases are skipped: they need a healthy device and the connected run just showed it is not one.
+  [ $smoke != 0 ] && echo "release smoke also failed (exit $smoke)"
+  timeout 180 adb pull /data/local/tmp/qscreens/. screens/ >/dev/null 2>&1 || true
+  exit 124
+fi
 if [ "$QUICK" = 1 ]; then
   adb pull /data/local/tmp/qscreens/. screens/ || true
   exit $code
