@@ -366,6 +366,16 @@ class StatementCsvTest {
         assertTrue(labelled.contains("ريال يمني"))
         assertFalse(labelled.contains("YER"))
     }
+    @Test fun theRowsComeOutInDateOrderWhateverOrderTheCallerGave() {
+        // The same three entries, added out of date order: the running balance must follow the dates, not the insertion.
+        val l = ledger()
+        l.recordPayment(customerYer, Minor(2_500), "2026-01-03").ok()
+        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
+        l.recordDebt(customerYer, Minor(1_000), "2026-01-02").ok()
+        val rows = StatementCsv.exportAccount(l, customerYer).rows().drop(1).dropLast(1) // the last row is the closing line
+        assertEquals(listOf("1/1/2026", "2/1/2026", "3/1/2026"), rows.map { it[0] })
+        assertEquals(listOf("100.00", "110.00", "85.00"), rows.map { it[5] }, "the running balance follows the dates")
+    }
 }
 
 class StoredLedgerExportTest {
@@ -376,16 +386,5 @@ class StoredLedgerExportTest {
         val view = Ledger.ofStoredEntries(setOf("YER"), live.entries)
         assertEquals(String(StatementCsv.exportAccount(live, acc), Charsets.UTF_8), String(StatementCsv.exportAccount(view, acc), Charsets.UTF_8))
         assertEquals("1234.56", StatementCsv.amount(123_456))
-    }
-
-    @Test fun theRowsComeOutInDateOrderWhateverOrderTheCallerGave() {
-        // The same three entries, added out of date order: the running balance must follow the dates, not the insertion.
-        val l = ledger()
-        l.recordPayment(customerYer, Minor(2_500), "2026-01-03").ok()
-        l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
-        l.recordDebt(customerYer, Minor(1_000), "2026-01-02").ok()
-        val rows = StatementCsv.exportAccount(l, customerYer).rows().drop(1)
-        assertEquals(listOf("1/1/2026", "2/1/2026", "3/1/2026"), rows.map { it[0] })
-        assertEquals(listOf("100.00", "110.00", "85.00"), rows.map { it[5] }, "the running balance follows the dates")
     }
 }
