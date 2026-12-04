@@ -41,10 +41,10 @@ class WriteFailureTest {
 
     @Test fun theLogKeepsTheKindTheTimeAndTheReason() {
         val line = WriteFailure.logLine(full, 1_700_000_000_000L)
-        assertTrue(line.startsWith("STORAGE 1700000000000 IOException: ENOSPC"), line)
-        assertEquals(1, line.lines().size, "one line per failure, so a list can hold it")
+        assertTrue(line, line.startsWith("STORAGE 1700000000000 IOException: ENOSPC"))
+        assertEquals("one line per failure, so a list can hold it", 1, line.lines().size)
         val multiline = WriteFailure.logLine(IOException("first\nsecond"), 1L)
-        assertEquals(1, multiline.lines().size, "a message with a newline cannot break the list")
+        assertEquals("a message with a newline cannot break the list", 1, multiline.lines().size)
     }
 
     @Test fun onlyTheNewestTenAreKeptNewestFirst() {
@@ -57,6 +57,6 @@ class WriteFailureTest {
     }
 
     @Test fun aBlankLineNeverEntersTheLog() {
-        assertEquals(listOf("OTHER 1 X: y"), WriteFailure.appended(emptyList(), "   "))
+        assertEquals("a blank line is not a log line", emptyList<String>(), WriteFailure.appended(emptyList(), "   "))
     }
 }

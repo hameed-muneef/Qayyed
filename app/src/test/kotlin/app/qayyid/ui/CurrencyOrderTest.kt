@@ -6,7 +6,8 @@ import org.junit.Test
 /** The currency chips read base-first when the base is enabled, and otherwise keep the enabled order untouched. */
 class CurrencyOrderTest {
     @Test fun theBaseCurrencyComesFirstWhenItIsEnabled() {
-        assertEquals(listOf("USD", "EUR", "SAR"), currencyOrder("EUR", listOf("USD", "EUR", "SAR")))
+        // The base is EUR, so EUR comes first and the rest keep their enabled order: this is the case the name describes.
+        assertEquals(listOf("EUR", "USD", "SAR"), currencyOrder("EUR", listOf("USD", "EUR", "SAR")))
     }
 
     @Test fun theEnabledOrderIsKeptWhenTheBaseIsNotEnabled() {

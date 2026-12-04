@@ -88,6 +88,11 @@ object StatementCsv {
         // The rows are ordered here, not by the caller: the running balance is only right in date order, and Ledger.entries
         // keeps insertion order. A stable sort by date keeps the order of entries inside one day as the caller gave it
         // (StatementExport.rowOrder orders the stored rows by date, creation time and reference before they get here).
+        // This sort is by the date alone and it is stable, so rows of one day keep the order the caller handed in.
+        // Callers must pass rows already in the book's order (app.qayyid.database.entryOrder: date, then when the row was
+        // written, then the reference): the writer does not repeat that comparator, and a caller that does not sort gets
+        // date order and nothing finer. Residual for the next cycle: core/export cannot see entryOrder without either
+        // carrying createdAt on its row or moving the comparator down to core/domain.
         var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
         if (periodStart != null && periodEnd != null) {
             rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "", "")

@@ -27,7 +27,10 @@ class CashbookCorruptCopyTest {
         val w = FakeWrapper()
         val store = CashbookStore(CashbookFiles(d, w), w)
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 10_000, "2026-03-04", null)
+        // A backup copy exists only once there is a previous file to keep, so the second save is what makes one.
+        store.addEntry(CashKind.INCOME, "مبيعات", "YER", 5_000, "2026-03-05", null)
         val main = File(d, "cashbook.enc")
+        check(File(d, "cashbook.enc.bak").exists()) { "the setup produced no backup copy to restore from" }
         val first = byteArrayOf(1, 2, 3, 4)
         main.writeBytes(first)
         store.restoreBackupCopy()

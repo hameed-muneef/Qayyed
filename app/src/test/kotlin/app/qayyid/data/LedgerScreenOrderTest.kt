@@ -40,9 +40,11 @@ class LedgerScreenOrderTest {
 
     @Test fun twoRowsWrittenInTheSameMomentFallBackToTheReferenceNotTheInsertion() {
         val same = listOf(
-            entry("z", "2026-03-09", 500L, "Q-9"),
-            entry("y", "2026-03-09", 500L, "Q-8"),
+            entry("z", "2026-03-09", 500L, "Q-8"),
+            entry("y", "2026-03-09", 500L, "Q-9"),
         )
+        // Insertion order is z then y and the references are Q-8 then Q-9, so reference order is the opposite of insertion
+        // order: only a comparator that reads the reference can put y first.
         assertEquals(listOf("y", "z"), same.sortedWith(entryOrder.reversed()).map { it.id })
     }
 }

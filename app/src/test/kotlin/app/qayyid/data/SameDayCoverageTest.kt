@@ -49,7 +49,7 @@ class SameDayCoverageTest {
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(200), day)
         repo.recordPayment(c, Side.RECEIVABLE, "YER", Minor(150), day)
         // 150 covers the 100 in full and leaves 150 on the 200; on the id order it would leave 50 and 100.
-        assertEquals(listOf(day to 150L), Store(db).openDebts(c, Side.RECEIVABLE, "YER"))
+        assertEquals(listOf(day to 150L), Store(db).snapshot().openDebts(c, Side.RECEIVABLE, "YER"))
     }
 
     @Test fun withTheSameWrittenTimeTheReferenceDecides() {
@@ -59,11 +59,11 @@ class SameDayCoverageTest {
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(100), day)
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(200), day)
         repo.recordPayment(c, Side.RECEIVABLE, "YER", Minor(150), day)
-        assertEquals(listOf(day to 150L), Store(db).openDebts(c, Side.RECEIVABLE, "YER"))
+        assertEquals(listOf(day to 150L), Store(db).snapshot().openDebts(c, Side.RECEIVABLE, "YER"))
     }
 
     @Test fun aStoredPlacementIsTheMerchantsInstructionAndDoesNotMove() {
-        val ids = ArrayDeque(listOf("z-written-first", "a-written-second", "p-1"))
+        val ids = ArrayDeque(listOf("z-written-first", "a-written-second", "p-1", "p-2", "p-3"))
         var tick = 1_000L
         val repo = LedgerRepository(db, clock = { tick }, newId = { ids.removeFirst() })
         val c = customer()
@@ -73,6 +73,6 @@ class SameDayCoverageTest {
         // The merchant places the whole 150 on the LATER debt by hand. Stored rows stay as stored: nothing re-spreads.
         repo.recordPayment(c, Side.RECEIVABLE, "YER", Minor(150), day, mapOf(d2 to Minor(150)))
         // The 100 is still whole and the 200 has 50 left: the money went where the merchant put it, not to the older debt.
-        assertEquals(listOf(day to 100L, day to 50L), Store(db).openDebts(c, Side.RECEIVABLE, "YER"))
+        assertEquals(listOf(day to 100L, day to 50L), Store(db).snapshot().openDebts(c, Side.RECEIVABLE, "YER"))
     }
 }
