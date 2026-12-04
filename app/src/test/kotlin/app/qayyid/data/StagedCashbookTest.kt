@@ -1,0 +1,53 @@
+package app.qayyid.data
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/** A restore whose cashbook could not be handed over keeps the staged file, and nothing deletes it unapplied. */
+class StagedCashbookTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private var kept = false
+
+    private fun make(blockRename: Boolean): Triple<StagedCashbook, File, File> {
+        val staged = tmp.newFile("cashbook.staged").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending")
+        // A non-empty directory under the pending name makes the rename fail, as a refused rename does.
+        if (blockRename) { pending.mkdir(); File(pending, "x").writeText("x") }
+        return Triple(StagedCashbook(staged, pending, { kept }, { kept = it }), staged, pending)
+    }
+
+    @Test fun aRenameThatFailsReportsNotAppliedAndKeepsTheStagedFile() {
+        val (c, staged, _) = make(true)
+        assertFalse(c.handOff { true })
+        assertTrue(staged.exists()); assertTrue(kept)
+    }
+
+    @Test fun theKeptFileSurvivesTheDiscardsThatUsedToDeleteIt() {
+        val (c, staged, _) = make(true)
+        c.handOff { true }
+        c.discard() // the back press and the next restore's stage both call this
+        assertTrue("the staged cashbook was not deleted unapplied", staged.exists())
+    }
+
+    @Test fun aLaterStartAppliesTheKeptFileOnceTheRenameWorks() {
+        val (c, staged, pending) = make(true)
+        c.handOff { true }
+        File(pending, "x").delete(); pending.delete()
+        assertTrue(c.retry { pending.exists() })
+        assertFalse(staged.exists()); assertFalse(kept)
+    }
+
+    @Test fun anAppliedHandOffLeavesNothingKeptAndTheNormalDiscardStillDeletes() {
+        val (c, staged, pending) = make(false)
+        assertTrue(c.handOff { true })
+        assertTrue(pending.exists()); assertFalse(kept)
+        val (c2, staged2, _) = make(false).also { }
+        c2.discard()
+        assertFalse(staged2.exists())
+    }
+}

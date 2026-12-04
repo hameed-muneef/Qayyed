@@ -91,7 +91,10 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
             try {
                 val r = withContext(Dispatchers.IO) {
                     ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
-                        { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } })
+                        { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
+                        previous = { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
+                        restore = { old -> ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(old) } },
+                        discard = { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) })
                 }
                 result = r; last = ctl.lastBackupAt; step = Step.DONE
             } catch (e: Exception) { step = Step.FAILED }
@@ -182,6 +185,13 @@ fun restoreRatesWarning(formatVersion: Int): String? =
 fun restoreBoxWarning(formatVersion: Int, thisPhoneHasABox: Boolean): String? =
     if (thisPhoneHasABox && formatVersion < Qyb.BOX_FROM_VERSION) S.restoreNoBox else null
 
+/** The line the confirm screen gives about the cashbook: the backup either carries one (it replaces this phone's) or not (this phone's stays). */
+fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashbook) S.restoreHasCashbook else S.restoreNoCashbook
+
+/** The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. */
+fun restoreDoneLines(cashbookApplied: Boolean): List<String> =
+    if (cashbookApplied) listOf(S.restoredDone) else listOf(S.restoredCashNotApplied, S.cashFileKept, S.cashRestoreFailed)
+
 /**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
  * Split out of [RestoreScreen] so the warnings can be asserted as displayed, not only as chosen.
@@ -210,6 +220,7 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     restoreBoxWarning(summary.formatVersion, hasBox)?.let {
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
     }
+    Text(restoreCashbookLine(summary.cashbook != null), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("restore_cashbook_line"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
 }
@@ -229,6 +240,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var secret by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }
+    var cashApplied by remember { mutableStateOf(true) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -294,7 +306,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     scope.launch {
                         try {
                             val cashOk = withContext(Dispatchers.IO) { ctl.commit(summary!!.createdAt) }
-                            if (!cashOk) android.widget.Toast.makeText(ctx, S.cashRestoreFailed, android.widget.Toast.LENGTH_LONG).show()
+                            cashApplied = cashOk
                             step = RStep.DONE
                         }
                         catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
@@ -302,7 +314,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    Text(S.restoredDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
+                    val lines = restoreDoneLines(cashApplied)
+                    Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
+                    lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)
                 }
             }

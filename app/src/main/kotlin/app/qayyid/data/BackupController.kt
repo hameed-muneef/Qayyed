@@ -34,16 +34,17 @@ class BackupController(private val app: QayyidApp) {
      * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
      * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
      */
-    fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS): Pair<RestoreSummary, Boolean> {
+    fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS,
+               previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
         val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
         val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
-        open().use { it.write(built) }
-        val back = readBack()
-        val verified = back != null && back.contentEquals(built)
+        // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
+        // a new one), so no truncated file is left under a backup name and a good backup of the same name is not lost.
+        val verified = GuardedWrite.write(built, open, readBack, previous, restore, discard)
         if (verified) prefs.edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
         return summary to verified
     }
@@ -137,7 +138,7 @@ class BackupController(private val app: QayyidApp) {
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
             val summary = BackupService.restoreInto(staging, bytes, secret, stamp)
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
-            stagedCashbook.delete()
+            stagedHandoff.discard()
             summary.cashbook?.let { rec ->
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
                 // sees the normal "this file cannot be used" step and nothing is replaced.
@@ -172,19 +173,24 @@ class BackupController(private val app: QayyidApp) {
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
         runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }
+            .onSuccess { if (it is app.qayyid.domain.Result.Err) (app as QayyidApp).prefs.recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
+            .onFailure { (app as QayyidApp).prefs.recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
         DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
         // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone
         // (documented choice: the ledger is replaced, manual cash entries made on this phone are kept; the summary screen shows the backup has none).
         // The restore is now final, so the staged file becomes "pending": it is applied here, or on the next start if the app is killed first.
-        if (!stagedCashbook.exists()) return true
-        if (!stagedCashbook.renameTo(pendingCashbook)) return false
-        return applyPendingCashbook()
+        return stagedHandoff.handOff { applyPending() }
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
-    fun applyPendingCashbook(): Boolean {
+    fun applyPendingCashbook(): Boolean = stagedHandoff.retry { applyPending() }
+
+    private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
+        { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() })
+
+    private fun applyPending(): Boolean {
         if (!pendingCashbook.exists()) return true
         return try {
             val snap = CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging())))
@@ -196,7 +202,7 @@ class BackupController(private val app: QayyidApp) {
 
     private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
 
-    fun discardStaged() { stagedCashbook.delete(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
 
     private fun keyCompanion() = app.noBackupFilesDir.let { DatabaseSwap.Companion(java.io.File(it, "db_key.bin"), java.io.File(it, "db_key.new"), java.io.File(it, "previous-db_key.bin")) }
 
