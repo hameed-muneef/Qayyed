@@ -112,6 +112,9 @@ object Reminders {
         // transaction: a run marks all of them or none, so a kill part way through cannot leave the rest to be reminded
         // again the same day. Written only after the notification is actually posted, because a notification the system
         // refuses must mark nobody.
+        // The window between the post and the write exists on purpose: a kill inside it costs a duplicate reminder on the
+        // next run that day. All-or-none was chosen over marking each account as it is named, so this must not later be
+        // "fixed" with a partial mark.
         val nextStates = settings.firedAll(due.map { it.key }, today)
         try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { return 0 } // no notification permission on Android 13+: nothing is marked as sent
         app.prefs.saveReminderStates(nextStates)
