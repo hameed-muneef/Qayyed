@@ -49,14 +49,24 @@ class WriteFailureTest {
 
     @Test fun onlyTheNewestTenAreKeptNewestFirst() {
         var log = emptyList<String>()
-        for (i in 1..13) log = WriteFailure.appended(log, "OTHER $i X: y")
+        for (i in 1..13) log = WriteFailure.appended(log, "OTHER $i X: y$i")
         assertEquals(10, log.size)
-        assertEquals("OTHER 13 X: y", log.first())
-        assertEquals("OTHER 4 X: y", log.last())
-        assertFalse("the oldest fell off", log.any { it == "OTHER 3 X: y" })
+        assertEquals("OTHER 13 X: y13", log.first())
+        assertEquals("OTHER 4 X: y4", log.last())
+        assertFalse("the oldest fell off", log.any { it == "OTHER 3 X: y3" })
     }
 
     @Test fun aBlankLineNeverEntersTheLog() {
         assertEquals("a blank line is not a log line", emptyList<String>(), WriteFailure.appended(emptyList(), "   "))
+    }
+
+    @Test fun theSameFailureAgainIsNotAddedButADifferentOneIs() {
+        val first = WriteFailure.appended(emptyList(), "REFUSED 1000 SQLiteConstraintException: refused")
+        val again = WriteFailure.appended(first, "REFUSED 2000 SQLiteConstraintException: refused")
+        assertEquals("a repeat of the newest line, apart from its time, adds nothing", first, again)
+        val other = WriteFailure.appended(again, "STORAGE 3000 SQLiteFullException: full")
+        assertEquals(2, other.size)
+        val back = WriteFailure.appended(other, "REFUSED 4000 SQLiteConstraintException: refused")
+        assertEquals("it is only the newest line that is compared, so an older repeat is a new event", 3, back.size)
     }
 }

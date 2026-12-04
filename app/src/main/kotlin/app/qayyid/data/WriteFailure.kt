@@ -43,7 +43,15 @@ object WriteFailure {
         (kindOf(t).name + " " + at + " " + t::class.java.simpleName + ": " + t.message.orEmpty())
             .replace('\n', ' ').replace('\r', ' ').trim()
 
-    /** [log] with [line] at the front, keeping only the newest [max]. The oldest falls off, so the list cannot grow. */
+    /**
+     * [log] with [line] at the front, keeping only the newest [max]. The oldest falls off, so the list cannot grow. A line
+     * that is the newest one again apart from its time is not added: a refusal that repeats on every start would otherwise
+     * fill the list with copies of itself.
+     */
     fun appended(log: List<String>, line: String, max: Int = 10): List<String> =
-        (listOf(line) + log).filter { it.isNotBlank() }.take(max)
+        if (log.firstOrNull()?.let { untimed(it) == untimed(line) } == true) log.take(max)
+        else (listOf(line) + log).filter { it.isNotBlank() }.take(max)
+
+    /** A log line without its time: "KIND 1700000000000 Class: message" becomes "KIND Class: message". */
+    private fun untimed(line: String) = line.replaceFirst(Regex("^(\\w+) \\d+ "), "$1 ")
 }
