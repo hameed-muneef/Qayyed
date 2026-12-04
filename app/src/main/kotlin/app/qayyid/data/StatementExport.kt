@@ -266,6 +266,7 @@ object StatementExport {
             partyPhone = party.phone,
             debtLabel = w.debt,
             paymentLabel = w.payment, side = side,
+            logoPng = StatementBranding.logoPng,
         )
         return StatementFile(
             named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period),
