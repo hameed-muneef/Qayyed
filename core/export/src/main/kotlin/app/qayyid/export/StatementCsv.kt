@@ -90,9 +90,11 @@ object StatementCsv {
         // (StatementExport.rowOrder orders the stored rows by date, creation time and reference before they get here).
         // This sort is by the date alone and it is stable, so rows of one day keep the order the caller handed in.
         // Callers must pass rows already in the book's order (app.qayyid.database.entryOrder: date, then when the row was
-        // written, then the reference): the writer does not repeat that comparator, and a caller that does not sort gets
-        // date order and nothing finer. Residual for the next cycle: core/export cannot see entryOrder without either
-        // carrying createdAt on its row or moving the comparator down to core/domain.
+        // written, then the reference, then the id): the writer does not repeat that comparator, and a caller that does not
+        // sort gets date order and nothing finer. Residual for the next cycle: this writer cannot repeat that comparator on
+        // the rows it has, because Ledger.Entry carries the date and the id and neither createdAt nor the reference, so
+        // carrying createdAt alone would still leave two rows of one day in the order they arrived. The fix is for the
+        // domain row to carry both, and then the comparator can sit beside it in core/domain.
         var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
         if (periodStart != null && periodEnd != null) {
             rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "", "")
