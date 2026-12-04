@@ -57,4 +57,41 @@ class StorageRefusalTest {
             StorageRefusals.onRefusal = null
         }
     }
+
+    @Test fun aListenerThatThrowsCannotReplaceTheRefusal() {
+        StorageRefusals.onRefusal = { throw IllegalStateException("the log itself failed") }
+        try {
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_party BEFORE INSERT ON party BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            val r = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
+            assertEquals("the caller still gets the refusal, not the listener's exception", LedgerError.Storage, (r as Result.Err).error)
+        } finally {
+            StorageRefusals.onRefusal = null
+        }
+    }
+
+    @Test fun aRefusedSetupIsAStorageResultAndIsReported() {
+        val seen = mutableListOf<Throwable>()
+        StorageRefusals.onRefusal = { seen.add(it) }
+        try {
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_business BEFORE INSERT ON business BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            val r = repo.setupBusiness("Other", "YE", listOf("YER"))
+            assertEquals(LedgerError.Storage, (r as Result.Err).error)
+            assertEquals(1, seen.size)
+        } finally {
+            StorageRefusals.onRefusal = null
+        }
+    }
+
+    @Test fun aRefusedFxImportIsReportedNotThrownAndCountsAsNotDone() {
+        val seen = mutableListOf<Throwable>()
+        StorageRefusals.onRefusal = { seen.add(it) }
+        try {
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_fx BEFORE INSERT ON fx_rate BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            val done = repo.importFxIfEmpty(mapOf("SAR" to 1_000_000L), mapOf("SAR" to "2026-01-01"), "YER")
+            assertEquals("not imported, so the caller's flag stays unset and it retries", false, done)
+            assertEquals(1, seen.size)
+        } finally {
+            StorageRefusals.onRefusal = null
+        }
+    }
 }

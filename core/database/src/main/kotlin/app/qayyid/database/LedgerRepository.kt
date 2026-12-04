@@ -32,10 +32,19 @@ class LedgerRepository(
             // The domain checks passed and the database still refused (a trigger or a unique index, as when two saves race).
             // The transaction is rolled back; the caller gets a result instead of an exception it does not handle. The
             // exception itself goes to whoever is listening, so the refusal is still one line in the failure log.
-            StorageRefusals.onRefusal?.invoke(e)
+            reportRefusal(e)
             return err(LedgerError.Storage)
         }
         return out!!
+    }
+
+    /**
+     * Tells the listener about a refusal. The listener is the app's failure log, and a log that cannot be written (a full
+     * disk is the case that matters) must never replace the refusal the caller is about to get: whatever the listener
+     * throws stays here, and the caller still receives its result.
+     */
+    private fun reportRefusal(e: android.database.sqlite.SQLiteException) {
+        try { StorageRefusals.onRefusal?.invoke(e) } catch (_: Exception) { }
     }
     private class Rollback : RuntimeException()
     private fun err(e: LedgerError) = Result.Err(e)
@@ -62,12 +71,12 @@ class LedgerRepository(
     // ---- setup ----
     fun setupBusiness(name: String, country: String, currencies: List<String>): Result<Unit> {
         val clean = app.qayyid.domain.ShopName.clean(name) ?: return Result.Err(LedgerError.BusinessNameInvalid)
-        db.runInTransaction {
+        return tx {
             dao.insertBusiness(BusinessEntity(name = clean, country = country, createdAt = clock()))
             currencies.forEach { dao.insertCurrency(CurrencyEntity(it)) }
             audit("business.create", "business", "1", null, json("name" to clean, "country" to country))
+            Result.Ok(Unit)
         }
-        return Result.Ok(Unit)
     }
 
     /** The shop's name, edited. Same rule as first run (ShopName), audited with old and new value like a country change. */
@@ -224,10 +233,16 @@ class LedgerRepository(
         // which is the state the app already has for a currency with no rate.
         val usable = rates.filterValues { it >= 1L && it <= app.qayyid.domain.FxEstimate.MAX_RATE_SCALED }
         val skipped = rates.size - usable.size
-        db.runInTransaction {
-            for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
-            dao.setFxBase(nb)
-            audit("fx.import", "fx_rate", "all", null, json("count" to usable.size.toString(), "skipped" to skipped.toString()))
+        // A refusal is reported and the import counts as not done: the caller's flag stays unset, so it retries next start.
+        try {
+            db.runInTransaction {
+                for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
+                dao.setFxBase(nb)
+                audit("fx.import", "fx_rate", "all", null, json("count" to usable.size.toString(), "skipped" to skipped.toString()))
+            }
+        } catch (e: android.database.sqlite.SQLiteException) {
+            reportRefusal(e)
+            return false
         }
         return true
     }
