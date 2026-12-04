@@ -146,12 +146,17 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
                     PinTrace.log("verification started")
                     scope.launch {
                         val r = withContext(Dispatchers.Default) { pm.verify(pin) }
-                        busy = false
-                        PinTrace.log("verification returned: " + r.javaClass.simpleName)
-                        when (r) {
-                            PinResult.Ok -> onUnlocked()
-                            is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                            is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                        // Back on the main thread before anything the composition reads is written. A state write made on a
+                        // worker only reaches the composition when some other event happens to ask for a frame, and a run in
+                        // which nothing else touched the screen left the lock screen up for 36 s with the unlock already decided.
+                        withContext(Dispatchers.Main.immediate) {
+                            busy = false
+                            PinTrace.log("verification returned: " + r.javaClass.simpleName)
+                            when (r) {
+                                PinResult.Ok -> onUnlocked()
+                                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                                is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                            }
                         }
                     }
                 }
@@ -269,8 +274,8 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                             busy = true
                             scope.launch {
                                 withContext(Dispatchers.Default) { pm.set(entered) }
-                                busy = false
-                                has = true; savedNote = true; mode = SMode.MENU; msg = null
+                                // Same reason as the lock screen: the screen only follows a write made on the main thread.
+                                withContext(Dispatchers.Main.immediate) { busy = false; has = true; savedNote = true; mode = SMode.MENU; msg = null }
                             }
                         }
                     }
@@ -280,11 +285,14 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                         busy = true
                         scope.launch {
                             val r = withContext(Dispatchers.Default) { pm.verify(pin) }
-                            busy = false
-                            when (r) {
-                                PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
-                                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                                is PinResult.Locked -> msg = S.pinWait
+                            // Same reason as the lock screen: the screen only follows a write made on the main thread.
+                            withContext(Dispatchers.Main.immediate) {
+                                busy = false
+                                when (r) {
+                                    PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
+                                    is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                                    is PinResult.Locked -> msg = S.pinWait
+                                }
                             }
                         }
                     }

@@ -1784,6 +1784,32 @@ class ScreensTest {
             ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.trim().orEmpty()
     }.getOrDefault("")
 
+    /**
+     * The lock screen has to leave by itself once the PIN is verified, with nothing else touching the screen.
+     *
+     * This is the case that failed on a real run: the verification returned Ok and the unlock state was written, but the write
+     * was made on a worker thread, so the composition only followed when some other event happened to ask for a frame. Nothing
+     * else touches the screen here, which is what makes the defect visible: on the old code this ends with the pad still up and
+     * the home never arriving. It fails for that reason, not for a thread id.
+     */
+    @Test fun theLockScreenLeavesOnItsOwnOnceThePinIsVerified() = runPart("unlock_without_another_event") {
+        seedBook()
+        ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title")
+        Step.begin("the four PIN keys, with nothing else touched afterwards")
+        // Raw clicks, not click(): no settle and no scroll, so nothing pumps a frame on the screen's behalf after the PIN.
+        "1234".forEach { k -> rule.onNodeWithTag("key_" + k).performClick() }
+        val gone = runCatching { waitGone("pin_title", 5_000) }.isSuccess
+        if (!gone) {
+            try { dumpTree("unlock_stuck") } catch (_: Throwable) {}
+            throw AssertionError(
+                "the PIN was verified and the lock screen stayed up with nothing else touching the screen: the unlock state " +
+                    "was written but the composition never ran. Step: " + Step.name,
+            )
+        }
+        waitTag("card_receivable", 10_000)
+    }
+
     /** Launch and lock: a launch with no PIN, turning the PIN on through the settings screen, then a relaunch that asks for it. */
     @Test fun launchAndLockScreen() = runPart("launch_lock") {
         seedShop(pin = null)
