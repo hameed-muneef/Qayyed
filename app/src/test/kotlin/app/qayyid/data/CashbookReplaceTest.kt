@@ -154,4 +154,17 @@ class CashbookReplaceTest {
         try { store(d).snapshot(); fail("an unreadable cashbook was opened") }
         catch (e: CashbookUnreadableException) { assertFalse(e.hasBackupCopy) }
     }
+
+    @Test fun aFailedSaveNeverLeavesTheOnlyReadableCopyTruncated() {
+        val d = tmp.newFolder(); two(d)
+        // main, the backup and the aside are gone; the only whole copy is the tmp, and no rename can land (the repair fails too)
+        val whole = File(d, "cashbook.enc").readBytes()
+        File(d, "cashbook.enc").delete(); File(d, "cashbook.enc.bak").delete(); File(d, "cashbook.enc.old").delete()
+        File(d, "cashbook.enc.tmp").writeBytes(whole)
+        val s = store(d) { _, _ -> false }
+        try { s.addEntry(CashKind.INCOME, "c", "YER", 300, "2026-01-03", null); fail("a failed save was reported as saved") } catch (_: Exception) { }
+        // what a disk-full write leaves behind: the tmp cut to nothing
+        File(d, "cashbook.enc.tmp").writeBytes(ByteArray(0))
+        assertEquals("the cashbook is still the two entries, not an empty book", 2, store(d).snapshot().entries.size)
+    }
 }

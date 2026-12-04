@@ -118,5 +118,25 @@ class ArchivedPartyWithBalanceTest {
         assertTrue(again.ok); assertTrue(again.cameBack.isEmpty()); assertTrue(again.reactivated.isEmpty())
         assertNull(dbB.ledgerDao().party(x)!!.archivedAt)
         assertEquals("no second row", 1, reactivations(dbB))
+        assertNull("and the chain still links", b.auditBroken())
+    }
+
+    @Test fun twoPartiesWithOneNameAreToldApartByIdNotByName() {
+        // X and Y share a name. A holds a debt on X while B archives X: X stays active (kept active). A archived Y at zero while B
+        // holds a debt on Y: Y comes back (reactivated). A imports B's file. Matching by name would drop Y from the reactivated list.
+        val x = a.addParty("علي", null, isCustomer = true, isSupplier = false).ok(); now += 1000
+        val y = a.addParty("علي", null, isCustomer = true, isSupplier = false).ok(); now += 1000
+        assertTrue(b.importBox(exportOf(a, "dev-a"), box, "dev-b", "ب", now).ok); now += 1000
+        b.recordDebt(x, R, "YER", Minor(6_000), "2026-12-02"); now += 1000                      // the debt on X is B's, first
+        assertTrue(a.importBox(exportOf(b, "dev-b"), box, "dev-a", "أ", now).ok); now += 1000    // A now holds it too
+        dbA.ledgerDao().archiveParty(y, now); now += 1000                                      // A archives Y at zero
+        b.recordDebt(y, R, "YER", Minor(4_000), "2026-12-02"); now += 1000                      // B has a second debt, on Y
+        dbB.ledgerDao().archiveParty(x, now); now += 1000                                      // B archives X
+        val o = a.importBox(exportOf(b, "dev-b"), box, "dev-a", "أ", now)
+        assertTrue("the file was not refused: ${o.refusal}", o.ok)
+        assertNull("X stays active", dbA.ledgerDao().party(x)!!.archivedAt)
+        assertNull("Y is active again", dbA.ledgerDao().party(y)!!.archivedAt)
+        assertEquals("X is the one kept active", listOf("علي"), o.keptActive)
+        assertEquals("Y is the one that came back, not lost to the same name", listOf("علي"), o.reactivated)
     }
 }

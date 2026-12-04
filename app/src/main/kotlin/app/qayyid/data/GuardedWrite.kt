@@ -49,6 +49,9 @@ object GuardedWrite {
  * hand-over cannot even rename the staged file, the file is kept and the failure is remembered, so a later start can try
  * again and a later restore or a back press cannot delete it unapplied.
  */
+/** Thrown when a restore is started while the cashbook of an earlier restore has not been handed over yet. */
+class CashbookStillWaitingException : Exception("an earlier restore's cashbook is still waiting")
+
 class StagedCashbook(
     private val staged: java.io.File,
     private val pending: java.io.File,
@@ -124,6 +127,21 @@ class StagedCashbook(
         }
         keptSet(false); handoffOpenSet(false)
         return true
+    }
+
+    /** True while an earlier restore's cashbook is still owed to the phone: its hand-over failed or was cut short. */
+    fun isWaiting(): Boolean = keptGet() || handoffOpenGet()
+
+    /** A new restore may not stage while an earlier restore's cashbook is waiting: one waiting cashbook at a time. */
+    fun refuseIfWaiting() { if (isWaiting()) throw CashbookStillWaitingException() }
+
+    /**
+     * Writes a new restore's staged cashbook. Refuses first while an earlier one is waiting, so the write can never truncate
+     * the file that is owed to the phone. Nothing is reset: the flags and the waiting file stay exactly as they were.
+     */
+    fun stageNew(write: (java.io.File) -> Unit) {
+        refuseIfWaiting()
+        write(staged)
     }
 
     /** Removes the staged file, except one that a failed hand-over kept. */

@@ -597,8 +597,12 @@ class LedgerRepository(
      * [only] limits the check to those parties (an import looks only at the ones its file touched); null checks every party.
      * Returns the names, for the report. Accounts come from the entries, so a currency the app has since disabled is covered.
      */
-    fun reactivateArchivedWithBalance(only: Collection<String>?, reason: String): List<String> {
-        val names = ArrayList<String>()
+    fun reactivateArchivedWithBalance(only: Collection<String>?, reason: String): List<String> =
+        reactivateArchivedWithBalanceIds(only, reason).map { it.second }
+
+    /** Same as [reactivateArchivedWithBalance], but each party comes back as its id and its name, so callers never match by name. */
+    fun reactivateArchivedWithBalanceIds(only: Collection<String>?, reason: String): List<Pair<String, String>> {
+        val brought = ArrayList<Pair<String, String>>()
         db.runInTransaction {
             val accounts = dao.accounts()
             for (p in dao.allParties()) {
@@ -607,10 +611,10 @@ class LedgerRepository(
                 if (accounts.none { it.partyId == p.id && dao.balance(p.id, it.side, it.currency) != 0L }) continue
                 dao.unarchiveParty(p.id)
                 audit("party.reactivate", "party", p.id, json("archived_at" to p.archivedAt.toString()), json("archived_at" to null), reason)
-                names += p.name
+                brought += p.id to p.name
             }
         }
-        return names
+        return brought
     }
 
     fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
@@ -732,10 +736,11 @@ class LedgerRepository(
                 val touched = LinkedHashSet<String>().apply { file.parties.forEach { add(it.id) }; file.ops.forEach { add(it.partyId) } }
                 // A party that arrives archived while this phone holds a non-zero balance on it is not a reason to refuse the file
                 // (every other row in it would be lost): it is kept active, with the same audit row, and named apart from the others.
-                val names = reactivateArchivedWithBalance(touched, "import: the party has a non-zero balance")
-                for (id in archiving) if (dao.party(id)?.archivedAt == null) dao.party(id)?.name?.let { keptActive += it }
-                val remaining = names.toMutableList(); for (n in keptActive) remaining.remove(n)
-                reactivated += remaining
+                val brought = reactivateArchivedWithBalanceIds(touched, "import: the party has a non-zero balance")
+                // Told apart by id, never by name: two parties can share a name.
+                val keptIds = LinkedHashSet<String>()
+                for (id in archiving) if (dao.party(id)?.archivedAt == null) dao.party(id)?.let { keptIds += id; keptActive += it.name }
+                reactivated += brought.filter { it.first !in keptIds }.map { it.second }
 
                 // 5. one line in the edit log, so the book's own record says where the rows came from
                 audit("box.import", "box", boxId, null,

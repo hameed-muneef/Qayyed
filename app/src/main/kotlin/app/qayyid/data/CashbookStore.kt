@@ -238,6 +238,8 @@ class CashbookFiles(
     private val main = File(dir, "cashbook.enc")
     private val bak = File(dir, "cashbook.enc.bak")
     private val tmp = File(dir, "cashbook.enc.tmp")
+    /** A copy of a tmp that was the only readable file, made before a write truncates it. Tried after the backup and before the tmp. */
+    private val keep = File(dir, "cashbook.enc.keep")
 
     private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
         CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
@@ -262,7 +264,7 @@ class CashbookFiles(
         // The current file is gone (a replace that was interrupted): never an empty book while a readable copy exists. The file that
         // was set aside during a replace is the newest state, then the last saved copy. Opening one of them is not silent.
         // The unfinished tmp is the last candidate: it is only used when nothing else reads, and only when it reads whole.
-        for (f in listOf(aside, bak, tmp)) if (f.exists() && canRead(f)) {
+        for (f in listOf(aside, bak, keep, tmp)) if (f.exists() && canRead(f)) {
             val snap = readFile(f)
             // Repair, not only read: the copy becomes the current file, so exists() is true again, a backup carries the cashbook,
             // the next save keeps a backup copy, and the notice cannot come twice. The source stays; the next good replace cleans it.
@@ -300,6 +302,9 @@ class CashbookFiles(
     private fun write(snap: CashbookSnapshot, keepBackup: Boolean) {
         dir.mkdirs()
         val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
+        // The tmp can be the only readable copy left (main missing, the repair failed). The write below truncates it first, so a
+        // write that then fails would leave nothing at all: keep a whole copy of it aside before that happens.
+        if (!main.exists() && canRead(tmp)) tmp.copyTo(keep, overwrite = true)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
         if (keepBackup && main.exists()) {
             val b = File(dir, "cashbook.enc.bak.tmp")
@@ -318,7 +323,7 @@ class CashbookFiles(
     private fun replaceMain() {
         // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
         // offered later in place of a newer file.
-        if (rename(tmp, main)) { aside.delete(); return }
+        if (rename(tmp, main)) { aside.delete(); keep.delete(); return }
         // While the current file is missing the aside may be the only whole copy left: it is kept.
         if (main.exists()) aside.delete()
         if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
@@ -326,7 +331,7 @@ class CashbookFiles(
             val back = !aside.exists() || rename(aside, main)
             error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as cashbook.enc.old")
         }
-        aside.delete()
+        aside.delete(); keep.delete()
     }
 
     /**

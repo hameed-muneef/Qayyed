@@ -118,6 +118,8 @@ class ImportResultTextTest {
         assertFalse("no blank first line", text.startsWith("\n"))
         val (kept, _) = importResultText(LedgerRepository.ImportOutcome(counts(same = 2), keptActive = listOf("منى")))
         assertFalse(kept.contains(S.boxImportNothing)); assertTrue(kept.contains(S.boxImportKeptActive(listOf("منى"))))
+        assertFalse("it does not say who held the balance", S.boxImportKeptActive(listOf("منى")).contains("عندك"))
+        assertTrue(S.boxImportKeptActive(listOf("منى")).contains("وصل مؤرشفًا") && S.boxImportKeptActive(listOf("منى")).contains("رصيد غير صفري"))
         val (plain, _) = importResultText(LedgerRepository.ImportOutcome(counts(same = 2)))
         assertEquals(S.boxImportNothing, plain)
     }

@@ -438,6 +438,7 @@ object S {
     const val errNoSpace = "لا توجد مساحة كافية على الجهاز" // disk full while staging a restore; approved by Main (relayed)
     const val errCorrupt = "الملف تالف أو ناقص. لم يتغير شيء."
     const val errNewer = "هذه النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا."
+    const val errCashbookStillWaiting = "دفتر الصندوق من استعادة سابقة ما زال بانتظار أن يُفتح. أغلق التطبيق ثم افتحه من جديد، ثم أعد المحاولة. لم يتغيّر شيء."
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
     const val restoreSummary = "وجدنا في النسخة"
     const val entriesWord = "حركة"
@@ -711,7 +712,7 @@ object S {
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
     const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
     fun boxImportReactivated(names: List<String>) = "عاد إلى القائمة بسبب قيد في هذا الملف، لأن عليه رصيدًا غير صفري: " + names.joinToString("، ")
-    fun boxImportKeptActive(names: List<String>) = "وصل مؤرشفًا من هذا الملف، لكن عليه عندك رصيد غير صفري فبقي نشطًا: " + names.joinToString("، ")
+    fun boxImportKeptActive(names: List<String>) = "وصل مؤرشفًا من هذا الملف وعليه رصيد غير صفري، فبقي نشطًا: " + names.joinToString("، ")
     fun boxImportCameBack(names: List<String>) = "وصل نشطًا من هذا الملف بعد أن كان مؤرشفًا هنا: " + names.joinToString("، ")
     fun restoreReactivated(names: List<String>) = "رصيد غير صفري: سيبقى هؤلاء نشطين ولن يُؤرشفوا: " + names.joinToString("، ")
     const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."

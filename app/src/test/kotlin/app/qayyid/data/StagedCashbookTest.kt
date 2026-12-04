@@ -206,4 +206,29 @@ class StagedCashbookTest {
         assertTrue("the staged file is still on disk", staged.exists())
         assertTrue("and still marked as waiting", kept || open2)
     }
+
+    @Test fun aSecondRestoreCannotStageOverAWaitingCashbookAndNothingIsReset() {
+        // restore 1 committed, its hand-over rename failed: kept is up and the staged file holds cashbook 1, not applied.
+        val (c, staged, _) = make(true)
+        assertFalse(c.handOff { true })
+        val before = staged.readText()
+        var wrote = false
+        val refused = try { c.stageNew { it.writeText("cashbook 2"); wrote = true }; false } catch (e: CashbookStillWaitingException) { true }
+        assertTrue("restore 2 was refused", refused)
+        assertFalse("restore 2 never wrote", wrote)
+        assertEquals("cashbook 1 is untouched", before, staged.readText())
+        assertTrue("and still marked as waiting, the flag was not reset", kept)
+        // the cancel path of restore 2 leaves it alone too
+        c.discard()
+        assertEquals(before, staged.readText())
+    }
+
+    @Test fun aSecondRestoreStagesNormallyWhenNothingIsWaiting() {
+        val staged = tmp.newFile("cashbook.staged.w")
+        val pending = File(tmp.root, "cashbook.pending.w")
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it })
+        kept = false
+        c.stageNew { it.writeText("cashbook 2") }
+        assertEquals("cashbook 2", staged.readText())
+    }
 }

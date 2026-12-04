@@ -270,6 +270,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     is NewerFormatException -> S.errNewer
                     is CorruptBackupException -> S.errCorrupt
                     is DiskFullException -> S.errNoSpace
+                    is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
                     is RestoreFailedException -> S.errCheckFailed
                     else -> S.errCheckFailed
                 }

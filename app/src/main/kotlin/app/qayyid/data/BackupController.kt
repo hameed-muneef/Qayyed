@@ -129,6 +129,8 @@ class BackupController(private val app: QayyidApp) {
 
     /** Loads and fully checks the backup in a staging database. Throws on any problem; nothing else is touched. */
     fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false): RestoreSummary {
+        // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten: refuse before anything is touched.
+        stagedHandoff.refuseIfWaiting()
         app.deleteDatabase(QayyidApp.STAGING_NAME)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
@@ -148,7 +150,7 @@ class BackupController(private val app: QayyidApp) {
                 val snap = try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) {
                     throw RestoreFailedException("cashbook record: " + e.message)
                 }
-                java.io.FileOutputStream(stagedCashbook).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) }
+                stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) } }
             }
             return summary
         } catch (e: Throwable) {
