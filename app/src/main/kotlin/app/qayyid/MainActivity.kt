@@ -209,14 +209,14 @@ class MainActivity : FragmentActivity() {
     }
 
     // A stop/start caused by the system fingerprint prompt is not the user leaving the app: it must not re-lock right after a good finger.
-    override fun onStop() { super.onStop(); PinTrace.log("activity stopped: biometric prompt active=" + BiometricUnlock.active); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
+    override fun onStop() { super.onStop(); PinTrace.log("activity stopped: state=" + lifecycle.currentState + " biometric prompt active=" + BiometricUnlock.active); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
 
     override fun onStart() {
         super.onStart()
         val app = application as QayyidApp
-        if (BiometricUnlock.active) { PinTrace.log("activity started: biometric prompt active, no lock decision"); return }
+        if (BiometricUnlock.active) { PinTrace.log("activity started: state=" + lifecycle.currentState + " biometric prompt active, no lock decision"); return }
         val relock = stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L
-        PinTrace.log("activity started: away=" + (if (stoppedAt > 0) (SystemClock.elapsedRealtime() - stoppedAt).toString() + "ms" else "none") + " limit=" + app.prefs.autoLockSeconds + "s lock requested=" + relock)
+        PinTrace.log("activity started: state=" + lifecycle.currentState + " away=" + (if (stoppedAt > 0) (SystemClock.elapsedRealtime() - stoppedAt).toString() + "ms" else "none") + " limit=" + app.prefs.autoLockSeconds + "s lock requested=" + relock)
         if (relock) lockRequested.value = true
         stoppedAt = 0L
     }
@@ -279,9 +279,18 @@ fun QayyidRoot(
     var stackRestored by remember { mutableStateOf(false) }
     LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
+    // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the
+    // composition never ran (the frame clock), and a line here with lockRequested true after an unlock is a real re-lock.
+    PinTrace.log("lock decision: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
     if (lockedAtStart || lockRequested.value) {
         LaunchedEffect(Unit) { onBarsChanged(false, false) }
-        LockScreen(app) { lockedAtStart = false; lockRequested.value = false }
+        LockScreen(app) {
+            lockedAtStart = false
+            lockRequested.value = false
+            // The line that tells a red run apart: the app decided to unlock here and the screen did not follow (no "lock
+            // screen disposed" after this line), or it never decided at all (no line here). Debug builds only.
+            PinTrace.log("unlock state written: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
+        }
         return
     }
 

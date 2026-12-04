@@ -235,9 +235,13 @@ class SweepTest {
             // Collapsed, the card is the primary currency only (1,250 YER); the second currency is a row inside the opened card.
             check(has(numbers(homeCard), 1250) && !has(numbers(homeCard), 200)) { "collapsed home receivable card is not the primary currency alone: " + homeCard }
             click("card_receivable"); settle(); shot("s04_a2_home_card_open")
-            val openCard = textsUnder("card_receivable")
+            // The open card is a sheet in its own window: its rows live under page_card_receivable, while the tile keeps
+            // card_receivable behind the sheet. Reading the tile here is what made a working card look like a missing currency.
+            rule.waitUntil(10_000) { rowsPresent("page_card_receivable") }
+            settle()
+            val openCard = textsUnder("page_card_receivable")
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
-            click("card_receivable"); settle()
+            closeSheet("page_card_receivable")
             click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
             expectTexts("bal_YER", listOf("مستحق 1,250", YER), "YER row")

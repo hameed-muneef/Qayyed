@@ -152,7 +152,61 @@ class ScreensTest {
      */
     @After fun resetDeviceTextScale() {
         try { sh("settings put system font_scale 1.0") } catch (_: Throwable) {}
+        try { resetDisplaySize() } catch (_: Throwable) {}
     }
+
+    /**
+     * Every case starts from a fresh launch of the app, never from the screen the case before it left behind.
+     *
+     * A case that ends with the lock screen up (a real failure) used to hand that window to the next case, which then
+     * launched its own activity on top of it and waited for a screen that never came: one real defect read as a row of
+     * them. Nothing of the previous case survives this. Every activity it left open is finished before the body runs, and
+     * the device settings a case can change (font scale, display size, density) are put back, because a case that sets a
+     * phone-sized display and then fails never reaches its own reset.
+     *
+     * A true force-stop cannot run from here: the instrumentation lives inside app.qayyed, so stopping the app stops the
+     * run itself. Finishing every activity and launching a new one is the part that clears a bad screen.
+     */
+    @org.junit.Before fun startFromAFreshLaunch() {
+        val finished = finishEveryActivity()
+        val font = shOut("settings get system font_scale").trim()
+        if (font.isNotEmpty() && font != "null" && font != "1.0") sh("settings put system font_scale 1.0")
+        resetDisplaySize()
+        android.util.Log.w("QAYYID_TEST", "fresh start: finished " + finished + " leftover activit(ies), font scale was " + font)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    /**
+     * The display a case sets (wm size 1080x2280, wm density 440) outlives the case unless it is put back, and every screen
+     * after it then lays out for a phone that is not there. Reset only when there is an override, so the ordinary case does
+     * not pay for a config change it never made.
+     */
+    private fun resetDisplaySize() {
+        if (shOut("wm size").contains("Override size")) sh("wm size reset")
+        if (shOut("wm density").contains("Override density")) sh("wm density reset")
+    }
+
+    /** Finishes every activity an earlier case left open, on the main thread where the registry requires it. Returns how many there were. */
+    private fun finishEveryActivity(): Int {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        var n = 0
+        inst.runOnMainSync {
+            val reg = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            val seen = LinkedHashSet<android.app.Activity>()
+            listOf(
+                androidx.test.runner.lifecycle.Stage.RESUMED, androidx.test.runner.lifecycle.Stage.STARTED,
+                androidx.test.runner.lifecycle.Stage.PAUSED, androidx.test.runner.lifecycle.Stage.STOPPED,
+            ).forEach { st -> runCatching { reg.getActivitiesInStage(st).forEach { seen += it } } }
+            n = seen.size
+            seen.forEach { runCatching { it.finishAndRemoveTask() } }
+        }
+        return n
+    }
+
+    private fun shOut(cmd: String): String = runCatching {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { String(it.readBytes()) }
+    }.getOrDefault("")
 
     /**
      * Where a node really is, for the case where the tree says the node exists and the assertion says it is not displayed.
