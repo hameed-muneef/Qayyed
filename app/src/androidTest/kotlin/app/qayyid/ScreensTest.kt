@@ -801,8 +801,9 @@ class ScreensTest {
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
             rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
-            // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile
-            pressBack(); waitTag("leave_unsaved"); shot("bound_fourteen_digits_leave_dialog")
+            // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile.
+            // The top-bar arrow is used because it does not depend on the keyboard: a system Back can be spent closing the IME.
+            hideKeyboard(); click("back"); waitTag("leave_unsaved"); shot("bound_fourteen_digits_leave_dialog")
             click("leave_unsaved"); waitTag("profile_balance")
             // a fourteen-digit total on the Home tile: 100 more debts at the cap, then the exact total as one string
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
