@@ -18,11 +18,15 @@ enum class WriteFailureKind { REFUSED, STORAGE, OTHER }
  */
 object WriteFailure {
     fun kindOf(t: Throwable): WriteFailureKind = when (t) {
+        // A constraint is the book refusing the value after the domain checks passed: a trigger's RAISE(ABORT) or a unique
+        // index, as when two saves race. It is the only database failure that is a refusal, and its own words carry which
+        // trigger or index said no.
+        is android.database.sqlite.SQLiteConstraintException -> WriteFailureKind.REFUSED
         is IllegalArgumentException -> WriteFailureKind.REFUSED
-        // A database refusal is the book refusing the write, not the phone failing to store it: the ledger turns it into
-        // LedgerError.Storage and the merchant reads the same generic line, but in the log it is a refusal, and the
-        // exception's own words carry which trigger or index said no.
-        is android.database.sqlite.SQLiteException -> WriteFailureKind.REFUSED
+        // Every other SQLite failure is the phone, not the value: a full disk, a corrupt file, a file that cannot be opened
+        // or read. It is a storage failure and must not be logged as a refusal, because the merchant's next move is not to
+        // change what he typed. The class name in the log line is what tells a full disk from a corrupt file.
+        is android.database.sqlite.SQLiteException -> WriteFailureKind.STORAGE
         is IOException -> WriteFailureKind.STORAGE
         else -> WriteFailureKind.OTHER
     }
