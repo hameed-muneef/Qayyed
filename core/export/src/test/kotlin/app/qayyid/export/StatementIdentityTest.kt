@@ -76,7 +76,9 @@ class StatementIdentityTest {
             return when (row[6]) { Unsigned.ROW_OWED -> v; Unsigned.ROW_CREDIT -> -v; else -> 0L }
         }
         val opening = signed(openingRow)
-        val rows = body.drop(1)
+        // The file's own closing line is the last row now; the rows above it are the entries it adds up.
+        val closingRow = body.last()
+        val rows = body.drop(1).dropLast(1)
         val debts = rows.sumOf { minor(it[3]) }
         val pays = rows.sumOf { minor(it[4]) }
         val debtLabel = "إلغاء قيد: " + Unsigned.typeWord(EntryType.DEBT)
@@ -88,7 +90,7 @@ class StatementIdentityTest {
         assertEquals(2_500L + 1_000L, pays, "the payment column, the cancelled 2,500 row included")
         assertEquals(7_000L + 4_000L, offDebts, "both cancelled debts, one of them from before the period")
         assertEquals(2_500L, offPays)
-        val closing = signed(rows.last())
+        val closing = minor(closingRow[5])
         assertEquals(closing, opening + debts - pays - offDebts + offPays, "the identity, from the CSV's own cells")
         assertEquals(2_000L, closing)
     }

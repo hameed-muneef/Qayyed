@@ -107,12 +107,13 @@ object StatementCsv {
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
             rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
         }
-        // A customer who holds money with the shop gets two lines instead of one, and neither carries a minus sign.
-        // With no wallet balance this file stays what it has always been: the rows end on the last entry, and no
-        // summary line is added here (the other exporters have a bottom block; this one never did).
-        if (walletMinor > 0L)
-            for (line in StatementTotals.bottom(running, walletMinor, account.side))
-                rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "", "")
+        // The closing line, always: the same block the other three exporters print, so the file that exists to be
+        // imported into an accounting program still says what is left on the account. A customer who holds money with the
+        // shop gets two lines and neither carries a minus sign; with nothing held it is the one line. A statement whose
+        // period holds no rows keeps its opening row and gets this line too, so the file never ends on a number the
+        // reader has to interpret.
+        for (line in StatementTotals.bottom(running, walletMinor, account.side))
+            rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 

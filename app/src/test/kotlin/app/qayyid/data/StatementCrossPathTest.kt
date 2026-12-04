@@ -92,11 +92,10 @@ class StatementCrossPathTest {
         assertEquals("500.00", wallet)
     }
 
-    @Test fun aStatementWithNoWalletIsUnchanged() {
-        // The rule only fires when there is money held. A customer who owes and holds nothing keeps exactly what he had:
-        // in the single file the rows end on the last entry and there is no bottom block at all, because that file never
-        // had one (StatementCsv says so where it writes it), and in the combined file the one owed line states the
-        // closing figure. No wallet label appears in either, and neither file invents a second line.
+    @Test fun aStatementWithNoWalletHasOneClosingLineAndNoWalletLine() {
+        // With nothing held the closing block is the one owed line, in the single file and in the combined one alike, and
+        // it states the same figure as the entries above it. No wallet label appears in either, and neither file invents
+        // a second line.
         val clean = Snapshot(null, listOf("YER"), listOf(party("ali")), listOf(entry("d1", "DEBT", 100_000, "2026-11-01")))
         val single = rows(StatementExport.csv(clean, "ali", Side.RECEIVABLE, "YER", "2026-12-03")!!.bytes)
         val combined = rows(StatementExport.csvCombined(clean, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes)

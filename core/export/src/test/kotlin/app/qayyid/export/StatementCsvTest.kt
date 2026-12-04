@@ -76,12 +76,30 @@ class StatementCsvTest {
         assertFalse(tail.joinToString("").contains("-"), "no minus sign on a document the customer reads")
     }
 
-    @Test fun withoutAWalletTheFileEndsOnItsLastEntryAsItAlwaysHas() {
+    @Test fun withoutAWalletTheFileStillEndsOnAClosingLine() {
         val l = ledger()
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(2, rows.size, "header and one entry, nothing added")
-        assertFalse(rows.joinToString("").contains(StatementCsv.WALLET_LABEL))
+        assertEquals(3, rows.size, "header, the entry, and the closing line")
+        assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[2][1], "the closing line says what is left")
+        assertEquals("100.00", rows[2][5], "and carries the closing figure")
+        assertEquals("", rows[2][6], "its own label carries the meaning, not a second word")
+        assertFalse(rows.joinToString("").contains(StatementCsv.WALLET_LABEL), "no wallet line without a wallet")
+    }
+
+    @Test fun aStatementWithNoRowsAtAllStillHasItsOpeningAndClosingLines() {
+        val l = ledger()
+        // A period with nothing in it: the opening row and the closing line, and the movement between them is zero.
+        val rows = StatementCsv.exportAccount(l, customerYer, "2026-01-01", "2026-01-31").rows()
+        assertEquals(3, rows.size, "header, the opening row, and the closing line")
+        assertEquals(StatementCsv.OPENING_LABEL, rows[1][1])
+        assertEquals("0.00", rows[1][5])
+        assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[2][1])
+        assertEquals("0.00", rows[2][5], "opening and closing, no movement")
+        // And with no period at all there is nothing to open: the header and the closing line alone.
+        val bare = StatementCsv.exportAccount(l, customerYer).rows()
+        assertEquals(2, bare.size, "header and the closing line")
+        assertEquals("0.00", bare[1][5])
     }
 
     @Test fun supplierHeadersUseTheAgreedWording() {
