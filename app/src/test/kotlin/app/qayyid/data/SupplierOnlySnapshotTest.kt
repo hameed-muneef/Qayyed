@@ -124,4 +124,17 @@ class SupplierOnlySnapshotTest {
         assertEquals(3, s.customersWithBalance(), "three live customers owe")
         assertEquals(listOf("YER" to 60_000L), s.openDebtsTotals(), "the total is theirs, not 100,000 with the archived one")
     }
+
+    @Test fun theHeldCreditLeavesTheCardWithTheArchivedCustomerLikeTheTotalDoes() {
+        val s = snap(
+            listOf(party("c1", false, customer = true), party("c2", false, customer = true, archived = 5L)),
+            listOf(
+                entry("d1", "c1", "DEBT", Side.RECEIVABLE, 10_000, 10_000),
+                entry("p1", "c1", "PAYMENT", Side.RECEIVABLE, 15_000, -15_000),
+                entry("d2", "c2", "DEBT", Side.RECEIVABLE, 10_000, 10_000),
+                entry("p2", "c2", "PAYMENT", Side.RECEIVABLE, 30_000, -30_000),
+            ),
+        )
+        assertEquals(listOf("YER" to 5_000L), s.walletTotals(), "only the live customer's credit is held")
+    }
 }

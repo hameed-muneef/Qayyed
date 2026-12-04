@@ -213,7 +213,7 @@ object CashbookAggregator {
  * The cashbook cannot be read (damaged, wrong key, newer format, or a legacy file that does not parse). Nothing is shown as empty and
  * nothing is written until the owner decides. [hasBackupCopy] says the last good copy can be put back with [CashbookStore.restoreBackupCopy].
  */
-class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null) : Exception("cashbook unreadable: $reason", cause)
+class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null, val afterRestore: Boolean = false) : Exception("cashbook unreadable: $reason", cause)
 
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.

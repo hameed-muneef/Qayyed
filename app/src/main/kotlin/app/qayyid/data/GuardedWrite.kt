@@ -90,7 +90,7 @@ class StagedCashbook(
     }
 
     /** Called by the commit as soon as the swap is final: from here until the cashbook is applied, a start must finish the hand-over. */
-    fun markHandoffOpen() { if (staged.exists()) handoffOpenSet(true) }
+    fun markHandoffOpen(stagedByThisRestore: Boolean) { if (stagedByThisRestore && staged.exists()) handoffOpenSet(true) }
 
     /** On start: retries a kept staged file, then applies whatever is pending. */
     fun retry(apply: () -> Boolean): Boolean {

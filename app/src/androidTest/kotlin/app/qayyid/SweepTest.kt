@@ -1,0 +1,326 @@
+package app.qayyid
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import app.qayyid.backup.RecoveryKey
+import app.qayyid.backup.Secret
+import app.qayyid.data.BackupController
+import app.qayyid.data.BoxIdentity
+import app.qayyid.data.CashKind
+import app.qayyid.data.SharedBoxController
+import app.qayyid.data.StatementExport
+import app.qayyid.domain.Result as DomainResult
+import app.qayyid.domain.Side
+import app.qayyid.ui.importOutcomeText
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+
+/**
+ * One sweep over the gaps the other suites leave: it drives real screens, saves a screenshot at every step named
+ * "sweepNN_step", and asserts exact figures and words. Each scenario starts from a clean book. A scenario that fails does not
+ * stop the next one: its failure is written to sweep_report.txt with the screen at that moment, and the test fails at the end
+ * naming every scenario that failed. Nothing here changes production code.
+ *
+ * Not driven here, and marked needs-a-device in the report instead of faked: the system folder picker (backup to a folder,
+ * the restore screen's own words), a second phone (a real shared box import), and a real process kill.
+ * Not drivable at all in this build: there is no cashbook edit path, and no screen that archives or deletes a customer.
+ */
+class SweepTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private var n = 0
+    private var sc: ActivityScenario<MainActivity>? = null
+    private val report = StringBuilder()
+    private val failed = mutableListOf<String>()
+    private val YER = "ر.ي"
+    private val SAR = "ر.س"
+
+    // ---------- plumbing ----------
+    private fun sh(cmd: String) {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { it.readBytes() }
+    }
+    private fun saveFile(name: String, bytes: ByteArray) {
+        sh("mkdir -p /data/local/tmp/qscreens")
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(bytes) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+    }
+    private fun settle() { rule.waitForIdle(); InstrumentationRegistry.getInstrumentation().waitForIdleSync() }
+    private fun shot(name: String) {
+        settle(); Thread.sleep(250)
+        val bmp: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val bytes = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        saveFile("sweep_%02d_%s.png".format(++n, name), bytes)
+    }
+    private fun say(s: String) { report.append(s).append('\n') }
+    private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    private fun waitTag(tag: String, ms: Long = 30_000) = rule.waitUntil(ms) { has(tag) }
+    private fun waitGone(tag: String, ms: Long = 10_000) =
+        rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+    private fun click(tag: String) {
+        waitTag(tag)
+        runCatching { rule.onNodeWithTag(tag).performScrollTo() }
+        settle(); Thread.sleep(300)
+        rule.onNodeWithTag(tag).performClick(); settle()
+    }
+    private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text); settle() }
+    private fun amount(text: String) {
+        waitTag("amount_text")
+        rule.onNodeWithTag("amount_text").performTextClearance()
+        rule.onNodeWithTag("amount_text").performTextInput(text); settle()
+    }
+    private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
+    private fun textsUnder(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(nd: androidx.compose.ui.semantics.SemanticsNode) {
+            val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+            if (nd.config.contains(k)) nd.config[k].forEach { out += plain(it.text) }
+            nd.children.forEach { walk(it) }
+        }
+        walk(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+        return out
+    }
+    private fun rowsPresent(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    private fun openBalanceSheet(rowTag: String) {
+        if (!rowsPresent(rowTag)) { click("profile_balance") }
+        rule.waitUntil(10_000) { rowsPresent(rowTag) }; settle()
+    }
+    private fun closeSheet(gone: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        waitGone(gone); settle()
+    }
+    private fun expectTexts(tag: String, expected: List<String>, what: String) {
+        val got = textsUnder(tag)
+        check(got == expected) { what + ": expected " + expected + ", the screen shows " + got }
+    }
+    private fun daysAgo(d: Long) = java.time.LocalDate.now().minusDays(d).toString()
+    private fun id(r: DomainResult<String>): String { check(r is DomainResult.Ok) { "refused: " + r }; return (r as DomainResult.Ok).value }
+
+    /** A clean book: files, prefs and cashbook deleted, onboarding done, empty Home. */
+    private fun fresh() {
+        runCatching { sc?.close() }
+        val application = ctx as QayyidApp
+        application.closeForSwap()
+        application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        val path = ctx.getDatabasePath(QayyidApp.DB_NAME)
+        var tries = 0
+        while (tries < 5) {
+            ctx.deleteDatabase(QayyidApp.DB_NAME)
+            listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
+            if (!path.exists()) break
+            android.os.SystemClock.sleep(300); tries++
+        }
+        check(!path.exists()) { "the book survived the delete" }
+        listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(ctx.noBackupFilesDir, it).delete() }
+        File(ctx.filesDir, "qayyid_cashbook.json").delete()
+        sc = ActivityScenario.launch(MainActivity::class.java)
+        rule.waitUntil(20_000) { has("start") || has("add_first") }
+        if (has("start")) { click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue") }
+        waitTag("add_first")
+    }
+
+    private fun scenario(num: Int, name: String, body: () -> Unit) {
+        val tag = "S%02d %s".format(num, name)
+        try { body(); say("PASS  " + tag) }
+        catch (e: Throwable) {
+            failed += tag
+            say("FAIL  " + tag + " : " + (e.message ?: e.javaClass.simpleName).take(500))
+            runCatching { shot("S%02d_FAILED".format(num)) }
+        }
+    }
+
+    private fun addCustomerViaUi(name: String) {
+        click("add_first"); waitTag("party_name"); type("party_name", name); click("save"); waitTag("profile_balance")
+    }
+    private fun record(tile: String, tag: String, value: String) {
+        click_tile(tile); waitTag(tag); click(tag); amount(value); click("save")
+        waitTag("saved_title"); click("done"); waitTag("profile_balance")
+    }
+    private fun click_tile(title: String) { rule.onAllNodesWithText(title).onFirst().performClick(); settle() }
+
+    @Test fun sweepScenarios() {
+        scenario(1, "customer debt then part payment, word and figure") {
+            fresh(); addCustomerViaUi("عميل الاختبار"); shot("s01_a_new_customer")
+            record("تسجيل حركة", "profile_debt", "1250"); shot("s01_b_debt_1250_saved")
+            record("تسجيل حركة", "profile_payment", "500"); shot("s01_c_payment_500_saved")
+            openBalanceSheet("bal_YER"); shot("s01_d_balance_open")
+            expectTexts("bal_YER", listOf("مستحق 750", YER), "owed row after debt 1,250 and payment 500")
+            closeSheet("bal_YER")
+            val st = (ctx as QayyidApp).store()
+            val pid = st.snapshot().parties.first().id
+            check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 75_000L) { "ledger balance is not 750.00" }
+            // statement numbers for this customer, from the real export
+            val f = StatementExport.csv(st.snapshot(), pid, Side.RECEIVABLE, "YER", daysAgo(0))
+            check(f != null) { "no statement file" }
+            val csv = String(f!!.bytes, Charsets.UTF_8); saveFile("sweep_s01_statement.csv", f.bytes)
+            for (want in listOf("1250", "500", "750")) check(csv.replace(",", "").contains(want)) { "statement lacks " + want + ": " + csv.take(400) }
+        }
+        scenario(2, "overpayment: credit word and direction on open and collapsed card") {
+            fresh(); addCustomerViaUi("عميل الرصيد")
+            record("تسجيل حركة", "profile_debt", "1000")
+            record("تسجيل حركة", "profile_payment", "1250"); shot("s02_a_overpaid")
+            val collapsed = textsUnder("profile_balance"); say("  S02 collapsed card texts: " + collapsed)
+            check(collapsed.any { it.contains("رصيد") && it.contains("250") }) { "collapsed card does not read credit 250: " + collapsed }
+            check(collapsed.none { it.contains("مستحق") }) { "collapsed card says owed on a credit: " + collapsed }
+            openBalanceSheet("bal_YER"); shot("s02_b_open_card")
+            expectTexts("bal_YER", listOf("رصيد 250", YER), "credit row on the open card")
+            closeSheet("bal_YER")
+            val st = (ctx as QayyidApp).store()
+            val pid = st.snapshot().parties.first().id
+            say("  S02 ledger balance minor: " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER"))
+        }
+        scenario(3, "supplier credit purchase, part payment, statement") {
+            fresh(); click("tab_2"); waitTag("add_party"); click("add_party")
+            waitTag("party_name"); type("party_name", "مورد الاختبار"); click("save"); waitTag("profile_balance"); shot("s03_a_new_supplier")
+            record("تسجيل حركة", "profile_debt", "800"); shot("s03_b_purchase_800")
+            record("تسجيل حركة", "profile_payment", "300"); shot("s03_c_payment_300")
+            openBalanceSheet("bal_YER"); shot("s03_d_balance_open")
+            expectTexts("bal_YER", listOf("عليك 500", YER), "payable row")
+            closeSheet("bal_YER")
+            val st = (ctx as QayyidApp).store()
+            val pid = st.snapshot().parties.first { it.isSupplier }.id
+            check(st.snapshot().balance(pid, Side.PAYABLE, "YER") == 50_000L) { "payable is not 500.00" }
+            val f = StatementExport.csv(st.snapshot(), pid, Side.PAYABLE, "YER", daysAgo(0))!!
+            val csv = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s03_statement.csv", f.bytes)
+            for (want in listOf("800", "300", "500")) check(csv.replace(",", "").contains(want)) { "supplier statement lacks " + want + ": " + csv.take(400) }
+        }
+        scenario(4, "two currencies agree on the profile card and the statement") {
+            fresh()
+            val st = (ctx as QayyidApp).store()
+            val pid = id(st.addParty("عميل عملتين", null, true, false))
+            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(3)) is DomainResult.Ok)
+            check(st.addDebt(pid, Side.RECEIVABLE, "SAR", 30_000, null, daysAgo(2)) is DomainResult.Ok)
+            check(st.addPayment(pid, Side.RECEIVABLE, "SAR", 10_000, null, daysAgo(0)) is DomainResult.Ok)
+            sc!!.close(); sc = ActivityScenario.launch(MainActivity::class.java)
+            waitTag("card_receivable"); settle(); shot("s04_a_home")
+            say("  S04 home receivable card texts: " + textsUnder("card_receivable"))
+            click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
+            openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
+            expectTexts("bal_YER", listOf("مستحق 1,250", YER), "YER row")
+            expectTexts("bal_SAR", listOf("مستحق 200", SAR), "SAR row after a 100 payment on 300")
+            closeSheet("bal_YER")
+            val f = StatementExport.csvCombined(st.snapshot(), pid, Side.RECEIVABLE, listOf("YER", "SAR"), daysAgo(0))!!
+            val csv = String(f.bytes, Charsets.UTF_8).replace(",", ""); saveFile("sweep_s04_combined.csv", f.bytes)
+            for (want in listOf("1250", "300", "100", "200")) check(csv.contains(want)) { "combined statement lacks " + want + ": " + csv.take(500) }
+        }
+        scenario(5, "cashbook expense, delete through the screen, totals follow") {
+            fresh()
+            val cb = (ctx as QayyidApp).cashbook
+            cb.addEntry(CashKind.INCOME, "مبيعات", "YER", 200_000, daysAgo(0), "sweep income")
+            cb.addEntry(CashKind.EXPENSE, "نقل", "YER", 50_000, daysAgo(0), "sweep expense")
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
+            val before = textsUnder("cash_card_expenses"); say("  S05 expenses card before: " + before)
+            say("  S05 balance card before: " + textsUnder("cash_card_balance"))
+            say("  S05 analytics card before: " + textsUnder("cash_card_analytics"))
+            check(before.any { it.contains("500") }) { "expenses card does not show 500: " + before }
+            check(textsUnder("cash_card_balance").any { it.contains("1,500") }) { "balance card does not show 1,500: " + textsUnder("cash_card_balance") }
+            // delete the manual expense through its own link and dialog
+            click("cash_card_ledger"); settle(); shot("s05_b_ledger")
+            waitTag("cash_delete_link")
+            rule.onAllNodesWithTag("cash_delete_link").onFirst().performClick(); settle(); shot("s05_c_delete_dialog")
+            check(rule.onAllNodesWithText(S.cashDeleteTitle).fetchSemanticsNodes().isNotEmpty()) { "delete dialog title missing" }
+            rule.onNodeWithTag("cash_delete_confirm").performClick(); settle(); Thread.sleep(500); shot("s05_d_after_delete")
+            check(cb.snapshot().entries.size == 1) { "entries after one delete: " + cb.snapshot().entries.size }
+            say("  S05 remaining entry kinds: " + cb.snapshot().entries.map { it.kind.name + ":" + it.amountMinor })
+            say("  S05 NOT DRIVABLE: editing a cashbook entry. There is no edit control and no store call for it in this build (CashbookStore has addEntry and deleteEntry only). Nothing to tag.")
+        }
+        scenario(6, "backup then restore brings back the ledger and the cashbook") {
+            fresh()
+            val qApp = ctx as QayyidApp
+            val st = qApp.store(); val cb = qApp.cashbook
+            val pid = id(st.addParty("عميل النسخة", null, true, false))
+            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(1)) is DomainResult.Ok)
+            cb.addEntry(CashKind.INCOME, "مبيعات", "YER", 70_000, daysAgo(0), "backup income")
+            val ctl = BackupController(qApp)
+            val pw = "كلمة-سر-قوية-1".toCharArray(); val rk = ctl.newRecoveryKey()
+            val buf = java.io.ByteArrayOutputStream()
+            val (sum, ok) = ctl.export({ buf }, pw, rk, { buf.toByteArray() })
+            check(ok) { "backup did not verify" }
+            say("  S06 backup counts: " + sum.counts)
+            shot("s06_a_home_before_damage")
+            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 99_900, null, daysAgo(0)) is DomainResult.Ok)
+            cb.addEntry(CashKind.EXPENSE, "نقل", "YER", 10_000, daysAgo(0), "after backup")
+            check(cb.snapshot().entries.size == 2)
+            ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
+            ctl.commit()
+            var cash = qApp.cashbook.snapshot().entries
+            if (cash.size != 1) { say("  S06 cashbook after commit has " + cash.size + " entries, retrying applyPendingCashbook"); ctl.applyPendingCashbook(); cash = qApp.cashbook.snapshot().entries }
+            val after = qApp.store().snapshot()
+            check(after.balance(pid, Side.RECEIVABLE, "YER") == 125_000L) { "restored balance " + after.balance(pid, Side.RECEIVABLE, "YER") }
+            check(cash.size == 1 && cash[0].amountMinor == 70_000L) { "restored cashbook: " + cash.map { it.kind.name + ":" + it.amountMinor } }
+            runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
+            rule.waitUntil(20_000) { has("card_receivable") || has("pin_title") }; settle(); shot("s06_b_home_after_restore")
+            say("  S06 NEEDS-A-DEVICE (system folder picker). On a phone, to pass: More > Backup > pick a folder > the screen says the backup was saved; then Welcome or More > Restore > pick that file > enter the password > the restore screen lists the counts (parties, entries) and a cashbook line that says the backup's cashbook will replace this phone's; confirm > Home shows the backed-up balances and the Cashbook shows the backed-up entries, not the ones made after the backup.")
+        }
+        scenario(7, "shared box: export a day, import it as another phone") {
+            fresh()
+            class Id(override val deviceId: String, override val deviceName: String) : BoxIdentity {
+                override var boxId: String? = null
+                override var boxName: String = ""
+            }
+            val qApp = ctx as QayyidApp; val st = qApp.store()
+            val pid = id(st.addParty("علي الصندوق", null, true, false))
+            check(st.addDebt(pid, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(0)) is DomainResult.Ok)
+            val a = Id("dev-a", "هاتف أ"); val ca = SharedBoxController(ctx, st, a)
+            ca.createBox("صندوق الأمل")
+            val text = ca.exportDay(java.time.LocalDate.now())
+            check(text != null) { "the day exported nothing" }
+            say("  S07 export changes: " + ca.changesIn(text!!))
+            check(st.editParty(pid, "علي الجديد", null) is DomainResult.Ok)
+            val b = Id("dev-b", "هاتف ب"); b.boxId = a.boxId; b.boxName = a.boxName
+            val outcome = SharedBoxController(ctx, st, b).importText(text)
+            val (sentence, bad) = importOutcomeText(true, outcome)
+            say("  S07 import sentence: " + sentence + " | error=" + bad)
+            say("  S07 party name after import: " + st.snapshot().party(pid)?.name)
+            check(!bad) { "import was refused with: " + sentence }
+            runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
+            rule.waitUntil(20_000) { has("card_receivable") }; shot("s07_a_home_after_import")
+            say("  S07 NEEDS-A-DEVICE (two phones). To pass: on phone A create a box and rename one customer today, send the day file; on phone B join the box with the code and open the file: the result says the customer changes were imported and no entries were added (the parties-only sentence), phone B shows the new name, and no balance on B changes. Then the same file again: the result says nothing new arrived.")
+        }
+        scenario(9, "a decimal amount typed on the real field") {
+            fresh(); addCustomerViaUi("عميل الكسور")
+            click_tile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("12.5"); shot("s09_a_typed")
+            click("save"); waitTag("saved_title"); shot("s09_b_saved"); click("done"); waitTag("profile_balance")
+            val st = (ctx as QayyidApp).store()
+            val pid = st.snapshot().parties.first().id
+            check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 1_250L) { "12.5 became " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + " minor" }
+            openBalanceSheet("bal_YER"); shot("s09_c_balance"); say("  S09 balance row: " + textsUnder("bal_YER")); closeSheet("bal_YER")
+        }
+        scenario(11, "archive a customer who owes nothing, refuse one who owes (store level)") {
+            fresh()
+            val st = (ctx as QayyidApp).store()
+            val zero = id(st.addParty("عميل صفر", null, true, false))
+            val owes = id(st.addParty("عميل مدين", null, true, false))
+            check(st.addDebt(owes, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(0)) is DomainResult.Ok)
+            check(st.deleteParty(zero, null) is DomainResult.Ok) { "a customer with no balance was refused" }
+            val r = st.deleteParty(owes, null)
+            check(r !is DomainResult.Ok) { "a customer who owes 1,250 was archived" }
+            check(st.snapshot().balance(owes, Side.RECEIVABLE, "YER") == 125_000L) { "the debt changed after the refusal" }
+            say("  S11 refusal result: " + r)
+            say("  S11 NOT DRIVABLE on screen: no control in this build calls deleteParty (S.customerDelete and S.customerDeleteWarn exist as strings and are unused), so there is no archive button to tag. Adding one is a feature, not a tag. This scenario is store level only.")
+            runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
+            rule.waitUntil(20_000) { has("card_receivable") }; shot("s11_a_home_after")
+        }
+        say("NEEDS-A-DEVICE S10 (covered by existing lock tests, a phone check is optional): set a PIN, press Home, wait longer than the lock delay, reopen: the PIN screen shows and the entry made before is not lost after the PIN.")
+        say("NEEDS-A-DEVICE S12 (real process kill): start a new debt, type 1250 and a note, do not save, swipe the app away in recents, reopen and enter the PIN: the app opens on Home with no half-saved debt in the ledger; the unsaved entry is gone, and no balance changed.")
+        saveFile("sweep_report.txt", report.toString().toByteArray())
+        runCatching { sc?.close() }
+        check(failed.isEmpty()) { "sweep scenarios failed: " + failed + "\n" + report }
+    }
+}

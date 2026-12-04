@@ -276,7 +276,7 @@ fun QayyidRoot(
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
         if (withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } })
             android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
-        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false); app.cashbook.snapshot() })
+        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true); app.cashbook.snapshot() })
     }
     LaunchedEffect(attempt) {
         try {
@@ -412,7 +412,7 @@ fun QayyidRoot(
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
         )
-        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else CashbookScreen(
+        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else CashbookScreen(
             ledger = sn,
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
@@ -422,7 +422,7 @@ fun QayyidRoot(
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
         )
-        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else AddCashEntryScreen(
+        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else AddCashEntryScreen(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,

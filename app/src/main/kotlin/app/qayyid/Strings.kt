@@ -258,6 +258,12 @@ object S {
     const val allCurrenciesWord = "جميع العملات"
     const val cashbookTitle = "الصندوق والمصروفات"
     const val cashUnreadableTitle = "الصندوق تالف"
+    /** After a committed restore whose cashbook could not be applied: the ledger IS restored, only the cashbook copy was not. */
+    const val cashRestoredNotApplied = "تمت استعادة الدفتر، لكن نسخة الصندوق لم تُطبَّق. الصندوق الحالي كما هو."
+    /** The export section on a book with no currency at all. */
+    const val cashNoCurrencyExport = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن تصدير تقرير الصندوق."
+    /** The add-entry screen on a book with no currency at all. */
+    const val cashNoCurrency = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن إضافة قيد في الصندوق."
     const val cashUnreadableBody = "ملف الصندوق تالف أو لا يمكن فتحه. لم يتم تغيير أي شيء ولن تُحفظ قيود جديدة حتى تقرر. بياناتك في الدفتر سليمة."
     const val cashRestoreCopy = "استعادة آخر نسخة سليمة"
     const val cashNoCopy = "لا توجد نسخة سليمة محفوظة. استعد من نسخة احتياطية للتطبيق."

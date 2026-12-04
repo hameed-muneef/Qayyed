@@ -102,7 +102,7 @@ class StagedCashbookTest {
         val pending = File(tmp.root, "cashbook.pending.k")
         kept = false; open = false
         // the commit: swap is final, the flag goes up, and the process dies before handOff renames anything
-        withFlag(staged, pending).markHandoffOpen()
+        withFlag(staged, pending).markHandoffOpen(true)
         assertTrue(open); assertFalse("no rename ever failed, so the kept flag is not raised", kept)
         assertTrue(staged.exists()); assertFalse(pending.exists())
         // a back press or a later stage must not delete it unapplied
@@ -129,7 +129,22 @@ class StagedCashbookTest {
         val staged = tmp.newFile("cashbook.staged.a").apply { writeText("cash") }
         val pending = File(tmp.root, "cashbook.pending.a")
         kept = false; open = false
-        val c = withFlag(staged, pending); c.markHandoffOpen()
+        val c = withFlag(staged, pending); c.markHandoffOpen(true)
         assertTrue(c.handOff { true }); assertFalse(open)
+    }
+
+    @Test fun aStageThatWasNeverCommittedDoesNotRaiseTheFlag() {
+        val staged = tmp.newFile("cashbook.staged.n").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.n")
+        open = false
+        withFlag(staged, pending).markHandoffOpen(false) // cashbook_staged_own is false: this restore did not stage it
+        assertFalse(open)
+    }
+
+    @Test fun noStagedFileMeansNoFlag() {
+        val staged = File(tmp.root, "cashbook.staged.none"); val pending = File(tmp.root, "cashbook.pending.none")
+        open = false
+        withFlag(staged, pending).markHandoffOpen(true)
+        assertFalse(open)
     }
 }

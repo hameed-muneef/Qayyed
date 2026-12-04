@@ -276,16 +276,16 @@ class Snapshot(
      *
      * This is money the shop owes back, so it stands on its own line and is never folded into the receivable total, and
      * the receivable total is never reduced by it either: a deposit is already a payment inside that figure, and adding
-     * the balance on top would count the same money twice. The two numbers keep one identity between them, which
-     * WalletSnapshotTest asserts: receivable + held = the debts still open, because balance = open debts - credit for
-     * every customer. Archived customers are counted: the money is still in the till after a customer is put away.
+     * the balance on top would count the same money twice. Like the receivable total and the count above the card, this
+     * covers the live customers only ([partiesOf]): an archived customer is out of every figure on the cards, so the
+     * card, its count and its held line always describe the same people. Within that set, balance = open debts - credit
+     * holds for every customer, and WalletSnapshotTest asserts it.
      */
     fun walletTotals(): List<Pair<String, Long>> {
         val side = Side.RECEIVABLE
         return currencies.mapNotNull { c ->
             var total = 0L
-            for (p in parties) {
-                if (!p.isCustomer) continue
+            for (p in partiesOf(side)) {
                 if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
                 total += wallet(p.id, c).total
             }

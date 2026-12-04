@@ -29,6 +29,8 @@ code=0
 mkdir -p repeat-results
 for i in $(seq 1 "$REPEAT"); do
   start=$(date +%s)
+  # Each repeat starts from an empty screenshot folder, so repeat-results/N/screens holds only that repeat's own images.
+  adb shell rm -rf /data/local/tmp/qscreens
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
   ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace

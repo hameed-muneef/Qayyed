@@ -898,7 +898,7 @@ private fun CashDateGroupedLedger(
                                             color = c.text3,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.clickable { onDelete(item) }.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            modifier = Modifier.testTag("cash_delete_link").clickable { onDelete(item) }.padding(horizontal = 4.dp, vertical = 1.dp),
                                         )
                                     }
                                 }
@@ -1011,6 +1011,9 @@ fun CashbookScreen(
         }
     }
 
+    // A book with no currency has nothing to report in: every export action says so instead of building a file (or throwing).
+    val noCurrencyForExport = curs.isEmpty() && ledger.displayBase.isEmpty()
+
     fun buildReportFile(fmt: String): StatementFile {
         val today = LocalClock.today().toString()
         return when (fmt) {
@@ -1033,7 +1036,7 @@ fun CashbookScreen(
             onDismiss = { confirmDelete = null },
             title = S.cashDeleteTitle,
             confirmButton = {
-                TextButton(onClick = { onDeleteManual(item.id); confirmDelete = null }) {
+                TextButton(onClick = { onDeleteManual(item.id); confirmDelete = null }, modifier = Modifier.testTag("cash_delete_confirm")) {
                     Text(S.cashDeleteConfirm, color = c.exp, fontWeight = FontWeight.Bold)
                 }
             },
@@ -1709,6 +1712,7 @@ fun CashbookScreen(
                         testTag = "cash_share_wa",
                         heightDp = 48,
                     ) {
+                        if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
                         scope.launch {
                             try {
                                 val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
@@ -1732,6 +1736,7 @@ fun CashbookScreen(
                             testTag = "cash_download_file",
                             heightDp = 44,
                         ) {
+                            if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
                             scope.launch {
                                 try {
                                     val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
@@ -1751,6 +1756,7 @@ fun CashbookScreen(
                             testTag = "cash_copy_text",
                             heightDp = 44,
                         ) {
+                            if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
                             val txt = CashbookExport.plainText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, LocalClock.today().toString())
                             clipboard.setText(AnnotatedString(txt))
                             exportMsg = true to S.cashReportCopied
@@ -1864,6 +1870,13 @@ fun AddCashEntryScreen(
     val c = rememberCashTokens()
     var kind by remember { mutableStateOf(initialKind) }
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(ledger.displayBase).filter { it.isNotEmpty() } } }
+    if (curs.isEmpty()) {
+        // A book with no currency has nothing to record in: say so and go back, never throw on a money screen.
+        Column(Modifier.fillMaxSize().background(LocalTokens.current.bg)) {
+            TopBar(S.cashNoCurrency, onBack)
+        }
+        return
+    }
     var cur by remember(curs) { mutableStateOf(curs.first()) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -2294,12 +2307,12 @@ fun AddCashEntryScreen(
 
 /** Shown instead of the cashbook when its file cannot be read. Nothing is shown as empty and nothing is written; the owner can put back the last good copy. */
 @Composable
-fun CashbookUnreadableScreen(hasBackupCopy: Boolean, onRestoreCopy: () -> Unit, onBack: () -> Unit) {
+fun CashbookUnreadableScreen(hasBackupCopy: Boolean, afterRestore: Boolean, onRestoreCopy: () -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.cashUnreadableTitle, onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(S.cashUnreadableBody, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
+            Text(if (afterRestore) S.cashRestoredNotApplied else S.cashUnreadableBody, color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("cash_unreadable"))
             if (hasBackupCopy) BigButton(S.cashRestoreCopy, "cash_restore_copy", Modifier.fillMaxWidth()) { onRestoreCopy() }
             else Text(S.cashNoCopy, color = t.textSecondary, fontSize = 14.sp)
         }

@@ -70,11 +70,12 @@ class WalletSnapshotTest {
             snap.totals(Side.RECEIVABLE) != withDeposit.totals(Side.RECEIVABLE))
     }
 
-    @Test fun anArchivedCustomerStillHoldsHisMoney() {
-        // Putting a customer away does not take his money out of the till, and the shop still owes it back.
+    @Test fun anArchivedCustomerIsOutOfTheHeldLineLikeEveryOtherFigureOnTheCards() {
+        // Decided after the audit of 4957186: the card, its count and its held line describe the same (live) customers, so an
+        // archived customer's credit is not in the held line. This replaces the earlier rule that archived customers were counted.
         val archived = PartyEntity("huda", "huda", null, true, false, archivedAt = 9L, createdAt = 1L)
         val s = Snapshot(null, listOf("YER"), listOf(archived), entries.filter { it.partyId == "huda" })
-        assertEquals(listOf("YER" to 30_000L), s.walletTotals())
+        assertEquals(emptyList<Pair<String, Long>>(), s.walletTotals())
     }
 
     @Test fun theReceivableCardShowsWhatIsOwedAndTheWalletLineWhatIsHeld() {
