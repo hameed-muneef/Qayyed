@@ -73,6 +73,18 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
 }
 
 /**
+ * What the screen says about an import that just came in, from the two facts the caller has: whether this phone is in a
+ * box at all, and what the import answered (null when it threw before answering). "This phone has no box" is one case
+ * and says only that; a file that was refused, damaged, foreign or from a newer app has its own line, and an import
+ * that failed unexpectedly says it failed rather than sending the merchant to set up a box he already has.
+ */
+fun importOutcomeText(hasBox: Boolean, outcome: LedgerRepository.ImportOutcome?): Pair<String, Boolean> = when {
+    !hasBox -> S.boxImportNoBox to true
+    outcome == null -> S.boxImportFailed to true
+    else -> importResultText(outcome)
+}
+
+/**
  * The shared box's screen, drawn from plain values so it can be rendered in a test without a database: the state comes in,
  * the actions go out. The live screen below owns the state, the controller and the two dialogs.
  */

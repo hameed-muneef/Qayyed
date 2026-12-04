@@ -1,7 +1,7 @@
 package app.qayyid
 
 import app.qayyid.domain.ShopName
-import app.qayyid.ui.importResultText
+import app.qayyid.ui.importOutcomeText
 import app.qayyid.data.SharedBoxController
 import app.qayyid.data.PrefsBoxIdentity
 import app.qayyid.data.BiometricUnlock
@@ -308,17 +308,17 @@ fun QayyidRoot(
     }
     LaunchedEffect(boxIncoming) {
         val file = boxIncoming ?: return@LaunchedEffect
-        val outcome = withContext(Dispatchers.IO) {
-            runCatching { SharedBoxController(app, s, PrefsBoxIdentity(app.prefs)).importFile(file.uri) }.getOrNull()
-        }
-        if (outcome == null) {
-            boxImport = S.boxImportNoBox to true
-        } else {
-            boxImport = importResultText(outcome)
-            if (outcome.ok) {
-                val fresh = withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
-                if (fresh != null) snap = fresh
-            }
+        // "No box" is decided here, from the box itself, so it cannot stand in for every way an import can fail: a
+        // refused or damaged file, and an import that threw, each say what they are.
+        val identity = PrefsBoxIdentity(app.prefs)
+        val hasBox = identity.boxId != null
+        val outcome = if (hasBox) withContext(Dispatchers.IO) {
+            runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+        } else null
+        boxImport = importOutcomeText(hasBox, outcome)
+        if (outcome != null && outcome.ok) {
+            val fresh = withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
+            if (fresh != null) snap = fresh
         }
         // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
         onBoxHandled(file)
