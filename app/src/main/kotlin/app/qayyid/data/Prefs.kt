@@ -91,17 +91,33 @@ class Prefs(app: QayyidApp) {
         dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 },
         dayOfWeek = sp.getInt("rem_day_$key", 0).takeIf { it in 1..7 },
         timeOfDay = sp.getString("rem_time_$key", null)?.takeIf { it.matches(Regex("\\d{2}:\\d{2}")) })
+    /**
+     * Stores several accounts' reminder states in one write. A run that reminded five accounts marks all five or none,
+     * so a kill between two accounts can no longer leave the rest to be reminded again the same day.
+     */
+    fun saveReminderStates(states: Map<String, app.qayyid.domain.CollectionReminders.ReminderState>) {
+        if (states.isEmpty()) return
+        val e = sp.edit()
+        for ((key, st) in states) putReminderState(e, key, st)
+        e.apply()
+    }
+
     /** Stores one account's whole reminder state (interval, snooze, dismissed, last reminded); null fields are removed. */
     fun saveReminderState(key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
         val e = sp.edit()
+        putReminderState(e, key, st)
+        e.apply()
+    }
+
+    private fun putReminderState(e: android.content.SharedPreferences.Editor, key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
         st.lastRemindedAt.let { v -> if (v != null) e.putString("rem_last_$key", v) else e.remove("rem_last_$key") }
         st.snoozedUntil.let { v -> if (v != null) e.putString("rem_snooze_$key", v) else e.remove("rem_snooze_$key") }
         if (st.dismissed) e.putBoolean("rem_dismiss_$key", true) else e.remove("rem_dismiss_$key")
         st.intervalDays.let { v -> if (v != null) e.putInt("rem_interval_$key", v) else e.remove("rem_interval_$key") }
         st.dayOfWeek.let { v -> if (v != null) e.putInt("rem_day_$key", v) else e.remove("rem_day_$key") }
         st.timeOfDay.let { v -> if (v != null) e.putString("rem_time_$key", v) else e.remove("rem_time_$key") }
-        e.apply()
     }
+
     /** The merchant's reminder day and time for one account; null day means any day, null time means the default. */
     fun setReminderSchedule(key: String, dayOfWeek: Int?, timeOfDay: String?) =
         saveReminderState(key, reminderState(key).copy(dayOfWeek = dayOfWeek, timeOfDay = timeOfDay))

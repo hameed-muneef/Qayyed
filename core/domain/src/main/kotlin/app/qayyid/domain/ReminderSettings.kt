@@ -81,6 +81,15 @@ data class ReminderSettings(
     fun withFired(key: String, date: String): ReminderSettings =
         if (IsoDate.isValid(date)) update(key) { CollectionReminders.recordFired(it, date) } else this
 
+    /**
+     * The state of every account one run just reminded, built complete before anything is written, so a write cannot
+     * stop half way and leave some accounts marked and some not. Accounts not in [keys] are not in the result.
+     */
+    fun firedAll(keys: Collection<String>, date: String): Map<String, CollectionReminders.ReminderState> {
+        val next = keys.fold(this) { acc, k -> acc.withFired(k, date) }
+        return keys.associateWith { next.state(it) }
+    }
+
     /** The rows the settings screen lists, in the order it was given. */
     fun rows(keys: List<String>): List<Row> = keys.map { Row(it, active(it), effectiveIntervalDays(it), state(it).snoozedUntil, state(it).dismissed) }
 

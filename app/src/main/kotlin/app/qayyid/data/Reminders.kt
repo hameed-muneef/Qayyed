@@ -108,8 +108,13 @@ object Reminders {
             .setContentTitle(S.collection).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setContentIntent(open).setAutoCancel(true).build()
+        // The state for every account this run names is built complete before anything is written, and written in one
+        // transaction: a run marks all of them or none, so a kill part way through cannot leave the rest to be reminded
+        // again the same day. Written only after the notification is actually posted, because a notification the system
+        // refuses must mark nobody.
+        val nextStates = settings.firedAll(due.map { it.key }, today)
         try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { return 0 } // no notification permission on Android 13+: nothing is marked as sent
-        due.forEach { settings = settings.withFired(it.key, today); app.prefs.saveReminderState(it.key, settings.state(it.key)) }
+        app.prefs.saveReminderStates(nextStates)
         return names.size
     }
 }
