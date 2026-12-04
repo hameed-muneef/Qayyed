@@ -1305,7 +1305,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             if (uri == null || f == null) return
             stmtScope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) } ?: error("no stream") }.isSuccess
+                    app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
                 }
                 msg = if (ok) S.statementSaved else S.statementFailed
             }

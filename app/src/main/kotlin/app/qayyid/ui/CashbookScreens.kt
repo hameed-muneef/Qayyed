@@ -1003,13 +1003,9 @@ fun CashbookScreen(
         pendingSave = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save.
             val ok = withContext(Dispatchers.IO) {
-                try {
-                    ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) }
-                    true
-                } catch (_: Exception) {
-                    false
-                }
+                app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
             }
             exportMsg = if (ok) true to S.statementSaved else false to S.statementFailed
         }
