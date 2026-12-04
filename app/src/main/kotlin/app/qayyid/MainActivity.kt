@@ -6,6 +6,7 @@ import app.qayyid.data.WriteFailure
 import app.qayyid.data.StartupTasks
 import app.qayyid.domain.ShopName
 import app.qayyid.ui.importOutcomeText
+import app.qayyid.ui.onMain
 import app.qayyid.data.SharedBoxController
 import app.qayyid.data.PrefsBoxIdentity
 import app.qayyid.data.BiometricUnlock
@@ -314,9 +315,11 @@ fun QayyidRoot(
     LaunchedEffect(attempt) {
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
-        if (withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } })
-            android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
-        cashRun(openCashbook)
+        val unreadable = withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+        onMain("startupCashbook") {
+            if (unreadable) android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
+            cashRun(openCashbook)
+        }
     }
     LaunchedEffect(attempt) {
         try {
@@ -330,20 +333,29 @@ fun QayyidRoot(
             StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
-            store = s; snap = sn
-            // The saved stack is read now, not earlier: a screen is kept only if what it names is still in the book, and
-            // the book is only readable here. Before this point the app shows its opening state, never a restored screen.
-            if (!stackRestored) {
-                stackRestored = true
-                val kept = RouteResolution.keep(
-                    RouteCodec.decode(stackText),
-                    partyExists = { id -> sn.party(id) != null },
-                    entryExists = { id -> sn.entries.any { e -> e.id == id } },
-                )
-                if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
+            // The book is readable only from here, so everything that depends on it is applied in one main-thread block: the
+            // store, the snapshot, the kept screen stack and the opening screen. Split it and a frame can draw the new book
+            // beside the old stack, or the opening screen before the book it belongs to.
+            onMain("startupLoad") {
+                store = s; snap = sn
+                // The saved stack is read now, not earlier: a screen is kept only if what it names is still in the book, and
+                // the book is only readable here. Before this point the app shows its opening state, never a restored screen.
+                if (!stackRestored) {
+                    stackRestored = true
+                    val kept = RouteResolution.keep(
+                        RouteCodec.decode(stackText),
+                        partyExists = { id -> sn.party(id) != null },
+                        entryExists = { id -> sn.entries.any { e -> e.id == id } },
+                    )
+                    if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
+                }
+                if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
             }
-            if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
-        } catch (e: Exception) { keyProblem = DbKeyProblem.classify(e); failed = true }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onMain("startupLoadFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+        }
     }
 
     val s = store
@@ -406,13 +418,20 @@ fun QayyidRoot(
         val outcome = if (hasBox) withContext(Dispatchers.IO) {
             runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
         } else null
-        boxImport = importOutcomeText(hasBox, outcome)
-        if (outcome != null && outcome.ok) {
-            val fresh = withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
+        // The snapshot is read before the block, so the block itself never suspends and a frame cannot land between the result
+        // and the book it describes. A re-lock that cancels this effect leaves the request uncleared and the effect runs again
+        // on unlock; that is safe because the import merges by operation id and an already-applied file decides SAME
+        // (SharedBox.merge), so no money row is written twice. It is not free: each run writes one more box.import audit row,
+        // may update member-seen, and shows the second run's counts instead of the first run's.
+        val fresh = if (outcome != null && outcome.ok) {
+            withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
+        } else null
+        onMain("boxImport") {
+            boxImport = importOutcomeText(hasBox, outcome)
             if (fresh != null) snap = fresh
+            // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
+            onBoxHandled(file)
         }
-        // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
-        onBoxHandled(file)
     }
     BackHandler(enabled = stack.size > 1) { pop() }
     // Back from another bottom tab goes to Home first; the app closes only from Home.
@@ -516,20 +535,28 @@ fun QayyidRoot(
                 try {
                     val ns = withContext(Dispatchers.IO) { app.store() }
                     val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
-                    store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
-                    // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
-                    // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
-                    cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                    // One block, in this order: the restored book, the screen stack it belongs to, and the cashbook cleared.
+                    // Split it and a frame can show the restored ledger beside the replaced cashbook's numbers, which is the
+                    // one thing this path must never draw.
+                    onMain("restoreApplied") {
+                        store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                        // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
+                        // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
+                        cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                    }
                     cashLock.withLock {
-                        try { cashSnap = withContext(Dispatchers.IO) { openCashbook() }; cashError = null }
+                        try {
+                            val opened = withContext(Dispatchers.IO) { openCashbook() }
+                            onMain("restoreCashbook") { cashSnap = opened; cashError = null }
+                        }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: CashbookUnreadableException) { cashError = e }
-                        catch (e: Exception) { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) }
+                        catch (e: CashbookUnreadableException) { onMain("restoreCashbookFailed") { cashError = e } }
+                        catch (e: Exception) { onMain("restoreCashbookFailed") { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) } }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    keyProblem = DbKeyProblem.classify(e); failed = true
+                    onMain("restoreFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
                 }
             }
         }
@@ -605,9 +632,9 @@ fun QayyidRoot(
             LaunchedEffect(r.paymentId) {
                 try {
                     val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
-                    if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric
+                    onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { allocErr = S.errGeneric }
+                catch (e: Exception) { onMain("allocationViewFailed") { allocErr = S.errGeneric } }
             }
             val v = allocView
             if (v == null) {

@@ -133,6 +133,13 @@ class SharedBoxController(
     fun shareWhatsapp(text: String, day: LocalDate) =
         SharedBoxFiles.startWhatsapp(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName))
 
+    /** The file written and the send intent built, so the caller can do the disk work off the main thread. */
+    fun whatsappSend(text: String, day: LocalDate): android.content.Intent =
+        SharedBoxFiles.sendIntent(ctx, text, SharedBoxFiles.fileName(day.toString(), id.boxName))
+
+    /** Starts an intent from [whatsappSend]: the only part of the share that touches the screen. */
+    fun startSend(send: android.content.Intent) = SharedBoxFiles.startSend(ctx, send)
+
     /**
      * A file the merchant picked or opened. Null means this phone is in no box: a book that shares with nobody must never
      * take another shop's file, and the box id being absent is not the same as a file from the wrong box.

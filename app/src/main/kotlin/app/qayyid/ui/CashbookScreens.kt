@@ -1004,10 +1004,14 @@ fun CashbookScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save.
-            val ok = withContext(Dispatchers.IO) {
-                app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+            val outcome = attempt {
+                withContext(Dispatchers.IO) {
+                    app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                }
             }
-            exportMsg = if (ok) true to S.statementSaved else false to S.statementFailed
+            onMain("cashbookStatementSave") {
+                exportMsg = if (outcome.getOrDefault(false)) true to S.statementSaved else false to S.statementFailed
+            }
         }
     }
 
@@ -1714,15 +1718,21 @@ fun CashbookScreen(
                     ) {
                         if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
                         scope.launch {
-                            try {
-                                val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
-                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(exportFmt))
-                                ShareStatement.startWhatsapp(ctx, file, caption)
-                                exportMsg = null
-                            } catch (_: android.content.ActivityNotFoundException) {
-                                exportMsg = false to S.noWhatsappShare
-                            } catch (_: Exception) {
-                                exportMsg = false to S.whatsappShareFailed
+                            val fmt = exportFmt
+                            // The report file and the send intent are both disk work; only starting it touches the screen.
+                            // Both a build failure and a send failure said whatsappShareFailed before this change, and both
+                            // still say it: the wording is the user's, not this refactor's to change.
+                            val outcome = attempt {
+                                val file = withContext(Dispatchers.IO) { buildReportFile(fmt) }
+                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(fmt))
+                                withContext(Dispatchers.IO) { ShareStatement.whatsappSend(ctx, file, caption) }
+                            }
+                            onMain("cashbookShare") {
+                                outcome.onSuccess { send ->
+                                    runCatching { ShareStatement.startSend(ctx, send) }
+                                        .onSuccess { exportMsg = null }
+                                        .onFailure { e -> exportMsg = false to (if (e is android.content.ActivityNotFoundException) S.noWhatsappShare else S.whatsappShareFailed) }
+                                }.onFailure { exportMsg = false to S.whatsappShareFailed }
                             }
                         }
                     }
@@ -1738,12 +1748,15 @@ fun CashbookScreen(
                         ) {
                             if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
                             scope.launch {
-                                try {
-                                    val file = withContext(Dispatchers.IO) { buildReportFile(exportFmt) }
-                                    pendingSave = file
-                                    saveLauncher.launch(file.fileName)
-                                } catch (_: Exception) {
-                                    exportMsg = false to S.statementFailed
+                                val fmt = exportFmt
+                                val outcome = attempt { withContext(Dispatchers.IO) { buildReportFile(fmt) } }
+                                onMain("cashbookDownload") {
+                                    outcome.onSuccess { file ->
+                                        // The launcher can throw (no document provider, no activity): that used to be caught
+                                        // by the try around the whole tail and must stay a message, not a crash.
+                                        attempt { pendingSave = file; saveLauncher.launch(file.fileName) }
+                                            .onFailure { exportMsg = false to S.statementFailed }
+                                    }.onFailure { exportMsg = false to S.statementFailed }
                                 }
                             }
                         }

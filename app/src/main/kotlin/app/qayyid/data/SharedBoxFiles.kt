@@ -43,15 +43,17 @@ object SharedBoxFiles {
 
     /** Writes [text] into the cache folder and returns the chooser. Throws on a write error: the caller shows the failure. */
     fun intent(ctx: Context, text: String, name: String, title: String): Intent =
-        Intent.createChooser(send(ctx, text, name), title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        Intent.createChooser(sendIntent(ctx, text, name), title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     /**
      * The same file, sent straight into WhatsApp or WhatsApp Business. Never the all-apps chooser and never the browser: the
      * merchant is told the file goes to a WhatsApp group, so that is the only place it can go. Throws
      * ActivityNotFoundException when neither is installed, and the caller says so instead of opening something else.
      */
-    fun startWhatsapp(ctx: Context, text: String, name: String) {
-        val send = send(ctx, text, name)
+    fun startWhatsapp(ctx: Context, text: String, name: String) = startSend(ctx, sendIntent(ctx, text, name))
+
+    /** Starts a send intent built by [sendIntent] straight into WhatsApp or WhatsApp Business, never the chooser. */
+    fun startSend(ctx: Context, send: Intent) {
         var last: android.content.ActivityNotFoundException? = null
         for (pkg in WhatsApp.PACKAGES) {
             try {
@@ -64,7 +66,7 @@ object SharedBoxFiles {
     }
 
     /** The one file, in the cache folder, as a send intent. Old copies go first, so the cache never holds more than this one. */
-    private fun send(ctx: Context, text: String, name: String): Intent {
+    fun sendIntent(ctx: Context, text: String, name: String): Intent {
         val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, name).apply { writeText(text) }

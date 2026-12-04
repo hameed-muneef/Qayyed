@@ -1313,10 +1313,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
             if (uri == null || f == null) return
             stmtScope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                val outcome = attempt {
+                    withContext(Dispatchers.IO) {
+                        app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                    }
                 }
-                msg = if (ok) S.statementSaved else S.statementFailed
+                onMain("statementSave") {
+                    msg = if (outcome.getOrDefault(false)) S.statementSaved else S.statementFailed
+                }
             }
         }
         val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri: android.net.Uri? ->
@@ -1389,17 +1393,31 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             }
                         } else periodFor(cur)
                         if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
-                        if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
-                            val f = withContext(Dispatchers.Default) {
-                                buildStatementFileFor(cur, stmtFmt, isAllShare, per)
-                            }
+                        if (!stmtBusy && okP) {
+                            // busy is set on the click, not inside the launch: two taps before the first write landed both
+                            // passed the guard, and the statement was built and shared twice.
+                            stmtBusy = true
+                            val curLocal = cur; val fmtLocal = stmtFmt; val allLocal = isAllShare
                             val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
-                            if (f == null) { msg = S.statementEmpty } else {
-                                try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
-                                catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
-                                catch (_: Exception) { msg = S.whatsappShareFailed }
+                            stmtScope.launch {
+                                // The build and the cache write are told apart because the user was told them apart: a build
+                                // failure used to crash this launch, so it gets its own line; a send failure keeps the line the
+                                // share has always shown. The file and the intent are disk work; only starting it touches the screen.
+                                val built = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, fmtLocal, allLocal, per) } }
+                                val send = built.getOrNull()?.let { file ->
+                                    attempt { withContext(Dispatchers.IO) { app.qayyid.data.ShareStatement.whatsappSend(ctx, file, text) } }
+                                }
+                                onMain("statementShare") {
+                                    try {
+                                        if (built.isFailure) msg = S.statementFailed
+                                        else if (send == null) msg = S.statementEmpty
+                                        else if (send.isFailure) msg = S.whatsappShareFailed
+                                        else attempt { app.qayyid.data.ShareStatement.startSend(ctx, send.getOrThrow()) }
+                                            .onFailure { e -> msg = if (e is android.content.ActivityNotFoundException) S.noWhatsappShare else S.whatsappShareFailed }
+                                    } finally { stmtBusy = false }
+                                }
                             }
-                        } finally { stmtBusy = false } }
+                        }
                     }, modifier = Modifier.testTag("share_confirm")) { Text(actionTitle) }
                 },
                 dismissButton = { TextButton(onClick = { shareCur = null }) { Text(S.baseChangeCancel) } }) {
@@ -1762,34 +1780,53 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
                                         msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
-                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
-                                        val f = withContext(Dispatchers.Default) {
-                                            buildStatementFileFor(activeStmtCur, stmtFmt, isAllCur, per)
-                                        }
-                                        if (f != null) {
-                                            pending = f
-                                            when (stmtFmt) {
-                                                "xlsx" -> xlsxSaver.launch(f.fileName)
-                                                "csv" -> saver.launch(f.fileName)
-                                                "txt" -> txtSaver.launch(f.fileName)
-                                                else -> pdfSaver.launch(f.fileName)
+                                    } else if (!stmtBusy) {
+                                        stmtBusy = true
+                                        val curLocal = activeStmtCur; val fmtLocal = stmtFmt; val allLocal = isAllCur
+                                        stmtScope.launch {
+                                            val outcome = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, fmtLocal, allLocal, per) } }
+                                            onMain("statementDownload") {
+                                                try {
+                                                    val f = outcome.getOrNull()
+                                                    if (outcome.isFailure) msg = S.statementFailed
+                                                    else if (f != null) {
+                                                        pending = f
+                                                        // A launcher can throw; it must stay a message, never a crash out of the launch.
+                                                        attempt {
+                                                            when (fmtLocal) {
+                                                                "xlsx" -> xlsxSaver.launch(f.fileName)
+                                                                "csv" -> saver.launch(f.fileName)
+                                                                "txt" -> txtSaver.launch(f.fileName)
+                                                                else -> pdfSaver.launch(f.fileName)
+                                                            }
+                                                        }.onFailure { msg = S.statementFailed }
+                                                    } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
+                                                } finally { stmtBusy = false }
                                             }
-                                        } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
-                                    } finally { stmtBusy = false } }
+                                        }
+                                    }
                                 }
                                 SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
                                         msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
-                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
-                                        val f = withContext(Dispatchers.Default) {
-                                            buildStatementFileFor(activeStmtCur, "txt", isAllCur, per)
+                                    } else if (!stmtBusy) {
+                                        stmtBusy = true
+                                        val curLocal = activeStmtCur; val allLocal = isAllCur
+                                        stmtScope.launch {
+                                            val outcome = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, "txt", allLocal, per) } }
+                                            onMain("statementCopy") {
+                                                try {
+                                                    val f = outcome.getOrNull()
+                                                    if (outcome.isFailure) msg = S.statementFailed
+                                                    else if (f != null) {
+                                                        clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
+                                                        msg = S.statementCopied
+                                                    } else msg = S.statementEmpty // nothing copied, so never say it was
+                                                } finally { stmtBusy = false }
+                                            }
                                         }
-                                        if (f != null) {
-                                            clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
-                                            msg = S.statementCopied
-                                        } else msg = S.statementEmpty // nothing copied, so never say it was
-                                    } finally { stmtBusy = false } }
+                                    }
                                 }
                             }
                         }

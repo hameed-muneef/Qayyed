@@ -208,10 +208,14 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     fun refreshReady() {
         scope.launch {
             val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
-            ready = when (day) {
-                is SharedBoxController.DayFile.Ready -> ctl.changesIn(day.text)
-                is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true; 0 }
-                else -> 0
+            // changesIn is work, not state: it runs before the block, and only its number is written inside it.
+            val changes = if (day is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(day.text) } else 0
+            onMain("boxRefreshReady") {
+                ready = when (day) {
+                    is SharedBoxController.DayFile.Ready -> changes
+                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true; 0 }
+                    else -> 0
+                }
             }
         }
     }
@@ -223,10 +227,12 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             // nowhere else, so a file that was refused, damaged or threw cannot be reported as a missing box.
             val inBox = boxId?.isNotEmpty() == true
             val outcome = withContext(Dispatchers.IO) { runCatching { ctl.importFile(uri) }.getOrNull() }
-            result = importOutcomeText(inBox, outcome)
-            if (outcome?.ok == true) onChanged()
-            members = memberRows(prefs.boxMembersSeen())
-            refreshReady()
+            onMain("boxImportFile") {
+                result = importOutcomeText(inBox, outcome)
+                if (outcome?.ok == true) onChanged()
+                members = memberRows(prefs.boxMembersSeen())
+                refreshReady()
+            }
         }
     }
 
@@ -281,16 +287,21 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                     askSend = false
                     scope.launch {
                         val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
-                        if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
                         val text = (day as? SharedBoxController.DayFile.Ready)?.text
-                        if (text != null) {
-                            // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
-                            // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
-                            val sent = runCatching { ctl.shareWhatsapp(text, today) }
-                            handedOff = sent.isSuccess
-                            if (sent.isFailure) {
-                                val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
-                                result = why to true
+                        // The file and the send intent are disk work; only starting it touches the screen.
+                        // A build failure and a send failure said the same thing before this change and still do.
+                        val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, today) } } else null
+                        onMain("boxShare") {
+                            if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
+                            if (send != null) {
+                                // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
+                                // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
+                                val sent = send.mapCatching { intent -> ctl.startSend(intent) }
+                                handedOff = sent.isSuccess
+                                if (sent.isFailure) {
+                                    val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
+                                    result = why to true
+                                }
                             }
                         }
                     }

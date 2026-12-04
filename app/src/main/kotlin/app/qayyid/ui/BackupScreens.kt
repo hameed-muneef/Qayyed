@@ -82,7 +82,6 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     var saved by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<RestoreSummary, Boolean>?>(null) }
     var last by remember { mutableStateOf(ctl.lastBackupAt) }
-    var undoFailed by remember { mutableStateOf(false) }
     var failNote by remember { mutableStateOf<String?>(null) }
     val fileName = remember { "qayyid-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".qyb" }
 
@@ -90,17 +89,29 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         step = Step.WORKING
         scope.launch {
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
+            // The password and the key are read on the click's thread, so the write uses the values at the click, and
+            // undoFailed is a plain local here because the export lambda runs on a worker.
+            val pwLocal = pw.toCharArray()
+            val keyLocal = key
+            var undoFailedLocal = false
+            val outcome = attempt {
+                withContext(Dispatchers.IO) {
+                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pwLocal, keyLocal!!,
                         { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
                         previous = { (ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("no stream")).use { it.readBytes() } },
                         restore = { old -> ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(old) } },
                         discard = { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) },
-                        onUndoFailed = { undoFailed = true })
+                        onUndoFailed = { undoFailedLocal = true })
                 }
-                result = r; last = ctl.lastBackupAt; step = Step.DONE
-            } catch (e: Exception) { failNote = if (e is app.qayyid.data.UnreadableDocumentException) S.backupKeptUnread else if (undoFailed) S.backupWriteBackFailed else null; step = Step.FAILED }
+            }
+            onMain("backupExport") {
+                outcome.onSuccess { r -> result = r; last = ctl.lastBackupAt; step = Step.DONE }
+                    .onFailure { e ->
+                        failNote = if (e is app.qayyid.data.UnreadableDocumentException) S.backupKeptUnread
+                        else if (undoFailedLocal) S.backupWriteBackFailed else null
+                        step = Step.FAILED
+                    }
+            }
         }
     }
 
@@ -254,31 +265,37 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
-            if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+            onMain("restorePicked") {
+                if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+            }
         }
     }
 
     fun run(discardWaiting: Boolean = false) {
         step = RStep.WORKING
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
+        val bytesLocal = bytes
         scope.launch {
-            try {
-                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec, recovery, discardWaiting) }
-                step = RStep.CONFIRM
-            } catch (e: app.qayyid.data.CashbookStillWaitingException) {
-                // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
-                err = null; askDiscard = true; step = RStep.SECRET
-            } catch (e: Exception) {
-                err = when (e) {
-                    is WrongSecretException -> S.errWrongSecret
-                    is NewerFormatException -> S.errNewer
-                    is CorruptBackupException -> S.errCorrupt
-                    is DiskFullException -> S.errNoSpace
-                    is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
-                    is RestoreFailedException -> S.errCheckFailed
-                    else -> S.errCheckFailed
-                }
-                step = RStep.SECRET
+            val outcome = attempt { withContext(Dispatchers.IO) { ctl.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
+            onMain("restoreStage") {
+                outcome.onSuccess { summary = it; step = RStep.CONFIRM }
+                    .onFailure { e ->
+                        if (e is app.qayyid.data.CashbookStillWaitingException) {
+                            // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
+                            err = null; askDiscard = true; step = RStep.SECRET
+                        } else {
+                            err = when (e) {
+                                is WrongSecretException -> S.errWrongSecret
+                                is NewerFormatException -> S.errNewer
+                                is CorruptBackupException -> S.errCorrupt
+                                is DiskFullException -> S.errNoSpace
+                                is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
+                                is RestoreFailedException -> S.errCheckFailed
+                                else -> S.errCheckFailed
+                            }
+                            step = RStep.SECRET
+                        }
+                    }
             }
         }
     }
@@ -326,12 +343,14 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.prefs.boxId != null, onCommit = {
                     step = RStep.WORKING
                     scope.launch {
-                        try {
-                            val cashOk = withContext(Dispatchers.IO) { ctl.commit(summary!!.createdAt) }
-                            cashApplied = cashOk
-                            step = RStep.DONE
+                        val createdAt = summary!!.createdAt
+                        // An Error from commit is not turned into a message: commit closes the database and swaps files, so a
+                        // crash there is recovered by DatabaseSwap on the next start, and a message would hide it.
+                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(createdAt) } }
+                        onMain("restoreCommit") {
+                            outcome.onSuccess { cashOk -> cashApplied = cashOk; step = RStep.DONE }
+                                .onFailure { err = S.errCheckFailed; step = RStep.PICK }
                         }
-                        catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
                     }
                 })
                 RStep.DONE -> {
