@@ -51,6 +51,7 @@ import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
+import app.qayyid.database.LedgerRepository
 import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
@@ -241,6 +242,9 @@ fun QayyidRoot(
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
     // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
     var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // The first outcome of each incoming box file that applied, by BoxFile.seq: see the box-import effect below. Declared above the
+    // lock screen's early return, so it survives a re-lock; written from the IO hop, hence the concurrent map.
+    val firstBoxRun = remember { java.util.concurrent.ConcurrentHashMap<Long, LedgerRepository.ImportOutcome>() }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
     // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
@@ -415,14 +419,24 @@ fun QayyidRoot(
         // refused or damaged file, and an import that threw, each say what they are.
         val identity = PrefsBoxIdentity(app.prefs)
         val hasBox = identity.boxId != null
-        val outcome = if (hasBox) withContext(Dispatchers.IO) {
-            runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+        // The import runs once per incoming file. A re-lock cancels this effect (the lock screen replaces everything below it)
+        // before it clears the request, and it runs again on unlock. The outcome of an import that applied is stored in
+        // firstBoxRun, by BoxFile.seq, INSIDE the hop: withContext hands its result back to the caller's dispatcher with a
+        // prompt cancellation guarantee, so a cancel that lands while the import runs discards the returned value even though
+        // the import itself finishes. The second run finds the stored outcome, shows the first run's real counts through
+        // importOutcomeText instead of a bare "nothing new", and does not import the file again (so no second box.import audit
+        // row). Only an import that applied (ok) is stored: a refused or failed file may be tried again.
+        val earlier = firstBoxRun[file.seq]
+        val outcome = earlier ?: if (hasBox) withContext(Dispatchers.IO) {
+            val r = runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+            if (r != null && r.ok) firstBoxRun[file.seq] = r
+            r
         } else null
         // The snapshot is read before the block, so the block itself never suspends and a frame cannot land between the result
-        // and the book it describes. A re-lock that cancels this effect leaves the request uncleared and the effect runs again
-        // on unlock; that is safe because the import merges by operation id and an already-applied file decides SAME
-        // (SharedBox.merge), so no money row is written twice. It is not free: each run writes one more box.import audit row,
-        // may update member-seen, and shows the second run's counts instead of the first run's.
+        // and the book it describes. If the stored outcome is missing on a re-run (the activity was recreated, or the unlock came
+        // before the first import finished), the file is imported again; that is safe because the import merges by operation id
+        // and an already-applied file decides SAME (SharedBox.merge), so no money row is written twice, but that run writes one
+        // more box.import audit row and may update member-seen.
         val fresh = if (outcome != null && outcome.ok) {
             withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
         } else null
