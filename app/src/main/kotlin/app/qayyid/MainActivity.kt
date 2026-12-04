@@ -314,18 +314,20 @@ fun QayyidRoot(
 
     fun push(r: Route) { stack.add(r) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
-    /**
-     * A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags).
-     * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
-     * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
-     */
+    /** The one place a write's message is put on screen, so a site with its own line and a site with the generic one look the same. */
+    fun toast(text: String) { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
     /**
      * For a write whose screen has no place to show an error: a refused or failed write says the same generic line the entry
      * screens say. The failure log already has its line, written by the storage hook, so only the merchant's line is here.
      */
     fun <T> toastIfErr(res: Result<T>) {
-        if (res is Result.Err) android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show()
+        if (res is Result.Err) toast(S.errGeneric)
     }
+    /**
+     * A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags).
+     * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
+     * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
+     */
     fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
         scope.launch {
             val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -509,7 +511,12 @@ fun QayyidRoot(
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() },
             onWalletDeposit = { cur, amt ->
-                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ -> toastIfErr(res) }
+                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ ->
+                    // The deposit field takes more digits than the ledger does, so a deposit above the limit comes back as
+                    // AmountTooLarge: it gets the line the entry screens give that same refusal. Every other error keeps the
+                    // generic one, which is what a storage failure and an unknown account both need.
+                    if ((res as? Result.Err)?.error == LedgerError.AmountTooLarge) toast(S.errTooBig) else toastIfErr(res)
+                }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, done ->
