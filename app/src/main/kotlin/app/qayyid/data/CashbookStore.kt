@@ -270,6 +270,12 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     fun save(snap: CashbookSnapshot) { load(); write(snap) }
 
     /**
+     * Saves [snap] for a caller that has just loaded the book itself. The readable-or-absent check [save] makes is the
+     * same load the caller already did, and doing it again decrypted the whole book a second time on every entry.
+     */
+    fun saveLoaded(snap: CashbookSnapshot) { write(snap) }
+
+    /**
      * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
      * never overwritten: every restore attempt used to write over it, so a second attempt destroyed the only evidence of
      * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
@@ -316,7 +322,8 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     @Synchronized private fun mutate(f: (CashbookSnapshot) -> CashbookSnapshot): CashbookSnapshot {
         val cur = files.load()
         val next = f(cur)
-        if (next != cur) files.save(next)
+        // The book is already loaded and readable here, so the write does not load it a second time.
+        if (next != cur) files.saveLoaded(next)
         return next
     }
 
