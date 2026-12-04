@@ -621,6 +621,8 @@ class ScreensTest {
     private val SHOWN_TILE_14 = "10,200,000,000,049.99"
     /** The base currency's short form in the fixture (YER), as the tile appends it to the summary. */
     private val YER_SHORT = "ر.ي"
+    // Item 32 (V4): one currency form per screen, the short one inside a card. The SAR row shows this, not the full name.
+    private val SAR_SHORT = "ر.س"
 
     /** A text field's text exactly as the person can edit it (an exact comparison, never a substring). */
     private fun fieldText(tag: String): String =
@@ -859,7 +861,7 @@ class ScreensTest {
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
-            checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row")
             check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
@@ -880,7 +882,7 @@ class ScreensTest {
             backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
-            checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row after the base change")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row after the base change")
         } finally { runCatching { sc.close() } }
     }
 
