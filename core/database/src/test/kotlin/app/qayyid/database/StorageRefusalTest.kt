@@ -82,14 +82,14 @@ class StorageRefusalTest {
         }
     }
 
-    @Test fun aRefusedFxImportIsReportedNotThrownAndCountsAsNotDone() {
+    @Test fun aRefusedFxImportIsReportedAndThrownSoTheCallerNeverMarksItDone() {
         val seen = mutableListOf<Throwable>()
         StorageRefusals.onRefusal = { seen.add(it) }
         try {
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_fx BEFORE INSERT ON fx_rate BEGIN SELECT RAISE(ABORT, 'refused'); END")
-            val done = repo.importFxIfEmpty(mapOf("SAR" to 1_000_000L), mapOf("SAR" to "2026-01-01"), "YER")
-            assertEquals("not imported, so the caller's flag stays unset and it retries", false, done)
-            assertEquals(1, seen.size)
+            val thrown = try { repo.importFxIfEmpty(mapOf("SAR" to 1_000_000L), mapOf("SAR" to "2026-01-01"), "YER"); null } catch (e: android.database.sqlite.SQLiteException) { e }
+            assertTrue("a normal return would read as nothing to import", thrown != null)
+            assertEquals("and the cause is in the failure log once", 1, seen.size)
         } finally {
             StorageRefusals.onRefusal = null
         }

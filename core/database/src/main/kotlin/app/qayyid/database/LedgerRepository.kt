@@ -43,7 +43,7 @@ class LedgerRepository(
      * disk is the case that matters) must never replace the refusal the caller is about to get: whatever the listener
      * throws stays here, and the caller still receives its result.
      */
-    private fun reportRefusal(e: android.database.sqlite.SQLiteException) {
+    private fun reportRefusal(e: Throwable) {
         try { StorageRefusals.onRefusal?.invoke(e) } catch (_: Exception) { }
     }
     private class Rollback : RuntimeException()
@@ -233,7 +233,9 @@ class LedgerRepository(
         // which is the state the app already has for a currency with no rate.
         val usable = rates.filterValues { it >= 1L && it <= app.qayyid.domain.FxEstimate.MAX_RATE_SCALED }
         val skipped = rates.size - usable.size
-        // A refusal is reported and the import counts as not done: the caller's flag stays unset, so it retries next start.
+        // A refusal is reported to the failure log and then thrown on. Returning false here would read as "nothing to import",
+        // and the caller sets its flag after a normal return: the migration would never run again and the old rates would sit
+        // in the prefs unused. Thrown, the caller never reaches its flag, so the next start tries again.
         try {
             db.runInTransaction {
                 for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
@@ -242,7 +244,7 @@ class LedgerRepository(
             }
         } catch (e: android.database.sqlite.SQLiteException) {
             reportRefusal(e)
-            return false
+            throw e
         }
         return true
     }
@@ -667,6 +669,9 @@ class LedgerRepository(
                         "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
             }
         } catch (e: Exception) {
+            // The outcome the merchant reads is the same for every cause. The cause is not thrown away: it goes to the same
+            // sink as every other write path, so the failure log tells a refusal from a full disk from a genuine fault.
+            reportRefusal(e)
             return ImportOutcome(refusal = Refusal.LEDGER)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR))
