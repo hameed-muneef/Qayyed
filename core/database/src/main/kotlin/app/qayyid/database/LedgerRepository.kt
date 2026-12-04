@@ -906,9 +906,9 @@ class LedgerRepository(
 
     fun voidAllocation(allocationId: String): Result<Unit> = tx {
         val a = dao.allocation(allocationId) ?: return@tx err(LedgerError.UnknownEntry)
-        // Defensive pre-check: the UPDATE below is already limited to `voided_at IS NULL`, and the
-        // alloc_only_void trigger aborts the whole transaction with a raw SQLiteException on a second
-        // void. Refuse here so a caller gets a domain error instead of a database abort.
+        // Pre-check: the UPDATE below is already limited to `voided_at IS NULL`, and the alloc_only_void trigger aborts the
+        // transaction on a second void. tx would turn that abort into Err(Storage), which says nothing about why and is
+        // reported to the failure log as a refusal. Refuse here so a caller gets AllocationAlreadyVoided instead.
         if (a.voidedAt != null) return@tx err(LedgerError.AllocationAlreadyVoided)
         if (dao.voidAllocation(allocationId, clock()) == 1) {
             audit("allocation.void", "payment_allocation", allocationId, null, null)
