@@ -40,4 +40,21 @@ class StorageRefusalTest {
         db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_party")
         assertTrue("the repository still works afterwards", repo.addParty("علي", null, isCustomer = true, isSupplier = false) is Result.Ok)
     }
+
+    @Test fun theRefusedExceptionReachesWhoeverIsListening() {
+        val seen = mutableListOf<Throwable>()
+        StorageRefusals.onRefusal = { seen.add(it) }
+        try {
+            db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_party BEFORE INSERT ON party BEGIN SELECT RAISE(ABORT, 'refused'); END")
+            val r = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
+            assertEquals(LedgerError.Storage, (r as Result.Err).error)
+            assertEquals("the refusal was reported once, and once only", 1, seen.size)
+            assertTrue("what was reported is the database's own exception", seen[0] is android.database.sqlite.SQLiteException)
+            db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_party")
+            val ok = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
+            assertTrue("a write that is not refused reports nothing", ok is Result.Ok && seen.size == 1)
+        } finally {
+            StorageRefusals.onRefusal = null
+        }
+    }
 }

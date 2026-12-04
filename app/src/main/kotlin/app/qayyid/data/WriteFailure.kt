@@ -19,6 +19,10 @@ enum class WriteFailureKind { REFUSED, STORAGE, OTHER }
 object WriteFailure {
     fun kindOf(t: Throwable): WriteFailureKind = when (t) {
         is IllegalArgumentException -> WriteFailureKind.REFUSED
+        // A database refusal is the book refusing the write, not the phone failing to store it: the ledger turns it into
+        // LedgerError.Storage and the merchant reads the same generic line, but in the log it is a refusal, and the
+        // exception's own words carry which trigger or index said no.
+        is android.database.sqlite.SQLiteException -> WriteFailureKind.REFUSED
         is IOException -> WriteFailureKind.STORAGE
         else -> WriteFailureKind.OTHER
     }
