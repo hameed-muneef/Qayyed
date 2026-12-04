@@ -15,8 +15,8 @@ import kotlin.test.assertTrue
 class ReferencesTest {
 
     private fun before(a: String, b: String) {
-        assertTrue("$a must sort before $b", References.compare(a, b) < 0)
-        assertTrue("$b must sort after $a", References.compare(b, a) > 0)
+        assertTrue(References.compare(a, b) < 0, "$a must sort before $b")
+        assertTrue(References.compare(b, a) > 0, "$b must sort after $a")
     }
 
     @Test fun plainNumbersCompareAsNumbers() {

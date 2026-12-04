@@ -1,9 +1,9 @@
 package app.qayyid.domain
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * One reminder run marks every account it named, in one map built before anything is written. The run used to write each
@@ -25,18 +25,18 @@ class ReminderFiredAllTest {
         assertEquals(2, next.size)
         assertEquals(today, next.getValue(a).lastRemindedAt)
         assertEquals(today, next.getValue(b).lastRemindedAt)
-        assertTrue("an account not named is not in the map", c !in next)
+        assertTrue(c !in next, "an account not named is not in the map")
     }
 
     @Test fun theSettingsItWasGivenAreNotChanged() {
         settings.firedAll(listOf(a, b), today)
-        assertNull("building the states must not write into the settings read", settings.state(a).lastRemindedAt)
+        assertNull(settings.state(a).lastRemindedAt, "building the states must not write into the settings read")
         assertEquals(7, settings.state(a).intervalDays)
     }
 
     @Test fun whatEachAccountAlreadyCarriedIsKept() {
         val next = settings.firedAll(listOf(a, b), today)
-        assertEquals("the interval is not lost by a reminder", 7, next.getValue(a).intervalDays)
+        assertEquals(7, next.getValue(a).intervalDays, "the interval is not lost by a reminder")
         assertEquals(14, next.getValue(b).intervalDays)
     }
 
@@ -46,6 +46,6 @@ class ReminderFiredAllTest {
 
     @Test fun anImpossibleDateMarksNobodyRatherThanTheWrongDay() {
         val next = settings.firedAll(listOf(a), "not a date")
-        assertNull("an invalid date marks nobody", next.getValue(a).lastRemindedAt)
+        assertNull(next.getValue(a).lastRemindedAt, "an invalid date marks nobody")
     }
 }
