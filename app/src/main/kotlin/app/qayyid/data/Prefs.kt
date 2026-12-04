@@ -31,7 +31,7 @@ class Prefs(app: QayyidApp) {
         sp.edit().putString("write_failures", next.joinToString("\n")).apply()
     }
 
-    /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures]. */
+    /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
         get() = sp.getString("startup_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
     fun recordStartupFailure(line: String) {

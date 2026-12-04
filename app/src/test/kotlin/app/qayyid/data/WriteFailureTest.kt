@@ -69,4 +69,20 @@ class WriteFailureTest {
         val back = WriteFailure.appended(other, "REFUSED 4000 SQLiteConstraintException: refused")
         assertEquals("it is only the newest line that is compared, so an older repeat is a new event", 3, back.size)
     }
+
+    @Test fun aRepeatedStartupFailureIsNotAddedAgainButAnotherTaskIs() {
+        val a = WriteFailure.appended(emptyList(), "license REFUSED 1000 IOException: down")
+        val again = WriteFailure.appended(a, "license REFUSED 2000 IOException: down")
+        assertEquals(listOf("license REFUSED 1000 IOException: down"), again)
+        val other = WriteFailure.appended(again, "nightly backup REFUSED 3000 IOException: down")
+        assertEquals(2, other.size)
+        val backup = WriteFailure.appended(other, "nightly backup REFUSED 4000 IOException: down")
+        assertEquals(2, backup.size)
+    }
+
+    @Test fun alternatingFailuresAreAllKeptBecauseOnlyTheNewestLineIsCompared() {
+        var log = emptyList<String>()
+        for (i in 1..6) log = WriteFailure.appended(log, (if (i % 2 == 1) "STORAGE " else "OTHER ") + i + " X: y")
+        assertEquals(6, log.size)
+    }
 }

@@ -45,13 +45,15 @@ object WriteFailure {
 
     /**
      * [log] with [line] at the front, keeping only the newest [max]. The oldest falls off, so the list cannot grow. A line
-     * that is the newest one again apart from its time is not added: a refusal that repeats on every start would otherwise
-     * fill the list with copies of itself.
+     * that is the same as the newest line apart from its time is not added: a refusal that repeats on every start would
+     * otherwise fill the list with copies of itself. Only the newest line is compared, so failures that alternate (A, B, A,
+     * B) are all kept until the ten lines are full. A startup line carries its task name in front ("license REFUSED ..."),
+     * and the name is compared too, so the same failure in two tasks is two lines.
      */
     fun appended(log: List<String>, line: String, max: Int = 10): List<String> =
         if (log.firstOrNull()?.let { untimed(it) == untimed(line) } == true) log.take(max)
         else (listOf(line) + log).filter { it.isNotBlank() }.take(max)
 
-    /** A log line without its time: "KIND 1700000000000 Class: message" becomes "KIND Class: message". */
-    private fun untimed(line: String) = line.replaceFirst(Regex("^(\\w+) \\d+ "), "$1 ")
+    /** A log line without its time: "KIND 1700000000000 Class: message" becomes "KIND Class: message", with or without a lowercase task name in front. */
+    private fun untimed(line: String) = line.replaceFirst(Regex("^((?:[a-z][a-z ]* )?[A-Z]+) \\d+ "), "$1 ")
 }
