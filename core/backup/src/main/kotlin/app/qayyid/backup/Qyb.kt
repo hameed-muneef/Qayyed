@@ -55,7 +55,17 @@ object Qyb {
     const val BOX_FROM_VERSION = 5
     const val CHUNK = 64 * 1024
     const val DEFAULT_ITERATIONS = 600_000
-    private const val MAX_ITERATIONS = 5_000_000
+
+    /**
+     * The most key-derivation rounds a file may ask for. The app writes [DEFAULT_ITERATIONS] (600,000) today, so this cap
+     * is twice what any file this app produced can carry, and a later build may double the cost without touching the
+     * reader. It used to be 5,000,000, which a damaged or hand-made header could demand: minutes of derivation on a phone
+     * with no progress bar and no way to stop it, on the screen where the merchant is trying to get his book back.
+     */
+    internal const val MAX_ITERATIONS = 1_200_000
+
+    /** Whether a header's round count is one this reader will run: at least one round, and no more than the cap above. */
+    internal fun iterationsAccepted(iterations: Int): Boolean = iterations in 1..MAX_ITERATIONS
     private const val MAX_HEADER = 1 shl 20
     private val MAGIC = byteArrayOf('Q'.code.toByte(), 'Y'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(),
         'K'.code.toByte(), 'U'.code.toByte(), 'P'.code.toByte(), 1)
@@ -161,7 +171,7 @@ object Qyb {
             val (type, kek) = when (secret) {
                 is Secret.Password -> {
                     val it = (kdf["iterations"] as Long).toInt()
-                    if (it < 1 || it > MAX_ITERATIONS) throw CorruptBackupException("bad kdf parameters")
+                    if (!iterationsAccepted(it)) throw CorruptBackupException("bad kdf parameters")
                     "password" to Kdf.pbkdf2(passwordBytes(secret.chars), unb64.decode(kdf["salt"] as String), it)
                 }
                 is Secret.Recovery -> {
