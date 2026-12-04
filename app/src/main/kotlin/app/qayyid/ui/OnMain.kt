@@ -30,10 +30,11 @@ suspend fun <T> onMain(
 }
 
 /**
- * [runCatching], except that an [Error] is not caught. A hop that fails with an exception becomes a message, which is what the
+ * [runCatching], except that an [Error] and a [kotlinx.coroutines.CancellationException] are not caught. A hop that fails with an exception becomes a message, which is what the
  * screens showed before; an OutOfMemoryError or a linkage error keeps going, because the failure paths below assume the store
- * is healthy and turning a dead process into "check failed" is worse than the crash it replaced. Cancellation is not an
- * Exception either, so it also propagates.
+ * is healthy and turning a dead process into "check failed" is worse than the crash it replaced. Cancellation is an
+ * Exception (it extends IllegalStateException), so it is rethrown by name: a cancelled hop must stop the launch, not become
+ * a failure message.
  */
 inline fun <T> attempt(block: () -> T): Result<T> =
-    try { Result.success(block()) } catch (e: Throwable) { if (e is Error) throw e; Result.failure(e) }
+    try { Result.success(block()) } catch (e: Throwable) { if (e is Error || e is kotlinx.coroutines.CancellationException) throw e; Result.failure(e) }
