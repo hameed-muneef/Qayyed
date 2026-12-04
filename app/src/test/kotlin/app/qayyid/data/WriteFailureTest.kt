@@ -85,4 +85,13 @@ class WriteFailureTest {
         for (i in 1..6) log = WriteFailure.appended(log, (if (i % 2 == 1) "STORAGE " else "OTHER ") + i + " X: y")
         assertEquals(6, log.size)
     }
+
+    @Test fun aFailedWriteIsRecordedAndGetsTheLineForItsKind() {
+        val seen = mutableListOf<Throwable>()
+        val full = IllegalArgumentException("amount is above the limit")
+        assertEquals(S.errTooBig, WriteFailure.report(full) { seen += it })
+        val other = IllegalStateException("x")
+        assertEquals(S.errGeneric, WriteFailure.report(other) { seen += it })
+        assertEquals(listOf<Throwable>(full, other), seen)
+    }
 }

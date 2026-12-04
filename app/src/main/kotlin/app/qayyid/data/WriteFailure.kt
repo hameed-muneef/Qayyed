@@ -38,6 +38,9 @@ object WriteFailure {
         else -> S.errGeneric
     }
 
+    /** Records [t] with [record] and returns the line the merchant sees for it. Every failed write goes through here, so none is shown without being logged. */
+    fun report(t: Throwable, record: (Throwable) -> Unit): String { record(t); return textOf(t) }
+
     /** One log line: the kind, the time and the exception's class and message, on one line so a list can hold it. */
     fun logLine(t: Throwable, at: Long): String =
         (kindOf(t).name + " " + at + " " + t::class.java.simpleName + ": " + t.message.orEmpty())

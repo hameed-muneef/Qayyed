@@ -246,7 +246,8 @@ fun QayyidRoot(
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: CashbookUnreadableException) { cashError = e }
                 // Any other failure (disk full, a refused value): the screen keeps what it had, the app does not close, the user is told.
-                catch (e: Exception) { android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                // The failure is recorded and told apart like every other write: a full phone and a refused value get their own lines.
+                catch (e: Exception) { android.widget.Toast.makeText(app, WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }, android.widget.Toast.LENGTH_LONG).show() }
             }
         }
     }
