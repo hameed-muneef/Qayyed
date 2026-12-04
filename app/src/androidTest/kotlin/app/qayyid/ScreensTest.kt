@@ -858,7 +858,7 @@ class ScreensTest {
             click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("مستحق 1,250", "ريال يمني"), "the YER row")
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
             checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row")
             check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
@@ -879,7 +879,7 @@ class ScreensTest {
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("مستحق 1,250", "ريال يمني"), "the YER row after the base change")
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
             checkTextsUnder("bal_SAR", listOf("مستحق 300", "ريال سعودي"), "the SAR row after the base change")
         } finally { runCatching { sc.close() } }
     }
@@ -899,13 +899,13 @@ class ScreensTest {
             val sid = st.snapshot().parties.first { it.isSupplier }.id
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
-            checkTextsUnder("bal_YER", listOf("عليك 1,250", "ريال يمني"), "the payable row after the debt")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after the debt")
             closeSheet("bal_YER")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
             waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
-            checkTextsUnder("bal_YER", listOf("عليك 750", "ريال يمني"), "the payable row after the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 750", YER_SHORT), "the payable row after the payment")
             closeSheet("bal_YER")
             // cancel the payment: the debt comes back to exactly 1,250
             openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
@@ -913,7 +913,7 @@ class ScreensTest {
             waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
-            checkTextsUnder("bal_YER", listOf("عليك 1,250", "ريال يمني"), "the payable row after cancelling the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after cancelling the payment")
             closeSheet("bal_YER")
             // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
             val db = (ctx as QayyidApp).db()
@@ -1390,7 +1390,7 @@ class ScreensTest {
             if (home) {
                 click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
-                checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
+                checkTextsUnder("bal_" + saved[4], listOf("عليك 1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
             } else {
                 android.util.Log.w("QAYYID_CLICK", "persistencePhaseTwo: the app screen did not come up in this process; the store checks above still hold")

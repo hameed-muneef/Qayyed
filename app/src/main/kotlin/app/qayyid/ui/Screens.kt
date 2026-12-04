@@ -350,7 +350,7 @@ fun HomeScreen(
                             net0 < 0L -> S.netLabelOwed
                             else -> S.netLabel
                         },
-                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
+                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyShort(c0),
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
                         glyphColor = Color.White,
@@ -370,12 +370,12 @@ fun HomeScreen(
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                                     FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                    Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                             } else
                             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                                 FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         if (r0 + p0 > 0) {
@@ -418,7 +418,7 @@ fun HomeScreen(
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyName(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyShort(c), t.textSecondary, 12f)
                     }
                     // What the shop is holding for its customers, on its own line and in the colour of money it owes
                     // back. Never added into the total above: a deposit is already a payment inside that total, so
@@ -429,7 +429,7 @@ fun HomeScreen(
                         Text(S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("wallet_held_label"))
                         held.forEach { (c, v) ->
-                            AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyName(c), t.textSecondary, 12f,
+                            AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
                                 modifier = Modifier.testTag("wallet_held_" + c))
                         }
                     }
@@ -461,7 +461,7 @@ fun HomeScreen(
                 ) {
                     val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyName(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyShort(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -550,7 +550,7 @@ fun HomeScreen(
                         listOf(Color(0xFF1E415E), Color(0xFF295978), Color(0xFF29466B))
                     }
                     CollapsibleCard(
-                        title = S.weekTitle + if (curs.size > 1) " · " + S.currencyName(c0) else "",
+                        title = S.weekTitle + if (curs.size > 1) " · " + S.currencyShort(c0) else "",
                         subtitle = "$custDebtCount ${S.customers} · $supDebtCount ${S.suppliers}",
                         glyph = "▤",
                         glyphBg = Color(0x29FFFFFF),
@@ -1449,14 +1449,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
                             // "مستحق 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
                             val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
-                            AmountWithCurrency(shown, accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
+                            AmountWithCurrency(shown, accent, 32f, S.currencyShort(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
                         val todayR = java.time.LocalDate.now()
                         for (c in curs) {
-                            if (curs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp)
+                            if (curs.size > 1) Text(S.currencyShort(c), color = t.textSecondary, fontSize = 12.sp)
                             RepaymentProfileBlock(snap.repayment(p.id, c, todayR), c) { info = true }
                         }
                     }
@@ -1557,7 +1557,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     var walletMsg by remember { mutableStateOf<String?>(null) }
                     CollapsibleCard(
                         title = S.walletBalance,
-                        subtitle = S.currencyName(walletCur),
+                        subtitle = S.currencyShort(walletCur),
                         glyph = "◍",
                         glyphBg = t.tealTint,
                         glyphColor = t.teal,
