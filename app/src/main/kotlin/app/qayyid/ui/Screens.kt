@@ -1451,12 +1451,16 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 ) {
                     p.phone?.let { ph -> Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp) }
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                        // Nothing owed is not money inside the card either: the collapsed card already drops the accent when
+                        // the balance is zero, and the figure drawn here has to follow the same rule or the open card says
+                        // the opposite of the closed one.
+                        val figureColor = if (nothingOwed) t.textSecondary else accent
+                        if (bal.isEmpty()) Text(formatMinor(0), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
                             // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
                             // "مستحق 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
                             val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
-                            AmountWithCurrency(shown, accent, 32f, S.currencyShort(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
+                            AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
