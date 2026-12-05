@@ -371,8 +371,10 @@ fun QayyidRoot(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            val detectedMode = app.mode() // read where the throw happened, not a main-thread turn later
-            onMain("startupLoadFailed") { keyProblemMode = detectedMode; keyProblem = DbKeyProblem.classify(e); failed = true }
+            // The failed book comes from the exception itself: by now mode() has fallen back, so asking it would name the wrong book.
+            val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
+            val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+            onMain("startupLoadFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
         }
     }
 
@@ -588,8 +590,9 @@ fun QayyidRoot(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val detectedMode = app.mode()
-                    onMain("restoreFailed") { keyProblemMode = detectedMode; keyProblem = DbKeyProblem.classify(e); failed = true }
+                    val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
+                    val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+                    onMain("restoreFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
                 }
             }
         }

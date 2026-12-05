@@ -139,10 +139,23 @@ class ModeExistenceTest {
                 app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("restore completion FAILED") })
             raw().edit().putString("mode", "personal").commit()
             assertEquals("the app still opens, in business", Mode.BUSINESS, app.mode())
+            assertEquals("the saved pointer is untouched, so the next launch reads personal again and retries the completion",
+                "personal", raw().getString("mode", null))
+            val lines = app.prefsOf(Mode.BUSINESS).startupFailures
             assertTrue("and the record says it was not opened, never that it was repaired",
-                app.prefsOf(Mode.BUSINESS).startupFailures.any { it.contains("could not be completed or opened this launch") })
+                lines.any { it.contains("was not opened this launch") })
+            val countAfterFirst = lines.size
+            app.mode(); app.mode()
+            assertEquals("mode() is read from every screen: the fallback is recorded once per mode per launch", countAfterFirst, app.prefsOf(Mode.BUSINESS).startupFailures.size)
             // modeExists does not lie: the mode's own store still throws, so nothing can be written into the business book in its place
-            try { app.store(Mode.PERSONAL); fail("store(personal) must keep throwing in this run") } catch (_: Exception) { }
+            var first: QayyidApp.ModeOpenFailedException? = null
+            try { app.store(Mode.PERSONAL); fail("store(personal) must keep throwing in this run") } catch (e: QayyidApp.ModeOpenFailedException) { first = e }
+            val second = try { app.store(Mode.PERSONAL); null } catch (e: QayyidApp.ModeOpenFailedException) { e }
+            assertTrue("store() rethrows the same failure the launch classified, wrapped with the mode it belongs to",
+                first != null && second != null && first.mode == Mode.PERSONAL && second.mode == Mode.PERSONAL && first.cause === second.cause)
+            assertEquals("and it does not run the completion again or log another line", countAfterFirst, app.prefsOf(Mode.BUSINESS).startupFailures.size)
+            assertEquals("nor a second line against the mode",
+                1, app.prefsOf(Mode.PERSONAL).startupFailures.count { it.contains("restore completion FAILED") })
             assertTrue("the marker, the staged database and the staged key are all still there for the next launch",
                 marker.exists() && staged.exists() && companion.staged.exists())
         } finally {

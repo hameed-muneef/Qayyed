@@ -35,10 +35,11 @@ class AppModeAccessTest {
         raw().edit().putString("mode", "personal").commit()
         assertEquals(Mode.BUSINESS, app.mode())
         assertEquals("the pointer is corrected, not just returned around", "business", raw().getString("mode", null))
+        // No record is written here: a missing database is not a failure of the book that is open, and the ring must not fill with one
+        // line per screen. The pointer is the whole record of this case.
         val recorded = app.prefsOf(Mode.BUSINESS).startupFailures.size
-        assertEquals("the fallback is recorded once", 1, recorded)
         assertEquals(Mode.BUSINESS, app.mode())
-        assertEquals("a second launch records nothing new", recorded, app.prefsOf(Mode.BUSINESS).startupFailures.size)
+        assertEquals("a second call writes nothing", recorded, app.prefsOf(Mode.BUSINESS).startupFailures.size)
     }
 
     @Test fun aPersonalModeThatExistsOpensAsPersonal() {

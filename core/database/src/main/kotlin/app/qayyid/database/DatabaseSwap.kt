@@ -180,7 +180,11 @@ object DatabaseSwap {
      * there is one) is moved into place. This is NOT a rollback: when the active file and the undo copy are both absent, the staged
      * files ARE the data the restore put there, and deleting them (as a plain recovery would) loses it.
      */
-    fun complete(dir: File, active: String, staged: String, companion: Companion? = null, marker: String = BUSINESS_MARKER) {
+    /**
+     * Finishes a swap: the key and the sidecars, the main file last, then the marker deleted and the directory synced again.
+     * [marker] has NO default: a personal completion that omitted it would delete the business marker.
+     */
+    fun complete(dir: File, active: String, staged: String, companion: Companion?, marker: String) {
         // The KEY moves first, deliberately. If the database were moved first and the key move then failed, the next start would see the
         // marker with an active file and no undo copy, take the rollback branch, and delete the staged key, which is the only key for the
         // database just put in place: a restored book no key can open. In this order a failure leaves the key where it was, the marker in
@@ -193,9 +197,12 @@ object DatabaseSwap {
             val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" }
         }
         syncDir(dir)
-        // The marker goes HERE, inside the completion: a process death after the main file moved but before recover() deleted the marker would
-        // leave marker + active + no undo copy, and the next start's rollback branch would delete the active key and put the previous one back,
-        // leaving the restored book with a key that cannot open it and no other copy.
+        // The marker goes HERE, inside the completion, and not in recover() after it: a death between the main file moving and the marker being
+        // deleted would leave marker + active + no undo copy, and the next start's rollback branch would delete the active key and put the
+        // previous one back, leaving the restored book with a key that cannot open it and no other copy. Synced again, so the deletion is on
+        // disk before the caller is told the completion finished.
+        File(dir, marker).delete()
+        syncDir(dir)
     }
 
     /**

@@ -60,6 +60,27 @@ class DatabaseSwapCompleteTest {
         assertTrue("the marker stays, so the next start tries the completion again", File(dir, marker).exists())
     }
 
+    @Test fun completeDeletesTheMarkerAndALaterRecoverLeavesTheActiveKeyAlone() {
+        // complete() itself must clear the marker, not recover() after it. Otherwise a death between the main file moving and the marker
+        // going would leave marker + active + no undo copy, and the next start's rollback branch would replace the restored book's key.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "restored")
+        put(companion.staged, "new-key")
+        put(File(dir, marker), "")
+        DatabaseSwap.complete(dir, db, staging, companion, marker)
+        assertEquals("restored", read(File(dir, db)))
+        assertEquals("new-key", read(companion.active))
+        assertFalse("complete() itself deleted the marker", File(dir, marker).exists())
+        assertFalse("the staged key was moved, not copied", companion.staged.exists())
+        // A later recover() over the finished state is a no-op: no rollback, no second key, nothing re-created.
+        DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker)
+        assertEquals("the active key is still the restored one", "new-key", read(companion.active))
+        assertFalse(File(dir, marker).exists())
+        assertFalse("the undo copy was never made", File(keys, "previous-db_key.personal.bin").exists())
+        assertEquals("restored", read(File(dir, db)))
+    }
+
     @Test fun aSidecarFailureLeavesTheMainFileUnmovedAndTheNextAttemptCompletes() {
         val dir = tmp.newFolder()
         put(File(dir, staging), "restored")

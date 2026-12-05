@@ -17,6 +17,9 @@ class QayyidApp : Application() {
      * and the staged key stay exactly as they are for the next launch to retry. Nothing is deleted and nothing is claimed repaired.
      */
     private val unopenableThisLaunch = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
+    /** The failure that put each unopenable mode there, so a later store() rethrows the same exception instead of running recover() again. */
+    private val unopenableCause = java.util.Collections.synchronizedMap(mutableMapOf<Mode, Exception>())
+
 
     /** One open database and store per mode. A mode's state is only ever touched through its own entry. */
     private class ModeState { @Volatile var store: Store? = null; @Volatile var db: QayyidDatabase? = null; var recovered = false }
@@ -61,12 +64,14 @@ class QayyidApp : Application() {
         val m = Mode.fromKey(rawPrefs().getString("mode", null))
         if (m == Mode.BUSINESS) return m
         if (modeExists(m) && m !in unopenableThisLaunch) return m
-        // The saved mode says personal but it cannot be opened in this launch: its database is not there (a createMode that failed, data
-        // cleared under it), or its restore completion threw earlier in this process. Open in business and say so, rather than throwing on
-        // the screens' path. The record says plainly that the book was NOT opened and will be retried, and never that it was repaired.
-        val why = if (m in unopenableThisLaunch) "could not be completed or opened this launch; nothing was changed and the next launch retries it"
-                  else "has no database on this phone"
-        runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " " + why + "; opened " + Mode.BUSINESS.key + " for this launch " + System.currentTimeMillis()) }
+        if (m in unopenableThisLaunch) {
+            // Its restore completion threw earlier in this process. The app opens in business for this launch, and the saved pointer is left
+            // ALONE: the next launch must read this mode again, so that its recover() runs and the retry this record promises actually
+            // happens. Writing business here would strand the book (the next launch would never look at the mode, so nothing would retry it).
+            return Mode.BUSINESS
+        }
+        // Its database is not there at all (a createMode that failed, data cleared under it). That is not a retry: open in business and
+        // write the pointer, so the next launch does not repeat the fallback.
         // commit(), not apply(): this is a correctness pointer, and the process dying right after it would repeat the fallback next launch.
         rawPrefs().edit().putString("mode", Mode.BUSINESS.key).commit()
         return Mode.BUSINESS
@@ -88,6 +93,14 @@ class QayyidApp : Application() {
     }
 
     private fun dbPresent(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
+
+    /**
+     * Thrown by [store] when [mode]'s store could not be opened this launch: its restore completion failed, or the database could not be
+     * opened. It carries the mode, so the screen names the book that actually failed instead of asking app.mode() (which has already
+     * fallen back to business by then) and [cause] keeps the original exception for DbKeyProblem.classify.
+     */
+    class ModeOpenFailedException(val mode: Mode, cause: Throwable) :
+        Exception(cause.message ?: cause.javaClass.simpleName, cause)
 
     /** Thrown by [store] with create = false when the mode has no database: a background caller must not make one. */
     class ModeMissingException(val mode: Mode) : Exception("mode " + mode.key + " has no database")
@@ -127,6 +140,9 @@ class QayyidApp : Application() {
      * never marks the other's recovery check done). The flag is set only after a successful recovery.
      */
     @Synchronized fun store(m: Mode, create: Boolean): Store {
+        // A mode whose completion already failed this launch: throw the SAME failure again. Running recover() again would fail again,
+        // append another record, and leave the caller with a different exception than the one the launch classified.
+        unopenableCause[m]?.let { throw ModeOpenFailedException(m, it) }
         val st0 = states.getValue(m)
         st0.store?.let { return it }
         // An interrupted restore of THIS mode is finished FIRST, before the existence check: recover() acts only when a marker or a
@@ -152,7 +168,11 @@ class QayyidApp : Application() {
                 // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
                 // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
                 unopenableThisLaunch.add(m)
-                runCatching { prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis()) }
+                // Recorded ONCE per mode per process, against the failing mode: a ten-line ring must not fill with one failure repeated
+                // at every store() call, and the business book's record is the wrong place for another book's failure.
+                if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
+                    prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
+                }
                 throw e
             }
         }

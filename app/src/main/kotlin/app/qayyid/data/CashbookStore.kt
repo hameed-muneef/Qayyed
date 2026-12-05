@@ -231,7 +231,8 @@ class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean
 
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
- * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
+ * Files in [dir], named after [base]: <base>.enc (current), <base>.enc.bak (last good copy, refreshed on every save), <base>.enc.tmp (write in
+ * progress). The business book's stem is "cashbook", so its files are exactly the ones an install already has.
  * A legacy plain file ([legacy]) is migrated once, verified, then overwritten and deleted. Only the business book has one
  * (qayyid_cashbook.json); a personal store is built with legacy = null, so it can never adopt or destroy the business plain file.
  */
@@ -246,8 +247,11 @@ class CashbookFiles(
      * its own stem. NO DEFAULT on purpose: a store built without it would silently write the business files.
      */
     private val base: String,
-    /** Whose book these files hold: it picks the default category lists a missing or empty list falls back to. */
-    val mode: Mode = Mode.BUSINESS,
+    /**
+     * Whose book these files hold: it picks the default category lists a missing or empty list falls back to. NO DEFAULT on purpose, for the
+     * same reason as [base]: a personal store built without it would take the business book's categories.
+     */
+    val mode: Mode,
 ) {
     private val aside = File(dir, "$base.enc.old")
     @Volatile private var recovered = false
@@ -407,8 +411,17 @@ class CashbookFiles(
 class CashbookStore(private val files: CashbookFiles, private val wrapper: app.qayyid.database.KeyWrapper) {
     /** The legacy plain file is only the business book's: personal never had one. One wrapper alias for both modes, deliberately (see the design). */
     constructor(app: QayyidApp, mode: Mode, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
-        CashbookFiles(app.noBackupFilesDir, w, if (mode == Mode.BUSINESS) java.io.File(app.filesDir, "qayyid_cashbook.json") else null, base = mode.cashStem, mode = mode), w,
+        CashbookFiles(app.noBackupFilesDir, w, legacyPlainFile(app.filesDir, mode), base = mode.cashStem, mode = mode), w,
     )
+
+    companion object {
+        /** The plain file an install that predates the encrypted book has. Only the business book ever had one. */
+        internal const val LEGACY_PLAIN_NAME = "qayyid_cashbook.json"
+
+        /** The legacy plain file this mode's store may adopt, or null. Personal is always null: it never had a plain file, and it must never adopt or delete the business one. */
+        internal fun legacyPlainFile(filesDir: java.io.File, mode: Mode): java.io.File? =
+            if (mode == Mode.BUSINESS) java.io.File(filesDir, LEGACY_PLAIN_NAME) else null
+    }
 
     val mode: Mode get() = files.mode
 

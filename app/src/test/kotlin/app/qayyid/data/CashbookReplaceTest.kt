@@ -23,7 +23,7 @@ class CashbookReplaceTest {
     }
 
     private fun store(d: File, rename: (File, File) -> Boolean = { a, b -> a.renameTo(b) }) =
-        CashbookStore(CashbookFiles(d, FakeWrapper(), null, rename, base = "cashbook"), FakeWrapper())
+        CashbookStore(CashbookFiles(d, FakeWrapper(), null, rename, base = "cashbook", mode = Mode.BUSINESS), FakeWrapper())
 
     private fun two(d: File): CashbookStore {
         val s = store(d)

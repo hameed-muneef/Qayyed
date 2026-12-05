@@ -27,7 +27,7 @@ class CashbookStorageTest {
     }
 
     private fun dir() = tmp.newFolder()
-    private fun files(d: File, legacy: File? = null) = CashbookFiles(d, FakeWrapper(), legacy, base = "cashbook")
+    private fun files(d: File, legacy: File? = null) = CashbookFiles(d, FakeWrapper(), legacy, base = "cashbook", mode = Mode.BUSINESS)
     private fun store(d: File, legacy: File? = null) = CashbookStore(files(d, legacy), FakeWrapper())
     private fun unreadable(block: () -> Unit): CashbookUnreadableException {
         try { block() } catch (e: CashbookUnreadableException) { return e }
