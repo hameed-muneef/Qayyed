@@ -159,6 +159,16 @@ class ModeExistenceTest {
                 1, app.prefsOf(Mode.PERSONAL).startupFailures.count { it.contains("restore completion FAILED") })
             assertTrue("the marker, the staged database and the staged key are all still there for the next launch",
                 marker.exists() && staged.exists() && companion.staged.exists())
+            // The retry the screen offers: the obstacle is gone, so the next attempt finishes the completion instead of giving up again.
+            companion.active.delete()
+            app.retryUnopenable(Mode.PERSONAL)
+            try { app.store(Mode.PERSONAL) } catch (_: Exception) {
+                // The staged key in this test is not a real wrapped key, so opening the book can fail after the completion; what this asserts
+                // is that the completion itself ran again, which is the file state below.
+            }
+            assertFalse("the retry finished the completion: the marker is gone", marker.exists())
+            assertFalse("and the staged copy moved in", staged.exists())
+            assertTrue("the mode has its database now", java.io.File(dir, Mode.PERSONAL.slot.db).exists())
         } finally {
             marker.delete(); staged.delete(); companion.staged.delete(); companion.active.delete()
             raw().edit().remove("mode").commit()

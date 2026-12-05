@@ -81,6 +81,63 @@ class DatabaseSwapCompleteTest {
         assertEquals("restored", read(File(dir, db)))
     }
 
+    @Test fun anUnfinishedRestoreIsItsOwnProblemKind() {
+        assertEquals(DbKeyProblem.UNFINISHED_RESTORE, DbKeyProblem.classify(SwapIncompleteException("x")))
+        assertEquals("found through a wrapper, the way store() carries it",
+            DbKeyProblem.UNFINISHED_RESTORE, DbKeyProblem.classify(RuntimeException("store", SwapIncompleteException("x"))))
+    }
+
+    @Test fun aFinishedSwapWhoseMarkerWasLeftBehindIsNotRolledBack() {
+        // The state a failed marker delete leaves: marker, active main file, NO staged file, the restored key in place, a previous key present.
+        // Rolling back here would delete the restored book's key and put the previous one under a book it cannot open.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored")
+        put(File(dir, marker), "")
+        put(companion.active, "new-key")
+        put(companion.previous, "old-key")
+        assertFalse("nothing is rolled back", DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the restored book is still the active one", "restored", read(File(dir, db)))
+        assertEquals("its key is still the active key", "new-key", read(companion.active))
+        assertEquals("the previous key was not put back", "old-key", read(companion.previous))
+        assertFalse("the marker is cleared", File(dir, marker).exists())
+        assertFalse("no undo copy was invented", File(dir, "previous-$db").exists())
+    }
+
+    @Test fun aFinishedSwapWhoseMarkerCannotBeClearedFailsAndStillDoesNotRollBack() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored")
+        File(dir, marker).mkdirs(); File(File(dir, marker), "x").writeText("")
+        put(companion.active, "new-key"); put(companion.previous, "old-key")
+        val threw = try { DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
+        assertTrue("a marker that cannot be cleared is reported, not swallowed", threw)
+        assertEquals("the restored book's key is untouched", "new-key", read(companion.active))
+        assertEquals("restored", read(File(dir, db)))
+    }
+
+    @Test fun aFinishedSwapWithAReadableKeyFlagIsNotRolledBack() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored"); put(File(dir, marker), "key")
+        put(companion.active, "new-key"); put(companion.previous, "old-key")
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the restored book keeps its own key", "new-key", read(companion.active))
+        assertEquals("old-key", read(companion.previous))
+        assertFalse("and the marker is cleared", File(dir, marker).exists())
+    }
+
+    @Test fun aFinishedLostKeyRecoveryWithItsKeyNewFlagIsNotRolledBack() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored"); put(File(dir, marker), "key-new")
+        put(companion.active, "new-key")
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the key the recovery made stays the active key", "new-key", read(companion.active))
+        assertFalse("it is not moved back out to the staged name", companion.staged.exists())
+        assertFalse(File(dir, marker).exists())
+    }
+
     @Test fun aMarkerThatCannotBeDeletedFailsTheCompletionAndLeavesTheKeyInPlace() {
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
@@ -94,6 +151,10 @@ class DatabaseSwapCompleteTest {
         assertEquals("the key that was already moved stays where it is", "new-key", read(companion.active))
         assertEquals("restored", read(File(dir, db)))
         assertTrue("the marker is still there, so the next launch retries the completion", File(dir, marker).exists())
+        // The next launch: the marker is an unreadable directory, so recover() must fail again rather than treat this as finished.
+        val again = try { DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
+        assertTrue("and the next launch fails the same way instead of guessing", again)
+        assertEquals("new-key", read(companion.active))
     }
 
     @Test fun aSidecarFailureLeavesTheMainFileUnmovedAndTheNextAttemptCompletes() {

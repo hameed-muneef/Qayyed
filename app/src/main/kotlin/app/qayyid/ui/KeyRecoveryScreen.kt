@@ -48,6 +48,10 @@ fun KeyRecoveryScreen(app: QayyidApp, bookMode: Mode, problem: DbKeyProblem, att
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val temporary = problem == DbKeyProblem.TEMPORARY
+    // A restore that could not be finished: the key is fine and nothing was changed. Retry is the only action; restore and start over are
+    // not offered, because start over would move the files aside while the marker stays and the next launch would run the same failing
+    // completion again - a loop with no exit.
+    val unfinished = problem == DbKeyProblem.UNFINISHED_RESTORE
     val offerOthers = !temporary || attempts >= 2
 
     if (mode == KMode.RESTORE) {
@@ -59,9 +63,15 @@ fun KeyRecoveryScreen(app: QayyidApp, bookMode: Mode, problem: DbKeyProblem, att
         if (!busy) { mode = KMode.HOME; typed = ""; err = null }
     }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.keyProblemTitle, if (mode == KMode.START_OVER && !busy) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
+        TopBar(if (unfinished) S.keyUnfinishedTitle else S.keyProblemTitle, if (mode == KMode.START_OVER && !busy) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (mode == KMode.HOME) {
+            if (mode == KMode.HOME && unfinished) {
+                Text(S.keyUnfinishedBody, color = t.text, modifier = Modifier.testTag("key_body"))
+                BigButton(S.keyRetry, "key_retry") {
+                    app.retryUnopenable(bookMode)
+                    onDone()
+                }
+            } else if (mode == KMode.HOME) {
                 Text(S.keyProblemBody, color = t.text, modifier = Modifier.testTag("key_body"))
                 if (temporary) Text(S.keyProblemTemp, color = t.textSecondary)
                 if (temporary) BigButton(S.keyRetry, "key_retry") { onDone() }

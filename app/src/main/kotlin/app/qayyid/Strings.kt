@@ -485,6 +485,10 @@ object S {
     const val keyProblemTitle = "تعذر فتح بياناتك"
     const val keyProblemBody = "المفتاح الذي يفتح قاعدة البيانات في هذا الهاتف غير صالح أو مفقود. البيانات مشفرة ولا يمكن قراءتها بدونه. إن كانت لديك نسخة احتياطية يمكنك الاسترجاع منها بكلمة المرور أو مفتاح الاسترداد."
     const val keyProblemTemp = "قد تكون مشكلة مؤقتة في الهاتف. جرّب مرة أخرى."
+    // PROVISIONAL WORDING (unfinished restore): a draft until the owner approves it. Says what is true: the book could not be finished
+    // opening, nothing was changed or deleted, and reopening (or the retry) tries the same completion again.
+    const val keyUnfinishedTitle = "لم يكتمل فتح الصندوق"
+    const val keyUnfinishedBody = "بدأ فتح هذا الصندوق ولم يكتمل. لم يتغيّر شيء ولم يُحذف شيء. إعادة المحاولة أو إعادة فتح التطبيق تحاول مرة أخرى."
     const val keyRetry = "حاول مرة أخرى"
     const val keyRestore = "الاسترجاع من نسخة احتياطية"
     const val keyStartOver = "ابدأ من جديد"

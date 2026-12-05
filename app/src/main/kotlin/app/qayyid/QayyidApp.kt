@@ -95,6 +95,15 @@ class QayyidApp : Application() {
     private fun dbPresent(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
 
     /**
+     * The owner's retry from the recovery screen: forget this launch's give-up for [m], so the next store(m) runs the completion again.
+     * Nothing is deleted and nothing is claimed repaired; if the same obstacle is still there, the same failure comes back.
+     */
+    @Synchronized fun retryUnopenable(m: Mode) {
+        unopenableCause.remove(m)
+        unopenableThisLaunch.remove(m)
+    }
+
+    /**
      * Thrown by [store] when [mode]'s store could not be opened this launch: its restore completion failed, or the database could not be
      * opened. It carries the mode, so the screen names the book that actually failed instead of asking app.mode() (which has already
      * fallen back to business by then) and [cause] keeps the original exception for DbKeyProblem.classify.

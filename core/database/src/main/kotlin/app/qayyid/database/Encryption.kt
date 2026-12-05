@@ -32,12 +32,19 @@ class DatabaseKeyMissingException : Exception("database exists but its key file 
 
 /** Which kind of key trouble an error is, for the screen that explains it. Anything else (for example a database that will not open with a good key) is not a key problem. */
 enum class DbKeyProblem {
-    TEMPORARY, UNREADABLE, MISSING;
+    TEMPORARY, UNREADABLE, MISSING,
+    /**
+     * The key is fine; a restore that was being finished could not be finished. Nothing was changed and nothing was deleted, and reopening
+     * the app (or the retry on the screen) runs the same completion again. The screen must not offer restore or start over for this: start
+     * over would move the files aside while the marker stays, and the next launch would run the same failing completion again.
+     */
+    UNFINISHED_RESTORE;
     companion object {
         fun classify(t: Throwable?): DbKeyProblem? {
             var e = t; var depth = 0
             while (e != null && depth++ < 6) {
                 when (e) {
+                    is SwapIncompleteException -> return UNFINISHED_RESTORE
                     is DatabaseKeyMissingException -> return MISSING
                     is DatabaseKeyUnreadableException -> return if (e.temporary) TEMPORARY else UNREADABLE
                 }
