@@ -25,7 +25,8 @@ import java.io.OutputStream
 class ScheduledBackupKeyException : Exception("scheduled backup key is missing or unreadable")
 
 /** Blocking backup and restore steps for the screens. Call from Dispatchers.IO. */
-class BackupController(private val app: QayyidApp) {
+class BackupController(private val app: QayyidApp, private val mode: Mode = app.mode()) {
+    // [mode] is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
     private val prefs = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
     val lastBackupAt: Long get() = prefs.getLong("last_backup_at", 0L)
@@ -132,10 +133,10 @@ class BackupController(private val app: QayyidApp) {
         // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
         // touched. The screen then asks, and calls again with discardWaiting = true once the merchant has agreed.
         if (!discardWaiting) stagedHandoff.refuseIfWaiting()
-        app.deleteDatabase(QayyidApp.STAGING_NAME)
+        app.deleteDatabase(mode.slot.staging)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
-        val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
-        val staging = QayyidDatabaseFactory.openEncryptedStaging(app, QayyidApp.STAGING_NAME, key)
+        val key = if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew() else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
+        val staging = QayyidDatabaseFactory.openEncryptedStaging(app, mode.slot.staging, key)
         try {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
@@ -158,7 +159,7 @@ class BackupController(private val app: QayyidApp) {
             }
             return summary
         } catch (e: Throwable) {
-            staging.close(); app.deleteDatabase(QayyidApp.STAGING_NAME)
+            staging.close(); app.deleteDatabase(mode.slot.staging)
             throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
         } finally { staging.close() }
     }
@@ -170,14 +171,14 @@ class BackupController(private val app: QayyidApp) {
      */
     fun commit(backupCreatedAt: Long = 0L): Boolean {
         app.closeForSwap()
-        val dir: File = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
-        DatabaseSwap.swap(dir, QayyidApp.DB_NAME, QayyidApp.STAGING_NAME, companion = keyCompanion())
+        val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
+        mode.slot.swap(dir, app.noBackupFilesDir)
         try {
             app.store().snapshot()
         } catch (e: Throwable) {
-            app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME, companion = keyCompanion()); throw e
+            app.closeForSwap(); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
         }
-        DatabaseSwap.finish(dir, keyCompanion()) // finished restore: the next start must not roll it back
+        mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
         // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
         stagedHandoff.markHandoffOpen(prefs.getBoolean("cashbook_staged_own", false))
@@ -189,7 +190,7 @@ class BackupController(private val app: QayyidApp) {
             .onFailure { (app as QayyidApp).prefs.recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
-        DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
+        mode.slot.expirePrevious(dir, app.noBackupFilesDir)
         // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone
         // (documented choice: the ledger is replaced, manual cash entries made on this phone are kept; the summary screen shows the backup has none).
         // The restore is now final, so the staged file becomes "pending": it is applied here, or on the next start if the app is killed first.
@@ -226,9 +227,8 @@ class BackupController(private val app: QayyidApp) {
 
     private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
 
-    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(mode.slot.staging); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
 
-    private fun keyCompanion() = app.noBackupFilesDir.let { DatabaseSwap.Companion(java.io.File(it, "db_key.bin"), java.io.File(it, "db_key.new"), java.io.File(it, "previous-db_key.bin")) }
 
     private fun appVersion() = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }
 }

@@ -162,6 +162,11 @@ class Prefs(app: QayyidApp) {
     var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
     var autoLockSeconds: Int get() = sp.getInt("auto_lock", 60); set(v) { sp.edit().putInt("auto_lock", v).apply() }
+    /**
+     * The active mode. Absent means business (an install made before modes existed). Written LAST in a switch, after the target mode
+     * opened (see the switch order in the design): a failed open never leaves this pointing at a mode that is not loaded.
+     */
+    var mode: Mode get() = Mode.fromKey(sp.getString("mode", null)); set(v) { sp.edit().putString("mode", v.key).commit() }
     /** Income & Expenses Cashbook module. Enabled by default and toggleable in Settings. */
     var cashbookEnabled: Boolean get() = sp.getBoolean("cashbook_enabled", true); set(v) { sp.edit().putBoolean("cashbook_enabled", v).apply() }
     /**

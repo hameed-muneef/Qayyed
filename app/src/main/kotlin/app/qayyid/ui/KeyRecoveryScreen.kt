@@ -77,9 +77,10 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             try {
-                                app.closeForSwap()
-                                val dir = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
-                                DatabaseSwap.setAside(dir, QayyidApp.DB_NAME, app.keyCompanion().active) // moved aside, never deleted
+                                val m = app.mode()
+                                app.closeForSwap(m)
+                                val dir = app.getDatabasePath(m.slot.db).parentFile!!
+                                m.slot.setAside(dir, app.noBackupFilesDir) // this mode's database and key only, moved aside, never deleted
                                 runCatching { app.prefs.clearReminderStates() }
                                 true
                             } catch (e: Exception) { false }

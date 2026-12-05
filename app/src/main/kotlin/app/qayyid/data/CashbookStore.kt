@@ -41,10 +41,14 @@ data class CashbookSnapshot(
     val expenseCats: List<String> = DEFAULT_EXPENSE_CATS,
     /** Ledger payment ids the owner marked as NOT paid in cash. Every other payment counts as cash (see [CashPolicy]). */
     val nonCashPaymentIds: Set<String> = emptySet(),
+    /** Whose book this is. Not written to the file (the file's name says it); it only picks the default category lists. */
+    val mode: Mode = Mode.BUSINESS,
 ) {
+    fun defaultsFor(kind: CashKind): List<String> = defaults(mode, kind)
+
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
-        val base = if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        val base = if (list.isNotEmpty()) list else defaultsFor(kind)
         // Existing cashbooks keep a saved list without the opening-balance category: it is always offered, never stored twice.
         return if (kind == CashKind.INCOME && OPENING_BALANCE_CAT !in base) base + OPENING_BALANCE_CAT else base
     }
@@ -69,7 +73,17 @@ data class CashbookSnapshot(
             "سحب شخصي",
             "مصروف آخر",
         )
+        /** The personal book's own lists (decided by the owner): income راتب، مدخول آخر، رصيد افتتاحي; expense طعام، إيجار، مواصلات، فواتير، صحة، تعليم، مصروف آخر. */
+        val PERSONAL_INCOME_CATS = listOf("راتب", "مدخول آخر", OPENING_BALANCE_CAT)
+        val PERSONAL_EXPENSE_CATS = listOf("طعام", "إيجار", "مواصلات", "فواتير", "صحة", "تعليم", "مصروف آخر")
+        fun defaults(mode: Mode, kind: CashKind): List<String> = when {
+            mode == Mode.PERSONAL && kind == CashKind.INCOME -> PERSONAL_INCOME_CATS
+            mode == Mode.PERSONAL -> PERSONAL_EXPENSE_CATS
+            kind == CashKind.INCOME -> DEFAULT_INCOME_CATS
+            else -> DEFAULT_EXPENSE_CATS
+        }
         val EMPTY = CashbookSnapshot(emptyList(), DEFAULT_INCOME_CATS, DEFAULT_EXPENSE_CATS)
+        fun emptyFor(mode: Mode) = CashbookSnapshot(emptyList(), defaults(mode, CashKind.INCOME), defaults(mode, CashKind.EXPENSE), emptySet(), mode)
     }
 }
 
@@ -228,6 +242,8 @@ class CashbookFiles(
     private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
     /** The file name stem. The business book keeps "cashbook" (so its files are exactly the ones an existing install has); another book uses its own stem. */
     private val base: String = "cashbook",
+    /** Whose book these files hold: it picks the default category lists a missing or empty list falls back to. */
+    val mode: Mode = Mode.BUSINESS,
 ) {
     private val aside = File(dir, "$base.enc.old")
     @Volatile private var recovered = false
@@ -244,7 +260,7 @@ class CashbookFiles(
     private val keep = File(dir, "$base.enc.keep")
 
     private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
-        CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
+        CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)), mode = mode,
     )
 
     /**
@@ -282,11 +298,11 @@ class CashbookFiles(
             if (!recoveryNoticed) { recovered = true; recoveryNoticed = true }
             return snap
         }
-        return CashbookSnapshot.EMPTY
+        return CashbookSnapshot.emptyFor(mode)
     }
 
     private fun migrateLegacy(f: File): CashbookSnapshot {
-        val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true) }
+        val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true, mode = mode) }
         catch (e: Exception) { throw CashbookUnreadableException("old cashbook file: " + (e.message ?: e.javaClass.simpleName), false, e) }
         write(snap, keepBackup = false)
         // Only after the encrypted copy reads back equal is the plain file removed.
@@ -385,9 +401,12 @@ class CashbookFiles(
 
 /** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
 class CashbookStore(private val files: CashbookFiles, private val wrapper: app.qayyid.database.KeyWrapper) {
-    constructor(app: QayyidApp, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
-        CashbookFiles(app.noBackupFilesDir, w, java.io.File(app.filesDir, "qayyid_cashbook.json")), w,
+    /** The legacy plain file is only the business book's: personal never had one. One wrapper alias for both modes, deliberately (see the design). */
+    constructor(app: QayyidApp, mode: Mode, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
+        CashbookFiles(app.noBackupFilesDir, w, if (mode == Mode.BUSINESS) java.io.File(app.filesDir, "qayyid_cashbook.json") else null, base = mode.cashStem, mode = mode), w,
     )
+
+    val mode: Mode get() = files.mode
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
 
@@ -419,7 +438,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     @Synchronized fun backupRecord(): Map<String, Any?>? = if (files.exists()) CashbookCodec.toMap(files.load()) else null
 
     /** Applies a record read from a backup. Throws if the record does not pass the strict reader. */
-    @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record)) }
+    @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record, mode = files.mode)) }
 
     fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
@@ -480,6 +499,6 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     }
 
     fun resetCategories(kind: CashKind): CashbookSnapshot = mutate { cur ->
-        if (kind == CashKind.INCOME) cur.copy(incomeCats = CashbookSnapshot.DEFAULT_INCOME_CATS) else cur.copy(expenseCats = CashbookSnapshot.DEFAULT_EXPENSE_CATS)
+        if (kind == CashKind.INCOME) cur.copy(incomeCats = cur.defaultsFor(kind)) else cur.copy(expenseCats = cur.defaultsFor(kind))
     }
 }
