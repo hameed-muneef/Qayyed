@@ -53,8 +53,8 @@ class SharedBoxControllerTest {
         for (s in listOf(storeA, storeB)) s.setup("Shop", "YE", listOf("YER"))
         idA = FakeIdentity("dev-a", "هاتف أ")
         idB = FakeIdentity("dev-b", "هاتف ب")
-        a = SharedBoxController(ctx, storeA, idA)
-        b = SharedBoxController(ctx, storeB, idB)
+        a = SharedBoxController(ctx, storeA, idA, Mode.BUSINESS)
+        b = SharedBoxController(ctx, storeB, idB, Mode.BUSINESS)
     }
 
     @After fun tearDown() {
@@ -128,7 +128,7 @@ class SharedBoxControllerTest {
         val text = a.exportDay(today)!!
 
         val stranger = FakeIdentity("dev-x", "هاتف آخر")
-        val other = SharedBoxController(ctx, storeB, stranger)
+        val other = SharedBoxController(ctx, storeB, stranger, Mode.BUSINESS)
         other.joinBox("ZZZZ2345")
         val outcome = other.importText(text)!!
         assertEquals(SharedBox.ReadError.FOREIGN_BOX, outcome.readError)
@@ -173,7 +173,7 @@ class SharedBoxFailureTest {
         val db = QayyidDatabaseFactory.inMemoryForTests(ctx)
         val store = Store(db); store.setup("Shop", "YE", listOf("YER"))
         val id = Id()
-        return Triple(db, SharedBoxController(ctx, store, id), id)
+        return Triple(db, SharedBoxController(ctx, store, id, Mode.BUSINESS), id)
     }
 
     @Test fun aFailedExportIsFailedNotNothing() {

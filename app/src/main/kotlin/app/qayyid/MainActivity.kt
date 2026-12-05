@@ -322,7 +322,12 @@ fun QayyidRoot(
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
         // Every mode that exists, not only the active one: a pending cashbook of the other mode is finished too. A mode with no database is skipped, never created.
         val unreadable = withContext(Dispatchers.IO) {
-            Mode.values().filter { app.modeExists(it) }.map { m -> BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }.any { it }
+            // Each mode on its own try: one mode whose cashbook will not open must not skip the other mode, and must not skip
+            // the cashbook open that follows. The mode that threw is recorded in its own failure log.
+            Mode.values().filter { app.modeExists(it) }.map { m ->
+                try { BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+                catch (e: Throwable) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
+            }.any { it }
         }
         onMain("startupCashbook") {
             if (unreadable) android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
@@ -422,7 +427,9 @@ fun QayyidRoot(
         // "No box" is decided here, from the box itself, so it cannot stand in for every way an import can fail: a
         // refused or damaged file, and an import that threw, each say what they are.
         val identity = PrefsBoxIdentity(app.prefs)
-        val hasBox = identity.boxId != null
+        // The shared box belongs to the business mode only: a box file that arrives while the personal mode is active is not
+        // imported anywhere (not into personal, and not queued for later behind the owner's back).
+        val hasBox = identity.boxId != null && app.mode() == Mode.BUSINESS
         // The import runs once per incoming file. A re-lock cancels this effect (the lock screen replaces everything below it)
         // before it clears the request, and it runs again on unlock. The outcome of an import that applied is stored in
         // firstBoxRun, by BoxFile.seq, INSIDE the hop: withContext hands its result back to the caller's dispatcher with a
@@ -432,7 +439,7 @@ fun QayyidRoot(
         // row). Only an import that applied (ok) is stored: a refused or failed file may be tried again.
         val earlier = firstBoxRun[file.seq]
         val outcome = earlier ?: if (hasBox) withContext(Dispatchers.IO) {
-            val r = runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+            val r = runCatching { SharedBoxController(app, s, identity, app.mode()).importFile(file.uri) }.getOrNull()
             if (r != null && r.ok) firstBoxRun[file.seq] = r
             r
         } else null

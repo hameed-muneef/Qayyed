@@ -179,6 +179,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * Nightly automatic backup. Off by default: it writes copies of the whole book outside the app's own storage,
      * so only the user's own switch turns it on (my assumption, not an owner decision).
      */
+    /**
+     * True once the owner has answered the personal mode's first-entry backup prompt, either way. Per mode: it is the personal
+     * mode's own "asked once" flag, and the business mode never shows the prompt. "لاحقًا" sets it too, so the prompt never returns.
+     */
+    var backupPromptSeen: Boolean get() = sp.getBoolean(k("backup_prompt_seen"), false); set(v) { sp.edit().putBoolean(k("backup_prompt_seen"), v).apply() }
+
     var autoBackupOn: Boolean get() = sp.getBoolean(k("auto_backup_on"), false); set(v) { sp.edit().putBoolean(k("auto_backup_on"), v).apply() }
     /** The SAF folder the user picked once for automatic backups (permission persisted), or null for the app-private fallback. */
     var autoBackupTree: String? get() = sp.getString(k("auto_backup_tree"), null); set(v) { sp.edit().apply { if (v == null) remove(k("auto_backup_tree")) else putString(k("auto_backup_tree"), v) }.apply() }

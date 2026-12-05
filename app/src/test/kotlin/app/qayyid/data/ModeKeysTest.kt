@@ -53,7 +53,7 @@ class ModeKeysTest {
             "write_failures", "startup_failures", "cashbook_enabled",
             // per mode, written under the mode's prefix
             "rem_", "rem_time_", "wa_last_", "col_presets",
-            "auto_backup_on", "auto_backup_tree", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
+            "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
             "last_backup_at", "cashbook_staged_own", "cashbook_staged_kept", "cashbook_handoff_open",
             "cashbook_pending_unreadable", "cashbook_unreadable_told", "cashbook_pending_applied",
         )

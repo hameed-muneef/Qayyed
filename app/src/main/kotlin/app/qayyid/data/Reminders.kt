@@ -98,7 +98,14 @@ object Reminders {
         val app = ctx.applicationContext as QayyidApp
         // Each existing mode on its own switch, state and notification. One mode failing does not stop the other.
         var named = 0
-        for (m in modes(app)) named += runCatching { runMode(ctx, m, at) }.getOrDefault(0)
+        // A mode that cannot run (its database is missing, or its book will not open) is skipped AND recorded in that mode's own
+        // failure log: a mode that keeps failing must tell someone instead of failing silently every morning.
+        for (m in modes(app)) named += try {
+            runMode(ctx, m, at)
+        } catch (e: Throwable) {
+            app.prefsOf(m).recordStartupFailure("reminders " + m.key + " skipped: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
+            0
+        }
         return named
     }
 
@@ -122,9 +129,12 @@ object Reminders {
         val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Names stay off the lock screen: the public version shows only the title (OD-23: private by default).
         val text = S.remainingWord(true) + ": " + names.joinToString("، ")
-        val publicVersion = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(S.collection).build()
+        // The title names the mode in the public version too: the body names customers and stays private, but the owner must be able to
+        // tell a personal reminder from a business one on a lock screen.
+        val title = S.reminderTitle(if (mode == Mode.PERSONAL) S.modePersonal else S.modeBusiness)
+        val publicVersion = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).build()
         val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(S.collection).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setContentIntent(open).setAutoCancel(true).build()
         // The state for every account this run names is built complete before anything is written, and written in one

@@ -25,10 +25,29 @@ class QayyidApp : Application() {
     }
 
     /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
-    fun mode(): Mode = prefs.mode
+    fun mode(): Mode {
+        val m = prefs.mode
+        if (m == Mode.BUSINESS || modeExists(m)) return m
+        // The saved mode says personal but its database is not there (a createMode that failed, data cleared under it). Open in business
+        // and say so, rather than throwing ModeMissingException on the screens' path; the pointer is corrected so the next launch is quiet.
+        runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " missing, opened " + Mode.BUSINESS.key + " " + System.currentTimeMillis()) }
+        prefs.mode = Mode.BUSINESS
+        return Mode.BUSINESS
+    }
 
-    /** True when the mode has a database on disk. A background run (reminders, scheduled backup) asks this first and never creates a mode. */
-    fun modeExists(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
+    /**
+     * True when the mode has a database on disk. A background run (reminders, scheduled backup) asks this first and never creates a mode.
+     * A restore interrupted between the two renames of the swap leaves no active file yet, and the data is sitting in previous-<db>:
+     * the marker, or that undo copy, says the mode is there, so the mode must not look absent (store() finishes the restore before
+     * it opens anything, and recover() creates nothing).
+     */
+    fun modeExists(m: Mode): Boolean {
+        if (dbPresent(m)) return true
+        val dir = getDatabasePath(m.slot.db).parentFile ?: return false
+        return java.io.File(dir, m.slot.marker).exists() || java.io.File(dir, "previous-" + m.slot.db).exists()
+    }
+
+    private fun dbPresent(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
 
     /** Thrown by [store] with create = false when the mode has no database: a background caller must not make one. */
     class ModeMissingException(val mode: Mode) : Exception("mode " + mode.key + " has no database")
@@ -52,8 +71,12 @@ class QayyidApp : Application() {
     @Synchronized fun store(m: Mode, create: Boolean): Store {
         val st0 = states.getValue(m)
         st0.store?.let { return it }
-        if (!create && !modeExists(m)) throw ModeMissingException(m)
+        // An interrupted restore of THIS mode is finished FIRST, before the existence check: recover() acts only when a marker or a
+        // previous-<db> copy is there and creates nothing, and a restore killed between the two renames leaves the active file
+        // missing with the data in previous-<db>. Checking existence first would throw ModeMissingException and leave that data
+        // unreachable: the mode would look absent, background runs would skip it, and the launch fallback could hide it.
         if (!st0.recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker); st0.recovered = true }
+        if (!create && !modeExists(m)) throw ModeMissingException(m)
         val key = DatabaseKeyStore(this, dbName = m.slot.db, keyFileName = m.slot.keyFile).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, m.slot.db, key)
         st0.db = d

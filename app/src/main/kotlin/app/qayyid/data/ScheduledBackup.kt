@@ -84,8 +84,11 @@ object ScheduledBackup {
             if (out.destination == AutoBackup.Destination.NONE) return
             prefs.autoBackupLastAt = now
             ctl.markBackedUp(now)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Every Throwable, not only Exception: an Error (a broken SQLCipher load, an OOM) in one mode must not abort the loop and
+            // cost the other mode its run. The mode that failed says so in its own status and its own failure log.
             prefs.autoBackupLastStatus = STATUS_FAILED
+            prefs.recordStartupFailure("scheduled backup " + mode.key + " failed: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
         }
     }
 

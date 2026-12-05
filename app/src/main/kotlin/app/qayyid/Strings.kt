@@ -23,6 +23,10 @@ object S {
     const val customers = "العملاء"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
+    /** The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must say which book it is about. */
+    const val modeBusiness = "وضع العمل"
+    const val modePersonal = "الوضع الشخصي"
+    fun reminderTitle(modeName: String) = collection + " - " + modeName
     const val more = "المزيد"
     const val collectionEmpty = "لا يوجد عميل عليه دين الآن"
     // "Who do I remind today". Wording approved by Main (owner Hameed, 36212983), except the three remindAgain* strings, which are new and need approval.
@@ -722,4 +726,12 @@ object S {
     const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."
     const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
+
+    // The personal mode's first entry only: one prompt, skippable for good, asking for a folder and offering the switch.
+    // A new personal mode starts with automatic backup off and no folder; nothing is inherited from the business mode.
+    const val personalBackupPromptTitle = "النسخ الاحتياطي التلقائي للوضع الشخصي"
+    const val personalBackupPromptLine1 = "الوضع الشخصي يبدأ بدون نسخ احتياطي تلقائي وبدون مجلد محدد."
+    const val personalBackupPromptLine2 = "يمكنك اختيار مجلد لحفظ النسخ، ثم تشغيل النسخ التلقائي الآن أو لاحقًا من الإعدادات."
+    const val personalBackupPromptPickFolder = "اختيار مجلد"
+    const val personalBackupPromptLater = "لاحقًا"
 }

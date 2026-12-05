@@ -16,6 +16,12 @@ object DatabaseSwap {
      * the other database passes its own ([markerFor]).
      */
     const val BUSINESS_MARKER = "swap.pending"
+    /**
+     * One marker name per database. The safety of [finish]'s sweep rests on the character right after the prefix in a database name:
+     * "qayyid.db" for business and "qayyid-personal.db" for personal, so "older-previous-qayyid.db" can never be a prefix of the
+     * personal copy "older-previous-qayyid-personal.db" and a sweep of one mode can never delete the other mode's undo copy.
+     * Any future database name must keep that property (a "." or "-" after the shared stem), or the sweep becomes unsafe.
+     */
     fun markerFor(active: String, businessDb: String = "qayyid.db") = if (active == businessDb) BUSINESS_MARKER else "swap.pending.$active"
 
     /**

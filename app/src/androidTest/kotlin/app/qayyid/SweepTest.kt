@@ -1,5 +1,6 @@
 package app.qayyid
 
+import app.qayyid.data.Mode
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -322,7 +323,7 @@ class SweepTest {
             val qApp = ctx as QayyidApp; val st = qApp.store()
             val pid = id(st.addParty("علي الصندوق", null, true, false))
             check(st.addDebt(pid, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(0)) is DomainResult.Ok)
-            val a = Id("dev-a", "هاتف أ"); val ca = SharedBoxController(ctx, st, a)
+            val a = Id("dev-a", "هاتف أ"); val ca = SharedBoxController(ctx, st, a, Mode.BUSINESS)
             ca.createBox("صندوق الأمل")
             val text = ca.exportDay(java.time.LocalDate.now())
             check(text != null) { "the day exported nothing" }
@@ -332,7 +333,7 @@ class SweepTest {
             Thread.sleep(20)
             check(st.editParty(pid, "علي الجديد", null) is DomainResult.Ok)
             val b = Id("dev-b", "هاتف ب"); b.boxId = a.boxId; b.boxName = a.boxName
-            val outcome = SharedBoxController(ctx, st, b).importText(text)
+            val outcome = SharedBoxController(ctx, st, b, Mode.BUSINESS).importText(text)
             val (sentence, bad) = importOutcomeText(true, outcome)
             check(!bad) { "import was refused with: " + sentence }
             check(st.snapshot().party(pid)?.name == "علي الجديد") { "after the import the party name is " + st.snapshot().party(pid)?.name + ", expected exactly علي الجديد (the later local rename wins over the older name in the file)" }
