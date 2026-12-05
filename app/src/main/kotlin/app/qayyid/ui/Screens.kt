@@ -285,7 +285,7 @@ fun HomeScreen(
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
+    val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it, it.mode()).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
     Column(Modifier.fillMaxSize()) {
         TopBar(
             title = S.appName,

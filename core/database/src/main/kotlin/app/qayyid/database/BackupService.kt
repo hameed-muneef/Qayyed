@@ -1,5 +1,6 @@
 package app.qayyid.database
 
+import app.qayyid.backup.BackupMode
 import app.qayyid.backup.CorruptBackupException
 import app.qayyid.backup.NewerFormatException
 import app.qayyid.backup.MiniJson
@@ -34,14 +35,14 @@ data class RestoreSummary(
     /** Names of archived customers or suppliers the file carried with a non-zero balance: they were restored active, and the restore says so. */
     val reactivated: List<String> = emptyList(),
     /** "business" or "personal": the mode the file was written for. A file below container 6 has none and is business. */
-    val mode: String = BackupService.BUSINESS,
+    val mode: BackupMode = BackupMode.BUSINESS,
 )
 
 /** The file was written for [found] and this restore is for [expected]. Raised before anything is decrypted or touched. */
-class WrongModeException(val found: String, val expected: String) : Exception("backup is for mode $found, restore is for $expected")
+class WrongModeException(val found: BackupMode, val expected: BackupMode) : Exception("backup is for mode ${found.key}, restore is for ${expected.key}")
 
 /** What the clear header says, without opening the file. Authentic only once the file decrypts (the header is in every chunk's AAD). */
-data class BackupFileInfo(val mode: String, val formatVersion: Int)
+data class BackupFileInfo(val mode: BackupMode, val formatVersion: Int)
 
 /**
  * Logical backup (ADR-007): rows as canonical JSON lines inside the encrypted `.qyb` container, never the raw
@@ -64,12 +65,11 @@ class BackupService(private val db: QayyidDatabase) {
         // Only tests pass this: a restore has to be provable against a file an older build wrote.
         // The mode decides the container: business stays at 5 (unchanged for an older app), personal is 6 and says so in its header.
         // No default: a call site that forgets it must not compile, or personal data would be written as a business v5 file.
-        mode: String,
-        formatVersion: Int = if (mode == PERSONAL) Qyb.MODE_FROM_VERSION else Qyb.BUSINESS_FORMAT_VERSION,
+        mode: BackupMode,
+        formatVersion: Int = if (mode == BackupMode.PERSONAL) Qyb.MODE_FROM_VERSION else Qyb.BUSINESS_FORMAT_VERSION,
     ): RestoreSummary {
-        require(mode == BUSINESS || mode == PERSONAL)
         // A personal file below container 6 would carry no mode key and read back as business.
-        require(mode != PERSONAL || formatVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
+        require(mode != BackupMode.PERSONAL || formatVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
@@ -80,7 +80,7 @@ class BackupService(private val db: QayyidDatabase) {
             boxes = dao.boxes(); ops = dao.allSharedOps()
         }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to DB_SCHEMA_VERSION)
-        if (formatVersion >= Qyb.MODE_FROM_VERSION) meta["mode"] = mode
+        if (formatVersion >= Qyb.MODE_FROM_VERSION) meta["mode"] = mode.key
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
@@ -118,14 +118,12 @@ class BackupService(private val db: QayyidDatabase) {
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, formatVersion, mode = if (formatVersion >= Qyb.MODE_FROM_VERSION) mode else BUSINESS)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, formatVersion, mode = if (formatVersion >= Qyb.MODE_FROM_VERSION) mode else BackupMode.BUSINESS)
     }
 
     companion object {
         /** Record type of the cashbook inside a backup (versioned by its own "format" field). A backup made before it existed has none. */
         const val CASHBOOK = "cashbook"
-        const val BUSINESS = "business"
-        const val PERSONAL = "personal"
 
         /**
          * Reads the clear header only. Throws [CorruptBackupException] for a file that is not one of ours and [NewerFormatException]
@@ -140,10 +138,9 @@ class BackupService(private val db: QayyidDatabase) {
             val mode = header["mode"]
             if (version < Qyb.MODE_FROM_VERSION) {
                 if (mode != null) throw CorruptBackupException("mode in an older container")
-                return BackupFileInfo(BUSINESS, version)
+                return BackupFileInfo(BackupMode.BUSINESS, version)
             }
-            if (mode != BUSINESS && mode != PERSONAL) throw CorruptBackupException("unknown mode")
-            return BackupFileInfo(mode as String, version)
+            return BackupFileInfo(BackupMode.fromKey(mode) ?: throw CorruptBackupException("unknown mode"), version)
         }
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
         private fun fail(reason: String): Nothing = throw RestoreFailedException(reason)
@@ -160,7 +157,7 @@ class BackupService(private val db: QayyidDatabase) {
          * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
          * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: String): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: BackupMode): RestoreSummary {
             val info = peek(file)
             if (info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
             val d = staging.ledgerDao()

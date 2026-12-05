@@ -61,7 +61,7 @@ class BackupServiceTest {
 
     private fun export(iter: Int = 1000): ByteArray {
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = iter, mode = "business")
+        BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = iter, mode = app.qayyid.backup.BackupMode.BUSINESS)
         return out.toByteArray()
     }
 
@@ -79,18 +79,18 @@ class BackupServiceTest {
      */
     @Test fun aBackupFromBeforeTheOriginColumnRestoresWithoutItsAllocationRows() {
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, pw, rkBytes, "old-build", now = 5L, iterations = 1000, formatVersion = 2, mode = "business")
+        BackupService(src).export(out, pw, rkBytes, "old-build", now = 5L, iterations = 1000, formatVersion = 2, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
-        val s = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = "business")
+        val s = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertTrue("the file did carry allocation rows", (s.counts["payment_allocation"] ?: 0L) > 0L)
         assertEquals("none of them may be restored", 0, dst.ledgerDao().allocationCount())
         assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
         assertEquals(src.ledgerDao().allEntries().sumOf { it.amountMinor }, dst.ledgerDao().allEntries().sumOf { it.amountMinor })
         // a file from this build keeps them, with their origin
         val fresh = ByteArrayOutputStream()
-        BackupService(src).export(fresh, pw, rkBytes, "new-build", now = 5L, iterations = 1000, mode = "business")
+        BackupService(src).export(fresh, pw, rkBytes, "new-build", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst2 = staging()
-        BackupService.restoreInto(dst2, fresh.toByteArray(), Secret.Password(pw), expectMode = "business")
+        BackupService.restoreInto(dst2, fresh.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(src.ledgerDao().allocationCount(), dst2.ledgerDao().allocationCount())
         assertEquals(src.ledgerDao().allAllocations().map { it.origin }, dst2.ledgerDao().allAllocations().map { it.origin })
     }
@@ -98,7 +98,7 @@ class BackupServiceTest {
     @Test fun restoreReproducesEverythingAndActivatesTriggers() {
         val file = export()
         val dst = staging()
-        val s = BackupService.restoreInto(dst, file, Secret.Password(pw), expectMode = "business")
+        val s = BackupService.restoreInto(dst, file, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(src.ledgerDao().allEntries().size.toLong(), s.counts["ledger_entry"])
         assertEquals(snapshot(src), snapshot(dst))
         val r2 = LedgerRepository(dst)
@@ -118,19 +118,19 @@ class BackupServiceTest {
         val rec = linkedMapOf<String, Any?>("format" to 1L, "entries" to listOf(linkedMapOf<String, Any?>("id" to "c1", "kind" to "INCOME", "category" to "مبيعات", "currency" to "YER", "amountMinor" to 500L, "dateIso" to "2026-01-02")),
             "incomeCats" to listOf("a"), "expenseCats" to listOf("b"), "nonCashPaymentIds" to listOf("p9"))
         val out = ByteArrayOutputStream()
-        val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)), mode = "business")
+        val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)), mode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, sum.counts["cashbook"])
         // The file declares the version this build writes, so an older app says "update the app" instead of misreading it.
         assertEquals(Qyb.BUSINESS_FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"])
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
-        val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = "business")
+        val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(rec, got.cashbook)
         assertEquals(snapshot(src), snapshot(dst))
     }
 
     @Test fun backupWithoutCashbookRestoresWithNoCashbookRecord() {
-        val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = "business")
+        val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertNull(got.cashbook)
         // Version 4 carries the rates and the two currency columns; the assertion follows the constant, not a literal.
         assertEquals(Qyb.BUSINESS_FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
@@ -140,7 +140,7 @@ class BackupServiceTest {
     @Test fun restoreWithRecoveryKey() {
         val file = export()
         val dst = staging()
-        BackupService.restoreInto(dst, file, Secret.Recovery(RecoveryKey.format(rkBytes)), expectMode = "business")
+        BackupService.restoreInto(dst, file, Secret.Recovery(RecoveryKey.format(rkBytes)), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(snapshot(src), snapshot(dst))
     }
 
@@ -158,9 +158,9 @@ class BackupServiceTest {
         assertNull("an over-ceiling legacy rate must not reach the book", r.fxRates()["USD"])
         assertEquals(500_000L, r.fxRates()["SAR"])
         val out = ByteArrayOutputStream()
-        BackupService(fresh).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, mode = "business")
+        BackupService(fresh).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
-        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = "business")   // the point of the test: this does not throw
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)   // the point of the test: this does not throw
         assertEquals(500_000L, dst.ledgerDao().allFxRates().firstOrNull { it.code == "SAR" }?.scaledRate)
     }
 
@@ -173,7 +173,7 @@ class BackupServiceTest {
 
     @Test fun wrongPasswordLeavesStagingEmpty() {
         val dst = staging()
-        try { BackupService.restoreInto(dst, export(), Secret.Password("wrong".toCharArray()), expectMode = "business"); fail() } catch (_: WrongSecretException) { }
+        try { BackupService.restoreInto(dst, export(), Secret.Password("wrong".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail() } catch (_: WrongSecretException) { }
         assertEquals(0, dst.ledgerDao().entryCount()); assertNull(dst.ledgerDao().business())
     }
 
@@ -184,7 +184,7 @@ class BackupServiceTest {
         while (i < file.size) {
             val bad = file.copyOf(); bad[i] = (bad[i].toInt() xor 0x01).toByte()
             val dst = staging()
-            try { BackupService.restoreInto(dst, bad, Secret.Password(pw), expectMode = "business"); fail("byte $i accepted") }
+            try { BackupService.restoreInto(dst, bad, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("byte $i accepted") }
             catch (_: WrongSecretException) {} catch (_: CorruptBackupException) {} catch (_: RestoreFailedException) {}
             assertEquals(0, dst.ledgerDao().entryCount())
             i += step
@@ -193,14 +193,14 @@ class BackupServiceTest {
 
     @Test fun truncatedBackupIsRejected() {
         val file = export()
-        try { BackupService.restoreInto(staging(), file.copyOf(file.size - 40), Secret.Password(pw), expectMode = "business"); fail() }
+        try { BackupService.restoreInto(staging(), file.copyOf(file.size - 40), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail() }
         catch (_: CorruptBackupException) {} catch (_: RestoreFailedException) {}
     }
 
     @Test fun nonEmptyStagingIsRefused() {
         val dst = staging()
-        BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = "business")
-        try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = "business"); fail() } catch (_: RestoreFailedException) { }
+        BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail() } catch (_: RestoreFailedException) { }
     }
 
     @Test fun backupHoldsNoReadableBusinessData() {
@@ -252,14 +252,14 @@ class BackupServiceTest {
     /** A blank party name in a file: refused, not accepted because the reader only wanted a string. */
     @Test fun aBlankPartyNameIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "   "))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("blank party name accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("blank party name accepted") }
         catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
     }
 
     /** A control character in a party name: it would break the statement header and the file name the name is written into. */
     @Test fun aControlCharacterInAPartyNameIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali\nHassan"))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("control character accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("control character accepted") }
         catch (e: CorruptBackupException) { assertTrue("the refusal must name the field: " + e.message, e.message!!.contains("name")) }
     }
 
@@ -267,7 +267,7 @@ class BackupServiceTest {
     @Test fun aLineSeparatorInAPartyNameIsRefused() {
         for (sep in listOf("\u2028", "\u2029", "\u0085")) {
             val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali" + sep + "Hassan"))
-            try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("line separator accepted") }
+            try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("line separator accepted") }
             catch (e: CorruptBackupException) { assertTrue(e.message!!.contains("name")) }
         }
     }
@@ -276,7 +276,7 @@ class BackupServiceTest {
     @Test fun aReversalPointingAtNothingIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
             reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "no-such-entry"))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("reversal with no target accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("reversal with no target accepted") }
         catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
     }
 
@@ -284,20 +284,20 @@ class BackupServiceTest {
     @Test fun aReversalOfAReversalIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "P"), entryRow("d1", "p1", "RECEIVABLE", "YER", 1000),
             reversalRow("r1", "p1", "RECEIVABLE", "YER", 1000, "d1"), reversalRow("r2", "p1", "RECEIVABLE", "YER", 1000, "r1"))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("reversal of a reversal accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("reversal of a reversal accepted") }
         catch (e: RestoreFailedException) { assertTrue("the refusal must say why: " + e.reason, e.reason.contains("reversal")) }
     }
 
     @Test fun stagingGateSeesEveryTable() {
         val dst = staging()
         dst.ledgerDao().insertCurrency(CurrencyEntity("USD"))
-        try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = "business"); fail("non-empty staging accepted") }
+        try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("non-empty staging accepted") }
         catch (_: RestoreFailedException) { }
     }
 
     @Test fun duplicateRowIsReportedAsRestoreFailure() {
         val dst = staging()
-        try { BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = "business"); fail("duplicate accepted") }
+        try { BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("duplicate accepted") }
         catch (_: RestoreFailedException) { }
         assertEquals(0, dst.ledgerDao().entryCount())
     }
@@ -305,14 +305,14 @@ class BackupServiceTest {
     @Test fun entryWithTheWrongPartyRoleIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRow("p1", customer = false, supplier = true),
             entryRow("e1", "p1", "RECEIVABLE", "YER", 100))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("wrong party role accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("wrong party role accepted") }
         catch (_: RestoreFailedException) { }
     }
 
     @Test fun entryInADisabledCurrencyIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", false), partyRow("p1", customer = true, supplier = false),
             entryRow("e1", "p1", "RECEIVABLE", "YER", 100))
-        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = "business"); fail("disabled currency accepted") }
+        try { BackupService.restoreInto(staging(), crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("disabled currency accepted") }
         catch (_: RestoreFailedException) { }
     }
 
@@ -322,7 +322,7 @@ class BackupServiceTest {
      * no box lines at all.
      */
     @Test fun theSharedBoxRowsRideInTheBackup() {
-        assertNull("a book with no box writes none", BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = "business").counts["box"])
+        assertNull("a book with no box writes none", BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS).counts["box"])
 
         repo.ensureBox("box-1", "صندوق")
         val ids = src.ledgerDao().allEntries().map { it.id }
@@ -330,7 +330,7 @@ class BackupServiceTest {
         src.ledgerDao().insertSharedOp(SharedOpEntity(ids[1], "box-1", "dev-b", "هاتف ب", 11L, 21L, "b"))
 
         val dst = staging()
-        val s = BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = "business")
+        val s = BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, s.counts["box"])
         assertEquals(2L, s.counts["shared_op"])
         assertEquals(src.ledgerDao().boxes(), dst.ledgerDao().boxes())
@@ -338,7 +338,7 @@ class BackupServiceTest {
 
         val full = staging()
         full.ledgerDao().insertBox(BoxEntity("other", "x", 1L))
-        try { BackupService.restoreInto(full, export(), Secret.Password(pw), expectMode = "business"); fail("a staging database with a box was accepted") }
+        try { BackupService.restoreInto(full, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("a staging database with a box was accepted") }
         catch (_: RestoreFailedException) { }
     }
 
@@ -353,16 +353,16 @@ class BackupServiceTest {
         assertEquals(5L, Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
 
         val v4 = ByteArrayOutputStream()
-        BackupService(src).export(v4, pw, rkBytes, "v4", now = 5L, iterations = 1000, formatVersion = 4, mode = "business")
+        BackupService(src).export(v4, pw, rkBytes, "v4", now = 5L, iterations = 1000, formatVersion = 4, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
-        val s = BackupService.restoreInto(dst, v4.toByteArray(), Secret.Password(pw), expectMode = "business")
+        val s = BackupService.restoreInto(dst, v4.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertNull(s.counts["box"])
         assertEquals(0, dst.ledgerDao().boxCount())
         assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
 
         val text = String(export(), Charsets.ISO_8859_1)
         val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":7").toByteArray(Charsets.ISO_8859_1)
-        try { BackupService.restoreInto(staging(), newer, Secret.Password(pw), expectMode = "business"); fail("a newer file was read") }
+        try { BackupService.restoreInto(staging(), newer, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("a newer file was read") }
         catch (e: NewerFormatException) { assertEquals(7, e.found) }
     }
 
@@ -376,7 +376,7 @@ class BackupServiceTest {
         src.ledgerDao().insertSharedOp(SharedOpEntity(id, "box-1", "dev-a", "هاتف أ", 10L, 20L, "a"))
 
         val dst = staging()
-        BackupService.restoreInto(dst, export(), Secret.Password(pw), RestoreStamp("dev-new", "هاتف جديد", 9_000L), expectMode = "business")
+        BackupService.restoreInto(dst, export(), Secret.Password(pw), RestoreStamp("dev-new", "هاتف جديد", 9_000L), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         val row = dst.ledgerDao().allSharedOps().single()
         assertEquals("dev-new", row.deviceId)
         assertEquals("هاتف جديد", row.deviceName)

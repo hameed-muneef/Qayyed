@@ -218,12 +218,12 @@ class AllocationRuleTest {
         app.qayyid.database.BackupService(db).export(
             out, "pw 123".toCharArray(), ByteArray(32) { (it * 3).toByte() }, "old-build",
             now = 5L, iterations = 1000, formatVersion = 2,
-        mode = "business")
+        mode = app.qayyid.backup.BackupMode.BUSINESS)
         // the staging factory, without triggers: two in-memory databases in one test share a name under Robolectric, and
         // the first one's triggers then collide on create. The restore installs triggers itself once the data verifies.
         val restored = QayyidDatabaseFactory.inMemoryStagingForTests(ApplicationProvider.getApplicationContext())
         try {
-            app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()), expectMode = "business")
+            app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
             assertEquals("the old rows must not survive the restore", 0, restored.ledgerDao().allocationCount())
             val r = Store(restored).snapshot()
             // the same numbers entered fresh: 900,000 settles the 120-day debt first, the rest stays on the 6-day one

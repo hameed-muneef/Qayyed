@@ -53,7 +53,7 @@ import java.util.Locale
 fun AutoBackupSection(mod: Modifier = Modifier) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as QayyidApp
-    val ctl = remember { BackupController(app) }
+    val ctl = remember { BackupController(app, app.mode()) }
     var on by remember { mutableStateOf(app.prefs.autoBackupOn) }
     var status by remember { mutableStateOf(app.prefs.autoBackupLastStatus) }
     var failedAt by remember { mutableStateOf(app.prefs.autoBackupSharedFailedAt) }
@@ -77,7 +77,7 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
-            ScheduledBackup.persistTree(ctx, uri)
+            ScheduledBackup.persistTree(ctx, app.mode(), uri)
             tree = uri.toString()
             msg = null
         }
@@ -92,7 +92,7 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
                     on = false; app.prefs.autoBackupOn = false; ScheduledBackup.schedule(ctx); refresh()
                 } else {
                     val t = tree
-                    if (t != null && ScheduledBackup.folderHasOurBackups(ctx, Uri.parse(t))) { askKey = true; typed = ""; msg = null }
+                    if (t != null && ScheduledBackup.folderHasOurBackups(ctx, Uri.parse(t), app.mode())) { askKey = true; typed = ""; msg = null }
                     else { newKey = ctl.enableScheduledBackup(); turnOn() }
                 }
             }, modifier = Modifier.testTag("auto_backup_switch"))
@@ -136,7 +136,7 @@ fun AutoBackupSection(mod: Modifier = Modifier) {
             val t = tree
             BigButton(S.autoBackupToggle, "auto_backup_confirm") {
                 if (t == null) { msg = S.autoBackupNoFolder; return@BigButton }
-                when (AutoBackup.enableAction(true, typed.isNotBlank(), ScheduledBackup.checkRecoveryKeyForFolder(ctx, Uri.parse(t), typed.trim()))) {
+                when (AutoBackup.enableAction(true, typed.isNotBlank(), ScheduledBackup.checkRecoveryKeyForFolder(ctx, Uri.parse(t), app.mode(), typed.trim()))) {
                     AutoBackup.EnableAction.WITH_KEY -> {
                         if (ctl.enableScheduledBackupWith(typed.trim())) { askKey = false; msg = null; turnOn() }
                         else msg = S.autoBackupWrongKey

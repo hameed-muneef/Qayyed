@@ -2585,7 +2585,7 @@ class ScreensTest {
     /** Same code the screens call: back up, change data, restore on top, and compare. */
     private fun backupAndRestoreRoundTrip() {
         val qApp = ctx as QayyidApp
-        val ctl = BackupController(qApp)
+        val ctl = BackupController(qApp, app.qayyid.data.Mode.BUSINESS)
         val store = qApp.store()
         val before = store.snapshot()
         val pw = "كلمة-سر-قوية-1".toCharArray()
@@ -2615,7 +2615,7 @@ class ScreensTest {
             sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
             sdb.ledgerDao().insertAllocation(AllocationEntity("A2", spay.id, sd.id, 300, 9_999L, null))
             val bad = java.io.ByteArrayOutputStream()
-            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000, mode = "business")
+            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
             sdb.close(); ctx.deleteDatabase(srcName)
             val liveBefore = qApp.store().snapshot().entries.size
             try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: RestoreFailedException) {}

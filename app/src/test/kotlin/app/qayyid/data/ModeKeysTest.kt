@@ -1,0 +1,105 @@
+package app.qayyid.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.QayyidApp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * What one mode's settings may share with the other. Business keeps every pref name it always wrote (prefix ""), personal writes
+ * under "p_", and the install-level settings (theme, PIN, box identity, rates, reminder switch) stay one value for the whole app.
+ * [BUSINESS_KEYS] is the inventory of every pref name the app writes, taken from the source: the personal prefix must not be a
+ * prefix of any of them, or a personal write would land on a business key.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ModeKeysTest {
+    private lateinit var app: QayyidApp
+    private lateinit var business: Prefs
+    private lateinit var personal: Prefs
+
+    @Before fun setUp() {
+        app = ApplicationProvider.getApplicationContext()
+        business = Prefs(app, Mode.BUSINESS)
+        personal = Prefs(app, Mode.PERSONAL)
+        app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @After fun tearDown() {
+        app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    companion object {
+        /**
+         * Every pref name the app writes without a mode prefix: the install-level settings plus the keys the old install already
+         * has. Kept here by hand from Prefs.kt and BackupController.kt so the prefix proof is a test, not a promise.
+         */
+        val BUSINESS_KEYS = listOf(
+            // install level: one PIN, one theme, one box identity, one set of rates, one reminder switch
+            "mode", "theme", "secure_screen", "auto_lock", "biometric_on",
+            "pin_hash", "pin_salt", "pin_len", "pin_fails", "pin_locked_until", "pin_wait_boot", "pin_wait_ms", "pin_wait_start",
+            "box_id", "box_name", "box_device_id", "box_device_name", "box_seen_",
+            "fx_base", "fx_rates_base", "fx_imported_v1", "fx_",
+            "reminders_on", "reminders_schedule_failed", "remind_after_days",
+            "write_failures", "startup_failures", "cashbook_enabled",
+            // per mode, written under the mode's prefix
+            "rem_", "rem_time_", "wa_last_", "col_presets",
+            "auto_backup_on", "auto_backup_tree", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
+            "last_backup_at", "cashbook_staged_own", "cashbook_staged_kept", "cashbook_handoff_open",
+            "cashbook_pending_unreadable", "cashbook_unreadable_told", "cashbook_pending_applied",
+        )
+    }
+
+    @Test fun businessKeepsItsNamesAndPersonalIsPrefixed() {
+        assertEquals("", Mode.BUSINESS.prefPrefix)
+        assertEquals("p_", Mode.PERSONAL.prefPrefix)
+        assertEquals("business", Mode.BUSINESS.key)
+        assertEquals("personal", Mode.PERSONAL.key)
+    }
+
+    @Test fun thePersonalPrefixIsNotAPrefixOfAnyKeyTheAppWrites() {
+        val clashing = BUSINESS_KEYS.filter { it.startsWith(Mode.PERSONAL.prefPrefix) }
+        assertTrue("these business keys start with the personal prefix: $clashing", clashing.isEmpty())
+        // every scoped key therefore lands on a different name in each mode: a business read can never see a personal value
+        BUSINESS_KEYS.forEach { assertEquals(it, it, Mode.BUSINESS.prefPrefix + it) }
+        BUSINESS_KEYS.forEach { assertTrue(it, Mode.PERSONAL.prefPrefix + it != Mode.BUSINESS.prefPrefix + it) }
+    }
+
+    @Test fun aPersonalSettingNeverWritesOrReadsTheBusinessKey() {
+        business.autoBackupOn = true
+        business.autoBackupTree = "content://business/tree"
+        personal.autoBackupOn = false
+        assertNull(personal.autoBackupTree)
+        val all = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE).all
+        assertEquals("true", all["auto_backup_on"].toString())
+        assertEquals("content://business/tree", all["auto_backup_tree"])
+        assertEquals("the personal switch was written under its own key", "false", all["p_auto_backup_on"].toString())
+        assertNull(all["p_auto_backup_tree"]) // the personal mode has no folder of its own until the owner picks one
+        // clearing one mode's reminder state leaves the other's alone
+        business.setLastWhatsappReminder("party-1", "2026-12-01")
+        personal.setLastWhatsappReminder("party-1", "2026-12-02")
+        personal.clearReminderStates()
+        assertEquals("2026-12-01", business.lastWhatsappReminder("party-1"))
+        assertNull(personal.lastWhatsappReminder("party-1"))
+    }
+
+    @Test fun installLevelSettingsAreOneValueForBothModes() {
+        personal.theme = "dark"
+        assertEquals("dark", business.theme)
+        business.secureScreen = false
+        assertFalse(personal.secureScreen)
+        personal.remindersOn = false
+        assertFalse(business.remindersOn)
+        personal.setFx("SAR", 2_000_000L, "2026-12-01", "YER")
+        assertEquals(2_000_000L, business.fxRate("SAR", "YER"))
+    }
+}

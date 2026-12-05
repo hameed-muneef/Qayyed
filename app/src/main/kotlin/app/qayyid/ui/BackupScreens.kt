@@ -71,7 +71,7 @@ private enum class Step { HOME, PASSWORD, KEY, WORKING, DONE, FAILED }
 @Composable
 fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
-    val ctl = remember { BackupController(app) }
+    val ctl = remember { BackupController(app, app.mode()) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(Step.HOME) }
@@ -249,7 +249,7 @@ private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
     val t = LocalTokens.current
-    val ctl = remember { BackupController(app) }
+    val ctl = remember { BackupController(app, app.mode()) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(RStep.PICK) }

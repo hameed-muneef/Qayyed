@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.qayyid.data.CashKind
 import app.qayyid.data.LocalClock
+import app.qayyid.data.Mode
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
@@ -279,7 +280,7 @@ fun QayyidRoot(
     }
     // How the cashbook is opened: at start, and again after a restore, so the screen never keeps the snapshot of the book that was replaced.
     val openCashbook: () -> CashbookSnapshot = {
-        if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
+        if (!BackupController(app, app.mode()).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
         val opened = app.cashbook.snapshot()
         // The file was missing and the last saved copy was opened: say so once, in one plain line.
         if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -319,7 +320,10 @@ fun QayyidRoot(
     LaunchedEffect(attempt) {
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
-        val unreadable = withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+        // Every mode that exists, not only the active one: a pending cashbook of the other mode is finished too. A mode with no database is skipped, never created.
+        val unreadable = withContext(Dispatchers.IO) {
+            Mode.values().filter { app.modeExists(it) }.map { m -> BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }.any { it }
+        }
         onMain("startupCashbook") {
             if (unreadable) android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
             cashRun(openCashbook)

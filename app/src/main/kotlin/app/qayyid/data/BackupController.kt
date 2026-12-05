@@ -26,8 +26,8 @@ import java.io.OutputStream
 class ScheduledBackupKeyException : Exception("scheduled backup key is missing or unreadable")
 
 /** Blocking backup and restore steps for the screens. Call from Dispatchers.IO. */
-class BackupController(private val app: QayyidApp, private val mode: Mode = app.mode()) {
-    // [mode] is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
+class BackupController(private val app: QayyidApp, private val mode: Mode) {
+    // [mode] has no default: every caller names it, so a background run can never silently use the active mode. It is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
     private val prefs = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
     /** A pref of this controller's mode. Business keeps its old names; personal is prefixed, so one mode's backup, restore or cashbook hand-over never reads or clears the other's. */
@@ -44,7 +44,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.key)
+        val summary = BackupService(app.db(mode)).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
@@ -104,7 +104,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, null, key, appVersion(), extras = cash, mode = mode.key)
+        val summary = BackupService(app.db(mode)).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
         return built to summary
@@ -139,14 +139,17 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
      * Throws [WrongModeException] when the file is for the other mode ONLY if [expectMode] is given; the caller that is allowed to
      * switch (an established install with a good file for the other mode) passes null and reads [RestoreSummary.mode].
      */
-    fun validate(bytes: ByteArray, secret: Secret, expectMode: String? = null): RestoreSummary {
+    fun validate(bytes: ByteArray, secret: Secret, expectMode: app.qayyid.backup.BackupMode?): RestoreSummary {
         val info = BackupService.peek(bytes)
         if (expectMode != null && info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
-        val name = "qayyid-validate.db"
-        app.deleteDatabase(name)
+        // A scratch name of its own for every call and every mode: the two modes, or two validates running at once, can never open the
+        // same file, and a name left behind by a killed run is never opened again. It is opened INSIDE the try, so a failure while
+        // opening it is cleaned up like any other.
+        val name = "qayyid-validate-" + mode.backup.key + "-" + java.util.UUID.randomUUID().toString().replace("-", "") + ".db"
         val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
-        val scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
+        var scratch: app.qayyid.database.QayyidDatabase? = null
         try {
+            scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
             val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode)
             summary.cashbook?.let { rec ->
                 try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
@@ -154,7 +157,11 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
             return summary
         } catch (e: Throwable) {
             throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
-        } finally { scratch.close(); app.deleteDatabase(name) }
+        } finally {
+            // Close first, then delete: the files of a scratch database can only go once the connection is closed.
+            runCatching { scratch?.close() }
+            app.deleteDatabase(name)
+        }
     }
 
     /**
@@ -165,19 +172,20 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
      */
     fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
         val info = BackupService.peek(bytes)
-        if (info.mode != mode.key) throw WrongModeException(info.mode, mode.key)
+        if (info.mode != mode.backup) throw WrongModeException(info.mode, mode.backup)
         // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
         // touched. The screen then asks, and calls again with discardWaiting = true once the merchant has agreed.
         if (!discardWaiting) stagedHandoff.refuseIfWaiting()
-        validate(bytes, secret, mode.key)
+        validate(bytes, secret, mode.backup)
         app.deleteDatabase(mode.slot.staging)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew() else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, mode.slot.staging, key)
         try {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
+            // The shared-box identity is the install's, not a mode's: it stays global (the same phone writes the same device id in either mode).
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
-            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.key)
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.backup)
             // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
             // let go (a wrong password or a damaged file loses nothing).
             if (discardWaiting) stagedHandoff.discardWaiting()
@@ -223,8 +231,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
         runCatching { LedgerRepository(app.db(mode)).recordRestore(backupCreatedAt) }
-            .onSuccess { if (it is app.qayyid.domain.Result.Err) (app as QayyidApp).prefs.recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
-            .onFailure { (app as QayyidApp).prefs.recordWriteFailure(it) }
+            .onSuccess { if (it is app.qayyid.domain.Result.Err) app.prefsOf(mode).recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
+            .onFailure { app.prefsOf(mode).recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
         mode.slot.expirePrevious(dir, app.noBackupFilesDir)

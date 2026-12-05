@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /** Small app settings. No financial data here. */
-class Prefs(app: QayyidApp, private val scope: Mode = Mode.BUSINESS) {
+class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every caller names the mode, so a background read can never land in the active one
     /**
      * A key that belongs to one mode's data (reminder state, WhatsApp dates, column presets, scheduled-backup state). Business keeps
      * its old names, so an existing install reads what it always wrote; personal gets the mode prefix. One mode's restore or

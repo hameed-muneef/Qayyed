@@ -54,10 +54,10 @@ class RestoreOverExistingDataInstrumentedTest {
     private fun stageBackupOfSource() {
         val src = QayyidDatabaseFactory.openEncrypted(ctx, source, key)
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = "business")
+        BackupService(src).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         src.close()
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
-        BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = "business")
+        BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         st.close()
     }
 
@@ -115,9 +115,9 @@ class RestoreOverExistingDataInstrumentedTest {
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
         val src = QayyidDatabaseFactory.openEncrypted(ctx, active, key)
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = "business")
+        BackupService(src).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         src.close()
-        BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = "business"); st.close()
+        BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS); st.close()
         DatabaseSwap.swap(dir, active, staged)
         assertTrue(File(dir, "older-$previous").exists())
         DatabaseSwap.finish(dir)
@@ -145,11 +145,11 @@ class RestoreOverExistingDataInstrumentedTest {
         sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
         sdb.ledgerDao().insertAllocation(AllocationEntity("A2", pay.id, d.id, 300, 9_999L, null))
         val out = ByteArrayOutputStream()
-        BackupService(sdb).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = "business")
+        BackupService(sdb).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         sdb.close()
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
         try {
-            BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = "business")
+            BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
             org.junit.Assert.fail("malformed backup was restored")
         } catch (_: RestoreFailedException) { }
         st.close()

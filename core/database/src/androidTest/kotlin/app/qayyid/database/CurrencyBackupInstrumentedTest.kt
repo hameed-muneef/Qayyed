@@ -31,11 +31,11 @@ class CurrencyBackupInstrumentedTest {
         assertEquals("YER", db.ledgerDao().business()!!.fxBase)
         assertEquals("USD", db.ledgerDao().business()!!.defaultCurrency)
         val out = ByteArrayOutputStream()
-        BackupService(db).export(out, "pw".toCharArray(), ByteArray(32) { 9 }, "test", iterations = 1000, mode = "business")
+        BackupService(db).export(out, "pw".toCharArray(), ByteArray(32) { 9 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         db.close()
 
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
-        val summary = BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = "business")
+        val summary = BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, summary.counts["fx_rate"])
         val d = st.ledgerDao()
         assertEquals("USD", d.business()!!.defaultCurrency)
@@ -57,11 +57,11 @@ class CurrencyBackupInstrumentedTest {
         repo.setupBusiness("Shop", "YE", listOf("YER"))
         repo.setFxRate("USD", 500_000_000L, "2026-12-01", "YER")
         val out = ByteArrayOutputStream()
-        BackupService(db).export(out, "pw".toCharArray(), ByteArray(32) { 9 }, "test", iterations = 1000, formatVersion = 3, mode = "business")
+        BackupService(db).export(out, "pw".toCharArray(), ByteArray(32) { 9 }, "test", iterations = 1000, formatVersion = 3, mode = app.qayyid.backup.BackupMode.BUSINESS)
         db.close()
 
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
-        val summary = BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = "business")
+        val summary = BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         // Absent rates read as zero rows, not as a failed count check: an old backup must not stop restoring.
         assertEquals(0L, summary.counts["fx_rate"])
         assertEquals(0, st.ledgerDao().fxRateCount())

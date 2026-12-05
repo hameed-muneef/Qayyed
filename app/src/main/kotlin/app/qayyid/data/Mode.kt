@@ -7,9 +7,9 @@ import app.qayyid.database.DbSlot
  * except the install-level settings (PIN, license, language, theme). [key] is what is saved in prefs and in the saved route stack.
  * The business mode has exactly the names an install already has, so an existing install is the business mode with no migration.
  */
-enum class Mode(val key: String, val slot: DbSlot, val cashStem: String, val prefPrefix: String) {
-    BUSINESS("business", DbSlot.BUSINESS, "cashbook", ""),
-    PERSONAL("personal", DbSlot.PERSONAL, "cashbook.personal", "p_");
+enum class Mode(val key: String, val slot: DbSlot, val cashStem: String, val prefPrefix: String, val backup: app.qayyid.backup.BackupMode) {
+    BUSINESS("business", DbSlot.BUSINESS, "cashbook", "", app.qayyid.backup.BackupMode.BUSINESS),
+    PERSONAL("personal", DbSlot.PERSONAL, "cashbook.personal", "p_", app.qayyid.backup.BackupMode.PERSONAL);
 
     companion object {
         /** An unknown or missing value reads as business: that is what an install without the pref is. */

@@ -38,8 +38,8 @@ class ScheduledReEnableKeyTest {
         // Two files written under different keys are named the same way: a date and nothing else. There is no
         // marker in the name, and the header is unreadable before a secret is given, so the folder cannot tell the
         // merchant which key opens which file.
-        val a = AutoBackup.fileName("2026-12-02")
-        val b = AutoBackup.fileName("2026-12-03")
+        val a = AutoBackup.fileName("2026-12-02", BackupMode.BUSINESS)
+        val b = AutoBackup.fileName("2026-12-03", BackupMode.BUSINESS)
         assertEquals("qayyid-auto-2026-12-02.qyb", a)
         assertEquals("qayyid-auto-2026-12-03.qyb", b)
         listOf(a, b).forEach { assertTrue(Regex("^qayyid-auto-\\d{4}-\\d{2}-\\d{2}\\.qyb$").matches(it), it) }
@@ -49,8 +49,8 @@ class ScheduledReEnableKeyTest {
         // Once the new key is in place, the files the old key wrote are still the newest of ours for a while, but
         // rotation only counts files: after KEEP more runs they are gone, and with them the only copies the old
         // written key could open.
-        val files = (1..9).map { AutoBackup.Entry("d$it", AutoBackup.fileName("2026-11-%02d".format(it)), it.toLong()) }
-        val del = AutoBackup.toDelete(files)
+        val files = (1..9).map { AutoBackup.Entry("d$it", AutoBackup.fileName("2026-11-%02d".format(it), BackupMode.BUSINESS), it.toLong()) }
+        val del = AutoBackup.toDelete(files, BackupMode.BUSINESS)
         assertEquals(2, del.size)
         assertTrue("d1" in del && "d2" in del)
     }

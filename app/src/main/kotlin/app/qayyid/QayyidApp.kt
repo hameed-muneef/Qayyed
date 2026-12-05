@@ -36,11 +36,20 @@ class QayyidApp : Application() {
     @Synchronized fun store(): Store = store(mode())
 
     /**
+     * The store of [m] for the screens and the first run: only the BUSINESS mode is made on first use (an install always had one). The personal
+     * mode is never made by this call; it is made by [createMode] on an explicit user action, so a background run cannot make it.
+     */
+    @Synchronized fun store(m: Mode): Store = store(m, create = m == Mode.BUSINESS)
+
+    /** The one place a mode is made: the personal mode on the owner's choice, or a restore of a personal file. Auto backup starts OFF with no folder (nothing is inherited). */
+    @Synchronized fun createMode(m: Mode): Store = store(m, create = true)
+
+    /**
      * The store of [m]. With [create] false it throws [ModeMissingException] instead of making an empty database and key.
      * An interrupted restore of THIS mode is undone first, once per mode in this process (the flag is per mode: opening one mode
      * never marks the other's recovery check done). The flag is set only after a successful recovery.
      */
-    @Synchronized fun store(m: Mode, create: Boolean = true): Store {
+    @Synchronized fun store(m: Mode, create: Boolean): Store {
         val st0 = states.getValue(m)
         st0.store?.let { return it }
         if (!create && !modeExists(m)) throw ModeMissingException(m)
@@ -66,7 +75,7 @@ class QayyidApp : Application() {
     }
 
     /** The database key file and its restore companions of [m], all in no-backup storage. */
-    fun keyCompanion(m: Mode = mode()) = m.slot.companion(noBackupFilesDir)
+    fun keyCompanion(m: Mode) = m.slot.companion(noBackupFilesDir) // no default: a key path belongs to a named mode, never to whatever is active
 
     val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
     private val modePrefs: Map<Mode, app.qayyid.data.Prefs> by lazy { Mode.values().associateWith { app.qayyid.data.Prefs(this, it) } }

@@ -290,7 +290,7 @@ class SweepTest {
             val pid = id(st.addParty("عميل النسخة", null, true, false))
             check(st.addDebt(pid, Side.RECEIVABLE, "YER", 125_000, null, daysAgo(1)) is DomainResult.Ok)
             cb.addEntry(CashKind.INCOME, "مبيعات", "YER", 70_000, daysAgo(0), "backup income")
-            val ctl = BackupController(qApp)
+            val ctl = BackupController(qApp, app.qayyid.data.Mode.BUSINESS)
             val pw = "كلمة-سر-قوية-1".toCharArray(); val rk = ctl.newRecoveryKey()
             val buf = java.io.ByteArrayOutputStream()
             val (sum, ok) = ctl.export({ buf }, pw, rk, { buf.toByteArray() })

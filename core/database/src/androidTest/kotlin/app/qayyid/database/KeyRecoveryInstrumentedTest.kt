@@ -57,7 +57,7 @@ class KeyRecoveryInstrumentedTest {
         val p = (repo.addParty("Ali", "777", true, false) as Result.Ok).value
         repo.recordDebt(p, Side.RECEIVABLE, "YER", Minor(12_345), "2026-01-01")
         val out = ByteArrayOutputStream()
-        BackupService(db).export(out, "pw-1".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = "business")
+        BackupService(db).export(out, "pw-1".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         db.close()
         return out.toByteArray() to p
     }
@@ -93,7 +93,7 @@ class KeyRecoveryInstrumentedTest {
         val k2 = store().stageNew() // new wrap key is created here; db_key.bin untouched
         assertArrayEquals(oldBlob, File(keyDir, "db_key.bin").readBytes())
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, k2)
-        val summary = BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = "business")
+        val summary = BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, summary.counts["ledger_entry"])
         st.close()
         DatabaseSwap.swap(dbDir, name, staged, companion = companion())
@@ -117,7 +117,7 @@ class KeyRecoveryInstrumentedTest {
         deleteAlias()
         val k2 = store().stageNew()
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, k2)
-        BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = "business"); st.close()
+        BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS); st.close()
         DatabaseSwap.swap(dbDir, name, staged, companion = companion()) // finish() never runs: the app "died"
         assertTrue(DatabaseSwap.recover(dbDir, name, staged, companion = companion()))
         assertArrayEquals(oldBlob, File(keyDir, "db_key.bin").readBytes())
