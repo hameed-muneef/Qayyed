@@ -7,6 +7,13 @@ import java.io.File
  * for a grace period so a mistaken restore can be undone, and are put back if any step fails. Close both
  * databases first.
  */
+/**
+ * A swap could not be finished or undone on disk: a file that must move did not move, or the marker could not be cleared. It extends
+ * IllegalStateException so every existing caller that catches that keeps working, and DbKeyProblem.classify turns it into
+ * UNFINISHED_RESTORE, the screen that says the book could not be finished opening.
+ */
+class SwapIncompleteException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
     /**
@@ -189,12 +196,15 @@ object DatabaseSwap {
         // marker with an active file and no undo copy, take the rollback branch, and delete the staged key, which is the only key for the
         // database just put in place: a restored book no key can open. In this order a failure leaves the key where it was, the marker in
         // place, and the next start simply tries again (a key already moved is skipped).
-        if (companion != null && companion.staged.exists()) check(move(companion.staged, companion.active)) { "cannot complete the swap: the staged key" }
+        if (companion != null && companion.staged.exists() && !move(companion.staged, companion.active)) {
+            throw SwapIncompleteException("cannot complete the swap: the staged key")
+        }
         // Sidecars first, the MAIN file LAST: if a sidecar move failed after the main file was in place, the next start would see the marker
         // with an active file and no undo copy, take the rollback branch, and leave a restored book without its staged -wal. With the main
         // file last, "the active file exists" means the completion finished.
         (suffixes.filter { it.isNotEmpty() } + "").forEach { s ->
-            val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" }
+            val st = File(dir, staged + s)
+            if (st.exists() && !move(st, File(dir, active + s))) throw SwapIncompleteException("cannot complete the swap: $st")
         }
         syncDir(dir)
         // The marker goes HERE, inside the completion, and not in recover() after it: a death between the main file moving and the marker being
@@ -205,7 +215,7 @@ object DatabaseSwap {
         // copy), so the completion must FAIL here rather than report success. recover() then propagates it, the mode is unopenable for this
         // launch, and the next launch retries the completion, which is idempotent over an already-finished state.
         File(dir, marker).delete()
-        check(!File(dir, marker).exists()) { "cannot complete the swap: the marker is still there" }
+        if (File(dir, marker).exists()) throw SwapIncompleteException("cannot complete the swap: the marker is still there")
         syncDir(dir)
     }
 
@@ -223,8 +233,20 @@ object DatabaseSwap {
         var rolledBack = false
         if (File(dir, marker).exists()) {
             val flag = markerFlag(dir, marker)
-            if (File(dir, previous).exists()) { rollback(dir, active, previous, companion, marker); rolledBack = true }
-            else if (!File(dir, active).exists() && File(dir, staged).exists()) {
+            val activePresent = File(dir, active).exists()
+            val stagedPresent = File(dir, staged).exists()
+            if (activePresent && !stagedPresent && !File(dir, previous).exists()) {
+                // Previous main ABSENT, active present, staged absent: the swap FINISHED and only its marker was left behind. This is the state a
+                // death between swap() returning and finish() leaves (fresh-mode restore, lost-key recovery) and the state a failed marker delete
+                // leaves. The previous-main branch below is NOT this case: there the old files were set aside and rolling back is right.
+                // The active file is the restored book and its key is the one already in place: rolling back here would delete that key and put
+                // the previous one under a book it cannot open, which is the same loss one launch later. Clear the marker and nothing else. If it
+                // still cannot be cleared, say so, so the caller treats the completion as unfinished and the next launch tries again.
+                File(dir, marker).delete()
+                if (File(dir, marker).exists()) throw SwapIncompleteException("the swap finished but its marker could not be cleared: " + marker)
+            }
+            else if (File(dir, previous).exists()) { rollback(dir, active, previous, companion, marker); rolledBack = true }
+            else if (!activePresent && stagedPresent) {
                 // The swap died before it moved the old files aside (there was nothing to move) and before it moved the staged copy
                 // in. The staged copy is the only copy of the restored data, so the swap is FINISHED, never discarded.
                 complete(dir, active, staged, companion, marker); rolledBack = true
@@ -233,12 +255,18 @@ object DatabaseSwap {
                 (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
                     val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
                 }
-                if (companion != null) {
+                // Only when there really is a staged copy to roll back to: with nothing staged and nothing active there is no book to put the
+                // previous key back under, so the key stays where it is.
+                if (companion != null && stagedPresent) {
                     rollbackKey(companion, flag)
                     rolledBack = rolledBack || flag == KEY_FLAG || flag == KEY_FLAG_NEW
                 }
             }
-            File(dir, marker).delete()
+            // Checked: an all-absent state with a marker that cannot be cleared would otherwise repeat silently at every launch.
+            if (File(dir, marker).exists()) {
+                File(dir, marker).delete()
+                if (File(dir, marker).exists()) throw SwapIncompleteException("the swap left nothing to finish and its marker could not be cleared: " + marker)
+            }
         } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
             rollback(dir, active, previous, marker = marker); rolledBack = true
         }
@@ -281,7 +309,9 @@ object DatabaseSwap {
             }
             // One restore time for the whole undo copy, written once the old files are all aside (grace counts from the restore).
             if (suffixes.any { File(dir, previous + it).exists() }) writeGrace(dir, previous, restoredAt)
-            suffixes.forEach { s ->
+            // Sidecars first, the MAIN file last, exactly as complete() does: "the active file exists and the staged one does not" must mean the
+            // restore is in, so a death in this loop can never leave a finished-looking main file without its -wal.
+            (suffixes.filter { it.isNotEmpty() } + "").forEach { s ->
                 val st = File(dir, staged + s)
                 if (st.exists()) { val a = File(dir, active + s); check(move(st, a)) { "cannot move $st" }; moved += a to st }
             }

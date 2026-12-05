@@ -62,18 +62,21 @@ class CashbookModesTest {
         val b = store(d, Mode.BUSINESS); val p = store(d, Mode.PERSONAL)
         repeat(2) { b.addEntry(CashKind.INCOME, "أ", "YER", 1, "2026-03-04", null) }
         assertTrue(File(d, "cashbook.enc.bak").exists())
-        val businessNames = names(d, "cashbook.enc")
-        val businessBak = File(d, "cashbook.enc.bak").readBytes()
+        val business = fingerprint(d, "cashbook.enc")
         repeat(2) { p.addEntry(CashKind.INCOME, "ب", "YER", 2, "2026-03-04", null) }
-        assertEquals("no business-stem file appeared, changed or vanished while personal saved", businessNames, names(d, "cashbook.enc"))
-        assertArrayEquals("the business last-good copy is byte for byte the one its own save left", businessBak, File(d, "cashbook.enc.bak").readBytes())
-        val personalNames = names(d, "cashbook.personal.enc")
-        assertTrue(personalNames.contains("cashbook.personal.enc.bak"))
+        assertEquals("no business-stem file appeared, changed, was rewritten or vanished while personal saved", business, fingerprint(d, "cashbook.enc"))
+        val personal = fingerprint(d, "cashbook.personal.enc")
+        assertTrue(personal.any { it.startsWith("cashbook.personal.enc.bak|") })
         repeat(2) { b.addEntry(CashKind.INCOME, "أ", "YER", 1, "2026-03-04", null) }
-        assertEquals("and no personal-stem file changed while business saved", personalNames, names(d, "cashbook.personal.enc"))
+        assertEquals("and no personal-stem file changed while business saved", personal, fingerprint(d, "cashbook.personal.enc"))
     }
 
-    private fun names(d: File, stem: String): List<String> = (d.list() ?: emptyArray()).filter { it.startsWith(stem) }.sorted()
+    /** Name, size, modification time and content of every file under [stem]: a same-name rewrite of the other book's copy would show up here. */
+    private fun fingerprint(d: File, stem: String): List<String> =
+        (d.list() ?: emptyArray()).filter { it.startsWith(stem) }.sorted().map { n ->
+            val f = File(d, n)
+            n + "|" + f.length() + "|" + f.lastModified() + "|" + f.readBytes().contentHashCode()
+        }
 
     @Test fun onlyTheBusinessBookAdoptsTheLegacyPlainFile() {
         val d = tmp.newFolder()
