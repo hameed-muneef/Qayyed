@@ -1,6 +1,7 @@
 package app.qayyid
 
 import android.app.Application
+import android.content.Context
 import app.qayyid.data.Mode
 import app.qayyid.data.Store
 import app.qayyid.database.DatabaseKeyStore
@@ -27,6 +28,9 @@ class QayyidApp : Application() {
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
     }
 
+    /** The app's one settings file, read without going through [prefs] (which needs [mode]). */
+    private fun rawPrefs() = getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
+
     /** Removes any scratch database a killed validate left behind. They are ours by name, and nothing else ever opens one. */
     private fun sweepValidateScratch() {
         val dir = getDatabasePath(DB_NAME).parentFile ?: return
@@ -39,12 +43,14 @@ class QayyidApp : Application() {
 
     /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
     fun mode(): Mode {
-        val m = prefs.mode
+        // Read the saved mode STRAIGHT from SharedPreferences, never through [prefs]: prefs is the active mode's settings
+        // (prefsOf(mode())), so going through it here would be mode() -> prefs -> mode() with no base case.
+        val m = Mode.fromKey(rawPrefs().getString("mode", null))
         if (m == Mode.BUSINESS || modeExists(m)) return m
         // The saved mode says personal but its database is not there (a createMode that failed, data cleared under it). Open in business
         // and say so, rather than throwing ModeMissingException on the screens' path; the pointer is corrected so the next launch is quiet.
         runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " missing, opened " + Mode.BUSINESS.key + " " + System.currentTimeMillis()) }
-        prefs.mode = Mode.BUSINESS
+        rawPrefs().edit().putString("mode", Mode.BUSINESS.key).apply()
         return Mode.BUSINESS
     }
 
@@ -74,7 +80,17 @@ class QayyidApp : Application() {
     @Synchronized fun store(m: Mode): Store = store(m, create = m == Mode.BUSINESS)
 
     /** The one place a mode is made: the personal mode on the owner's choice, or a restore of a personal file. Auto backup starts OFF with no folder (nothing is inherited). */
-    @Synchronized fun createMode(m: Mode): Store = store(m, create = true)
+    @Synchronized fun createMode(m: Mode): Store {
+        val st = store(m, create = true)
+        // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that
+        // was just made, background runs would skip it, and the launch fallback could send the app back to business. One trivial query
+        // forces the file open and the schema created before this returns.
+        runCatching {
+            states.getValue(m).db?.openHelper?.writableDatabase
+                ?.query("SELECT count(*) FROM sqlite_master")?.use { it.moveToFirst() }
+        }
+        return st
+    }
 
     /**
      * The store of [m]. With [create] false it throws [ModeMissingException] instead of making an empty database and key.
