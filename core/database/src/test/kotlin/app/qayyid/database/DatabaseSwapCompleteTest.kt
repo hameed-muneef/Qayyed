@@ -116,6 +116,23 @@ class DatabaseSwapCompleteTest {
         assertEquals("restored", read(File(dir, db)))
     }
 
+    @Test fun aFreshModeSwapKilledBeforeFinishKeepsTheRestoredKey() {
+        // The key-move window on a fresh-mode restore: swap() ran, finish() never did. The key moves with the database (key first), so the
+        // finished state already has its key in place, and recover() must clear the marker and leave that key alone.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "new")
+        put(companion.staged, "new-key")
+        DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker)
+        assertEquals("new", read(File(dir, db)))
+        assertEquals("the key moved in with the database", "new-key", read(companion.active))
+        assertTrue("the process died before finish(): the marker is still there", File(dir, marker).exists())
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the restored book is still the active one", "new", read(File(dir, db)))
+        assertEquals("and its key is untouched", "new-key", read(companion.active))
+        assertFalse("the marker is cleared", File(dir, marker).exists())
+    }
+
     @Test fun aFinishedSwapWithAReadableKeyFlagIsNotRolledBack() {
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))

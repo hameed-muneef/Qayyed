@@ -41,8 +41,11 @@ data class CashbookSnapshot(
     val expenseCats: List<String> = DEFAULT_EXPENSE_CATS,
     /** Ledger payment ids the owner marked as NOT paid in cash. Every other payment counts as cash (see [CashPolicy]). */
     val nonCashPaymentIds: Set<String> = emptySet(),
-    /** Whose book this is. Not written to the file (the file's name says it); it only picks the default category lists. */
-    val mode: Mode = Mode.BUSINESS,
+    /**
+     * Whose book this is. Not written to the file (the file's name says it); it only picks the default category lists. NO DEFAULT: a
+     * hand-built snapshot would silently become the business book and show its categories to a personal book.
+     */
+    val mode: Mode,
 ) {
     fun defaultsFor(kind: CashKind): List<String> = defaults(mode, kind)
 
@@ -82,7 +85,8 @@ data class CashbookSnapshot(
             kind == CashKind.INCOME -> DEFAULT_INCOME_CATS
             else -> DEFAULT_EXPENSE_CATS
         }
-        val EMPTY = CashbookSnapshot(emptyList(), DEFAULT_INCOME_CATS, DEFAULT_EXPENSE_CATS)
+        /** The empty BUSINESS book. Not a placeholder for a personal book: its category lists are the business ones, so a personal screen must use [emptyFor]. */
+        val EMPTY = CashbookSnapshot(emptyList(), DEFAULT_INCOME_CATS, DEFAULT_EXPENSE_CATS, emptySet(), Mode.BUSINESS)
         fun emptyFor(mode: Mode) = CashbookSnapshot(emptyList(), defaults(mode, CashKind.INCOME), defaults(mode, CashKind.EXPENSE), emptySet(), mode)
     }
 }
@@ -253,6 +257,11 @@ class CashbookFiles(
      */
     val mode: Mode,
 ) {
+    init {
+        // The legacy plain file is the business book's only. A personal store that carried one would adopt it, verify it, then overwrite and
+        // delete it: the business plain file, destroyed by the other book.
+        require(mode == Mode.BUSINESS || legacy == null) { "a personal cashbook store must not be built with a legacy plain file" }
+    }
     private val aside = File(dir, "$base.enc.old")
     @Volatile private var recovered = false
     private var repairTried = false
@@ -344,7 +353,7 @@ class CashbookFiles(
      * Puts the finished tmp file in place of the current one without ever deleting the current one first. The rename onto an
      * existing file is atomic where the platform allows it. Where it does not, the current file is renamed aside, the new one
      * renamed in, and the old one deleted only after that; if the second rename fails the old file is put back. A process that
-     * dies between the two renames leaves cashbook.enc.old, which [load] finds and opens.
+     * dies between the two renames leaves <stem>.enc.old, which [load] finds and opens.
      */
     private fun replaceMain() {
         // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
@@ -355,7 +364,7 @@ class CashbookFiles(
         if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
         if (!rename(tmp, main)) {
             val back = !aside.exists() || rename(aside, main)
-            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as cashbook.enc.old")
+            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as " + aside.name)
         }
         aside.delete(); keep.delete()
     }
@@ -373,7 +382,7 @@ class CashbookFiles(
     fun saveLoaded(snap: CashbookSnapshot, keepBackup: Boolean) { write(snap, keepBackup = keepBackup) }
 
     /**
-     * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
+     * Puts the last good copy back. The damaged file is kept as <stem>.enc.corrupt, and a copy that is already there is
      * never overwritten: every restore attempt used to write over it, so a second attempt destroyed the only evidence of
      * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
      */
@@ -400,7 +409,7 @@ class CashbookFiles(
      *
      * This is the one caller that has not read the current file: a restore replaces a book it never opened, and the book it
      * replaces is often the damaged one the merchant is restoring away from. So the readable check stays here. Handing the
-     * caller's optimism to [write] instead copied a damaged cashbook.enc over cashbook.enc.bak, which was the last readable
+     * caller's optimism to [write] instead copied a damaged <stem>.enc over <stem>.enc.bak, which was the last readable
      * copy and the only way back from the damage.
      * The check is a read, not a lock; a file that goes bad between the check and the copy is not covered.
      */

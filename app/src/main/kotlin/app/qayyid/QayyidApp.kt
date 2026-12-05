@@ -183,7 +183,9 @@ class QayyidApp : Application() {
                 if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
                     prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
                 }
-                throw e
+                // Wrapped, not rethrown raw: this is the FIRST failure and the only one the launch ever sees, so the mode has to travel with it
+                // (MainActivity falls back to app.mode(), which has already fallen back to business, and would name the wrong book).
+                throw ModeOpenFailedException(m, e)
             }
         }
         if (!create && !modeExists(m)) {

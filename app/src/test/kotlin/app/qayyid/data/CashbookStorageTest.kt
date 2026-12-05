@@ -132,7 +132,7 @@ class CashbookStorageTest {
     }
 
     @Test fun codecRoundTripKeepsEverything() {
-        val s = CashbookSnapshot(listOf(CashEntry("c1", CashKind.EXPENSE, "إيجار \"x\"", "SAR", 99, "2026-05-06", "سطر\nثان")), listOf("a"), listOf("b", "c"), setOf("p2", "p1"))
+        val s = CashbookSnapshot(listOf(CashEntry("c1", CashKind.EXPENSE, "إيجار \"x\"", "SAR", 99, "2026-05-06", "سطر\nثان")), listOf("a"), listOf("b", "c"), setOf("p2", "p1"), mode = Mode.BUSINESS)
         assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s))))
     }
 
@@ -178,7 +178,7 @@ class CashbookStorageTest {
     @Test fun openingBalanceCategoryIsAlwaysOfferedAndCannotBeRemovedOrRenamed() {
         val d = dir()
         val f = files(d)
-        f.save(CashbookSnapshot(emptyList(), listOf("a", "b"), listOf("x")))
+        f.save(CashbookSnapshot(emptyList(), listOf("a", "b"), listOf("x"), mode = Mode.BUSINESS))
         val s = CashbookStore(f, FakeWrapper())
         val inc = s.snapshot().categoriesFor(CashKind.INCOME)
         assertTrue(inc.contains(CashbookSnapshot.OPENING_BALANCE_CAT))
@@ -202,7 +202,7 @@ class CashbookStorageTest {
 
     @Test fun addingCategoryKeepsOpeningBalanceOnceAndResetRestoresDefaults() {
         val f = files(dir())
-        f.save(CashbookSnapshot(emptyList(), listOf("a"), listOf("x")))
+        f.save(CashbookSnapshot(emptyList(), listOf("a"), listOf("x"), mode = Mode.BUSINESS))
         val s = CashbookStore(f, FakeWrapper())
         val inc = s.addCategory(CashKind.INCOME, "b").categoriesFor(CashKind.INCOME)
         assertEquals(1, inc.count { it == CashbookSnapshot.OPENING_BALANCE_CAT })

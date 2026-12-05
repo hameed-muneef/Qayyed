@@ -3,17 +3,17 @@ package app.qayyid.database
 import java.io.File
 
 /**
- * Replaces the active database files with a verified staged copy. The old files are kept as previous-*
- * for a grace period so a mistaken restore can be undone, and are put back if any step fails. Close both
- * databases first.
- */
-/**
  * A swap could not be finished or undone on disk: a file that must move did not move, or the marker could not be cleared. It extends
  * IllegalStateException so every existing caller that catches that keeps working, and DbKeyProblem.classify turns it into
  * UNFINISHED_RESTORE, the screen that says the book could not be finished opening.
  */
 class SwapIncompleteException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
+/**
+ * Replaces the active database files with a verified staged copy. The old files are kept as previous-*
+ * for a grace period so a mistaken restore can be undone, and are put back if any step fails. Close both
+ * databases first.
+ */
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
     /**
@@ -309,15 +309,19 @@ object DatabaseSwap {
             }
             // One restore time for the whole undo copy, written once the old files are all aside (grace counts from the restore).
             if (suffixes.any { File(dir, previous + it).exists() }) writeGrace(dir, previous, restoredAt)
+            // The KEY moves first, as in complete(): with the database files first, a death between that loop and the key move leaves active
+            // present, staged absent, previous absent - the finished shape with the key not yet in place - so the finished branch would clear the
+            // marker and cleanup would delete the staged key, leaving the restored book under the old key or with none. Key first makes "the
+            // active main file is present" imply its key is already in place.
+            if (withKey) {
+                if (companion!!.active.exists()) { check(move(companion.active, companion.previous)) { "cannot move key" }; moved += companion.previous to companion.active }
+                check(move(companion.staged, companion.active)) { "cannot move staged key" }; moved += companion.active to companion.staged
+            }
             // Sidecars first, the MAIN file last, exactly as complete() does: "the active file exists and the staged one does not" must mean the
             // restore is in, so a death in this loop can never leave a finished-looking main file without its -wal.
             (suffixes.filter { it.isNotEmpty() } + "").forEach { s ->
                 val st = File(dir, staged + s)
                 if (st.exists()) { val a = File(dir, active + s); check(move(st, a)) { "cannot move $st" }; moved += a to st }
-            }
-            if (withKey) {
-                if (companion!!.active.exists()) { check(move(companion.active, companion.previous)) { "cannot move key" }; moved += companion.previous to companion.active }
-                check(move(companion.staged, companion.active)) { "cannot move staged key" }; moved += companion.active to companion.staged
             }
             syncDir(dir)
         } catch (e: Throwable) {
