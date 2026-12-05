@@ -226,8 +226,10 @@ class CashbookFiles(
     private val legacy: File? = null,
     /** The rename the writer uses. A parameter only so a test can make one step fail; production always uses File.renameTo. */
     private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+    /** The file name stem. The business book keeps "cashbook" (so its files are exactly the ones an existing install has); another book uses its own stem. */
+    private val base: String = "cashbook",
 ) {
-    private val aside = File(dir, "cashbook.enc.old")
+    private val aside = File(dir, "$base.enc.old")
     @Volatile private var recovered = false
     private var repairTried = false
     private var recoveryNoticed = false
@@ -235,11 +237,11 @@ class CashbookFiles(
     /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
     fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
 
-    private val main = File(dir, "cashbook.enc")
-    private val bak = File(dir, "cashbook.enc.bak")
-    private val tmp = File(dir, "cashbook.enc.tmp")
+    private val main = File(dir, "$base.enc")
+    private val bak = File(dir, "$base.enc.bak")
+    private val tmp = File(dir, "$base.enc.tmp")
     /** A copy of a tmp that was the only readable file, made before a write truncates it. Tried after the backup and before the tmp. */
-    private val keep = File(dir, "cashbook.enc.keep")
+    private val keep = File(dir, "$base.enc.keep")
 
     private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
         CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
@@ -273,7 +275,7 @@ class CashbookFiles(
             // nothing is deleted first), and a failure never throws: the merchant has his cashbook either way.
             if (!repairTried) {
                 repairTried = true
-                val rec = File(dir, "cashbook.enc.rec")
+                val rec = File(dir, "$base.enc.rec")
                 val repaired = try { f.copyTo(rec, overwrite = true); rename(rec, main) } catch (_: Exception) { false }
                 if (!repaired) runCatching { rec.delete() }
             }
@@ -307,7 +309,7 @@ class CashbookFiles(
         if (!main.exists() && canRead(tmp)) tmp.copyTo(keep, overwrite = true)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
         if (keepBackup && main.exists()) {
-            val b = File(dir, "cashbook.enc.bak.tmp")
+            val b = File(dir, "$base.enc.bak.tmp")
             main.copyTo(b, overwrite = true)
             check(rename(b, bak) || (bak.delete() && rename(b, bak))) { "could not keep the backup copy" }
         }
@@ -354,7 +356,7 @@ class CashbookFiles(
     fun restoreBackupCopy(): CashbookSnapshot {
         val src = recoverySource() ?: throw CashbookUnreadableException("no readable backup copy", false)
         val snap = try { readFile(src) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
-        val kept = File(dir, "cashbook.enc.corrupt")
+        val kept = File(dir, "$base.enc.corrupt")
         if (main.exists() && !kept.exists()) main.copyTo(kept, overwrite = false)
         write0(snap)
         return snap
