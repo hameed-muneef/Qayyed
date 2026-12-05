@@ -10,6 +10,14 @@ import app.qayyid.database.QayyidDatabaseFactory
 
 /** Opens the encrypted database once per process. Blocking: call from a background dispatcher. */
 class QayyidApp : Application() {
+    /**
+     * Modes whose restore completion threw in THIS process. A completion that keeps failing (an unmovable staged database) would otherwise
+     * leave a marker forever: modeExists stays true, mode() returns that mode, and every store() throws, so the app crashes at launch
+     * instead of opening. mode() treats such a mode as not openable for this launch and falls back, while the marker, the staged database
+     * and the staged key stay exactly as they are for the next launch to retry. Nothing is deleted and nothing is claimed repaired.
+     */
+    private val unopenableThisLaunch = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
+
     /** One open database and store per mode. A mode's state is only ever touched through its own entry. */
     private class ModeState { @Volatile var store: Store? = null; @Volatile var db: QayyidDatabase? = null; var recovered = false }
     private val states = Mode.values().associateWith { ModeState() }
@@ -51,10 +59,14 @@ class QayyidApp : Application() {
         // Read the saved mode STRAIGHT from SharedPreferences, never through [prefs]: prefs is the active mode's settings
         // (prefsOf(mode())), so going through it here would be mode() -> prefs -> mode() with no base case.
         val m = Mode.fromKey(rawPrefs().getString("mode", null))
-        if (m == Mode.BUSINESS || modeExists(m)) return m
-        // The saved mode says personal but its database is not there (a createMode that failed, data cleared under it). Open in business
-        // and say so, rather than throwing ModeMissingException on the screens' path; the pointer is corrected so the next launch is quiet.
-        runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " missing, opened " + Mode.BUSINESS.key + " " + System.currentTimeMillis()) }
+        if (m == Mode.BUSINESS) return m
+        if (modeExists(m) && m !in unopenableThisLaunch) return m
+        // The saved mode says personal but it cannot be opened in this launch: its database is not there (a createMode that failed, data
+        // cleared under it), or its restore completion threw earlier in this process. Open in business and say so, rather than throwing on
+        // the screens' path. The record says plainly that the book was NOT opened and will be retried, and never that it was repaired.
+        val why = if (m in unopenableThisLaunch) "could not be completed or opened this launch; nothing was changed and the next launch retries it"
+                  else "has no database on this phone"
+        runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " " + why + "; opened " + Mode.BUSINESS.key + " for this launch " + System.currentTimeMillis()) }
         // commit(), not apply(): this is a correctness pointer, and the process dying right after it would repeat the fallback next launch.
         rawPrefs().edit().putString("mode", Mode.BUSINESS.key).commit()
         return Mode.BUSINESS
@@ -131,7 +143,19 @@ class QayyidApp : Application() {
             dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
         }
         if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
-        if (!st0.recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker); st0.recovered = true }
+        if (!st0.recovered) {
+            try {
+                app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
+                st0.recovered = true
+            } catch (e: Exception) {
+                // The completion failed. Nothing was deleted (complete() deletes nothing on a failure path), so the marker, the staged database
+                // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
+                // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
+                unopenableThisLaunch.add(m)
+                runCatching { prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis()) }
+                throw e
+            }
+        }
         if (!create && !modeExists(m)) {
             // A restore staged but never committed (stage() ran, commit() never did) leaves a staged database and its staged key and
             // nothing else. It is not a mode: it is an abandoned restore, and it is discarded here deliberately, with a record, rather

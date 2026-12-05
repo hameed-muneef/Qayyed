@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.qayyid.QayyidApp
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -118,6 +119,39 @@ class ModeExistenceTest {
             assertFalse(staged.exists())
         } finally { staged.delete() }
     }
+
+    @Test fun aModeWhoseCompletionFailsFallsBackForThisLaunchAndStillThrowsOnItsOwnStore() {
+        // A restore completion that keeps failing (here: the staged key cannot be moved) must not crash the app at launch, and must not let
+        // the owner write into the business book in its place.
+        val dir = app.getDatabasePath(Mode.PERSONAL.slot.db).parentFile!!
+        dir.mkdirs()
+        val marker = java.io.File(dir, Mode.PERSONAL.slot.marker)
+        val staged = java.io.File(dir, Mode.PERSONAL.slot.staging)
+        val companion = Mode.PERSONAL.slot.companion(app.noBackupFilesDir)
+        marker.writeText("")
+        staged.writeText("staged")
+        companion.staged.parentFile?.mkdirs()
+        companion.staged.writeText("key")
+        companion.active.mkdirs() // the key cannot be moved onto a directory: the completion fails
+        try {
+            try { app.store(Mode.PERSONAL); fail("a failing completion must throw, not open") } catch (e: QayyidApp.ModeMissingException) { fail("wrong refusal") } catch (_: Exception) { }
+            assertTrue("the failure is recorded against the mode",
+                app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("restore completion FAILED") })
+            raw().edit().putString("mode", "personal").commit()
+            assertEquals("the app still opens, in business", Mode.BUSINESS, app.mode())
+            assertTrue("and the record says it was not opened, never that it was repaired",
+                app.prefsOf(Mode.BUSINESS).startupFailures.any { it.contains("could not be completed or opened this launch") })
+            // modeExists does not lie: the mode's own store still throws, so nothing can be written into the business book in its place
+            try { app.store(Mode.PERSONAL); fail("store(personal) must keep throwing in this run") } catch (_: Exception) { }
+            assertTrue("the marker, the staged database and the staged key are all still there for the next launch",
+                marker.exists() && staged.exists() && companion.staged.exists())
+        } finally {
+            marker.delete(); staged.delete(); companion.staged.delete(); companion.active.delete()
+            raw().edit().remove("mode").commit()
+        }
+    }
+
+    private fun raw() = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
     @Test fun thePersonalModeStartsWithAutomaticBackupOffAndNoFolder() {
         // nothing is inherited: the business switch and folder are not copied, and the personal ones read as off and none
