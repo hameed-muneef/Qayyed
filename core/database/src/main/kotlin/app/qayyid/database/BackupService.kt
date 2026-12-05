@@ -63,10 +63,13 @@ class BackupService(private val db: QayyidDatabase) {
         extras: List<ExtraRecord> = emptyList(),
         // Only tests pass this: a restore has to be provable against a file an older build wrote.
         // The mode decides the container: business stays at 5 (unchanged for an older app), personal is 6 and says so in its header.
-        mode: String = BUSINESS,
+        // No default: a call site that forgets it must not compile, or personal data would be written as a business v5 file.
+        mode: String,
         formatVersion: Int = if (mode == PERSONAL) Qyb.MODE_FROM_VERSION else Qyb.BUSINESS_FORMAT_VERSION,
     ): RestoreSummary {
         require(mode == BUSINESS || mode == PERSONAL)
+        // A personal file below container 6 would carry no mode key and read back as business.
+        require(mode != PERSONAL || formatVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
@@ -157,9 +160,9 @@ class BackupService(private val db: QayyidDatabase) {
          * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
          * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: String? = null): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: String): RestoreSummary {
             val info = peek(file)
-            if (expectMode != null && info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
+            if (info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||

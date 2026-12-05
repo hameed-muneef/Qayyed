@@ -2615,7 +2615,7 @@ class ScreensTest {
             sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
             sdb.ledgerDao().insertAllocation(AllocationEntity("A2", spay.id, sd.id, 300, 9_999L, null))
             val bad = java.io.ByteArrayOutputStream()
-            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000)
+            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000, mode = "business")
             sdb.close(); ctx.deleteDatabase(srcName)
             val liveBefore = qApp.store().snapshot().entries.size
             try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: RestoreFailedException) {}

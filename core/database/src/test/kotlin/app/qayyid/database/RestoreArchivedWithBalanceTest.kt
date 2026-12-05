@@ -38,9 +38,9 @@ class RestoreArchivedWithBalanceTest {
 
     private fun restore(src: QayyidDatabase): Pair<QayyidDatabase, RestoreSummary> {
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000)
+        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = "business")
         val staging = QayyidDatabaseFactory.inMemoryStagingForTests(ctx).also { dbs += it }
-        val s = BackupService.restoreInto(staging, out.toByteArray(), Secret.Password(pw))
+        val s = BackupService.restoreInto(staging, out.toByteArray(), Secret.Password(pw), expectMode = "business")
         return staging to s
     }
 

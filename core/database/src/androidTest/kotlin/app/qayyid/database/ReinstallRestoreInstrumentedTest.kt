@@ -64,7 +64,7 @@ class ReinstallRestoreInstrumentedTest {
         val written = RecoveryKey.generate()
         val out = ByteArrayOutputStream()
         // No password: this is the unattended file the nightly run writes, opened by the recovery key alone.
-        BackupService(db).export(out, password = null, recoveryKey = written, appVersion = "test", iterations = 1000)
+        BackupService(db).export(out, password = null, recoveryKey = written, appVersion = "test", iterations = 1000, mode = "business")
         db.close()
         return Triple(out.toByteArray(), RecoveryKey.format(written), party)
     }
@@ -80,7 +80,7 @@ class ReinstallRestoreInstrumentedTest {
 
         val freshKey = store().getOrCreate() // a fresh install makes a new device key, unrelated to the old one
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, freshKey)
-        val summary = BackupService.restoreInto(st, file, Secret.Recovery(writtenText))
+        val summary = BackupService.restoreInto(st, file, Secret.Recovery(writtenText), expectMode = "business")
         assertEquals(1L, summary.counts["ledger_entry"])
         assertEquals(1L, summary.counts["party"])
         st.close()
@@ -101,7 +101,7 @@ class ReinstallRestoreInstrumentedTest {
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, freshKey)
         val wrong = RecoveryKey.format(RecoveryKey.generate())
         try {
-            BackupService.restoreInto(st, file, Secret.Recovery(wrong))
+            BackupService.restoreInto(st, file, Secret.Recovery(wrong), expectMode = "business")
             fail("a wrong recovery key opened the file")
         } catch (_: WrongSecretException) { /* the expected answer */ } finally { st.close() }
         // Nothing was installed: the phone still has no book, so the merchant can try again with the right key.

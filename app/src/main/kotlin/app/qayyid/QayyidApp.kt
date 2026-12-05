@@ -69,7 +69,11 @@ class QayyidApp : Application() {
     fun keyCompanion(m: Mode = mode()) = m.slot.companion(noBackupFilesDir)
 
     val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
-    val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
+    private val modePrefs: Map<Mode, app.qayyid.data.Prefs> by lazy { Mode.values().associateWith { app.qayyid.data.Prefs(this, it) } }
+    /** The settings of one mode. Background work (reminders, scheduled backup, a restore) takes its mode from the caller and uses this, never [prefs]. */
+    fun prefsOf(m: Mode): app.qayyid.data.Prefs = modePrefs.getValue(m)
+    /** The active mode's settings, for the screens. The install-level ones (PIN, theme, language, license) are the same in both. */
+    val prefs: app.qayyid.data.Prefs get() = prefsOf(mode())
     private val cashbooks: Map<Mode, app.qayyid.data.CashbookStore> by lazy {
         Mode.values().associateWith { m ->
             app.qayyid.data.CashbookStore(this, m).also { c ->

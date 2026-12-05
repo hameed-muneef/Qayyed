@@ -18,6 +18,7 @@ import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreStamp
 import app.qayyid.database.RestoreSummary
+import app.qayyid.database.WrongModeException
 import java.io.File
 import java.io.OutputStream
 
@@ -29,7 +30,10 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
     // [mode] is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
     private val prefs = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
-    val lastBackupAt: Long get() = prefs.getLong("last_backup_at", 0L)
+    /** A pref of this controller's mode. Business keeps its old names; personal is prefixed, so one mode's backup, restore or cashbook hand-over never reads or clears the other's. */
+    private fun pk(name: String) = mode.prefPrefix + name
+
+    val lastBackupAt: Long get() = prefs.getLong(pk("last_backup_at"), 0L)
 
     /**
      * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
@@ -39,14 +43,14 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
                previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}, onUndoFailed: () -> Unit = {}): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
-        val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash)
+        val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val summary = BackupService(app.db(mode)).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.key)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
         // a new one), so no truncated file is left under a backup name and a good backup of the same name is not lost.
         val verified = GuardedWrite.write(built, open, readBack, previous, restore, discard, onUndoFailed)
-        if (verified) prefs.edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
+        if (verified) prefs.edit().putLong(pk("last_backup_at"), System.currentTimeMillis()).apply()
         return summary to verified
     }
 
@@ -99,8 +103,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
     fun buildScheduled(): Pair<ByteArray, RestoreSummary> {
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
-        val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db()).export(buf, null, key, appVersion(), extras = cash)
+        val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val summary = BackupService(app.db(mode)).export(buf, null, key, appVersion(), extras = cash, mode = mode.key)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
         return built to summary
@@ -113,7 +117,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
     }
 
     /** Marks the shared "last backup" moment the manual screen shows; a scheduled backup is a backup. */
-    fun markBackedUp(at: Long) { prefs.edit().putLong("last_backup_at", at).apply() }
+    fun markBackedUp(at: Long) { prefs.edit().putLong(pk("last_backup_at"), at).apply() }
 
     private fun storeScheduledKey(key: ByteArray) {
         val tmp = File(scheduledKeyFile.parentFile, scheduledKeyFile.name + ".tmp")
@@ -123,16 +127,49 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         try { java.io.FileInputStream(scheduledKeyFile.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
     }
 
-    private val scheduledKeyFile: File get() = File(app.noBackupFilesDir, "sched_backup_key.bin")
-    private val scheduledWrapper get() = AndroidKeyWrapper("qayyid_sched_backup_wrap")
+    private val scheduledKeyFile: File get() = File(app.noBackupFilesDir, if (mode == Mode.BUSINESS) "sched_backup_key.bin" else "sched_backup_key." + mode.key + ".bin")
+    private val scheduledWrapper get() = AndroidKeyWrapper(if (mode == Mode.BUSINESS) "qayyid_sched_backup_wrap" else "qayyid_sched_backup_wrap_" + mode.key)
 
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
-    /** Loads and fully checks the backup in a staging database. Throws on any problem; nothing else is touched. */
+    /**
+     * Proves the whole file with NO side effect: the container version and mode, the secret, truncation, the manifest and audit head,
+     * every ledger rule, and every cashbook record through the codec. It restores into a scratch database (its own name, a throwaway
+     * key, deleted before this returns), so no staged file, key, flag or pending cashbook of either mode is read or changed.
+     * Throws [WrongModeException] when the file is for the other mode ONLY if [expectMode] is given; the caller that is allowed to
+     * switch (an established install with a good file for the other mode) passes null and reads [RestoreSummary.mode].
+     */
+    fun validate(bytes: ByteArray, secret: Secret, expectMode: String? = null): RestoreSummary {
+        val info = BackupService.peek(bytes)
+        if (expectMode != null && info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
+        val name = "qayyid-validate.db"
+        app.deleteDatabase(name)
+        val key = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
+        try {
+            val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode)
+            summary.cashbook?.let { rec ->
+                try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
+            }
+            return summary
+        } catch (e: Throwable) {
+            throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
+        } finally { scratch.close(); app.deleteDatabase(name) }
+    }
+
+    /**
+     * Loads and fully checks the backup in this mode's staging database. Throws on any problem. A refusal (wrong mode, newer or damaged file,
+     * wrong secret, a cashbook record that does not decode) happens BEFORE anything is touched: the other mode is never touched at all, and in
+     * this mode no waiting cashbook, flag or staged file is cleared by a file that was refused. A recovery restore (the key of this mode is lost) is
+     * locked to this mode, so a personal file can never restore over a business database that lost its key, nor the other way round.
+     */
     fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
+        val info = BackupService.peek(bytes)
+        if (info.mode != mode.key) throw WrongModeException(info.mode, mode.key)
         // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
         // touched. The screen then asks, and calls again with discardWaiting = true once the merchant has agreed.
         if (!discardWaiting) stagedHandoff.refuseIfWaiting()
+        validate(bytes, secret, mode.key)
         app.deleteDatabase(mode.slot.staging)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew() else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
@@ -140,14 +177,14 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         try {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
-            val summary = BackupService.restoreInto(staging, bytes, secret, stamp)
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.key)
             // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
             // let go (a wrong password or a damaged file loses nothing).
             if (discardWaiting) stagedHandoff.discardWaiting()
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
             // Remember whether THIS restore stages a cashbook. A kept file from an earlier restore has the same name, so the file
             // alone cannot say whose it is; commit applies the staged file only when this flag says it is this restore's own.
-            prefs.edit().putBoolean("cashbook_staged_own", summary.cashbook != null).apply()
+            prefs.edit().putBoolean(pk("cashbook_staged_own"), summary.cashbook != null).apply()
             stagedHandoff.discard()
             summary.cashbook?.let { rec ->
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
@@ -155,7 +192,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
                 val snap = try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) {
                     throw RestoreFailedException("cashbook record: " + e.message)
                 }
-                stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) } }
+                stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbookOf(mode).wrapperForStaging())) } }
             }
             return summary
         } catch (e: Throwable) {
@@ -170,22 +207,22 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
      * data came from a restore and which backup it was.
      */
     fun commit(backupCreatedAt: Long = 0L): Boolean {
-        app.closeForSwap()
+        app.closeForSwap(mode)
         val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
         mode.slot.swap(dir, app.noBackupFilesDir)
         try {
-            app.store().snapshot()
+            app.store(mode).snapshot()
         } catch (e: Throwable) {
-            app.closeForSwap(); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
+            app.closeForSwap(mode); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
         }
         mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
         // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
-        stagedHandoff.markHandoffOpen(prefs.getBoolean("cashbook_staged_own", false))
-        runCatching { (app as QayyidApp).prefs.clearReminderStates() } // reminder state belonged to the old data
+        stagedHandoff.markHandoffOpen(prefs.getBoolean(pk("cashbook_staged_own"), false))
+        runCatching { app.prefsOf(mode).clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
-        runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }
+        runCatching { LedgerRepository(app.db(mode)).recordRestore(backupCreatedAt) }
             .onSuccess { if (it is app.qayyid.domain.Result.Err) (app as QayyidApp).prefs.recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
             .onFailure { (app as QayyidApp).prefs.recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
@@ -197,8 +234,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
         // A restore that brought no cashbook must not inherit one an earlier restore left behind (a kept staged file or a pending
         // one): that cashbook belonged to a ledger that has just been replaced, and the confirm screen said this phone's stays.
         stagedHandoff.clearUnreadable()
-        if (!prefs.getBoolean("cashbook_staged_own", false)) stagedHandoff.forget()
-        prefs.edit().putBoolean("cashbook_staged_own", false).apply()
+        if (!prefs.getBoolean(pk("cashbook_staged_own"), false)) stagedHandoff.forget()
+        prefs.edit().putBoolean(pk("cashbook_staged_own"), false).apply()
         // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
         return stagedHandoff.handOff { applyPending(fromHandOff = true) }
     }
@@ -207,27 +244,27 @@ class BackupController(private val app: QayyidApp, private val mode: Mode = app.
     fun applyPendingCashbook(): Boolean = stagedHandoff.retry { applyPending() }
 
     private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
-        { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() },
-        { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() },
-        { prefs.getBoolean("cashbook_handoff_open", false) }, { prefs.edit().putBoolean("cashbook_handoff_open", it).commit() },
-        { prefs.getBoolean("cashbook_pending_applied", false) }, { prefs.edit().putBoolean("cashbook_pending_applied", it).commit() })
+        { prefs.getBoolean(pk("cashbook_staged_kept"), false) }, { prefs.edit().putBoolean(pk("cashbook_staged_kept"), it).apply() },
+        { prefs.getBoolean(pk("cashbook_pending_unreadable"), false) }, { prefs.edit().putBoolean(pk("cashbook_pending_unreadable"), it).putBoolean(pk("cashbook_unreadable_told"), false).apply() },
+        { prefs.getBoolean(pk("cashbook_handoff_open"), false) }, { prefs.edit().putBoolean(pk("cashbook_handoff_open"), it).commit() },
+        { prefs.getBoolean(pk("cashbook_pending_applied"), false) }, { prefs.edit().putBoolean(pk("cashbook_pending_applied"), it).commit() })
 
     private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
-        read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging()))) },
-        apply = { snap -> app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)) },
+        read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbookOf(mode).wrapperForStaging()))) },
+        apply = { snap -> app.cashbookOf(mode).applyBackupRecord(CashbookCodec.toMap(snap)) },
         unreadableIsOk = !fromHandOff)
 
     /** True once after a pending cashbook turned out unreadable, so the app says so one time and not on every start. */
     fun takePendingUnreadableNotice(): Boolean {
-        if (!prefs.getBoolean("cashbook_pending_unreadable", false) || prefs.getBoolean("cashbook_unreadable_told", false)) return false
-        prefs.edit().putBoolean("cashbook_unreadable_told", true).apply(); return true
+        if (!prefs.getBoolean(pk("cashbook_pending_unreadable"), false) || prefs.getBoolean(pk("cashbook_unreadable_told"), false)) return false
+        prefs.edit().putBoolean(pk("cashbook_unreadable_told"), true).apply(); return true
     }
 
-    private val pendingCashbook: File get() = File(app.noBackupFilesDir, "cashbook.pending")
+    private val pendingCashbook: File get() = File(app.noBackupFilesDir, mode.cashStem + ".pending")
 
-    private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
+    private val stagedCashbook: File get() = File(app.noBackupFilesDir, mode.cashStem + ".staged")
 
-    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(mode.slot.staging); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(mode.slot.staging); app.keyCompanion(mode).staged.delete() }
 
 
     private fun appVersion() = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "?" } catch (e: Exception) { "?" }

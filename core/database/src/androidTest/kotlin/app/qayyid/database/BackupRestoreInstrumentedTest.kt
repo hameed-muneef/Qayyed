@@ -31,7 +31,7 @@ class BackupRestoreInstrumentedTest {
         val p = (repo.addParty("Ali", "777", true, false) as Result.Ok).value
         repo.recordDebt(p, Side.RECEIVABLE, "YER", Minor(12_345), "2026-01-01")
         val out = ByteArrayOutputStream()
-        BackupService(db).export(out, "pw-1".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000)
+        BackupService(db).export(out, "pw-1".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = "business")
         db.close()
         val file = out.toByteArray()
         val s = String(file, Charsets.ISO_8859_1)
@@ -39,7 +39,7 @@ class BackupRestoreInstrumentedTest {
 
         // new phone: its own key B, staging without triggers
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, keyB)
-        val summary = BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()))
+        val summary = BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = "business")
         assertEquals(1L, summary.counts["ledger_entry"])
         st.close()
         ctx.deleteDatabase(active) // simulate the fresh install having no data; swap handles the general case too

@@ -10,7 +10,13 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /** Small app settings. No financial data here. */
-class Prefs(app: QayyidApp) {
+class Prefs(app: QayyidApp, private val scope: Mode = Mode.BUSINESS) {
+    /**
+     * A key that belongs to one mode's data (reminder state, WhatsApp dates, column presets, scheduled-backup state). Business keeps
+     * its old names, so an existing install reads what it always wrote; personal gets the mode prefix. One mode's restore or
+     * reminder run can never read, clear or overwrite the other's.
+     */
+    private fun k(name: String) = scope.prefPrefix + name
     val sp = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
     var theme: String get() = sp.getString("theme", "system") ?: "system"; set(v) { sp.edit().putString("theme", v).apply() }
     /** Hide the app content in the recents list and block screenshots (SR-1). On by default. */
@@ -89,10 +95,10 @@ class Prefs(app: QayyidApp) {
     /** True when the last startup attempt to schedule the reminders failed; the next successful attempt clears it. */
     var remindersScheduleFailed: Boolean get() = sp.getBoolean("reminders_schedule_failed", false); set(v) { sp.edit().putBoolean("reminders_schedule_failed", v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
-        lastRemindedAt = sp.getString("rem_last_$key", null), snoozedUntil = sp.getString("rem_snooze_$key", null),
-        dismissed = sp.getBoolean("rem_dismiss_$key", false), intervalDays = sp.getInt("rem_interval_$key", 0).takeIf { it > 0 },
-        dayOfWeek = sp.getInt("rem_day_$key", 0).takeIf { it in 1..7 },
-        timeOfDay = sp.getString("rem_time_$key", null)?.takeIf { it.matches(Regex("\\d{2}:\\d{2}")) })
+        lastRemindedAt = sp.getString(k("rem_last_$key"), null), snoozedUntil = sp.getString(k("rem_snooze_$key"), null),
+        dismissed = sp.getBoolean(k("rem_dismiss_$key"), false), intervalDays = sp.getInt(k("rem_interval_$key"), 0).takeIf { it > 0 },
+        dayOfWeek = sp.getInt(k("rem_day_$key"), 0).takeIf { it in 1..7 },
+        timeOfDay = sp.getString(k("rem_time_$key"), null)?.takeIf { it.matches(Regex("\\d{2}:\\d{2}")) })
     /**
      * Stores several accounts' reminder states in one write. A run that reminded five accounts marks all five or none,
      * so a kill between two accounts can no longer leave the rest to be reminded again the same day.
@@ -112,12 +118,12 @@ class Prefs(app: QayyidApp) {
     }
 
     private fun putReminderState(e: android.content.SharedPreferences.Editor, key: String, st: app.qayyid.domain.CollectionReminders.ReminderState) {
-        st.lastRemindedAt.let { v -> if (v != null) e.putString("rem_last_$key", v) else e.remove("rem_last_$key") }
-        st.snoozedUntil.let { v -> if (v != null) e.putString("rem_snooze_$key", v) else e.remove("rem_snooze_$key") }
-        if (st.dismissed) e.putBoolean("rem_dismiss_$key", true) else e.remove("rem_dismiss_$key")
-        st.intervalDays.let { v -> if (v != null) e.putInt("rem_interval_$key", v) else e.remove("rem_interval_$key") }
-        st.dayOfWeek.let { v -> if (v != null) e.putInt("rem_day_$key", v) else e.remove("rem_day_$key") }
-        st.timeOfDay.let { v -> if (v != null) e.putString("rem_time_$key", v) else e.remove("rem_time_$key") }
+        st.lastRemindedAt.let { v -> if (v != null) e.putString(k("rem_last_$key"), v) else e.remove(k("rem_last_$key")) }
+        st.snoozedUntil.let { v -> if (v != null) e.putString(k("rem_snooze_$key"), v) else e.remove(k("rem_snooze_$key")) }
+        if (st.dismissed) e.putBoolean(k("rem_dismiss_$key"), true) else e.remove(k("rem_dismiss_$key"))
+        st.intervalDays.let { v -> if (v != null) e.putInt(k("rem_interval_$key"), v) else e.remove(k("rem_interval_$key")) }
+        st.dayOfWeek.let { v -> if (v != null) e.putInt(k("rem_day_$key"), v) else e.remove(k("rem_day_$key")) }
+        st.timeOfDay.let { v -> if (v != null) e.putString(k("rem_time_$key"), v) else e.remove(k("rem_time_$key")) }
     }
 
     /** The merchant's reminder day and time for one account; null day means any day, null time means the default. */
@@ -125,7 +131,7 @@ class Prefs(app: QayyidApp) {
         saveReminderState(key, reminderState(key).copy(dayOfWeek = dayOfWeek, timeOfDay = timeOfDay))
     /** Saved collection filters, each "name|encoded filter", newest last. A preset is a shortcut, never data. */
     fun collectionPresets(): List<Pair<String, String>> =
-        (sp.getString("col_presets", "") ?: "").split('\n').filter { it.isNotBlank() }.mapNotNull { line ->
+        (sp.getString(k("col_presets"), "") ?: "").split('\n').filter { it.isNotBlank() }.mapNotNull { line ->
             val i = line.indexOf('|')
             if (i <= 0) null else line.substring(0, i) to line.substring(i + 1)
         }
@@ -135,29 +141,29 @@ class Prefs(app: QayyidApp) {
         val clean = name.trim().take(24)
         if (clean.isEmpty()) return
         val kept = collectionPresets().filterNot { it.first == clean } + (clean to encoded)
-        sp.edit().putString("col_presets", kept.takeLast(12).joinToString("\n") { it.first + "|" + it.second }).apply()
+        sp.edit().putString(k("col_presets"), kept.takeLast(12).joinToString("\n") { it.first + "|" + it.second }).apply()
     }
 
     fun removeCollectionPreset(name: String) {
         val kept = collectionPresets().filterNot { it.first == name }
-        sp.edit().putString("col_presets", kept.joinToString("\n") { it.first + "|" + it.second }).apply()
+        sp.edit().putString(k("col_presets"), kept.joinToString("\n") { it.first + "|" + it.second }).apply()
     }
 
     /** Every time of day a reminder can fire at: the default plus each account's own time. Read from prefs, no database. */
     fun reminderTimes(): List<String> {
-        val times = sp.all.keys.filter { it.startsWith("rem_time_") }.mapNotNull { sp.getString(it, null) }
+        val times = sp.all.keys.filter { it.startsWith(k("rem_time_")) }.mapNotNull { sp.getString(it, null) }
         return (times + app.qayyid.domain.CollectionReminders.FIRE_TIME_LOCAL).distinct().sorted()
     }
     /** The settings holder over the stored state of [keys] plus the master switch. */
     fun reminderSettings(keys: Collection<String>) = app.qayyid.domain.ReminderSettings(remindersOn, keys.associateWith(::reminderState))
     /** Forgets every per-account reminder state (snooze, dismissed, interval, last reminded). Used after a restore: the keys belong to the old data. */
-    fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith("rem_") || it.startsWith("wa_last_") }.forEach { e.remove(it) }; e.apply() }
-    fun setLastReminded(key: String, date: String) { sp.edit().putString("rem_last_$key", date).remove("rem_snooze_$key").apply() }
+    fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith(k("rem_")) || it.startsWith(k("wa_last_")) }.forEach { e.remove(it) }; e.apply() }
+    fun setLastReminded(key: String, date: String) { sp.edit().putString(k("rem_last_$key"), date).remove(k("rem_snooze_$key")).apply() }
     /** Days after which an open debt shows in "who do I remind today". Owner: 30 by default, changeable in settings. */
     var remindAfterDays: Int get() = app.qayyid.domain.RemindToday.clampDays(sp.getInt("remind_after_days", app.qayyid.domain.RemindToday.DEFAULT_DAYS)); set(v) { sp.edit().putInt("remind_after_days", app.qayyid.domain.RemindToday.clampDays(v)).apply() }
     /** The date WhatsApp was last opened for a reminder to this customer and currency. We cannot know whether the user pressed send. */
-    fun lastWhatsappReminder(key: String): String? = sp.getString("wa_last_$key", null)
-    fun setLastWhatsappReminder(key: String, date: String) { sp.edit().putString("wa_last_$key", date).apply() }
+    fun lastWhatsappReminder(key: String): String? = sp.getString(k("wa_last_$key"), null)
+    fun setLastWhatsappReminder(key: String, date: String) { sp.edit().putString(k("wa_last_$key"), date).apply() }
     /** Fingerprint unlock on top of the PIN. Off by default; only the user's own switch turns it on. Not a key and not a secret. */
     var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
@@ -173,20 +179,20 @@ class Prefs(app: QayyidApp) {
      * Nightly automatic backup. Off by default: it writes copies of the whole book outside the app's own storage,
      * so only the user's own switch turns it on (my assumption, not an owner decision).
      */
-    var autoBackupOn: Boolean get() = sp.getBoolean("auto_backup_on", false); set(v) { sp.edit().putBoolean("auto_backup_on", v).apply() }
+    var autoBackupOn: Boolean get() = sp.getBoolean(k("auto_backup_on"), false); set(v) { sp.edit().putBoolean(k("auto_backup_on"), v).apply() }
     /** The SAF folder the user picked once for automatic backups (permission persisted), or null for the app-private fallback. */
-    var autoBackupTree: String? get() = sp.getString("auto_backup_tree", null); set(v) { sp.edit().apply { if (v == null) remove("auto_backup_tree") else putString("auto_backup_tree", v) }.apply() }
+    var autoBackupTree: String? get() = sp.getString(k("auto_backup_tree"), null); set(v) { sp.edit().apply { if (v == null) remove(k("auto_backup_tree")) else putString(k("auto_backup_tree"), v) }.apply() }
     /** When the last automatic backup succeeded (epoch millis), 0 = never. */
-    var autoBackupLastAt: Long get() = sp.getLong("auto_backup_last_at", 0L); set(v) { sp.edit().putLong("auto_backup_last_at", v).apply() }
+    var autoBackupLastAt: Long get() = sp.getLong(k("auto_backup_last_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_last_at"), v).apply() }
     /** How the last automatic run ended: ScheduledBackup.STATUS_*. Null = never ran. */
-    var autoBackupLastStatus: String? get() = sp.getString("auto_backup_last_status", null); set(v) { sp.edit().apply { if (v == null) remove("auto_backup_last_status") else putString("auto_backup_last_status", v) }.apply() }
+    var autoBackupLastStatus: String? get() = sp.getString(k("auto_backup_last_status"), null); set(v) { sp.edit().apply { if (v == null) remove(k("auto_backup_last_status")) else putString(k("auto_backup_last_status"), v) }.apply() }
     /**
      * Sticky marker: when the copy to the user-picked shared folder FIRST failed (epoch millis), 0 = no outstanding
      * failure. Set when a picked folder cannot be written, kept while the failure stands (a fallback copy in app
      * storage never clears it), and cleared only by a successful shared-folder write - so a one-night folder problem
      * stays visible on the settings screen until it is actually fixed (peer's condition on the fallback).
      */
-    var autoBackupSharedFailedAt: Long get() = sp.getLong("auto_backup_shared_failed_at", 0L); set(v) { sp.edit().putLong("auto_backup_shared_failed_at", v).apply() }
+    var autoBackupSharedFailedAt: Long get() = sp.getLong(k("auto_backup_shared_failed_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_shared_failed_at"), v).apply() }
     // ---- shared box: which box this book belongs to, and who this phone is inside it. Ids and names only. ----
     /** The box this book is in, or null when the book is on this phone alone. */
     var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.apply() }

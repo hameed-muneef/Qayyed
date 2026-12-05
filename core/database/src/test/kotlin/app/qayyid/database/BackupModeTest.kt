@@ -42,7 +42,7 @@ class BackupModeTest {
 
     private fun export(mode: String? = null): ByteArray {
         val out = ByteArrayOutputStream()
-        if (mode == null) BackupService(src).export(out, pw, rk, "t", now = 5L, iterations = 1000)
+        if (mode == null) BackupService(src).export(out, pw, rk, "t", now = 5L, iterations = 1000, mode = "business")
         else BackupService(src).export(out, pw, rk, "t", now = 5L, iterations = 1000, mode = mode)
         return out.toByteArray()
     }
@@ -54,7 +54,7 @@ class BackupModeTest {
         val h = header(export())
         assertEquals(5L, h["format_version"]); assertTrue(!h.containsKey("mode"))
         assertEquals(BackupFileInfo("business", 5), BackupService.peek(export()))
-        assertEquals("business", BackupService.restoreInto(staging(), export(), Secret.Password(pw)).mode)
+        assertEquals("business", BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = "business").mode)
     }
 
     @Test fun personalIsContainer6AndNamesItsMode() {
@@ -62,7 +62,7 @@ class BackupModeTest {
         val h = header(f)
         assertEquals(6L, h["format_version"]); assertEquals("personal", h["mode"])
         assertEquals(BackupFileInfo("personal", 6), BackupService.peek(f))
-        assertEquals("personal", BackupService.restoreInto(staging(), f, Secret.Password(pw)).mode)
+        assertEquals("personal", BackupService.restoreInto(staging(), f, Secret.Password(pw), expectMode = "personal").mode)
     }
 
     @Test fun aFileForTheOtherModeIsRefusedBeforeAnythingIsOpened() {
@@ -91,16 +91,54 @@ class BackupModeTest {
         assertFailsWith<WrongModeException> { BackupService.restoreInto(staging(), export(), Secret.Password(pw), expectMode = "personal") }
     }
 
-    @Test fun aModeInAnOlderContainerOrAnUnknownModeIsNotOurFile() {
-        val v5 = String(export(), Charsets.ISO_8859_1).replaceFirst("\"app_version\"", "\"mode\":\"personal\",\"app_version\"").toByteArray(Charsets.ISO_8859_1)
-        assertFailsWith<CorruptBackupException> { BackupService.peek(v5) }
-        val odd = String(export("personal"), Charsets.ISO_8859_1).replaceFirst("\"mode\":\"personal\"", "\"mode\":\"company\"").toByteArray(Charsets.ISO_8859_1)
-        assertFailsWith<CorruptBackupException> { BackupService.peek(odd) }
+    /** Replaces text in the clear header AND rewrites its 4-byte length prefix (magic, then length, then header), so the edit is read as a header. */
+    private fun editHeader(f: ByteArray, from: String, to: String): ByteArray {
+        val magic = 8 // QYDBKUP + version byte
+        val len = java.nio.ByteBuffer.wrap(f, magic, 4).int
+        val header = String(f, magic + 4, len, Charsets.UTF_8)
+        check(header.contains(from)) { "header has no $from" }
+        val newHeader = header.replaceFirst(from, to).toByteArray(Charsets.UTF_8)
+        return f.copyOfRange(0, magic) + java.nio.ByteBuffer.allocate(4).putInt(newHeader.size).array() + newHeader + f.copyOfRange(magic + 4 + len, f.size)
+    }
+
+    @Test fun aModeInAnOlderContainerIsNotOurFile() {
+        val v5 = editHeader(export(), "\"app_version\"", "\"mode\":\"personal\",\"app_version\"")
+        assertEquals(5L, header(v5)["format_version"]); assertEquals("personal", header(v5)["mode"]) // the edit really is read as a header
+        val e = assertFailsWith<CorruptBackupException> { BackupService.peek(v5) }
+        assertTrue(e.message!!.contains("older container"))
+    }
+
+    @Test fun anUnknownModeIsNotOurFile() {
+        val odd = editHeader(export("personal"), "\"mode\":\"personal\"", "\"mode\":\"company\"")
+        assertEquals("company", header(odd)["mode"])
+        val e = assertFailsWith<CorruptBackupException> { BackupService.peek(odd) }
+        assertTrue(e.message!!.contains("unknown mode"))
+    }
+
+    @Test fun aV6FileWithNoModeIsNotOurFile() {
+        val none = editHeader(export("personal"), "\"mode\":\"personal\",", "")
+        assertEquals(null, header(none)["mode"])
+        assertTrue(assertFailsWith<CorruptBackupException> { BackupService.peek(none) }.message!!.contains("unknown mode"))
     }
 
     @Test fun aNewerContainerIsRefusedAsNewer() {
-        val f = String(export("personal"), Charsets.ISO_8859_1).replaceFirst("\"format_version\":6", "\"format_version\":7").toByteArray(Charsets.ISO_8859_1)
-        assertEquals(7, assertFailsWith<NewerFormatException> { BackupService.peek(f) }.found)
+        val newer = Qyb.FORMAT_VERSION + 1
+        val f = editHeader(export("personal"), "\"format_version\":6", "\"format_version\":$newer")
+        assertEquals(newer.toLong(), header(f)["format_version"])
+        assertEquals(newer, assertFailsWith<NewerFormatException> { BackupService.peek(f) }.found)
+    }
+
+    @Test fun decryptKeepsItsOwnVersionGuard() {
+        // peek refuses first in the restore path, so the guard inside Qyb.decrypt is exercised directly.
+        val newer = Qyb.FORMAT_VERSION + 1
+        val f = editHeader(export("personal"), "\"format_version\":6", "\"format_version\":$newer")
+        assertEquals(newer, assertFailsWith<NewerFormatException> { Qyb.decrypt(ByteArrayInputStream(f), Secret.Password(pw)) }.found)
+    }
+
+    @Test fun exportRefusesPersonalBelowContainer6() {
+        val out = ByteArrayOutputStream()
+        assertFailsWith<IllegalArgumentException> { BackupService(src).export(out, pw, rk, "t", now = 5L, iterations = 1000, mode = "personal", formatVersion = 5) }
+        assertEquals(0, out.size())
     }
 }
 
