@@ -49,11 +49,10 @@ class ModeKeysTest {
             "pin_hash", "pin_salt", "pin_len", "pin_fails", "pin_locked_until", "pin_wait_boot", "pin_wait_ms", "pin_wait_start",
             "box_id", "box_name", "box_device_id", "box_device_name", "box_seen_",
             "fx_base", "fx_rates_base", "fx_imported_v1", "fx_",
-            "reminders_on", "reminders_schedule_failed", "remind_after_days",
             "write_failures", "startup_failures", "cashbook_enabled",
             // per mode, written under the mode's prefix
             "rem_", "rem_time_", "wa_last_", "col_presets",
-            "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
+            "reminders_on", "reminders_schedule_failed", "remind_after_days", "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
             "last_backup_at", "cashbook_staged_own", "cashbook_staged_kept", "cashbook_handoff_open",
             "cashbook_pending_unreadable", "cashbook_unreadable_told", "cashbook_pending_applied",
         )
@@ -92,13 +91,21 @@ class ModeKeysTest {
         assertNull(personal.lastWhatsappReminder("party-1"))
     }
 
+    @Test fun aNewPersonalModeHasRemindersOffAndBusinessKeepsItsOldDefaultOn() {
+        assertEquals("business defaults to reminders on, as it always did", true, business.remindersOn)
+        assertEquals("a personal book starts quiet", false, personal.remindersOn)
+    }
+
     @Test fun installLevelSettingsAreOneValueForBothModes() {
         personal.theme = "dark"
         assertEquals("dark", business.theme)
         business.secureScreen = false
         assertFalse(personal.secureScreen)
+        // the reminder switch is per mode now: turning personal off leaves business on
+        business.remindersOn = true
         personal.remindersOn = false
-        assertFalse(business.remindersOn)
+        assertTrue(business.remindersOn)
+        assertFalse(personal.remindersOn)
         personal.setFx("SAR", 2_000_000L, "2026-12-01", "YER")
         assertEquals(2_000_000L, business.fxRate("SAR", "YER"))
     }

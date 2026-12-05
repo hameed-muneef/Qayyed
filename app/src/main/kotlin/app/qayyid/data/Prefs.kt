@@ -91,9 +91,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
         e.putString("fx_rates_base", base).putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply()
     }
     /** Collection reminders on or off. Default on (assumption); on Android 13+ the system also asks for notification permission. */
-    var remindersOn: Boolean get() = sp.getBoolean("reminders_on", true); set(v) { sp.edit().putBoolean("reminders_on", v).apply() }
+    // The reminder switch, the days and the schedule failure are PER MODE (Fateh's ruling): the two books are independent, and an owner
+    // who wants no personal reminders must not have to turn off business ones. Business keeps its old names; personal defaults to OFF,
+    // because a personal book that starts sending reminders the owner never asked for is worse than one that starts quiet.
+    var remindersOn: Boolean get() = sp.getBoolean(k("reminders_on"), scope != Mode.PERSONAL); set(v) { sp.edit().putBoolean(k("reminders_on"), v).apply() }
     /** True when the last startup attempt to schedule the reminders failed; the next successful attempt clears it. */
-    var remindersScheduleFailed: Boolean get() = sp.getBoolean("reminders_schedule_failed", false); set(v) { sp.edit().putBoolean("reminders_schedule_failed", v).apply() }
+    var remindersScheduleFailed: Boolean get() = sp.getBoolean(k("reminders_schedule_failed"), false); set(v) { sp.edit().putBoolean(k("reminders_schedule_failed"), v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString(k("rem_last_$key"), null), snoozedUntil = sp.getString(k("rem_snooze_$key"), null),
         dismissed = sp.getBoolean(k("rem_dismiss_$key"), false), intervalDays = sp.getInt(k("rem_interval_$key"), 0).takeIf { it > 0 },
@@ -160,7 +163,7 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     fun clearReminderStates() { val e = sp.edit(); sp.all.keys.filter { it.startsWith(k("rem_")) || it.startsWith(k("wa_last_")) }.forEach { e.remove(it) }; e.apply() }
     fun setLastReminded(key: String, date: String) { sp.edit().putString(k("rem_last_$key"), date).remove(k("rem_snooze_$key")).apply() }
     /** Days after which an open debt shows in "who do I remind today". Owner: 30 by default, changeable in settings. */
-    var remindAfterDays: Int get() = app.qayyid.domain.RemindToday.clampDays(sp.getInt("remind_after_days", app.qayyid.domain.RemindToday.DEFAULT_DAYS)); set(v) { sp.edit().putInt("remind_after_days", app.qayyid.domain.RemindToday.clampDays(v)).apply() }
+    var remindAfterDays: Int get() = app.qayyid.domain.RemindToday.clampDays(sp.getInt(k("remind_after_days"), app.qayyid.domain.RemindToday.DEFAULT_DAYS)); set(v) { sp.edit().putInt(k("remind_after_days"), app.qayyid.domain.RemindToday.clampDays(v)).apply() }
     /** The date WhatsApp was last opened for a reminder to this customer and currency. We cannot know whether the user pressed send. */
     fun lastWhatsappReminder(key: String): String? = sp.getString(k("wa_last_$key"), null)
     fun setLastWhatsappReminder(key: String, date: String) { sp.edit().putString(k("wa_last_$key"), date).apply() }

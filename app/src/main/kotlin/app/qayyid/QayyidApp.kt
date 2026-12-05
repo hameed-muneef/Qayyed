@@ -21,7 +21,20 @@ class QayyidApp : Application() {
         // must cost nothing while the phone is idle: the statement logo and fonts now load on first use (StatementBranding),
         // and the shared-file sweep runs off the main thread instead of inside onCreate.
         app.qayyid.data.StatementBranding.attach(this)
+        // A validate that the system killed leaves a full encrypted scratch copy behind (qayyid-validate-<mode>-<id>.db, plus its
+        // -wal/-shm/-journal). Every one of them is a whole book on disk, so they are swept at process start, in both modes' directory.
+        runCatching { sweepValidateScratch() }
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
+    }
+
+    /** Removes any scratch database a killed validate left behind. They are ours by name, and nothing else ever opens one. */
+    private fun sweepValidateScratch() {
+        val dir = getDatabasePath(DB_NAME).parentFile ?: return
+        val stale = dir.listFiles()?.filter { it.name.startsWith("qayyid-validate-") }.orEmpty()
+        stale.forEach { f ->
+            f.delete()
+            listOf("", "-wal", "-shm", "-journal").forEach { java.io.File(f.path + it).delete() }
+        }
     }
 
     /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
