@@ -304,10 +304,28 @@ class ScreensTest {
         return (if (ascii.isEmpty()) "tag" else ascii) + "_" + Integer.toHexString(tag.hashCode())
     }
 
+    /**
+     * Runs one shell command and logs its output. The read is bounded: a call that never returned used to cost the whole 900 s
+     * test timeout (run 47527173603, API 30, repeat 7, `input keyevent KEYCODE_HOME`), with nothing in the failure naming it.
+     * 30 s: every command used here (settings put, input, wm size/density, mkdir, am start) returned in under 2 s in the logs of
+     * 20 API 30 repeats, so 30 s is more than ten times the slowest seen and still seconds against 900.
+     */
     private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
+        val pfd = ua.executeShellCommand(cmd)
+        val reader = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "sh-read").apply { isDaemon = true } }
+        try {
+            val out = reader.submit<String> { android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) } }
+                .get(SH_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            android.util.Log.i("qscreens", "$cmd -> $out")
+        } catch (e: java.util.concurrent.TimeoutException) {
+            runCatching { pfd.close() }
+            throw AssertionError("shell command did not return within " + SH_TIMEOUT_SECONDS + " s: " + cmd, e)
+        } finally {
+            reader.shutdownNow()
+        }
     }
+    private val SH_TIMEOUT_SECONDS = 30L
 
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
