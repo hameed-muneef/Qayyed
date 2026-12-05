@@ -117,8 +117,9 @@ class DatabaseSwapCompleteTest {
     }
 
     @Test fun aFreshModeSwapKilledBeforeFinishKeepsTheRestoredKey() {
-        // The key-move window on a fresh-mode restore: swap() ran, finish() never did. The key moves with the database (key first), so the
-        // finished state already has its key in place, and recover() must clear the marker and leave that key alone.
+        // What this covers: swap() RETURNED and finish() never ran. It does not cover the ordering inside swap(), because it runs swap() to
+        // completion, so it passes under either ordering. The ordering itself is covered by the mid-swap tests above, which build the state
+        // directly.
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
         put(File(dir, staging), "new")
@@ -131,6 +132,70 @@ class DatabaseSwapCompleteTest {
         assertEquals("the restored book is still the active one", "new", read(File(dir, db)))
         assertEquals("and its key is untouched", "new-key", read(companion.active))
         assertFalse("the marker is cleared", File(dir, marker).exists())
+    }
+
+    @Test fun aDeathBetweenTheKeyMoveAndTheDatabaseMoveIsFinished() {
+        // The key is in place, the staged database is the only copy, and nothing was set aside: the swap must be finished, not undone.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "new"); put(File(dir, marker), "key-new")
+        put(companion.active, "new-key")
+        assertTrue("the swap is finished, and says so", DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("new", read(File(dir, db)))
+        assertFalse("the staged copy moved in", File(dir, staging).exists())
+        assertEquals("the key stays", "new-key", read(companion.active))
+        assertFalse(companion.staged.exists())
+        assertFalse(File(dir, marker).exists())
+    }
+
+    @Test fun aKeyMoveThatFailsInsideSwapIsUndoneAndRecoverLeavesTheOldBook() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "old"); put(File(dir, staging), "new")
+        put(companion.active, "old-key"); put(companion.staged, "new-key")
+        // The key renames cannot land: swap() first moves previous-key aside to older-key, and that destination is a non-empty directory.
+        companion.previous.mkdirs(); File(companion.previous, "child").writeText("x")
+        companion.older.mkdirs(); File(companion.older, "blocker").writeText("x")
+        val threw = try { DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
+        assertTrue("swap() reports the failure", threw)
+        assertEquals("the old book is untouched", "old", read(File(dir, db)))
+        assertFalse(File(dir, "previous-$db").exists())
+        assertEquals("the staged copy is still the only new data", "new", read(File(dir, staging)))
+        assertEquals("old-key", read(companion.active)); assertEquals("new-key", read(companion.staged))
+        assertFalse("swap() cleared its marker on a clean undo", File(dir, marker).exists())
+        assertTrue(File(companion.previous, "child").exists())
+        // The next launch: nothing to finish, the scratch copy goes, the old book and its key stay.
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertFalse(File(dir, staging).exists())
+        assertFalse(companion.staged.exists())
+        assertEquals("old", read(File(dir, db)))
+        assertEquals("old-key", read(companion.active))
+        assertFalse(File(dir, marker).exists())
+    }
+
+    @Test fun anUpgradeFromTheOldOrderingFinishesWithTheStagedKeyMovedIn() {
+        // An install that died mid-swap under the old ordering (database files first, key after) and then upgraded: the database is in place,
+        // the key that opens it is still under the staged name. The finished branch must move it in, not clear the marker and leave no key.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored"); put(File(dir, marker), "key-new")
+        put(companion.staged, "new-key")
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the key that opens the restored book is now the active key", "new-key", read(companion.active))
+        assertFalse("it was moved, not copied and deleted", companion.staged.exists())
+        assertEquals("restored", read(File(dir, db)))
+        assertFalse(File(dir, marker).exists())
+    }
+
+    @Test fun anUpgradeWithBothKeysPresentNeverOverwritesTheActiveKey() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored"); put(File(dir, marker), "key")
+        put(companion.active, "active-key"); put(companion.staged, "other-key")
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the active key is left alone", "active-key", read(companion.active))
+        assertFalse("and it was not moved aside either", companion.previous.exists())
+        assertFalse(File(dir, marker).exists())
     }
 
     @Test fun aFinishedSwapWithAReadableKeyFlagIsNotRolledBack() {

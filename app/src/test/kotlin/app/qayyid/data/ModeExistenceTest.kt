@@ -134,7 +134,13 @@ class ModeExistenceTest {
         companion.staged.writeText("key")
         companion.active.mkdirs() // the key cannot be moved onto a directory: the completion fails
         try {
-            try { app.store(Mode.PERSONAL); fail("a failing completion must throw, not open") } catch (e: QayyidApp.ModeMissingException) { fail("wrong refusal") } catch (_: Exception) { }
+            var firstFailure: QayyidApp.ModeOpenFailedException? = null
+            try { app.store(Mode.PERSONAL); fail("a failing completion must throw, not open") } catch (e: QayyidApp.ModeMissingException) { fail("wrong refusal") } catch (e: QayyidApp.ModeOpenFailedException) {
+                firstFailure = e
+            }
+            assertTrue("the FIRST failure already carries its mode and its cause, so the screen names the failing book",
+                firstFailure != null && firstFailure.mode == Mode.PERSONAL &&
+                    (firstFailure.cause as? app.qayyid.database.SwapIncompleteException) != null)
             assertTrue("the failure is recorded against the mode",
                 app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("restore completion FAILED") })
             raw().edit().putString("mode", "personal").commit()

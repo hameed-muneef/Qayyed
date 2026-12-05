@@ -242,6 +242,14 @@ object DatabaseSwap {
                 // The active file is the restored book and its key is the one already in place: rolling back here would delete that key and put
                 // the previous one under a book it cannot open, which is the same loss one launch later. Clear the marker and nothing else. If it
                 // still cannot be cleared, say so, so the caller treats the completion as unfinished and the next launch tries again.
+                // Upgrade case: an install that died mid-swap under the OLD ordering (database files first, key after) and then upgraded
+                // presents this shape with its key still under the staged name. Move it in before the marker goes, or the book is left with no
+                // key while the key that opens it sits one name away. An active key is never overwritten.
+                if (companion != null && !companion.active.exists() && companion.staged.exists()) {
+                    if (!move(companion.staged, companion.active)) {
+                        throw SwapIncompleteException("the swap finished but its staged key could not be moved in: " + companion.staged)
+                    }
+                }
                 File(dir, marker).delete()
                 if (File(dir, marker).exists()) throw SwapIncompleteException("the swap finished but its marker could not be cleared: " + marker)
             }

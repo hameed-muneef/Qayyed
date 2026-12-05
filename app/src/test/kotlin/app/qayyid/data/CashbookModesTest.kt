@@ -78,6 +78,21 @@ class CashbookModesTest {
             n + "|" + f.length() + "|" + f.lastModified() + "|" + f.readBytes().contentHashCode()
         }
 
+    @Test fun aPersonalStoreCannotBeBuiltWithALegacyPlainFile() {
+        val d = tmp.newFolder()
+        val legacy = File(d, "qayyid_cashbook.json").also { it.writeText("{}") }
+        val message = try {
+            CashbookFiles(d, W(), legacy, base = Mode.PERSONAL.cashStem, mode = Mode.PERSONAL); null
+        } catch (e: IllegalArgumentException) { e.message }
+        assertTrue("a personal store built with the business plain file is refused: " + message,
+            message != null && message.contains("must not be built with a legacy plain file"))
+        assertEquals("and the file was not touched", "{}", legacy.readText())
+        // controls: the business book may have one, and either book may have none
+        CashbookFiles(d, W(), legacy, base = Mode.BUSINESS.cashStem, mode = Mode.BUSINESS)
+        CashbookFiles(d, W(), null, base = Mode.PERSONAL.cashStem, mode = Mode.PERSONAL)
+        CashbookFiles(d, W(), null, base = Mode.BUSINESS.cashStem, mode = Mode.BUSINESS)
+    }
+
     @Test fun onlyTheBusinessBookAdoptsTheLegacyPlainFile() {
         val d = tmp.newFolder()
         assertEquals(File(d, "qayyid_cashbook.json"), CashbookStore.legacyPlainFile(d, Mode.BUSINESS))

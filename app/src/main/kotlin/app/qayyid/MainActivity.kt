@@ -240,7 +240,8 @@ fun QayyidRoot(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
-    var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
+    // The active book's empty state, not the business one: a personal screen must never offer the business category lists.
+    var cashSnap by remember { mutableStateOf(CashbookSnapshot.emptyFor(app.mode())) }
     // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
     var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // The first outcome of each incoming box file that applied, by BoxFile.seq: see the box-import effect below. Declared above the
@@ -493,7 +494,7 @@ fun QayyidRoot(
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
-            tab, { tab = it }, sn,
+            tab, { tab = it }, sn, cashMode = app.mode(),
             onNewDebt = { push(Route.NewTx) },
             onNewPayment = { push(Route.NewTx) },
             onNewTx = { push(Route.NewTx) },
@@ -576,7 +577,7 @@ fun QayyidRoot(
                         store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
                         // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
                         // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
-                        cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                        cashSnap = CashbookSnapshot.emptyFor(app.mode()); cashError = null
                     }
                     cashLock.withLock {
                         try {

@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.R
 import app.qayyid.S
+import app.qayyid.data.Mode
 import app.qayyid.data.Snapshot
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.domain.LedgerError
@@ -158,7 +159,10 @@ fun MainScaffold(
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
     onNewTx: () -> Unit = {},
     cashbookEnabled: Boolean = true,
-    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
+    /** Whose book this screen renders. Required: a composable that shows a book without being told whose it is is how the wrong
+     *  category lists get offered. The default snapshot below is this book's empty state, never the business one. */
+    cashMode: Mode,
+    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.emptyFor(cashMode),
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
@@ -183,6 +187,7 @@ fun MainScaffold(
                     snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry,
                     onBackup = { onMore("backup") },
                     cashbookEnabled = cashbookEnabled,
+                    cashMode = cashMode,
                     cashSnap = cashSnap,
                     onAddCash = onAddCash,
                     cashUnreadable = cashUnreadable,
@@ -277,7 +282,8 @@ fun HomeScreen(
     snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit, onAddFirst: () -> Unit, onEntry: (String) -> Unit,
     onBackup: () -> Unit = {},
     cashbookEnabled: Boolean = true,
-    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
+    cashMode: Mode,
+    cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.emptyFor(cashMode),
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
