@@ -113,12 +113,8 @@ class ScreensTest {
         th.start()
     }
 
-    /** Android 13+ asks for the notification permission when the first person is added; the dialog would cover the flow under test, so it is granted here. */
-    @org.junit.Before fun grantNotifications() {
-        startWatchdog()
-        if (android.os.Build.VERSION.SDK_INT >= 33)
-            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
-    }
+    // The notification grant and the fresh start are one @Before on purpose: JUnit 4 does not fix the order of two, and this
+    // pair has an order that matters. See grantNotificationsThenStartFromAFreshLaunch below.
 
     /** Test-only Pro switch: puts a Pro state on Entitlement (no token, no key, no production code path); false goes back to Free. */
     private fun setPro(on: Boolean) {
@@ -152,7 +148,73 @@ class ScreensTest {
      */
     @After fun resetDeviceTextScale() {
         try { sh("settings put system font_scale 1.0") } catch (_: Throwable) {}
+        try { resetDisplaySize() } catch (_: Throwable) {}
     }
+
+    /**
+     * Every case starts from a fresh launch of the app, never from the screen the case before it left behind.
+     *
+     * A case that ends with the lock screen up (a real failure) used to hand that window to the next case, which then
+     * launched its own activity on top of it and waited for a screen that never came: one real defect read as a row of
+     * them. Nothing of the previous case survives this. Every activity it left open is finished before the body runs, and
+     * the device settings a case can change (font scale, display size, density) are put back, because a case that sets a
+     * phone-sized display and then fails never reaches its own reset.
+     *
+     * A true force-stop cannot run from here: the instrumentation lives inside app.qayyed, so stopping the app stops the
+     * run itself. Finishing every activity and launching a new one is the part that clears a bad screen.
+     *
+     * One @Before, not two: JUnit 4 does not guarantee the order of two @Before methods, and this pair has an order that
+     * matters. The notification grant comes first because Android 13+ asks for it when the first person is added and that
+     * dialog would cover the flow under test, so it must already be granted before any activity of this case is on screen.
+     * The fresh start comes second and last, because its whole job is to leave the device in a known state with no window
+     * from an earlier case, so the body has to begin immediately after it with nothing in between.
+     */
+    @org.junit.Before fun grantNotificationsThenStartFromAFreshLaunch() {
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+        // The watchdog starts after the grant, never before it: its 120 s clock would otherwise be running while the system
+        // grants the notification permission, and a slow grant would be reported as the UI having stopped moving.
+        startWatchdog()
+        Step.begin("the fresh start of the test")
+        val finished = finishEveryActivity()
+        val font = shOut("settings get system font_scale").trim()
+        if (font.isNotEmpty() && font != "null" && font != "1.0") sh("settings put system font_scale 1.0")
+        resetDisplaySize()
+        android.util.Log.w("QAYYID_TEST", "fresh start: finished " + finished + " leftover activit(ies), font scale was " + font)
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    /**
+     * The display a case sets (wm size 1080x2280, wm density 440) outlives the case unless it is put back, and every screen
+     * after it then lays out for a phone that is not there. Reset only when there is an override, so the ordinary case does
+     * not pay for a config change it never made.
+     */
+    private fun resetDisplaySize() {
+        if (shOut("wm size").contains("Override size")) sh("wm size reset")
+        if (shOut("wm density").contains("Override density")) sh("wm density reset")
+    }
+
+    /** Finishes every activity an earlier case left open, on the main thread where the registry requires it. Returns how many there were. */
+    private fun finishEveryActivity(): Int {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        var n = 0
+        inst.runOnMainSync {
+            val reg = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+            val seen = LinkedHashSet<android.app.Activity>()
+            listOf(
+                androidx.test.runner.lifecycle.Stage.RESUMED, androidx.test.runner.lifecycle.Stage.STARTED,
+                androidx.test.runner.lifecycle.Stage.PAUSED, androidx.test.runner.lifecycle.Stage.STOPPED,
+            ).forEach { st -> runCatching { reg.getActivitiesInStage(st).forEach { seen += it } } }
+            n = seen.size
+            seen.forEach { runCatching { it.finishAndRemoveTask() } }
+        }
+        return n
+    }
+
+    private fun shOut(cmd: String): String = runCatching {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { String(it.readBytes()) }
+    }.getOrDefault("")
 
     /**
      * Where a node really is, for the case where the tree says the node exists and the assertion says it is not displayed.
@@ -621,6 +683,8 @@ class ScreensTest {
     private val SHOWN_TILE_14 = "10,200,000,000,049.99"
     /** The base currency's short form in the fixture (YER), as the tile appends it to the summary. */
     private val YER_SHORT = "ر.ي"
+    // Item 32 (V4): one currency form per screen, the short one inside a card. The SAR row shows this, not the full name.
+    private val SAR_SHORT = "ر.س"
 
     /** A text field's text exactly as the person can edit it (an exact comparison, never a substring). */
     private fun fieldText(tag: String): String =
@@ -761,7 +825,7 @@ class ScreensTest {
             amount("-50"); shot("bound_negative_typed")
             checkAmount("50", "a pasted sign")
             click("save"); waitTag("saved_title"); shot("bound_negative_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 50 " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق 50 " + YER_SHORT)) {
                 "the saved balance is not exactly 50 " + YER_SHORT + ": " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 5_000L) { "the saved amount is not 50.00" }
@@ -771,7 +835,7 @@ class ScreensTest {
             amount("99999999999.99"); shot("bound_max_typed")
             checkAmount("99999999999.99", "eleven digits and two decimals")
             click("save"); waitTag("saved_title"); shot("bound_max_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: 100,000,000,049.99 " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق 100,000,000,049.99 " + YER_SHORT)) {
                 "the saved balance is not exactly 100,000,000,049.99: " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 10_000_000_004_999L) { "the eleven-digit amount did not save as 99,999,999,999.99" }
@@ -781,7 +845,7 @@ class ScreensTest {
             amount("100000000000"); shot("bound_cap_typed")
             checkAmount("100000000000", "exactly the cap")
             click("save"); waitTag("saved_title"); shot("bound_cap_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
                 "the saved balance is not exactly " + SHOWN_AFTER_THREE + ": " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "exactly the cap did not save" }
@@ -799,7 +863,10 @@ class ScreensTest {
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
             rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
-            click("back"); waitTag("profile_balance")
+            // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile.
+            // The top-bar arrow is used because it does not depend on the keyboard: a system Back can be spent closing the IME.
+            hideKeyboard(); click("back"); waitTag("leave_unsaved"); shot("bound_fourteen_digits_leave_dialog")
+            click("leave_unsaved"); waitTag("profile_balance")
             // a fourteen-digit total on the Home tile: 100 more debts at the cap, then the exact total as one string
             repeat(100) { i -> check(st.addDebt(cid, Side.RECEIVABLE, "YER", 10_000_000_000_000L, null) is app.qayyid.domain.Result.Ok) { "debt " + (i + 1) + " refused" } }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 1_020_000_000_004_999L) { "the stored total is not 10,200,000,000,049.99" }
@@ -858,9 +925,9 @@ class ScreensTest {
             click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row")
-            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row")
-            check(textsUnder("profile_balance").contains("2 عملات")) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row")
+            check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
             closeSheet("bal_YER")
@@ -879,8 +946,41 @@ class ScreensTest {
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the YER row after the base change")
-            checkTextsUnder("bal_SAR", listOf("300", "ريال سعودي"), "the SAR row after the base change")
+            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
+            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row after the base change")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The party list's default order is by the newest date on the account, not by the row written last.
+     *
+     * Ahmed's latest date is 30 days back, and a debt dated 60 days back was written after it. The account's newest-inserted
+     * row is therefore the 60-day one, and reading that row put Ahmed below Basem, whose only debt is dated 45 days back.
+     * Under the one order the ledger and the statement use, Ahmed's latest date is 30 days back and he belongs above Basem.
+     */
+    @Test fun thePartyListOrdersByTheLatestDateNotByTheNewestRow() {
+        var sc = freshApp()
+        try {
+            val st = (ctx as QayyidApp).store()
+            val today = java.time.LocalDate.now()
+            check(st.addParty("أحمد", null, true, false) is app.qayyid.domain.Result.Ok) { "the first customer was refused" }
+            check(st.addParty("باسم", null, true, false) is app.qayyid.domain.Result.Ok) { "the second customer was refused" }
+            val snap = st.snapshot()
+            val a = snap.parties.first { it.name == "أحمد" }.id
+            val b = snap.parties.first { it.name == "باسم" }.id
+            // Ahmed: the newest date first, then a debt written later and dated a month earlier than it.
+            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(30).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's recent debt was refused" }
+            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(60).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's backdated debt was refused" }
+            // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
+            check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTagScroll("party_أحمد"); waitTagScroll("party_باسم"); settle()
+            shot("party_list_latest_date")
+            val topA = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.top
+            val topB = rule.onNodeWithTag("party_باسم").fetchSemanticsNode().boundsInRoot.top
+            check(topA < topB) {
+                "the account whose latest date is 30 days back sits below one dated 45 days back: أحمد at " + topA + ", باسم at " + topB
+            }
         } finally { runCatching { sc.close() } }
     }
 
@@ -899,13 +999,13 @@ class ScreensTest {
             val sid = st.snapshot().parties.first { it.isSupplier }.id
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after the debt")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after the debt")
             closeSheet("bal_YER")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
             waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
-            checkTextsUnder("bal_YER", listOf("750", "ريال يمني"), "the payable row after the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 750", YER_SHORT), "the payable row after the payment")
             closeSheet("bal_YER")
             // cancel the payment: the debt comes back to exactly 1,250
             openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
@@ -913,7 +1013,7 @@ class ScreensTest {
             waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
-            checkTextsUnder("bal_YER", listOf("1,250", "ريال يمني"), "the payable row after cancelling the payment")
+            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after cancelling the payment")
             closeSheet("bal_YER")
             // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
             val db = (ctx as QayyidApp).db()
@@ -962,6 +1062,21 @@ class ScreensTest {
      * tile is only added when the party has at least one currency with movements (Screens.kt, "if (curs.isNotEmpty())"), which is
      * why the sheet's "nothing to export" message guards a code path rather than a screen a user can reach today.
      */
+    /** The shop's name can be edited from Settings: the new name is saved, shown on the settings card, and kept in the book. */
+    @Test fun theShopNameCanBeEditedFromSettings() {
+        val sc = freshApp()
+        try {
+            click("tab_4"); click("menu_settings"); waitTag("shop_name_edit"); click("shop_name_edit")
+            waitTag("shop_name_field")
+            rule.onNodeWithTag("shop_name_field").performTextClearance()
+            rule.onNodeWithTag("shop_name_field").performTextInput("مؤسسة النور")
+            settle()
+            click("shop_name_save"); settle()
+            rule.waitUntil(15_000) { (ctx as QayyidApp).store().snapshot().business?.name == "مؤسسة النور" }
+            rule.onNodeWithText("مؤسسة النور").assertExists()
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun statementExportOpensTheSaveDialogAndIsNeverSilent() {
         var sc = freshApp()
         try {
@@ -1117,14 +1232,14 @@ class ScreensTest {
      * picture can never turn the suite red.
      */
     /**
-     * The sign on a converted figure, as pixels.
+     * No sign on a converted figure, as pixels.
      *
-     * A cashbook expense in a foreign currency shows its own sign and then the equivalent: the equivalent must carry the
-     * same sign, because "-5.00 USD ≈ 1.00 YER" reads as money in and disagrees with the feed rows. In a right-to-left
-     * line a sign is exactly the kind of thing that lands on the wrong side, so this asserts it on a screenshot and not
+     * A cashbook expense in a foreign currency shows its own figure and then the equivalent. Neither carries a minus or
+     * a plus any more: the column and the word say which way the money went, so a sign would be a second, and a
+     * right-to-left line is exactly where a sign lands on the wrong side. Asserted on a screenshot and in the text, not
      * only in a string.
      */
-    @Test fun signedEquivalentCarriesItsSign() {
+    @Test fun convertedFigureCarriesNoSign() {
         var sc = freshApp()
         try {
             val qapp = ctx as QayyidApp
@@ -1140,10 +1255,10 @@ class ScreensTest {
             // was never set.
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
-            shot("cashbook_signed_equivalent")
+            shot("cashbook_unsigned_equivalent")
             // The expense tile is a merged node: the line it draws lives in its own configuration and its semantics children
             // are legitimately empty, so "the expense card is empty" was measuring the wrong thing and said nothing about the
-            // sign this case is about. The line itself is asserted instead: the figure, the equivalent, and both signs.
+            // sign this case is about. The line itself is asserted instead: the figure and the equivalent, and that neither carries a sign.
             fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int = 0): List<String> =
                 n.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() +
                     if (depth < 4) n.children.flatMap { textsOf(it, depth + 1) } else emptyList()
@@ -1152,13 +1267,15 @@ class ScreensTest {
             val line = shown.firstOrNull { it.contains("≈") }
                 ?: throw AssertionError("the expense card shows no equivalent line; it says " + shown)
             // The figures are wrapped in bidi isolates (LRI ... PDI) so a right-to-left line cannot reorder them, so the
-            // marks come off before the sign is read; the sign is the first thing after them.
+            // marks come off before the line is read, so a leading mark cannot hide a sign.
             fun bare(t: String) = t.filter { it != '\u2066' && it != '\u2069' }.trim()
             val sides = line.split("≈").map { bare(it) }
             check(sides.size == 2) { "the equivalent line is not one figure and one equivalent: " + line }
-            val minus = listOf("−", "-")
-            check(minus.any { sides[0].startsWith(it) }) { "the expense lost its sign: " + line }
-            check(minus.any { sides[1].startsWith(it) }) { "the equivalent does not carry the sign of the expense: " + line }
+            val signs = listOf("−", "-", "+")
+            check(signs.none { sides[0].startsWith(it) }) { "the expense figure carries a sign: " + line }
+            check(signs.none { sides[1].startsWith(it) }) { "the equivalent carries a sign: " + line }
+            // The figure itself is there, and it is the amount that was entered, not a netted or negated one.
+            check(sides[0].replace(",", "").startsWith("5")) { "the expense figure is not the amount entered: " + line }
         } finally { runCatching { sc.close() } }
     }
 
@@ -1243,6 +1360,10 @@ class ScreensTest {
             shot("display_currency_screen")
             rule.onNodeWithTag("rate_USD").performTextClearance()
             type("rate_USD", "99999999999")
+            // The IME shrinks the visible area and the save row sits below it: hide it before tapping, as the license screen does.
+            // Without this the tap is injected where the button would be, the keyboard takes it, and the app never sees a save.
+            hideKeyboard()
+            check(onScreen("rate_save_USD")) { "the save row is not on screen with the keyboard hidden" }
             click("rate_save_USD")
             // Over the ceiling is its own message, not silence and not "not a number".
             var said = false
@@ -1265,12 +1386,12 @@ class ScreensTest {
             // Arabic-Indic digits in the rate field: the same mapping the cash amount field uses. ١٢٣ first, so the check is
             // not passing on a rate that was already stored, then ٥٣٠, which is the case main asked for.
             rule.onNodeWithTag("rate_USD").performTextClearance()
-            type("rate_USD", "\u0661\u0662\u0663"); click("rate_save_USD")
+            type("rate_USD", "\u0661\u0662\u0663"); hideKeyboard(); click("rate_save_USD")
             var stored: Long? = null
             for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 123_000_000L) break; Thread.sleep(100) }
             check(stored == 123_000_000L) { "Arabic-Indic ١٢٣ did not store 123, the stored rate is " + stored }
             rule.onNodeWithTag("rate_USD").performTextClearance()
-            type("rate_USD", "\u0665\u0663\u0660"); click("rate_save_USD")
+            type("rate_USD", "\u0665\u0663\u0660"); hideKeyboard(); click("rate_save_USD")
             for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 530_000_000L) break; Thread.sleep(100) }
             check(stored == 530_000_000L) { "Arabic-Indic ٥٣٠ did not store 530, the stored rate is " + stored }
             shot("rate_arabic_digits")
@@ -1369,7 +1490,7 @@ class ScreensTest {
             if (home) {
                 click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
-                checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyName(saved[4])), "the row after the restart")
+                checkTextsUnder("bal_" + saved[4], listOf("عليك 1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
             } else {
                 android.util.Log.w("QAYYID_CLICK", "persistencePhaseTwo: the app screen did not come up in this process; the store checks above still hold")
@@ -1447,8 +1568,11 @@ class ScreensTest {
             rule.onNodeWithText(S.dateYesterday).performClick(); settle()
             click("save_date"); settle()
             waitTag("edit_date")
-            // the date is wrapped in bidi isolates on the card, so match it as a substring
-            check(rule.onAllNodesWithText(yesterday, substring = true).fetchSemanticsNodes().isNotEmpty()) { "the edited date is not shown" }
+            // The card prints every date as day/month/year now, through the same function the documents ask, so the
+            // ISO string the entry stores is not what is on screen. The date is wrapped in bidi isolates, so match the
+            // shown form as a substring.
+            val shownYesterday = app.qayyid.ui.shownDate(yesterday)
+            check(rule.onAllNodesWithText(shownYesterday, substring = true).fetchSemanticsNodes().isNotEmpty()) { "the edited date is not shown: looked for \"" + shownYesterday + "\"" }
         } finally { runCatching { sc.close() } }
     }
 
@@ -1623,11 +1747,74 @@ class ScreensTest {
 
     private fun daysAgo(n: Long): String = java.time.LocalDate.now().minusDays(n).toString()
 
-    /** Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book. */
+    /**
+     * Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book.
+     *
+     * A PIN typed while the activity under it is going away does not register: the pad's digits live in the composition
+     * that is being torn down, so the taps land, the pad stays empty and no error is shown. That is what happened in
+     * settingsThemeFontsAndScreen, where a theme change is followed by a relaunch: the four taps arrived in that window
+     * and the case then waited on Home until the wait timed out, on a screen that was working correctly. So the entry is
+     * repeated while the lock screen is still up and the pad shows no message. A REFUSED PIN shows its own message and
+     * fails here at once, which is the case this must never paper over, and the attempts are written down so a run that
+     * needed three of them says so.
+     */
     private fun unlocked(): ActivityScenario<MainActivity> {
         val sc = ActivityScenario.launch(MainActivity::class.java)
-        waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+        var attempt = 1
+        while (true) {
+            waitTag("pin_title")
+            pad("1234")
+            // The lock screen going away is the only thing that counts as the PIN being entered.
+            if (runCatching { waitGone("pin_title", 5_000) }.isSuccess) break
+            val msg = pinMessage()
+            if (msg.isNotEmpty() || attempt == 3) {
+                saveFile("pin_entry_attempts.txt", ("attempts: " + attempt + " refused: " + msg.isNotEmpty() +
+                    " message: " + msg + " step: " + Step.name).toByteArray())
+                break // the wait below fails with the screen and the taps recorded, which is the evidence worth having
+            }
+            // Nothing registered and nothing refused: clear any partial digits so the next attempt starts at zero.
+            repeat(8) { runCatching { click("key_back") } }
+            attempt++
+        }
+        waitTag("card_receivable"); settle()
         return sc
+    }
+
+    /** The lock screen's own message line: empty when it shows nothing, which is how a lost entry is told from a refusal. */
+    private fun pinMessage(): String = runCatching {
+        rule.onAllNodesWithTag("pin_message").fetchSemanticsNodes().firstOrNull()
+            ?.config?.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }?.trim().orEmpty()
+    }.getOrDefault("")
+
+    /**
+     * The lock screen has to leave by itself once the PIN is verified, with nothing else touching the screen.
+     *
+     * This is the case that failed on a real run: the verification returned Ok and the unlock state was written, but the write
+     * was made on a worker thread, so the composition only followed when some other event happened to ask for a frame. Nothing
+     * else touches the screen here, which is what makes the defect visible: on the old code this ends with the pad still up and
+     * the home never arriving. It fails for that reason, not for a thread id.
+     */
+    @Test fun theLockScreenLeavesOnItsOwnOnceThePinIsVerified() = runPart("unlock_without_another_event") {
+        // seedShop, not seedBook: the assertion after the pad leaves is that the home it was covering is there, and the home's
+        // receivable card only exists when the book has receivables. seedBook leaves an empty home, so that wait could never
+        // pass and the test was red while the app was right.
+        seedShop()
+        ActivityScenario.launch(MainActivity::class.java)
+        waitTag("pin_title")
+        Step.begin("the four PIN keys, with nothing else touched afterwards")
+        // Raw clicks, not click(): no settle and no scroll, so nothing pumps a frame on the screen's behalf after the PIN.
+        "1234".forEach { k -> rule.onNodeWithTag("key_" + k).performClick() }
+        val gone = runCatching { waitGone("pin_title", 5_000) }.isSuccess
+        if (!gone) {
+            try { dumpTree("unlock_stuck") } catch (_: Throwable) {}
+            throw AssertionError(
+                "the PIN was verified and the lock screen stayed up with nothing else touching the screen: the unlock state " +
+                    "was written but the composition never ran. Step: " + Step.name,
+            )
+        }
+        // The pad is gone (above); this is the other half of the same statement: the home it was covering is up. On the old code
+        // neither line can pass, because the composition never ran again and the pad stays on top of everything.
+        waitTag("card_receivable", 10_000)
     }
 
     /** Launch and lock: a launch with no PIN, turning the PIN on through the settings screen, then a relaunch that asks for it. */
@@ -1722,7 +1909,12 @@ class ScreensTest {
         val qApp = seedShop()
         val sc = unlocked()
         try {
+            waitTag("card_receivable")
             shot("rtl_home")
+            // V6: no card carries the arrow in its corner any more.
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("↗", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                "a card still shows the corner arrow"
+            }
             fun backOnRight(label: String) {
                 val b = rule.onAllNodesWithTag("back").fetchSemanticsNodes().firstOrNull() ?: rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().firstOrNull()
                 check(b != null) { "$label: no back button found" }
@@ -1805,7 +1997,7 @@ class ScreensTest {
         } finally { sc.close() }
     }
 
-    /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period. */
+    /** Statement: the PDF, the CSV and the Excel file from the stored rows, the 45-row pagination, and a debt cancelled after the period (which that period's statement must not show as cancelled). */
     @Test fun statementFilesAndTotals() = runPart("statement") {
         val qApp = seedShop()
         val st = qApp.store()
@@ -1956,7 +2148,12 @@ class ScreensTest {
             waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
             check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
             click("remind_btn_عميل قديم للتذكير_YER"); settle()
-            // No WhatsApp on the CI emulator: the failure line shows and nothing is recorded as opened.
+            // The app never opens WhatsApp by itself: the reminder is shown first, with its message and the number, and
+            // only "افتح واتساب" hands it over. There is no WhatsApp on the CI emulator, so that step lands on the
+            // failure line and nothing is recorded as opened.
+            waitTag("remind_preview_send"); shot("remind_preview")
+            rule.onNodeWithTag("remind_preview_text").assertTextContains("عميل قديم للتذكير", substring = true) // the message names the party
+            click("remind_preview_send"); settle()
             waitTagScroll("remind_msg")
             check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
             qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
@@ -2039,6 +2236,29 @@ class ScreensTest {
             click("menu_about"); waitTag("about_tagline"); shot("about"); click("back")
         } finally { sc.close() }
         backupAndRestoreRoundTrip()
+    }
+
+    /**
+     * The nightly backup that had to fall back to app storage. The settings screen must say the copy is only inside the app,
+     * and keep saying it while the shared folder stays unwritable: the merchant's phone holds the only copy.
+     */
+    @Test fun autoBackupAppOnlyIsShown() = runPart("auto_backup_app") {
+        val qApp = seedShop()
+        qApp.prefs.autoBackupOn = true
+        qApp.prefs.autoBackupLastStatus = app.qayyid.data.ScheduledBackup.STATUS_OK_APP
+        qApp.prefs.autoBackupSharedFailedAt = 1_764_000_000_000L
+        val sc = unlocked()
+        try {
+            click("tab_4"); waitTag("menu_backup"); click("menu_backup")
+            waitTagScroll("auto_backup_app_only")
+            rule.onNodeWithTag("auto_backup_app_only").assertIsDisplayed()
+            rule.onNodeWithText(S.autoBackupSavedApp).assertIsDisplayed()
+            waitTagScroll("auto_backup_shared_failed")
+            shot("auto_backup_app_only")
+        } finally {
+            qApp.prefs.autoBackupOn = false; qApp.prefs.autoBackupLastStatus = null; qApp.prefs.autoBackupSharedFailedAt = 0L
+            sc.close()
+        }
     }
 
     /** Launch: the app icon on the launcher after leaving the app. */
@@ -2220,7 +2440,12 @@ class ScreensTest {
                 pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap(if (i == 0) "pdf_long_first" else "pdf_long_last", b)
             }
         }
-        // A debt inside the period that is cancelled AFTER the period ends must still read as cancelled in CSV and Excel (and PDF uses the same ids).
+        // A debt inside the period that is cancelled AFTER the period ends must NOT read as cancelled in that period's CSV and Excel:
+        // a cancellation shows in the statement of the period it is dated in (not a promise that a closed period never changes:
+        // a debt, payment or cancellation back-dated into it still would). The PDF is only size-checked here; its cancelled mark
+        // comes from the same helper (StatementExport.reversedAsOf), asserted in the unit tests. The reversal is dated today, so
+        // this depends on today being after 2026-03-31, which the check below states.
+        check(today > "2026-03-31") { "this case needs today to be after March 2026, today is $today" }
         val rv = (st.addParty("عميل الإلغاء المتأخر", null, true, false) as app.qayyid.domain.Result.Ok).value
         val dbt = (st.addDebt(rv, Side.RECEIVABLE, cur, 700L, null, "2026-03-05") as app.qayyid.domain.Result.Ok).value
         st.cancel(dbt.id) // the reversal is dated today, after the period
@@ -2229,10 +2454,21 @@ class ScreensTest {
         val xp = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         val sheetXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
             var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
-        check(sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must show as cancelled" }
+        // The date cell is a real Excel date, so the sheet holds its serial, not a string; the day the merchant reads is
+        // that serial under the d/m/yyyy format. 5 March 2026 = epoch day + Excel's 25569 offset.
+        val mar5 = java.time.LocalDate.parse("2026-03-05").toEpochDay() + 25569L
+        check(Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).any { it.value.contains("<v>$mar5</v>") && it.value.contains("<v>7.00</v>") } && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
+        check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
+        val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
+        val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
+            var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/worksheets/sheet1.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
+        check(nowXml.contains("ملغى")) { "xlsx: the whole-book statement must show the cancelled debt" }
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
         val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
-        check(String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: cancelled debt not marked" }
+        // The CSV date reads day/month/year; the row is date, label, currency, debt, payment, balance, word, cancel, so a
+        // 7.00 debt with nothing in the payment column and 7.00 still standing reads ",7.00,,7.00".
+        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("5/3/2026") && l.contains(",7.00,,7.00") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
+        check(!String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: a debt cancelled after the period must not be marked in that period" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!
         saveFile("statement_long.xlsx", xl.bytes)
@@ -2375,5 +2611,39 @@ class ScreensTest {
         val after = qApp.store().snapshot()
         check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
         check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))
+    }
+
+    /**
+     * The statement summary with an amount far longer than any real one, as pixels. The PDF cannot be read back under
+     * Robolectric, so this renders the real file on the emulator with PdfRenderer and saves the first page of the single
+     * and the combined statement as screenshots: 99,999,999,999.99 owed, and the same with money held in the wallet.
+     * A person looks at them; nothing here asserts the layout, and a green run does not mean the picture is right.
+     */
+    @Test fun statementSummaryWithAVeryLongAmount() = runPart("statement_long_amount") {
+        val party = app.qayyid.database.PartyEntity("ali", "علي محمد", "777123456", true, false, null, 1L)
+        fun e(id: String, type: String, amt: Long, date: String, purpose: String = "") =
+            app.qayyid.database.LedgerEntryEntity(id, "R-$id", type, "ali", "RECEIVABLE", "YER", amt, if (type == "PAYMENT") -amt else amt,
+                date, null, null, 1L, null, null, "t", purpose)
+        val huge = 9_999_999_999_999L
+        fun render(name: String, snap: app.qayyid.data.Snapshot, combined: Boolean) {
+            val f = if (combined) app.qayyid.data.StatementPdf.fileCombined(snap, "ali", app.qayyid.domain.Side.RECEIVABLE, listOf("YER"), "2026-12-03")
+            else app.qayyid.data.StatementPdf.file(snap, "ali", app.qayyid.domain.Side.RECEIVABLE, "YER", "2026-12-03")
+            val file = File(dir, "$name.pdf").also { it.writeBytes(f!!.bytes) }
+            val pfd = android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            android.graphics.pdf.PdfRenderer(pfd).use { r ->
+                r.openPage(0).use { pg ->
+                    val bmp = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(android.graphics.Color.WHITE)
+                    pg.render(bmp, null, android.graphics.Matrix().apply { setScale(2f, 2f) }, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    saveBitmap(name, bmp)
+                }
+            }
+        }
+        val owed = app.qayyid.data.Snapshot(null, listOf("YER"), listOf(party), listOf(e("d1", "DEBT", huge, "2026-11-01")))
+        val held = app.qayyid.data.Snapshot(null, listOf("YER"), listOf(party), listOf(
+            e("d1", "DEBT", 100_000, "2026-11-01"), e("p1", "PAYMENT", huge, "2026-11-20", "wallet_deposit")))
+        render("pdf_single_long_owed", owed, false)
+        render("pdf_combined_long_owed", owed, true)
+        render("pdf_combined_long_wallet", held, true)
     }
 }

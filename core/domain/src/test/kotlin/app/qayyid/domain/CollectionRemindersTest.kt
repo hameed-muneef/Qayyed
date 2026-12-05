@@ -189,7 +189,7 @@ class CollectionRemindersTest {
         assertEquals("دفع لي", CollectionReminders.PAYMENT_CUSTOMER)
         assertEquals("دين له عندي", CollectionReminders.DEBT_SUPPLIER)
         assertEquals("ما دفعته له", CollectionReminders.PAYMENT_SUPPLIER)
-        assertEquals("الدين باقي عنده", CollectionReminders.REMAINING_CUSTOMER)
+        assertEquals("باقي الدين عنده", CollectionReminders.REMAINING_CUSTOMER)
         assertEquals("الدين باقي له عندي", CollectionReminders.REMAINING_SUPPLIER)
     }
 }

@@ -13,6 +13,8 @@ object S {
     const val start = "ابدأ"
     const val restoreFromBackup = "استرجاع من نسخة"
     const val shopName = "اسم المحل"
+    const val shopNameEdit = "تعديل اسم المحل"
+    const val shopNameBad = "اكتب الاسم في سطر واحد بدون رموز غير مرئية"
     const val country = "الدولة"
     const val currencyNote = "تُحدَّد عملة المحل حسب الدولة. يمكنك تغييرها لاحقًا من الإعدادات."
     const val next = "متابعة"
@@ -86,6 +88,8 @@ object S {
     const val totalCustomerDebt = "إجمالي الدين عند العملاء"
     const val totalSupplierDebt = "إجمالي الدين للموردين"
     const val netLabel = "الصافي"
+    const val netLabelMine = "الصافي لك"
+    const val netLabelOwed = "الصافي عليك"
     const val thisMonth = "هذا الشهر"
     const val collectedMonth = "دُفِعَ لي هذا الشهر"
     const val purchasesMonth = "مشتريات من الموردين"
@@ -254,6 +258,17 @@ object S {
     const val allCurrenciesWord = "جميع العملات"
     const val cashbookTitle = "الصندوق والمصروفات"
     const val cashUnreadableTitle = "الصندوق تالف"
+    /** After a committed restore whose cashbook could not be applied: the ledger IS restored, only the cashbook copy was not. */
+    const val cashRestoredNotApplied = "لم تُطبَّق استعادة الصندوق، ولم يتغيّر الصندوق الحالي. أغلق التطبيق ثم افتحه من جديد لتُعاد المحاولة."
+    /** Shown once when the cashbook file was missing and the last saved copy was opened instead. */
+    const val cashRecoveredFromCopy = "ملف الصندوق الحالي غير موجود، فتحنا أحدث حالة وجدناها له. قد لا تظهر آخر حركة سجّلتها."
+    const val cashRestoredNotAppliedTitle = "لم تُطبَّق استعادة الصندوق"
+    const val cashUnavailableTitle = "الصندوق غير متاح الآن"
+    const val cashUnavailableAfterRestore = "تمّت استعادة الدفتر بنجاح، لكن تعذّر فتح الصندوق الآن. أغلق التطبيق ثم افتحه من جديد، وسيحاول التطبيق فتحه مرة أخرى."
+    /** The export section on a book with no currency at all. */
+    const val cashNoCurrencyExport = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن تصدير تقرير الصندوق."
+    /** The add-entry screen on a book with no currency at all. */
+    const val cashNoCurrency = "لا توجد عملة في هذا الدفتر بعد، فلا يمكن إضافة قيد في الصندوق."
     const val cashUnreadableBody = "ملف الصندوق تالف أو لا يمكن فتحه. لم يتم تغيير أي شيء ولن تُحفظ قيود جديدة حتى تقرر. بياناتك في الدفتر سليمة."
     const val cashRestoreCopy = "استعادة آخر نسخة سليمة"
     const val cashNoCopy = "لا توجد نسخة سليمة محفوظة. استعد من نسخة احتياطية للتطبيق."
@@ -267,6 +282,13 @@ object S {
     const val cashIncomesPlural = "مدخولات"
     const val cashExpensesPlural = "مصروفات"
     const val cashIncomeWord = "مدخول"
+    /** The cashbook net is a word, never a sign: a surplus, a shortfall, or a zero that says neither. */
+    const val cashSurplus = "زيادة"
+    const val cashDeficit = "نقص"
+    const val cashDaySurplus = "زيادة اليوم"
+    const val cashDayDeficit = "نقص اليوم"
+    /** The column that names which of the two a net figure is. */
+    const val cashNetState = "حالة الصافي"
     const val cashExpenseWord = "مصروف"
     const val cashAddIncomeTitle = "إضافة مدخول"
     const val cashAddExpenseTitle = "إضافة مصروف"
@@ -364,6 +386,10 @@ object S {
     const val cancelExplain = "لا يُحذف القيد. يُسجَّل قيد إلغاء، ويبقى القيد القديم ظاهرًا في السجل."
     const val comingSoon = "قريبًا"
     const val notDone = "هذا القسم لم يُبنَ بعد"
+    /** A typed party name over the limit: refused, not cut. The wording is the developer's, final. [max] is ShopName.PARTY_MAX (120). */
+    fun errPartyNameTooLong(max: Int) = "تعذّر الحفظ، فالاسم يتجاوز الحد المسموح ($max حرفًا). البيانات كما هي."
+    /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
+    const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
@@ -412,19 +438,39 @@ object S {
     const val errNoSpace = "لا توجد مساحة كافية على الجهاز" // disk full while staging a restore; approved by Main (relayed)
     const val errCorrupt = "الملف تالف أو ناقص. لم يتغير شيء."
     const val errNewer = "هذه النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا."
+    const val errCashbookStillWaiting = "دفتر الصندوق من استعادة سابقة ما زال بانتظار أن يُفتح. أغلق التطبيق ثم افتحه من جديد، ثم أعد المحاولة. لم يتغيّر شيء."
+    const val restoreWaitingTitle = "صندوق من استعادة سابقة لم يُطبَّق بعد"
+    const val restoreWaitingBody = "لم يُطبَّق بعد دفتر الصندوق من الاستعادة السابقة. إذا تابعتَ فسيُحذف نهائيًا. وإذا لم تحتوِ النسخة التي تستعيدها الآن على صندوق، أو ألغيتَ هذه الاستعادة بعد ذلك، فسيبقى الدفتر دون صندوق حتى تستعيد نسخة تحتوي عليه. ملف النسخة الاحتياطية يبقى عندك لتستعيده مرة أخرى."
+    const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
+    const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
     const val restoreSummary = "وجدنا في النسخة"
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
     /** Arabic number agreement (1, 2, 3 to 10, 11 and up). Numbers stay in Western digits, isolated left-to-right like isolate() in ui/Format.kt. */
-    private fun counted(n: Long, one: String, two: String, few: String, many: String) =
-        if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
+    private fun counted(n: Long, one: String, two: String, few: String, many: String, zero: String? = null) =
+        if (n == 0L && zero != null) zero else if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
     fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
     fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
+    fun suppliersWithDebtCount(n: Long) = counted(n, "مورد واحد له دين", "موردان لهما دين", "موردين لهم دين", "موردًا لهم دين", zero = "لا يوجد موردون لهم دين")
+    fun customersWithDebtCount(n: Long) = counted(n, "عميل واحد عليه دين", "عميلان عليهما دين", "عملاء عليهم دين", "عميلًا عليهم دين", zero = "لا يوجد عملاء عليهم دين")
+    fun currenciesCount(n: Long) = counted(n, "عملة واحدة", "عملتان", "عملات", "عملة")
     fun secondsCount(n: Long) = counted(n, "ثانية واحدة", "ثانيتان", "ثوانٍ", "ثانية")
     const val replaceWarning = "سيحلّ محلّ البيانات الحالية على هذا الهاتف."
     const val replaceNow = "استبدل البيانات"
     const val restoredDone = "تم الاسترجاع"
+    const val restoreHasCashbook = "تحتوي هذه النسخة على الصندوق، وسيُستبدل الصندوق الحالي."
+    const val restoreNoCashbook = "لا تحتوي هذه النسخة على الصندوق، وسيُترك الصندوق الحالي كما هو."
+    const val restoredCashNotApplied = "تمت الاستعادة، لكن الصندوق لم يُطبَّق."
+    const val cashPendingUnreadable = "تعذّر فتح نسخة الصندوق على هذا الجهاز، ولن تُعاد المحاولة تلقائيًا."
+    const val backupKeptUnread = "تعذّرت قراءة الملف الموجود، ولم يُغيَّر شيء. اختر اسمًا آخر."
+    const val backupWriteBackFailed = "تعذّرت الكتابة، وقد يكون الملف تالفًا الآن. لا تعتمد عليه."
+    const val boxExportFailed = "تعذّر تجهيز ملف اليوم. لم يُرسل شيء."
+    const val unsavedTitle = "لم يتم الحفظ"
+    const val unsavedBody = "لديك تغييرات غير محفوظة. هل تريد الخروج بدون حفظ؟"
+    const val leaveUnsaved = "خروج بدون حفظ"
+    const val keepEditing = "متابعة التحرير"
+    const val cashFileKept = "ملف الصندوق محفوظ ولم يُحذف."
     const val security = "الأمان"
     // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).
     // NEW (key recovery, pending approval): wording is a draft until the owner approves it.
@@ -496,7 +542,7 @@ object S {
     // Wording chosen by the owner (Telegram 32999100), mirrored for the supplier side in the same style.
     fun debtWord(customer: Boolean) = if (customer) "دين عنده" else "دين له عندي"
     fun paymentWord(customer: Boolean) = if (customer) "دفع لي" else "ما دفعته له"
-    fun remainingWord(customer: Boolean) = if (customer) "الدين باقي عنده" else "الدين باقي له عندي"
+    fun remainingWord(customer: Boolean) = if (customer) "باقي الدين عنده" else "الدين باقي له عندي"
 
     val countries = listOf(
         Triple("YE", "اليمن", "YER"), Triple("EG", "مصر", "EGP"),
@@ -521,4 +567,159 @@ object S {
     fun customerShareText(name: String) = "السلام عليكم $name، مرفق كشف حسابك. شكرًا لك."
     const val noWhatsappShare = "لا يوجد تطبيق واتساب على هذا الهاتف. يمكنك حفظ الكشف وإرساله بطريقة أخرى."
     const val whatsappShareFailed = "تعذر فتح واتساب. حاول مرة أخرى."
+
+    // ============================================================================================
+    // PROVISIONAL WORDING - PENDING HAMEED'S APPROVAL. Nothing here is final.
+    //
+    // Every string below is my proposed Arabic for the next-cycle screens, written by me because the
+    // screens cannot be wired without words. Main asked for them in one marked block so that when the
+    // owner approves or edits the list, the change is a value change here and nowhere else.
+    // NO string outside this block is provisional: everything above it is approved wording.
+    // ============================================================================================
+
+    /** The sheet that shows the exact message before WhatsApp opens: the app never sends anything by itself. */
+    const val remindConfirmTitle = "رسالة التذكير"
+    const val remindConfirmNote = "ستُفتح محادثة واتساب وهذه الرسالة مكتوبة فيها، والإرسال بيدك."
+    const val remindConfirmSend = "افتح واتساب"
+
+    // Filter batch
+    const val filterOverpaid = "رصيد زائد"
+    fun filterNoPaymentSince(days: Int) = "لم يدفع منذ $days يومًا"
+    const val filterTxCount = "عدد الحركات"
+    const val filterGreater = "أكبر من"
+    const val filterLess = "أصغر من"
+    const val filterHideZero = "إخفاء الرصيد الصفري"
+    const val filterSavePreset = "احفظ هذه التصفية"
+    const val filterPresets = "تصفيات محفوظة"
+    const val customerEdit = "تعديل بيانات العميل"
+    const val customerDelete = "حذف العميل"
+    const val customerDeleteWarn = "سيُخفى العميل من القوائم، وتبقى حركاته في الدفتر."
+    const val lastPaymentHeader = "آخر دفعة"
+
+    // Scheduled backups (settings surface)
+    const val autoBackupTitle = "النسخ التلقائي"
+    const val autoBackupToggle = "نسخة احتياطية كل ليلة"
+    const val autoBackupPickFolder = "اختر مجلدًا لحفظ النسخ"
+    const val autoBackupNoFolder = "لم تختر مجلدًا. النسخ تُحفظ داخل التطبيق فقط."
+    fun autoBackupFolder(name: String) = "المجلد: $name"
+    const val autoBackupSavedTree = "آخر نسخة تلقائية حُفظت في المجلد."
+    const val autoBackupSavedApp = "آخر نسخة تلقائية حُفظت داخل التطبيق، لا في المجلد."
+    fun autoBackupSharedFailed(date: String) = "تعذّر الحفظ في المجلد منذ $date. النسخ تُحفظ داخل التطبيق. اختر المجلد مرة أخرى أو أعد منح الإذن."
+    /**
+     * The line that says the chain stopped, with the number of days since the last success. PLACEHOLDER wording: the
+     * owner supplies the final Arabic, and only this line changes when it arrives. Shown only when
+     * AutoBackup.backupsStopped says so, which is past two missed nights.
+     */
+    /**
+     * Shown before a restore is confirmed, when the file predates the shared box and this phone has one. What it conveys:
+     * the file was made before shared boxes existed, so the box on this phone is not in it, will not come back, and has
+     * to be set up again. PROVISIONAL wording: the developer's text with one standard-Arabic change (a standard phrase in place of a dialect one); the developer picks the final, and only this line
+     * changes when he does.
+     */
+    const val restoreNoBox = "هذا الملف أقدم من الصندوق المشترك، فصندوقك غير موجود فيه، ويجب إعداده من جديد"
+    fun autoBackupStale(days: Long) = "آخر نسخة ناجحة قبل $days يومًا"
+    const val autoBackupKeep = "يُحفظ آخر ٧ نسخ، والأقدم يُحذف."
+    const val autoBackupOff = "إيقاف النسخ التلقائي"
+    const val autoBackupOffNote = "النسخ المكتوبة تبقى تُفتح بالمفتاح الذي كتبته."
+    const val autoBackupAskKey = "هذا المجلد فيه نسخ سابقة. اكتب مفتاح الاسترداد الذي كتبته عند تشغيل النسخ التلقائي."
+    const val autoBackupWrongKey = "هذا المفتاح لا يفتح النسخ في هذا المجلد. لم يتغير شيء."
+    const val autoBackupUnreadable = "تعذّر قراءة النسخ في هذا المجلد. لم يتغير شيء. جرّب مجلدًا آخر، أو ملفًا أحدث إن كان لديك."
+    const val autoBackupLostKey = "فقدت المفتاح القديم، استخدم مفتاحًا جديدًا"
+    const val autoBackupLostKeyWarn = "النسخ الموجودة في المجلد تُفتح بالمفتاح القديم فقط. احتفظ بالمفتاحين إن أردت تلك الملفات."
+
+    // Reminder day and time pickers
+    /** ISO order: index 0 is Monday (1) .. index 6 is Sunday (7). */
+    val reminderWeekdayNames = listOf("الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد")
+    const val reminderDay = "يوم التذكير"
+    const val reminderTime = "وقت التذكير"
+    /** The time field shows 12-hour with ص/م, so the message teaches that shape and not a 24-hour one. */
+    const val errTime = "اكتب الوقت مثل 9:00 ص أو 3:05 م"
+    const val reminderAnyDay = "أي يوم"
+
+    // Edit log screen
+    const val editLogTitle = "سجل التعديلات"
+    const val editLogReason = "سبب التعديل"
+    const val editLogReasonHint = "اختياري: لماذا عدّلت؟"
+    const val editLogBefore = "قبل"
+    const val editLogAfter = "بعد"
+    const val editLogEmpty = "لا توجد تعديلات بعد."
+
+    // Wallet (Fateh's prepaid balance, no screen yet)
+    const val walletBalance = "الرصيد المقدم"
+    const val walletDeposit = "إيداع في المحفظة"
+    /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */
+    const val walletHeldByShop = "أرصدة العملاء عندك"
+
+    // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
+    // nothing about what other phones sent, so every word here says only what it can prove.
+    const val boxTitle = "مشاركة الدفتر"
+    const val boxOff = "الدفتر على هذا الهاتف وحده"
+    const val boxOffNote = "أنشئ صندوقًا وأرسل رمزه إلى شريكك، أو انضم إلى صندوقه. يبقى الدفتر على هاتفك، ويُرسل كل يوم ما تغيّر فيه."
+    const val boxCreate = "إنشاء صندوق"
+    const val boxName = "اسم الصندوق"
+    const val boxNameHint = "مثال: محل الحاج سالم"
+    fun boxCreatedWith(code: String) = "أُنشئ الصندوق. رمزه: $code. أرسله إلى من يشاركك الدفتر."
+    const val boxCopyCode = "نسخ الرمز"
+    const val boxJoin = "الانضمام إلى صندوق"
+    const val boxCode = "رمز الصندوق"
+    const val boxCodeHint = "الصق الرمز الذي أرسله لك شريكك"
+    const val boxWrongCode = "هذا ليس رمز صندوق. لم يتغير شيء."
+    const val boxJoined = "انضممت إلى الصندوق. أرسل حركات يومك، واستورد ما يرسلونه."
+    const val boxLeave = "مغادرة الصندوق"
+    const val boxLeaveWarn = "يبقى الدفتر كما هو على هذا الهاتف، وتتوقف المشاركة فقط."
+    const val boxMembers = "الأعضاء"
+    fun boxMemberLastFile(name: String, date: String) = "$name، آخر ملف وصل منه: $date"
+    fun boxMemberNoFile(name: String) = "$name، لم يصل منه ملف بعد"
+    const val boxMembersNote = "هذا ما وصل إلى هذا الهاتف فقط. لا يستطيع التطبيق أن يعرف هل أرسل غيرك ملفه."
+    const val boxExport = "إرسال حركات اليوم"
+    /** Arabic counts: one, two, three to ten, then the singular again. */
+    private fun moves(n: Int) = when {
+        n == 1 -> "حركة واحدة"
+        n == 2 -> "حركتان"
+        n in 3..10 -> "$n حركات"
+        else -> "$n حركة"
+    }
+    fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
+    const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
+    const val boxExportWarnTitle = "الملف يغادر هاتفك"
+    /** The warning text exactly as it was given, kept in one copy only, so two versions of the same warning cannot drift apart. */
+    const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"
+    const val boxExportSend = "إرسال الملف"
+    /** The one cancel the shared-box dialogs use: the app had no plain "cancel" button to reuse. */
+    const val boxCancel = "إلغاء"
+    const val boxExportHandedOff = "فُتح واتساب. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
+    const val boxNagTitle = "لم ترسل حركات اليوم"
+    const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
+    const val boxNagAction = "إرسال الآن"
+    const val boxImport = "استيراد ملف"
+    /** The file a partner sends arrives on WhatsApp, and the way into the book is this button: said on the screen, not left to be guessed. */
+    const val boxImportHint = "وصل ملف من شريكك؟ اضغط استيراد ملف واختر الملف الذي وصلك."
+    fun boxImportFrom(device: String) = "ملف من هاتف $device"
+    const val boxImportConfirm = "استيراد"
+    fun boxImportDone(added: Int, updated: Int) = "تمّ. الجديد: " + moves(added) + "، والمحدَّث: " + moves(updated) + "."
+    const val boxImportNothing = "لم يصل جديد: كل ما في الملف موجود عندك."
+    fun boxImportKept(n: Int) = "بقيت نسختك الأحدث في " + moves(n) + "."
+    fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
+    const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
+    /**
+     * The file's placement and the merchant's own placement on the same payment cannot both stand: together they spend
+     * more than the payment holds. Both ways out are named, each with the step that follows it, and the screen is called
+     * by its own title. The last sentence says what to do once the import lands: the money is then unplaced, and placing
+     * it is the merchant's own act, not something the file can decide.
+     */
+    const val boxImportPlacementClash = "لم يُستورد شيء: توزيع الدفعة في الملف يخالف توزيعًا قائمًا على نفس الدفعة. لم يتغير شيء في دفترك. ألغِ توزيعك من «توزيع الدفعة على الديون»، أو ألغِ توزيعه من الجهاز الآخر، ثم أعد الاستيراد. بعد الاستيراد وزّع الدفعة بنفسك."
+    const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
+    /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
+    const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."
+    const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
+    const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
+    const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
+    const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
+    fun boxImportReactivated(names: List<String>) = "عاد إلى القائمة بسبب قيد في هذا الملف، لأن عليه رصيدًا غير صفري: " + names.joinToString("، ")
+    fun boxImportKeptActive(names: List<String>) = "وصل مؤرشفًا من هذا الملف وعليه رصيد غير صفري، فبقي نشطًا: " + names.joinToString("، ")
+    fun boxImportCameBack(names: List<String>) = "وصل نشطًا من هذا الملف بعد أن كان مؤرشفًا هنا: " + names.joinToString("، ")
+    fun restoreReactivated(names: List<String>) = "رصيد غير صفري: سيبقى هؤلاء نشطين ولن يُؤرشفوا: " + names.joinToString("، ")
+    const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."
+    const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
+    const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
 }

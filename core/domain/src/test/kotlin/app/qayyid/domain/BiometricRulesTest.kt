@@ -54,4 +54,19 @@ class BiometricRulesTest {
         assertFalse(BiometricRules.canEnable(true, State.NONE_ENROLLED))
         assertFalse(BiometricRules.canEnable(true, State.UNAVAILABLE))
     }
+
+    /**
+     * A prompt that never reports must stop counting as on screen, because the flag it feeds is what stops the app from
+     * deciding to re-lock. Stuck true, auto-lock stops working silently until the process is killed.
+     */
+    @Test fun aPromptThatNeverReportsStopsCountingSoAutoLockWorksAgain() {
+        assertTrue(BiometricRules.promptOnScreen(1_000L, 1_001L, ownerGone = false), "a fresh prompt is on screen")
+        assertTrue(BiometricRules.promptOnScreen(1_000L, 1_000L + BiometricRules.PROMPT_MAX_MS, ownerGone = false), "still inside the cap")
+        assertFalse(BiometricRules.promptOnScreen(1_000L, 1_001L + BiometricRules.PROMPT_MAX_MS, ownerGone = false), "past the cap it must not count")
+    }
+
+    @Test fun aPromptWhoseActivityIsGoneStopsCountingAtOnce() {
+        assertFalse(BiometricRules.promptOnScreen(1_000L, 1_001L, ownerGone = true))
+        assertFalse(BiometricRules.promptOnScreen(0L, 0L, ownerGone = true))
+    }
 }

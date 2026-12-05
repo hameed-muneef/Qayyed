@@ -10,11 +10,15 @@ import java.security.MessageDigest
 object AuditChain {
     val GENESIS = ByteArray(32)
 
-    fun hash(prev: ByteArray, at: Long, actor: String, action: String, type: String, id: String, before: String?, after: String?): ByteArray {
+    /**
+     * [reason] is hashed only when it is present, so every row written before the reason column existed still
+     * verifies against its stored hash, while a reason, once recorded, cannot be changed without breaking the chain.
+     */
+    fun hash(prev: ByteArray, at: Long, actor: String, action: String, type: String, id: String, before: String?, after: String?, reason: String? = null): ByteArray {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(prev)
-        val canonical = listOf(at.toString(), actor, action, type, id, before ?: "\u0000null", after ?: "\u0000null")
-            .joinToString("\u001f") { it.length.toString() + ":" + it }
+        val fields = listOf(at.toString(), actor, action, type, id, before ?: "\u0000null", after ?: "\u0000null") + listOfNotNull(reason)
+        val canonical = fields.joinToString("\u001f") { it.length.toString() + ":" + it }
         md.update(canonical.toByteArray(Charsets.UTF_8))
         return md.digest()
     }
@@ -24,7 +28,7 @@ object AuditChain {
         var prev = GENESIS
         for (r in rows) {
             if (!r.prevHash.contentEquals(prev)) return r.seq
-            val h = hash(prev, r.at, r.actor, r.action, r.entityType, r.entityId, r.beforeJson, r.afterJson)
+            val h = hash(prev, r.at, r.actor, r.action, r.entityType, r.entityId, r.beforeJson, r.afterJson, r.reason)
             if (!h.contentEquals(r.hash)) return r.seq
             prev = r.hash
         }

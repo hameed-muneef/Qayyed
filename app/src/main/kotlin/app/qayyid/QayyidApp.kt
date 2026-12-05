@@ -14,6 +14,8 @@ class QayyidApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        app.qayyid.data.PinTrace.init(this)
+        app.qayyid.data.WriteTrace.init(this)
         // Nothing heavy at process start. The 09:00 reminder alarm and the boot receiver also start this process, and the app
         // must cost nothing while the phone is idle: the statement logo and fonts now load on first use (StatementBranding),
         // and the shared-file sweep runs off the main thread instead of inside onCreate.
@@ -29,6 +31,9 @@ class QayyidApp : Application() {
         val key = DatabaseKeyStore(this).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
         db = d
+        // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
+        // a catch: one line per refusal, the same shape as every other failed write.
+        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefs.recordWriteFailure(t) }
         val st = Store(d)
         // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
         // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.

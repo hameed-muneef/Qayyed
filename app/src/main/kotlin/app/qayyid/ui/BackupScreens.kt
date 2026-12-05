@@ -82,19 +82,36 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     var saved by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<RestoreSummary, Boolean>?>(null) }
     var last by remember { mutableStateOf(ctl.lastBackupAt) }
+    var failNote by remember { mutableStateOf<String?>(null) }
     val fileName = remember { "qayyid-" + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) + ".qyb" }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         step = Step.WORKING
         scope.launch {
-            try {
-                val r = withContext(Dispatchers.IO) {
-                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pw.toCharArray(), key!!,
-                        { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } })
+            // The password and the key are read on the click's thread, so the write uses the values at the click, and
+            // undoFailed is a plain local here because the export lambda runs on a worker.
+            val pwLocal = pw.toCharArray()
+            val keyLocal = key
+            var undoFailedLocal = false
+            val outcome = attempt {
+                withContext(Dispatchers.IO) {
+                    ctl.export({ ctx.contentResolver.openOutputStream(uri, "w")!! }, pwLocal, keyLocal!!,
+                        { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } },
+                        previous = { (ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("no stream")).use { it.readBytes() } },
+                        restore = { old -> ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(old) } },
+                        discard = { android.provider.DocumentsContract.deleteDocument(ctx.contentResolver, uri) },
+                        onUndoFailed = { undoFailedLocal = true })
                 }
-                result = r; last = ctl.lastBackupAt; step = Step.DONE
-            } catch (e: Exception) { step = Step.FAILED }
+            }
+            onMain("backupExport") {
+                outcome.onSuccess { r -> result = r; last = ctl.lastBackupAt; step = Step.DONE }
+                    .onFailure { e ->
+                        failNote = if (e is app.qayyid.data.UnreadableDocumentException) S.backupKeptUnread
+                        else if (undoFailedLocal) S.backupWriteBackFailed else null
+                        step = Step.FAILED
+                    }
+            }
         }
     }
 
@@ -114,12 +131,13 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                     HeroCard(positive = last != 0L) {
                         Text(S.lastBackup, color = heroMuted(), fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
-                        Text(if (last == 0L) S.neverBackedUp else isolate(SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(last))),
+                        Text(if (last == 0L) S.neverBackedUp else isolate(dateTimeText(last)),
                             color = if (last == 0L) t.amber else t.text, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("last_backup"))
                     }
                     Text(S.backupIntro, color = t.textSecondary, fontSize = 14.sp)
                     BigButton(S.backupNow, "backup_now") { pw = ""; pw2 = ""; err = null; saved = false; step = Step.PASSWORD }
                     SoftButton(S.restoreTitle, "open_restore", Modifier.fillMaxWidth(), onClick = onRestore)
+                    AutoBackupSection()
                 }
                 Step.PASSWORD -> {
                     OutlinedTextField(pw, { pw = it; err = null }, label = { Text(S.password) }, singleLine = true,
@@ -158,6 +176,7 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
                 }
                 Step.FAILED -> {
                     Text(S.backupFailed, color = t.rust, fontSize = 18.sp, modifier = Modifier.testTag("backup_failed"))
+                    failNote?.let { Text(it, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("backup_fail_note")) }
                     BigButton(S.back, "bk_back") { key = null; pw = ""; pw2 = ""; step = Step.HOME }
                 }
             }
@@ -172,14 +191,30 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
  * function that a test can assert rather than inside a screen the test cannot reach without the system file picker.
  */
 fun restoreRatesWarning(formatVersion: Int): String? =
-    if (formatVersion < Qyb.FORMAT_VERSION) S.restoreNoRates else null
+    if (formatVersion < Qyb.RATES_FROM_VERSION) S.restoreNoRates else null
+
+/**
+ * The sentence a restore shows when the file predates the shared box (format below 5) and this phone has a box: the
+ * restore replaces the whole book, the box is not in the file, so it is gone and has to be set up again.
+ */
+fun restoreBoxWarning(formatVersion: Int, thisPhoneHasABox: Boolean): String? =
+    if (thisPhoneHasABox && formatVersion < Qyb.BOX_FROM_VERSION) S.restoreNoBox else null
+
+/** The line the confirm screen gives about the cashbook: the backup either carries one (it replaces this phone's) or not (this phone's stays). */
+fun restoreReactivatedLine(names: List<String>): String? = if (names.isEmpty()) null else S.restoreReactivated(names)
+
+fun restoreCashbookLine(backupHasCashbook: Boolean): String = if (backupHasCashbook) S.restoreHasCashbook else S.restoreNoCashbook
+
+/** The lines of the done state: a restore that did not apply its cashbook never reads as a plain success. */
+fun restoreDoneLines(cashbookApplied: Boolean): List<String> =
+    if (cashbookApplied) listOf(S.restoredDone) else listOf(S.restoredCashNotApplied, S.cashFileKept)
 
 /**
  * What a restore shows before it replaces the book: the counts, and every warning that applies to this file.
  * Split out of [RestoreScreen] so the warnings can be asserted as displayed, not only as chosen.
  */
 @Composable
-internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCommit: () -> Unit) {
+internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBox: Boolean = false, onCommit: () -> Unit) {
     val t = LocalTokens.current
     HeroCard(positive = true) {
         Text(S.restoreSummary, color = heroMuted(), fontSize = 13.sp)
@@ -199,6 +234,11 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, onCom
     restoreRatesWarning(summary.formatVersion)?.let {
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
     }
+    restoreBoxWarning(summary.formatVersion, hasBox)?.let {
+        Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
+    }
+    Text(restoreCashbookLine(summary.cashbook != null), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("restore_cashbook_line"))
+    if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
     if (hasData) Text(S.replaceWarning, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("replace_warning"))
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
 }
@@ -218,34 +258,56 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var secret by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }
+    var cashApplied by remember { mutableStateOf(true) }
+    var askDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
-            if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+            onMain("restorePicked") {
+                if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+            }
         }
     }
 
-    fun run() {
+    fun run(discardWaiting: Boolean = false) {
         step = RStep.WORKING
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
+        val bytesLocal = bytes
         scope.launch {
-            try {
-                summary = withContext(Dispatchers.IO) { ctl.stage(bytes!!, sec, recovery) }
-                step = RStep.CONFIRM
-            } catch (e: Exception) {
-                err = when (e) {
-                    is WrongSecretException -> S.errWrongSecret
-                    is NewerFormatException -> S.errNewer
-                    is CorruptBackupException -> S.errCorrupt
-                    is DiskFullException -> S.errNoSpace
-                    is RestoreFailedException -> S.errCheckFailed
-                    else -> S.errCheckFailed
-                }
-                step = RStep.SECRET
+            val outcome = attempt { withContext(Dispatchers.IO) { ctl.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
+            onMain("restoreStage") {
+                outcome.onSuccess { summary = it; step = RStep.CONFIRM }
+                    .onFailure { e ->
+                        if (e is app.qayyid.data.CashbookStillWaitingException) {
+                            // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
+                            err = null; askDiscard = true; step = RStep.SECRET
+                        } else {
+                            err = when (e) {
+                                is WrongSecretException -> S.errWrongSecret
+                                is NewerFormatException -> S.errNewer
+                                is CorruptBackupException -> S.errCorrupt
+                                is DiskFullException -> S.errNoSpace
+                                is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
+                                is RestoreFailedException -> S.errCheckFailed
+                                else -> S.errCheckFailed
+                            }
+                            step = RStep.SECRET
+                        }
+                    }
             }
         }
+    }
+
+    if (askDiscard) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { askDiscard = false },
+            title = { Text(S.restoreWaitingTitle) },
+            text = { Text(S.restoreWaitingBody, modifier = Modifier.testTag("restore_waiting_body")) },
+            confirmButton = { androidx.compose.material3.TextButton({ askDiscard = false; run(discardWaiting = true) }, modifier = Modifier.testTag("restore_waiting_continue")) { Text(S.restoreWaitingContinue) } },
+            dismissButton = { androidx.compose.material3.TextButton({ askDiscard = false }, modifier = Modifier.testTag("restore_waiting_cancel")) { Text(S.restoreWaitingCancel) } },
+        )
     }
 
     fun backFromRestore() {
@@ -278,20 +340,24 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, onCommit = {
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.prefs.boxId != null, onCommit = {
                     step = RStep.WORKING
                     scope.launch {
-                        try {
-                            val cashOk = withContext(Dispatchers.IO) { ctl.commit(summary!!.createdAt) }
-                            if (!cashOk) android.widget.Toast.makeText(ctx, S.cashRestoreFailed, android.widget.Toast.LENGTH_LONG).show()
-                            step = RStep.DONE
+                        val createdAt = summary!!.createdAt
+                        // An Error from commit is not turned into a message: commit closes the database and swaps files, so a
+                        // crash there is recovered by DatabaseSwap on the next start, and a message would hide it.
+                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(createdAt) } }
+                        onMain("restoreCommit") {
+                            outcome.onSuccess { cashOk -> cashApplied = cashOk; step = RStep.DONE }
+                                .onFailure { err = S.errCheckFailed; step = RStep.PICK }
                         }
-                        catch (e: Exception) { err = S.errCheckFailed; step = RStep.PICK }
                     }
                 })
                 RStep.DONE -> {
                     CheckDisc(t.teal)
-                    Text(S.restoredDone, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
+                    val lines = restoreDoneLines(cashApplied)
+                    Text(lines.first(), color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restored_done"))
+                    lines.drop(1).forEachIndexed { i, l -> Text(l, color = t.rust, fontSize = 15.sp, modifier = Modifier.testTag("restored_note_$i")) }
                     BigButton(S.done, "rs_done", onClick = onRestored)
                 }
             }

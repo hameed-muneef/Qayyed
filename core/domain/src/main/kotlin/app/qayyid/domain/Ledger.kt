@@ -47,6 +47,8 @@ sealed interface LedgerError {
     data object AllocationAlreadyVoided : LedgerError
     data object EntryReversed : LedgerError
     data object DebtHasActiveAllocations : LedgerError
+    /** The customer holds nothing in his wallet, or holds nothing the debts in front of him could use. */
+    data object NothingInWallet : LedgerError
     data object NotAPayment : LedgerError
     data object NotADebt : LedgerError
     data object InvalidDate : LedgerError
@@ -54,8 +56,64 @@ sealed interface LedgerError {
     data object PartyNeedsRole : LedgerError
     /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
     data object PartyNameInvalid : LedgerError
+    /** A party name over [ShopName.PARTY_MAX] code points: refused, never cut, so the merchant sees it and shortens it. */
+    data object PartyNameTooLong : LedgerError
+    /** A shop name that is blank, or carries a control character: it is written into every statement header and backup. */
+    data object BusinessNameInvalid : LedgerError
     /** Free plan: no new customers beyond 30 (D-11). Existing customers are never blocked. */
     data object FreeLimitReached : LedgerError
+    data object UnknownParty : LedgerError
+    /**
+     * A customer cannot be deleted while any currency still shows a balance for him. Deleting him would take the row off
+     * every list while the books still say he owes money, so the ledger refuses instead of hiding a debt.
+     */
+    data object PartyHasBalance : LedgerError
+
+    /**
+     * The database refused the write after the domain checks had passed (a trigger or a unique index: two saves racing).
+     * Nothing was written; the screens show their generic "could not save" line.
+     */
+    data object Storage : LedgerError
+}
+
+/**
+ * The one rule for the shop's own name, used at first run and at the edit row. A name is refused when it is blank, or
+ * carries a control character (a pasted newline) or an invisible format character (zero-width, bidi marks and overrides,
+ * soft hyphen, BOM: Unicode category Cf), because those can reorder or hide the name in every statement header. The two
+ * joiners U+200C and U+200D stay: Arabic and Persian shaping can need them. Every kind of space (NBSP, ideographic space,
+ * thin spaces) counts as a space: edges are trimmed and inner runs collapse to one ASCII space. The name is cut at
+ * [MAX] code points, never in the middle of a surrogate pair.
+ *
+ * This is an INPUT rule only. The backup reader (BackupService Rows.nm) must never refuse a file because of a Cf
+ * character in a name: a restore that blocks on a name is a worse failure than the name.
+ */
+object ShopName {
+    const val MAX = 60
+
+    /** A customer's or supplier's name: the same rule, a longer limit. Over it the name is refused (LedgerError.PartyNameTooLong), not cut. */
+    const val PARTY_MAX = 120
+
+    private fun refused(c: Int): Boolean =
+        c < 0x20 || c == 0x7F || c == 0x85 || c == 0x2028 || c == 0x2029 ||
+            (Character.getType(c) == Character.FORMAT.toInt() && c != 0x200C && c != 0x200D)
+
+    /** [max] is the cut length in code points: the shop name's [MAX] by default, a longer one for a customer or supplier name. */
+    fun clean(raw: String, max: Int = MAX): String? {
+        val cps = raw.codePoints().toArray()
+        if (cps.any { refused(it) }) return null
+        val sb = StringBuilder()
+        var pendingSpace = false
+        for (c in cps) {
+            if (Character.isSpaceChar(c)) { pendingSpace = sb.isNotEmpty(); continue }
+            if (pendingSpace) { sb.append(' '); pendingSpace = false }
+            sb.appendCodePoint(c)
+        }
+        if (sb.isEmpty()) return null
+        val out = sb.toString()
+        if (out.codePointCount(0, out.length) <= max) return out
+        val cut = out.substring(0, out.offsetByCodePoints(0, max)).trimEnd { Character.isSpaceChar(it.code) }
+        return cut.ifEmpty { null }
+    }
 }
 
 sealed interface Result<out T> {

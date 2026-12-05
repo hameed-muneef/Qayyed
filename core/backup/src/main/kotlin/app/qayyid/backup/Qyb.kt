@@ -27,7 +27,9 @@ sealed interface Secret {
  * file = magic(8) | header_len(4, big endian) | header (JSON) | chunks
  * chunk = length(4) | AES-256-GCM(ciphertext+tag); nonce = prefix(4) | counter(8);
  * AAD = SHA-256(header) | counter(8) | lastFlag(1), so reordering, truncation and header edits are detected.
- * The data key is wrapped twice (password, recovery key). No key from the phone is ever involved.
+ * The data key is wrapped once per supplied secret: under the password when one is given, and always under the
+ * recovery key. A scheduled backup passes no password (nobody is there to type one), so its file opens with the
+ * recovery key only. No key from the phone is ever involved.
  */
 object Qyb {
     /**
@@ -40,11 +42,30 @@ object Qyb {
      * right answer again, because a restore that silently dropped the display currency would hand back a book whose
      * totals look foreign without saying why. Version 3 files still restore: absent keys mean the country currency and
      * no rates, which is exactly what those books had.
+     * Version 5 = the shared box rows (`box`, `shared_op`) are in the file. A build that stops at 4 must refuse such a file
+     * with this exception ("update the app"): without the bump it reaches the record loop in BackupService, meets a type
+     * it does not know and fails the WHOLE restore with the generic "check failed" message.
      */
-    const val FORMAT_VERSION = 4
+    const val FORMAT_VERSION = 5
+
+    /** First version whose files carry exchange rates. The restore screen warns about missing rates below this one only. */
+    const val RATES_FROM_VERSION = 4
+
+    /** First version whose files carry the shared box rows. */
+    const val BOX_FROM_VERSION = 5
     const val CHUNK = 64 * 1024
     const val DEFAULT_ITERATIONS = 600_000
-    private const val MAX_ITERATIONS = 5_000_000
+
+    /**
+     * The most key-derivation rounds a file may ask for. The app writes [DEFAULT_ITERATIONS] (600,000) today, so this cap
+     * is twice what any file this app produced can carry, and a later build may double the cost without touching the
+     * reader. It used to be 5,000,000, which a damaged or hand-made header could demand: minutes of derivation on a phone
+     * with no progress bar and no way to stop it, on the screen where the merchant is trying to get his book back.
+     */
+    internal const val MAX_ITERATIONS = 1_200_000
+
+    /** Whether a header's round count is one this reader will run: at least one round, and no more than the cap above. */
+    internal fun iterationsAccepted(iterations: Int): Boolean = iterations in 1..MAX_ITERATIONS
     private const val MAX_HEADER = 1 shl 20
     private val MAGIC = byteArrayOf('Q'.code.toByte(), 'Y'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(),
         'K'.code.toByte(), 'U'.code.toByte(), 'P'.code.toByte(), 1)
@@ -65,9 +86,12 @@ object Qyb {
      * Returns the stream to write the plaintext into. Closing it writes the final chunk; a backup whose
      * stream was never closed is detected as truncated on read. [meta] goes into the header in clear,
      * so it must hold no business data.
+     * [password] may be null: the file then carries no password wrap and opens with the recovery key alone
+     * (the scheduled backup; a password can never be asked for in an unattended run). The kdf header is still
+     * written, so a build old enough to read the kdf before choosing a wrap keeps restoring such a file by key.
      */
     fun encrypt(
-        out: OutputStream, password: CharArray, recoveryKey: ByteArray, meta: Map<String, Any?>,
+        out: OutputStream, password: CharArray?, recoveryKey: ByteArray, meta: Map<String, Any?>,
         iterations: Int = DEFAULT_ITERATIONS, random: SecureRandom = SecureRandom(), formatVersion: Int = 1,
     ): OutputStream {
         require(recoveryKey.size == 32)
@@ -76,7 +100,7 @@ object Qyb {
         val salt = ByteArray(16).also { random.nextBytes(it) }
         val prefix = ByteArray(4).also { random.nextBytes(it) }
         val backupId = UUID.randomUUID().toString()
-        val pwKek = Kdf.pbkdf2(passwordBytes(password), salt, iterations)
+        val pwKek = password?.let { Kdf.pbkdf2(passwordBytes(it), salt, iterations) }
         val rcKek = Kdf.hkdf(recoveryKey, "qyb1-recovery".toByteArray())
         fun wrap(type: String, kek: ByteArray): Map<String, Any?> {
             val n = ByteArray(12).also { random.nextBytes(it) }
@@ -88,7 +112,7 @@ object Qyb {
         header.putAll(meta)
         header["backup_id"] = backupId
         header["kdf"] = linkedMapOf("alg" to "PBKDF2-HMAC-SHA256", "iterations" to iterations, "salt" to b64.encodeToString(salt))
-        header["wraps"] = listOf(wrap("password", pwKek), wrap("recovery", rcKek))
+        header["wraps"] = listOfNotNull(pwKek?.let { wrap("password", it) }, wrap("recovery", rcKek))
         header["cipher"] = linkedMapOf("alg" to "AES-256-GCM", "chunk_size" to CHUNK, "nonce_prefix" to b64.encodeToString(prefix))
         val headerBytes = MiniJson.write(header).toByteArray(Charsets.UTF_8)
         val headerHash = MessageDigest.getInstance("SHA-256").digest(headerBytes)
@@ -147,7 +171,7 @@ object Qyb {
             val (type, kek) = when (secret) {
                 is Secret.Password -> {
                     val it = (kdf["iterations"] as Long).toInt()
-                    if (it < 1 || it > MAX_ITERATIONS) throw CorruptBackupException("bad kdf parameters")
+                    if (!iterationsAccepted(it)) throw CorruptBackupException("bad kdf parameters")
                     "password" to Kdf.pbkdf2(passwordBytes(secret.chars), unb64.decode(kdf["salt"] as String), it)
                 }
                 is Secret.Recovery -> {

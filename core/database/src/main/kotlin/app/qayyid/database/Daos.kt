@@ -11,6 +11,7 @@ interface LedgerDao {
     @Insert fun insertBusiness(b: BusinessEntity)
     @Query("SELECT * FROM business WHERE id = 1") fun business(): BusinessEntity?
     @Query("UPDATE business SET country = :country WHERE id = 1") fun setCountry(country: String)
+    @Query("UPDATE business SET name = :name WHERE id = 1") fun setBusinessName(name: String)
     @Insert fun insertCurrency(c: CurrencyEntity)
     @Query("SELECT * FROM currency WHERE code = :code") fun currency(code: String): CurrencyEntity?
     @Query("UPDATE currency SET enabled = :enabled WHERE code = :code") fun setCurrencyEnabled(code: String, enabled: Boolean)
@@ -26,6 +27,9 @@ interface LedgerDao {
     @Insert fun insertParty(p: PartyEntity)
     @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
     @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)
+    /** Only for a party that arrived archived and carries a balance: it comes back active (see LedgerRepository.importBox and BackupService). */
+    @Query("UPDATE party SET archived_at = NULL WHERE id = :id") fun unarchiveParty(id: String)
+    @Query("UPDATE party SET name = :name, phone = :phone WHERE id = :id") fun renameParty(id: String, name: String, phone: String?)
 
     // entries
     @Insert fun insertEntry(e: LedgerEntryEntity)
@@ -33,6 +37,9 @@ interface LedgerDao {
     @Query("SELECT * FROM ledger_entry ORDER BY rowid") fun allEntries(): List<LedgerEntryEntity>
     @Query("SELECT COUNT(*) FROM ledger_entry") fun entryCount(): Int
     @Query("SELECT EXISTS(SELECT 1 FROM ledger_entry WHERE reverses_entry_id = :id)") fun isReversed(id: String): Boolean
+
+    /** The row id of the reversal this book holds for [id], or null when the entry is not reversed here. */
+    @Query("SELECT id FROM ledger_entry WHERE reverses_entry_id = :id LIMIT 1") fun reversalIdOf(id: String): String?
     @Query("UPDATE ledger_entry SET description = :text WHERE id = :id") fun setDescription(id: String, text: String?)
     @Query("UPDATE ledger_entry SET entry_date = :date WHERE id = :id") fun setEntryDate(id: String, date: String)
     @Query("SELECT COALESCE(SUM(effect_minor),0) FROM ledger_entry WHERE party_id=:p AND side=:s AND currency=:c")
@@ -69,10 +76,17 @@ interface LedgerDao {
     fun allocatedFromPayment(id: String): Long
     @Query("SELECT COUNT(*) FROM payment_allocation WHERE debt_entry_id=:id AND voided_at IS NULL")
     fun activeAllocationsOfDebt(id: String): Int
+    /** The live rows of one debt, so a screen can say how much of it the wallet covered when it was written. */
+    @Query("SELECT * FROM payment_allocation WHERE debt_entry_id = :id AND voided_at IS NULL ORDER BY created_at, id")
+    fun activeAllocationRowsOfDebt(id: String): List<AllocationEntity>
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE payment_entry_id = :paymentId AND voided_at IS NULL")
     fun voidAllocationsOfPayment(paymentId: String, at: Long)
     @Query("SELECT * FROM payment_allocation WHERE payment_entry_id = :id AND voided_at IS NULL ORDER BY created_at, id") fun activeAllocationsOfPayment(id: String): List<AllocationEntity>
     @Query("SELECT * FROM payment_allocation WHERE id = :id") fun allocation(id: String): AllocationEntity?
+    /** Every live allocation whose payment sits in this account; the wallet rule replays the account's spread from these. */
+    @Query("""SELECT a.* FROM payment_allocation a JOIN ledger_entry e ON e.id = a.payment_entry_id
+              WHERE e.party_id=:p AND e.side=:s AND e.currency=:c AND a.voided_at IS NULL""")
+    fun liveAllocationsForAccount(p: String, s: String, c: String): List<AllocationEntity>
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE id = :id AND voided_at IS NULL") fun voidAllocation(id: String, at: Long): Int
 
     // reference counters
@@ -80,10 +94,33 @@ interface LedgerDao {
     @Query("SELECT next_value FROM reference_counter WHERE kind = :kind") fun counter(kind: String): Long
     @Query("UPDATE reference_counter SET next_value = next_value + 1 WHERE kind = :kind") fun bumpCounter(kind: String)
 
+    // shared boxes: the box itself, and where each operation came from
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertBox(b: BoxEntity)
+    @Query("SELECT * FROM box ORDER BY created_at") fun boxes(): List<BoxEntity>
+    @Query("SELECT * FROM box WHERE id = :id") fun box(id: String): BoxEntity?
+    @Query("DELETE FROM box WHERE id = :id") fun deleteBox(id: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertSharedOp(op: SharedOpEntity)
+    @Query("SELECT * FROM shared_op ORDER BY updated_at, entry_id") fun allSharedOps(): List<SharedOpEntity>
+    @Query("SELECT COUNT(*) FROM box") fun boxCount(): Int
+    @Query("SELECT COUNT(*) FROM shared_op") fun sharedOpCount(): Int
+    @Query("SELECT * FROM shared_op WHERE entry_id = :entryId") fun sharedOp(entryId: String): SharedOpEntity?
+    @Query("SELECT * FROM shared_op WHERE box_id = :boxId ORDER BY updated_at") fun sharedOps(boxId: String): List<SharedOpEntity>
+    @Query("SELECT * FROM shared_op WHERE box_id = :boxId AND updated_at >= :from AND updated_at <= :to ORDER BY updated_at") fun sharedOpsBetween(boxId: String, from: Long, to: Long): List<SharedOpEntity>
+    /** Newest change to one entry as the audit trail records it: an edit is picked up here, so no write path has to remember to report itself to the box. */
+    @Query("SELECT MAX(at) FROM audit_log WHERE entity_type = 'ledger_entry' AND entity_id = :id") fun lastEntryEditAt(id: String): Long?
+    @Query("SELECT MAX(at) FROM audit_log WHERE entity_type = 'party' AND entity_id = :id") fun lastPartyEditAt(id: String): Long?
+    /** An imported customer, written whole: the party table has no append-only rule, and a rename is the only change it can take. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun upsertParty(p: PartyEntity)
+    /** The three fields the ledger lets a merchant change after the fact (D-3). Everything financial is locked by trigger. */
+    @Query("UPDATE ledger_entry SET description = :description, due_date = :dueDate, entry_date = :entryDate WHERE id = :id")
+    fun updateEditable(id: String, description: String?, dueDate: String?, entryDate: String)
+
     // audit
     @Insert fun insertAudit(a: AuditEntity)
     @Query("SELECT * FROM audit_log ORDER BY seq") fun auditAll(): List<AuditEntity>
     @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT 1") fun lastAudit(): AuditEntity?
+    /** The newest [limit] audit rows, newest first: what the edit log screen shows. */
+    @Query("SELECT * FROM audit_log ORDER BY seq DESC LIMIT :limit") fun auditRecent(limit: Int): List<AuditEntity>
 
     // empty-database gate for a restore, and one-pass sums for the balance identity
     @Query("SELECT COUNT(*) FROM party") fun partyCount(): Int

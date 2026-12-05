@@ -1,0 +1,77 @@
+package app.qayyid.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.database.QayyidDatabase
+import app.qayyid.database.QayyidDatabaseFactory
+import app.qayyid.database.StorageRefusals
+import app.qayyid.domain.LedgerError
+import app.qayyid.domain.Result
+import app.qayyid.domain.Side
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * Switching a currency on is the first write of a save. When the database refuses it, the save stops with that result;
+ * it used to be dropped and the debt or payment written on top of it.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class UseCurrencyRefusalTest {
+    private lateinit var db: QayyidDatabase
+    private lateinit var store: Store
+    private lateinit var allocations: PaymentAllocations
+    private lateinit var cust: String
+    private val seen = mutableListOf<Throwable>()
+
+    @Before fun setUp() {
+        db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
+        store = Store(db)
+        allocations = PaymentAllocations(db)
+        store.setup("Shop", "YE", listOf("YER"))
+        cust = (store.addParty("Ali", null, true, false) as Result.Ok).value
+        // USD is not enabled yet, so using it is a write; the database refuses that write.
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_currency BEFORE INSERT ON currency BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        StorageRefusals.onRefusal = { seen.add(it) }
+    }
+
+    @After fun tearDown() { StorageRefusals.onRefusal = null; db.close() }
+
+    private fun assertStopped(r: Result<*>) {
+        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals("the refusal was reported once", 1, seen.size)
+        assertEquals("nothing was written on top of it", 0, db.ledgerDao().allEntries().size)
+    }
+
+    @Test fun aRefusedCurrencyStopsAnAddedDebt() = assertStopped(store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01"))
+
+    @Test fun aRefusedCurrencyStopsAnAddedPayment() = assertStopped(store.addPayment(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01"))
+
+    @Test fun aRefusedCurrencyStopsAHandPlacedPayment() =
+        assertStopped(allocations.recordPayment(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01", emptyMap()))
+
+    @Test fun anEnabledCurrencyStillSavesNormally() {
+        assertTrue(store.addDebt(cust, Side.RECEIVABLE, "YER", 1_000, null, "2026-01-01") is Result.Ok)
+        assertEquals(0, seen.size)
+    }
+
+    @Test fun aFailedEntryLeavesNoCurrencyActiveBehindIt() {
+        db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_currency")
+        db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_entry BEFORE INSERT ON ledger_entry BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        val r = store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01")
+        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals("the currency was added in the same transaction as the entry, so it was rolled back with it", null, db.ledgerDao().currency("USD"))
+    }
+
+    @Test fun aRefusedAmountLeavesNoCurrencyActiveBehindIt() {
+        val r = store.addPayment(cust, Side.RECEIVABLE, "EUR", 0, null, "2026-01-01")
+        assertEquals(LedgerError.AmountNotPositive, (r as Result.Err).error)
+        assertEquals(null, db.ledgerDao().currency("EUR"))
+    }
+}

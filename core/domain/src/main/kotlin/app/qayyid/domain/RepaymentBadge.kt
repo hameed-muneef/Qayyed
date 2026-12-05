@@ -13,17 +13,29 @@ import java.time.temporal.ChronoUnit
  * a payment dated 10 days after the debt took 10 days, no matter when the row was written. Only the unallocated remainder
  * (payments minus their stored rows, debts minus rows pointing at them: an overpayment, a partial allocation, or old data written
  * before rows existed) is still estimated: dated on or before [today], replayed in date order (a debt before a payment on the same
- * day, same-date ties by id, the write path's order), oldest open debts first. Money paid before a debt exists is held as credit
- * and pays the next debt on that debt's own date (0 days).
+ * day, same-date ties by when the row was written and then by its reference, the write path's order), oldest open debts
+ * first. Money paid before a debt exists is held as credit and pays the next debt on that debt's own date (0 days).
  * Reversed entries and voided rows must be removed by the caller. The badge compares the age of the oldest open debt (the same number the Collection row shows) with the usual time.
  */
 object RepaymentBadge {
     data class Params(val minCleared: Int = 3, val floorDays: Int = 7, val slightFactor: Double = 1.0, val followFactor: Double = 2.0, val hardCapDays: Int = 90, val graceExtraDays: Int = 3)
     enum class State { NO_HISTORY, COMMITTED, SLIGHT, FOLLOW_UP }
-    class Entry(val id: String, val date: LocalDate, val amountMinor: Long)
+    /**
+     * One debt or payment in the replay. [created] and [reference] are the row's own, so a same-day tie is broken the way
+     * the read-time spread breaks it ([CollectionReminders.fifoOpen]) instead of by the random id. The defaults keep a
+     * caller that only has an id on the old rule.
+     */
+    class Entry(val id: String, val date: LocalDate, val amountMinor: Long,
+                val created: Long = 0L, val reference: String = id)
     /** A stored payment_allocation row, resolved by the caller to its two entries. Only entry dates are ever read. */
     class Alloc(val debtId: String, val paymentId: String, val amountMinor: Long)
     class Habit(val avgDays: Int?, val clearedCount: Int)
+
+    /** The replay's order: date, then when the row was written, then its reference, then its id. */
+    private val byDate: Comparator<Entry> =
+        compareBy<Entry>({ it.date }, { it.created })
+            .thenBy(References.order) { it.reference }
+            .thenBy { it.id }
 
     /** ARD and the number of fully paid debts. [avgDays] is null when nothing was paid. Stored rows win; only the remainder is estimated. */
     fun habit(debts: List<Entry>, payments: List<Entry>, allocations: List<Alloc>, today: LocalDate): Habit {
@@ -47,11 +59,11 @@ object RepaymentBadge {
         val ds = debts.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.map {
             val left = (it.amountMinor - (debtCovered[it.id] ?: 0L)).coerceAtLeast(0L)
             if (left == 0L) cleared++
-            Entry(it.id, it.date, left)
-        }.filter { it.amountMinor > 0 }.sortedWith(compareBy({ it.date }, { it.id }))
+            Entry(it.id, it.date, left, it.created, it.reference)
+        }.filter { it.amountMinor > 0 }.sortedWith(byDate)
         val ps = payments.filter { !it.date.isAfter(today) && it.amountMinor > 0 }.map {
-            Entry(it.id, it.date, (it.amountMinor - (paySpent[it.id] ?: 0L)).coerceAtLeast(0L))
-        }.filter { it.amountMinor > 0 }.sortedWith(compareBy({ it.date }, { it.id }))
+            Entry(it.id, it.date, (it.amountMinor - (paySpent[it.id] ?: 0L)).coerceAtLeast(0L), it.created, it.reference)
+        }.filter { it.amountMinor > 0 }.sortedWith(byDate)
         val open = ArrayDeque<LongArray>() // [dayEpoch, remaining]
         var credit = 0L
         var di = 0; var pi = 0

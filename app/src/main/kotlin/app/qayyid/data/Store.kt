@@ -94,14 +94,25 @@ class Snapshot(
 
     private fun live(e: LedgerEntryEntity) = e.type != "REVERSAL" && e.id !in reversedIds
 
+    private val reversalDates: Map<String, String> by lazy { entries.filter { it.reversesEntryId != null }.associate { it.reversesEntryId!! to it.entryDate } }
+    /** Entries whose cancellation is dated on or before [through]: a cancellation made later was not in the book yet that day. */
+    private fun reversedThrough(through: String): Set<String> = reversalDates.filterValues { it <= through }.keys
+
     /** Sum of non-cancelled entries of a type on a side in one currency, dated from..to inclusive (ISO dates compare as text). */
     fun flow(type: String, side: Side, currency: String, from: String, to: String = "9999-12-31"): Long =
         (byKind[Triple(type, side.name, currency)] ?: emptyList()).filter { live(it) && it.entryDate >= from && it.entryDate <= to }
             .sumOf { it.amountMinor }
 
-    /** Customers whose balance is above zero in at least one currency. */
-    fun customersWithBalance(): Int = partiesOf(Side.RECEIVABLE).count { p -> currencies.any { balance(p.id, Side.RECEIVABLE, it) > 0 } }
-    fun suppliersWithBalance(): Int = partiesOf(Side.PAYABLE).count { p -> currencies.any { balance(p.id, Side.PAYABLE, it) > 0 } }
+    /**
+     * Customers who still owe: at least one open debt in at least one currency. This reads the open debts, the same figure
+     * the collection list shows, and NOT the net balance: a customer with 500 open and 600 of credit held has a negative net
+     * but still owes 500, and the home count must not drop him.
+     */
+    fun customersWithBalance(): Int = countWithOpenDebts(Side.RECEIVABLE)
+    /** Suppliers the shop still owes: at least one open bill. Same rule as customers; credit held with a supplier is not netted off. */
+    fun suppliersWithBalance(): Int = countWithOpenDebts(Side.PAYABLE)
+    private fun countWithOpenDebts(side: Side): Int =
+        partiesOf(side).count { p -> currencies.any { c -> openDebts(p.id, side, c).sumOf { it.second } > 0L } }
 
     /** Currencies that have any entry, in the shop's order; falls back to the shop currencies when empty. */
     fun activeCurrencies(): List<String> = currencies.filter { c -> entries.any { it.currency == c } }.ifEmpty { currencies }
@@ -169,7 +180,8 @@ class Snapshot(
         var pool = 0L
         for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
         val rows = es.filter { it.type == "DEBT" }.map {
-            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L))
+            CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L),
+                it.createdAt, it.reference)
         }
         return CollectionReminders.fifoOpen(rows, pool)
     }
@@ -179,14 +191,17 @@ class Snapshot(
 
     fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
         val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
-        fun toEntry(e: LedgerEntryEntity) = app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor)
+        fun toEntry(e: LedgerEntryEntity) =
+            app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor, e.createdAt, e.reference)
         val ids = es.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
             .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
         // Same split as openDebts: a manual payment's rows are its whole story (its leftover is credit, so the replay
         // gets no amount for it), an automatic payment replays in full, which is exactly how openDebts spreads it.
         val payments = es.filter { it.type == "PAYMENT" }.map { p ->
-            if ((allocFromByPayment[p.id] ?: 0L) > 0L) app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L) else toEntry(p)
+            if ((allocFromByPayment[p.id] ?: 0L) > 0L)
+                app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L, p.createdAt, p.reference)
+            else toEntry(p)
         }
         val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
         val open = openDebts(partyId, Side.RECEIVABLE, currency)
@@ -194,21 +209,160 @@ class Snapshot(
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 
-    /** One customer's open debt in one currency, with the age in days of the oldest unpaid debt. */
-    class CollectionItem(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
+    /**
+     * The customer's prepaid balance in one currency, computed here from the snapshot's own rows by the domain rule, so
+     * the profile and the ledger cannot disagree. Same inputs the repository feeds it: live debts, live payments, live
+     * allocation rows.
+     */
+    fun wallet(partyId: String, currency: String, through: String? = null): app.qayyid.domain.Wallet.State {
+        val side = Side.RECEIVABLE
+        // [through] answers "what did he hold on that date", which is what a period statement needs: a deposit made
+        // after the period must not appear in a statement that ends before it.
+        val cancelled = if (through == null) reversedIds else reversedThrough(through)
+        fun mine(type: String) = entries.filter {
+            it.type != "REVERSAL" && it.id !in cancelled && it.partyId == partyId && it.side == side.name && it.currency == currency && it.type == type &&
+                (through == null || it.entryDate <= through)
+        }
+        val debts = mine("DEBT").map {
+            app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference)
+        }
+        val payments = mine("PAYMENT").map {
+            app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference)
+        }
+        val payIds = payments.mapTo(HashSet()) { it.id }
+        // A placement counts on that date only if it existed then and had not been voided yet. Without this a void made
+        // after the period changes a statement the merchant already printed. Created/voided are instants, [through] is
+        // a day, so the day ends at the start of the next one in the device's zone.
+        val endOfDay = through?.let {
+            java.time.LocalDate.parse(it).plusDays(1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        // A placement on a debt that is not in this statement (dated after its last day) does not exist yet for it: counting
+        // it would shrink the wallet by money that, on that day, was not spent on anything the statement lists.
+        val debtIds = debts.mapTo(HashSet()) { it.id }
+        val allocs = allocations.filter {
+            it.paymentEntryId in payIds && it.debtEntryId in debtIds &&
+                (endOfDay == null || it.createdAt < endOfDay) &&
+                (it.voidedAt == null || (endOfDay != null && (it.voidedAt ?: 0L) >= endOfDay))
+        }
+            .map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) }
+        return app.qayyid.domain.Wallet.state(debts, payments, allocs)
+    }
+
+    /**
+     * What is still owed on one side, per currency: every party's open debts added up (what customers owe, or what the
+     * shop still owes its suppliers).
+     *
+     * This is what the receivables card shows, and it is deliberately NOT [totals]: that figure is the sum of every
+     * entry's effect, so a customer's unspent credit (a payment the debts did not use) pulls it down, and one customer's
+     * credit ends up netting another customer's debt. A card labelled "what customers owe" must show what they owe; the
+     * money the shop is holding for them is its own line ([walletTotals]), and the difference between the two is the
+     * net, which is what [totals] already is.
+     */
+    fun openDebtsTotals(side: Side = Side.RECEIVABLE): List<Pair<String, Long>> {
+        return currencies.mapNotNull { c ->
+            var total = 0L
+            // The same party set the count above the card uses (live parties of the side): an archived party's debts are not in
+            // the sum, so the card cannot show three customers over a total that includes a fourth who is put away.
+            for (p in partiesOf(side)) {
+                if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
+                total += openDebts(p.id, side, c).sumOf { it.second }
+            }
+            if (total > 0L) c to total else null
+        }
+    }
+
+    /**
+     * What the shop is holding for its customers, per currency: every customer's unspent credit added up.
+     *
+     * This is money the shop owes back, so it stands on its own line and is never folded into the receivable total, and
+     * the receivable total is never reduced by it either: a deposit is already a payment inside that figure, and adding
+     * the balance on top would count the same money twice. Like the receivable total and the count above the card, this
+     * covers the live customers only ([partiesOf]): an archived customer is out of every figure on the cards, so the
+     * card, its count and its held line always describe the same people. Within that set, balance = open debts - credit
+     * holds for every customer, and WalletSnapshotTest asserts it.
+     */
+    fun walletTotals(): List<Pair<String, Long>> {
+        val side = Side.RECEIVABLE
+        return currencies.mapNotNull { c ->
+            var total = 0L
+            for (p in partiesOf(side)) {
+                if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
+                total += wallet(p.id, c).total
+            }
+            if (total > 0L) c to total else null
+        }
+    }
+
+    /** ISO date of the newest live payment on this account, or null when the customer never paid. The reports column reads this. */
+    fun lastPaymentDate(partyId: String, side: Side, currency: String): String? =
+        (byAccount[Triple(partyId, side.name, currency)] ?: emptyList())
+            .filter { live(it) && it.type == "PAYMENT" }
+            .maxOfOrNull { it.entryDate }
+
+    /**
+     * One customer account in one currency on the collection list. [openMinor] is the balance (positive owes, zero settled,
+     * negative overpaid), [oldestDays] is the age of the oldest unpaid debt (-1 when nothing is open), and the last three
+     * fields carry what the approved filter sorts and filters on.
+     */
+    class CollectionItem(
+        val partyId: String,
+        val name: String,
+        val phone: String?,
+        val currency: String,
+        /** His open debts. */
+        val openMinor: Long,
+        /** Money the shop holds for him, on its own line, never folded into [openMinor]. */
+        val heldMinor: Long = 0L,
+        val oldestDays: Long,
+        val lastPaymentDays: Long? = null,
+        val lastActivityDate: String = "",
+        val txCount: Int = 0,
+    )
 
     /**
      * Customers who still owe money, oldest unpaid debt first (owner: collection by debt age, Telegram 33059627; no due dates).
      * Same estimate as [aging]: payments are taken off the oldest debts first.
      */
-    fun collection(today: java.time.LocalDate): List<CollectionItem> {
-        val out = ArrayList<CollectionItem>()
+    fun collection(today: java.time.LocalDate): List<CollectionItem> =
+        collection(today, app.qayyid.domain.CollectionFilter.Filter(status = app.qayyid.domain.CollectionFilter.Status.OWES))
+
+    /**
+     * Every customer account that has any live entry, as the collection filter sees it: one row per (customer, currency),
+     * carrying the balance, the age of the oldest unpaid debt, the last payment and the newest entry. Customers whose
+     * entries were all cancelled, and archived customers, have no row.
+     */
+    fun collectionRows(today: java.time.LocalDate): List<app.qayyid.domain.CollectionFilter.Row> {
+        val out = ArrayList<app.qayyid.domain.CollectionFilter.Row>()
         for (p in partiesOf(Side.RECEIVABLE)) for (c in currencies) {
+            val es = (byAccount[Triple(p.id, Side.RECEIVABLE.name, c)] ?: emptyList()).filter { live(it) }
+            if (es.isEmpty()) continue
             val open = openDebts(p.id, Side.RECEIVABLE, c)
-            if (open.isEmpty()) continue
-            out += CollectionItem(p.id, p.name, p.phone, c, open.sumOf { it.second }, java.time.temporal.ChronoUnit.DAYS.between(safeDate(open.first().first), today))
+            // What he owes is his open debts. A credit the shop holds for him is not a payment against a debt that does
+            // not exist, so it is carried separately and shown on its own line beside this figure.
+            val owed = open.sumOf { it.second }
+            val held = (owed - balance(p.id, Side.RECEIVABLE, c)).coerceAtLeast(0L)
+            val oldestDays = open.firstOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it.first), today) } ?: -1L
+            val lastPayment = es.filter { it.type == "PAYMENT" }.maxOfOrNull { it.entryDate }
+            out += app.qayyid.domain.CollectionFilter.Row(
+                partyId = p.id, name = p.name, currency = c,
+                openMinor = owed,
+                heldMinor = held,
+                oldestDays = oldestDays,
+                lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
+                lastActivityDate = es.maxOf { it.entryDate },
+                txCount = es.size,
+            )
         }
-        return out.sortedByDescending { it.oldestDays }
+        return out
+    }
+
+    /** The collection list for one filter, in the filter's own order. */
+    fun collection(today: java.time.LocalDate, filter: app.qayyid.domain.CollectionFilter.Filter): List<CollectionItem> {
+        val rows = collectionRows(today)
+        return app.qayyid.domain.CollectionFilter.apply(rows, filter).map { r ->
+            CollectionItem(r.partyId, r.name, partyById[r.partyId]?.phone, r.currency, r.openMinor, r.heldMinor, r.oldestDays,
+                r.lastPaymentDays, r.lastActivityDate, r.txCount)
+        }
     }
 
     /**
@@ -230,6 +384,55 @@ class Snapshot(
 class Store(private val db: QayyidDatabase) {
     private val repo = LedgerRepository(db)
     private val dao = db.ledgerDao()
+
+    /** One row of the edit log, as the screen shows it: who or what changed, the old and new value, and why. */
+    class AuditRow(
+        val at: Long,
+        val action: String,
+        /** Customer or other subject name when the row is about one, else the raw id. */
+        val subject: String,
+        val before: String?,
+        val after: String?,
+        val reason: String?,
+    )
+
+    /** The customer's prepaid balance in one currency, straight from the repository's own rule. */
+    fun wallet(partyId: String, currency: String) = repo.walletState(partyId, currency)
+
+    /** Puts money into the customer's wallet: an ordinary unallocated payment marked as a deposit, same checks as any payment. */
+    fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
+        repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
+
+    /**
+     * Takes money out of the customer's wallet and puts it on what he owes, oldest debt first, up to [amountMinor] or
+     * the open debt, whichever is smaller. Returns how much was placed so the screen can say it.
+     */
+    fun collectFromWallet(partyId: String, currency: String, amountMinor: Long?) =
+        repo.collectFromWallet(partyId, currency, amountMinor?.let { Minor(it) })
+
+    /** What the wallet placed on this debt when it was written, so the screen can say it rather than guess. */
+    fun walletPlacedOn(entryId: String): Long =
+        dao.activeAllocationRowsOfDebt(entryId).filter { it.origin == AllocationEntity.ORIGIN_WALLET }.sumOf { it.amountMinor }
+
+    /** One day of this book as the text another phone imports. The file format and the conflict rule live in domain. */
+    fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String =
+        repo.exportBox(boxId, deviceId, deviceName, exportedAt, fromDate, toDate, fromMillis, toMillis)
+
+    fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
+                  now: Long = System.currentTimeMillis()) = repo.importBox(text, expectedBox, deviceId, deviceName, now)
+
+    fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
+    fun deleteBox(boxId: String) = repo.deleteBox(boxId)
+
+    /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
+    fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
+        val subject = when (a.entityType) {
+            "party" -> dao.party(a.entityId)?.name ?: a.entityId
+            else -> a.entityId
+        }
+        AuditRow(a.at, a.action, subject, a.beforeJson, a.afterJson, a.reason)
+    }
 
     fun snapshot(): Snapshot {
         lateinit var s: Snapshot
@@ -301,9 +504,21 @@ class Store(private val db: QayyidDatabase) {
         return repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
     }
 
+    /** Rename a customer or change his phone. Audited in the repo with the old and the new value. */
+    fun editParty(id: String, name: String, phone: String?, reason: String? = null): Result<Unit> = repo.editParty(id, name, phone, reason)
+
+    /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
+    fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
+
     fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
-        repo.useCurrency(currency)
-        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null })
+        // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
+        // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
+        // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
+        //
+        // This lives at the save path, never in the repository's own write: a debt arriving in a shared-box file must
+        // not create placements here, or this phone would hold placements the sending phone does not have.
+        // The cover is part of the same transaction as the debt (collectWallet), so neither can be saved without the other.
+        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true)
     }
 
     /**
@@ -315,11 +530,11 @@ class Store(private val db: QayyidDatabase) {
      * rows, and stored rows always win over the FIFO spread. So: rows mean manual, no rows mean automatic.
      */
     fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
-        repo.useCurrency(currency)
-        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null })
+        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null }, useCurrency = true)
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)
+    fun renameShop(name: String) = repo.renameBusiness(name)
 
     fun cancel(entryId: String) = repo.reverse(entryId, today())
 

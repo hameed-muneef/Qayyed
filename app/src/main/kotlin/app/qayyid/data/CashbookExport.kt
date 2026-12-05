@@ -11,6 +11,8 @@ import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import app.qayyid.S
+import app.qayyid.export.StatementCsv
+import app.qayyid.export.Unsigned
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -26,18 +28,23 @@ object CashbookExport {
     private const val CW = W - 2 * M
     private const val FOOTER = "تم إنشاء هذا التقرير آلياً بواسطة تطبيق قيّد (Qayyid)"
 
-    private fun fmtAmount(minor: Long, cur: String, signed: Boolean = false): String {
-        val neg = minor < 0L
+    /**
+     * The figure with its currency, and never a sign: direction is carried by the row's word (مدخول / مصروف) or by
+     * [netWords] on a total. A negative cannot print a minus here even if one is passed by mistake.
+     */
+    private fun fmtAmount(minor: Long, cur: String): String {
         val a = kotlin.math.abs(minor)
         val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
         val rem = (a % 100L).toInt()
         val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
-        val sign = when {
-            neg -> "-"
-            signed -> "+"
-            else -> ""
-        }
-        return "$sign$num ${S.currencyShort(cur)}"
+        return "$num ${S.currencyShort(cur)}"
+    }
+
+    /** "فائض 5,000 ر.ي" / "عجز 5,000 ر.ي", and at zero the figure alone. */
+    private fun netWords(minor: Long, cur: String): String = when {
+        minor > 0L -> S.cashSurplus + " " + fmtAmount(minor, cur)
+        minor < 0L -> S.cashDeficit + " " + fmtAmount(minor, cur)
+        else -> fmtAmount(0L, cur)
     }
 
     private fun plainDecimal(minor: Long): String {
@@ -49,8 +56,19 @@ object CashbookExport {
         return if (neg) "-$num" else num
     }
 
-    private fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
-        val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf("YER") }
+    /** The book's own base currency; a book with none is refused rather than given a code that may not be its own. */
+    internal fun reportBase(ledger: Snapshot): String {
+        val base = ledger.displayBase
+        check(base.isNotEmpty()) { "this book has no currency to report in" }
+        return base
+    }
+
+    /**
+     * The currencies a report covers. A book with none falls back to its own base currency, never a fixed code that may not be
+     * this ledger's; a book that has no base either has nothing to report in, and that is refused rather than guessed.
+     */
+    internal fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
+        val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(reportBase(ledger)) }
         return if (currencyOrAll == "ALL" && all.size > 1) all else listOf(if (currencyOrAll == "ALL") all.first() else currencyOrAll)
     }
 
@@ -119,17 +137,17 @@ object CashbookExport {
             if (isAll) sb.appendLine("【 ${S.currencyName(cur)} 】")
             sb.appendLine("${S.cashTotalIncome}: ${fmtAmount(sum.incomeMinor, cur)}")
             sb.appendLine("${S.cashTotalExpense}: ${fmtAmount(sum.expenseMinor, cur)}")
-            sb.appendLine("${S.cashNetTitle}: ${fmtAmount(sum.netMinor, cur, signed = true)}")
+            sb.appendLine("${S.cashNetTitle}: ${netWords(sum.netMinor, cur)}")
             if (sum.items.isEmpty()) {
                 sb.appendLine(S.cashEmptyPeriod)
             } else {
                 sb.appendLine("الحركات (${sum.items.size}):")
                 for (it in sum.items) {
-                    val sign = if (it.kind == CashKind.INCOME) "+" else "-"
+                    val kindWord = if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord
                     // A cancelled payment is listed (never counted in the totals above) and says so, same wording as the statements.
                     val title = (if (it.partyName != null) "${it.category} (${it.partyName})" else it.category) + if (it.cancelled) " - ${S.cancelled}" else ""
                     val note = it.note?.let { n -> " — $n" } ?: ""
-                    sb.appendLine("${it.dateIso} | $title | $sign${fmtAmount(it.amountMinor, cur)}$note")
+                    sb.appendLine("${StatementCsv.dateText(it.dateIso)} | $title | $kindWord ${fmtAmount(it.amountMinor, cur)}$note")
                 }
             }
         }
@@ -152,7 +170,7 @@ object CashbookExport {
         val shop = ledger.business?.name ?: S.appName
         val summaries = curs.joinToString(" | ") { cur ->
             val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
-            "${S.currencyShort(cur)}: صافي ${fmtAmount(sum.netMinor, cur, signed = true)}"
+            "${S.currencyShort(cur)}: صافي ${netWords(sum.netMinor, cur)}"
         }
         return "${S.cashReportTitle} — $shop\nالفترة: $periodLabel\nالصيغة: $fmtLabel\n$summaries"
     }
@@ -182,25 +200,34 @@ object CashbookExport {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
         val lines = ArrayList<String>()
-        lines += listOf("العملة", "التاريخ", "النوع", "التصنيف", "المصدر", "الاسم / ملاحظة", "المبلغ").joinToString(",") { csvCell(it) }
+        lines += listOf("العملة", "التاريخ", "النوع", "التصنيف", "المصدر", "الاسم / ملاحظة",
+            S.cashIncomeWord, S.cashExpenseWord, S.cashNetTitle, S.cashNetState).joinToString(",") { csvCell(it) }
         for (cur in curs) {
             val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
             for (it in sum.items) {
-                val signedMinor = if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor
+                val isInc = it.kind == CashKind.INCOME
                 val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
+                // Both figures are positive and one of the two cells is empty: the column says which way the money went.
                 lines += listOf(
                     cur,
-                    it.dateIso,
-                    if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord,
+                    StatementCsv.dateText(it.dateIso),
+                    if (isInc) S.cashIncomeWord else S.cashExpenseWord,
                     guardText(it.category + if (it.cancelled) " - ${S.cancelled}" else ""),
                     sourceLabel(it.source),
                     guardText(detail),
-                    plainDecimal(signedMinor),
+                    if (isInc) plainDecimal(it.amountMinor) else "",
+                    if (isInc) "" else plainDecimal(it.amountMinor),
+                    "",
+                    "",
                 ).joinToString(",") { csvCell(it) }
             }
-            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor)).joinToString(",") { csvCell(it) }
-            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", plainDecimal(-sum.expenseMinor)).joinToString(",") { csvCell(it) }
-            lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "", plainDecimal(sum.netMinor)).joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor), "", "", "").joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", "", plainDecimal(sum.expenseMinor), "", "").joinToString(",") { csvCell(it) }
+            // The net has its own column, as a figure without a sign, and its word sits beside it. It is never placed in
+            // the income or the expense column, so summing either column cannot count it twice.
+            lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "", "", "",
+                plainDecimal(Unsigned.magnitude(sum.netMinor)),
+                if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "").joinToString(",") { csvCell(it) }
         }
         val bytes = ("\uFEFF" + lines.joinToString("\r\n")).toByteArray(Charsets.UTF_8)
         return StatementFile("${baseName(currencyOrAll, today)}.csv", bytes)
@@ -248,37 +275,47 @@ object CashbookExport {
                 "التصنيف" to false,
                 "المصدر" to false,
                 "البيان" to false,
-                "المبلغ" to false,
+                S.cashIncomeWord to false,
+                S.cashExpenseWord to false,
+                S.cashNetTitle to false,
+                S.cashNetState to false,
             ),
             style = 1,
         )
         for (cur in curs) {
             val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
             for (it in sum.items) {
-                val signedMinor = if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor
+                val isInc = it.kind == CashKind.INCOME
                 val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
                 addRow(
                     listOf(
                         S.currencyName(cur) to false,
-                        it.dateIso to false,
-                        (if (it.kind == CashKind.INCOME) S.cashIncomeWord else S.cashExpenseWord) to false,
+                        StatementCsv.dateText(it.dateIso) to false,
+                        (if (isInc) S.cashIncomeWord else S.cashExpenseWord) to false,
                         (it.category + if (it.cancelled) " - ${S.cancelled}" else "") to false,
                         sourceLabel(it.source) to false,
                         detail to false,
-                        plainDecimal(signedMinor) to true,
+                        (if (isInc) plainDecimal(it.amountMinor) else "") to true,
+                        (if (isInc) "" else plainDecimal(it.amountMinor)) to true,
+                        "" to true,
+                        "" to false,
                     ),
                 )
             }
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true), style = 1)
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, plainDecimal(-sum.expenseMinor) to true), style = 1)
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashNetTitle to false, "" to false, "" to false, plainDecimal(sum.netMinor) to true), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true, "" to true, "" to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, "" to true, plainDecimal(sum.expenseMinor) to true, "" to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashNetTitle to false, "" to false, "" to false,
+                "" to true,
+                "" to true,
+                plainDecimal(Unsigned.magnitude(sum.netMinor)) to true,
+                (if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "") to false), style = 1)
             addRow(listOf("" to false))
         }
 
         val sheetXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>
-<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="18" customWidth="1"/><col min="5" max="5" width="16" customWidth="1"/><col min="6" max="6" width="26" customWidth="1"/><col min="7" max="7" width="15" customWidth="1"/></cols>
+<cols><col min="1" max="1" width="16" customWidth="1"/><col min="2" max="2" width="13" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="18" customWidth="1"/><col min="5" max="5" width="16" customWidth="1"/><col min="6" max="6" width="26" customWidth="1"/><col min="7" max="10" width="13" customWidth="1"/></cols>
 <sheetData>$rowsXml</sheetData>
 </worksheet>"""
 
@@ -441,7 +478,7 @@ object CashbookExport {
             val third = (CW - 24) / 3
             drawText("${S.cashTotalIncome}: ${fmtAmount(sum.incomeMinor, cur)}", (W - M - 12 - third).toFloat(), third, tp(9.5f, teal, true), atY = y + 27f)
             drawText("${S.cashTotalExpense}: ${fmtAmount(sum.expenseMinor, cur)}", (W - M - 12 - 2 * third).toFloat(), third, tp(9.5f, rust, true), atY = y + 27f)
-            drawText("${S.cashNetTitle}: ${fmtAmount(sum.netMinor, cur, signed = true)}", (M + 12).toFloat(), third, tp(9.5f, if (sum.netMinor >= 0) teal else rust, true), atY = y + 27f)
+            drawText("${S.cashNetTitle}: ${netWords(sum.netMinor, cur)}", (M + 12).toFloat(), third, tp(9.5f, if (sum.netMinor >= 0) teal else rust, true), atY = y + 27f)
             y += 58f
 
             drawTableHeader()
@@ -460,12 +497,15 @@ object CashbookExport {
                     }
                     val isInc = it.kind == CashKind.INCOME
                     val detail = listOfNotNull(it.partyName, it.note).joinToString(" · ").ifBlank { "—" }
-                    val amtText = (if (isInc) "+" else "-") + fmtAmount(it.amountMinor, cur)
-                    drawText(it.dateIso, colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
+                    val kindWord = if (isInc) S.cashIncomeWord else S.cashExpenseWord
+                    drawText(StatementCsv.dateText(it.dateIso), colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
                     drawText(it.category, colX(1) + 5f, colW[1] - 10, tp(9f, ink, true), atY = y + 5f)
                     drawText(detail, colX(2) + 5f, colW[2] - 10, tp(8.8f, grey), atY = y + 5f)
                     drawText(sourceLabel(it.source), colX(3) + 5f, colW[3] - 10, tp(8.5f, grey), atY = y + 5f)
-                    drawText(amtText, colX(4) + 5f, colW[4] - 10, tp(9f, if (isInc) teal else rust, true), ltr = true, atY = y + 5f)
+                    // Word on the right of the column, figure on the left: two draws, so the word can never be glued to
+                    // the number and the number never carries a sign.
+                    drawText(kindWord, colX(4) + 5f, 40, tp(8.5f, grey), atY = y + 6f)
+                    drawText(fmtAmount(it.amountMinor, cur), colX(4) + 5f, colW[4] - 52, tp(9f, if (isInc) teal else rust, true), ltr = true, atY = y + 5f)
                     canvas!!.drawLine(M.toFloat(), y + 23f, (W - M).toFloat(), y + 23f, stroke)
                     y += 24f
                 }

@@ -10,6 +10,14 @@ on:
         description: 'Instrumented class filter, e.g. app.qayyid.ScreensTest#mainFlows. Empty runs the full suite.'
         required: false
         default: ''
+      repeat30:
+        description: 'Times the connected tests run in the one API 30 job (default 10). Each repeat keeps its own reports and time.'
+        required: false
+        default: '10'
+      repeat36:
+        description: 'Times the connected tests run in the one API 36 job (default 3).'
+        required: false
+        default: '3'
   pull_request:
     branches: ["main"]
 
@@ -40,14 +48,13 @@ jobs:
           key: robolectric-${{ runner.os }}-${{ hashFiles('**/build.gradle.kts') }}
           restore-keys: robolectric-${{ runner.os }}-
       # Robolectric fetches its Android jar at test time with its own HTTP client, which does not honour Gradle's repository
-      # retries, so a dropped connection fails tests that never ran. One retry of the same command covers that; a real
-      # failure fails both times.
+      # retries, so a dropped connection can fail tests that never ran. There is no retry here on purpose: a step that runs
+      # twice and goes green on the second try hides a flaky test, so the first failure fails the job and is read as it is.
       - name: Unit tests (domain, backup format, database; JVM)
         run: |
-          ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace ||
           ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
       - name: App unit tests (JVM)
-        run: ./gradlew :app:testDebugUnitTest --stacktrace || ./gradlew :app:testDebugUnitTest --stacktrace
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
       # The instrumented job is the only place the androidTest sources compile today, so a missing import there costs a
       # whole cycle to discover while this job still reports green. Compiling them here makes an androidTest compile error
       # fail the job that says the app builds, not the job that is supposed to be running tests.
@@ -98,7 +105,7 @@ jobs:
     # The suite grew: a full green run took 30 minutes when the new-transaction flow was shorter, and the 40 minute cap
     # cancelled both API jobs at exactly 40 minutes with the last test still running. A cap that kills a healthy run is
     # not a safety net, it is a coin flip; 75 leaves room for the slowest API without hiding a real hang.
-    timeout-minutes: 75
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
@@ -119,6 +126,9 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           QAYYID_TEST_FILTER: ${{ inputs.filter }}
+          QAYYID_REPEAT: ${{ matrix.api == 30 && (inputs.repeat30 || '10') || (inputs.repeat36 || '3') }}
+          # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
+          QAYYID_REPEAT_TIMEOUT_MINUTES: "45"
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -140,6 +150,8 @@ jobs:
           path: |
             core/database/build/reports/
             app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+            repeat-results/
           if-no-files-found: ignore
 
   secret-scan:

@@ -17,7 +17,7 @@ import java.time.temporal.ChronoUnit
  * - Aging is a pure FIFO estimate (owner-confirmed for v1): when the user explicitly allocates a
  *   payment to a specific debt in the ledger, this estimate can diverge from those allocations.
  *   Allocation-aware open items are a post-v1 item.
- * - Reminder wording (D-23, agreed with the owner): customer "الدين باقي عنده",
+ * - Reminder wording (D-23, agreed with the owner): customer "باقي الدين عنده" (the owner changed the order of the
  *   supplier "الدين باقي له عندي".
  *
  * Deterministic: the current date is always passed in; nothing reads a wall clock.
@@ -51,6 +51,13 @@ object CollectionReminders {
         val dismissed: Boolean = false,
         /** Optional per-customer interval in days (D-27); null uses [DEFAULT_INTERVAL_DAYS]. */
         val intervalDays: Int? = null,
+        /**
+         * Optional per-customer reminder day, ISO day-of-week 1=Monday .. 7=Sunday; null means any day the account is
+         * due. The merchant picks it; nothing infers it.
+         */
+        val dayOfWeek: Int? = null,
+        /** Optional per-customer reminder time "HH:mm" (local); null means [FIRE_TIME_LOCAL]. */
+        val timeOfDay: String? = null,
     )
 
     /** What the app should do for one (party, side, currency) account on [today]. */
@@ -90,20 +97,33 @@ object CollectionReminders {
         else -> AgeBucket.SEVERELY_OVERDUE
     }
 
-    /** One debt in the FIFO spread. The id breaks same-date ties, so the order is exactly the order payments were allocated at write time. */
-    class FifoDebt(val id: String, val date: String, val amountMinor: Long)
+    /**
+     * One debt in the FIFO spread. Same-date debts are broken by when the row was written, then by its reference, so the
+     * order is the order the debts were written in rather than an order the random id happens to give. The id is last, so
+     * two rows with the same reference (two phones, two counters) still have a fixed order. The defaults keep a caller
+     * that only has an id on the old rule.
+     */
+    class FifoDebt(val id: String, val date: String, val amountMinor: Long,
+                   val created: Long = 0L, val reference: String = id)
+
+    /** The spread's order: date, then when the debt was written, then its reference, then its id. */
+    private val byDate: Comparator<FifoDebt> =
+        compareBy<FifoDebt>({ it.date }, { it.created })
+            .thenBy(References.order) { it.reference }
+            .thenBy { it.id }
 
     /**
      * D-27 aging estimate: [paymentsMinor] is taken off the oldest debts first.
      * The result lists what is still open as (date, amountMinor) pairs, one per debt still open.
-     * Same-date debts tie-break by id: the same order the write path allocates payments, so a stored
-     * allocation and this spread never disagree about which same-date debt a payment covered first.
+     * Same-date debts tie-break by when they were written and then by reference: the same order the write path
+     * allocates payments, so a stored allocation and this spread never disagree about which same-date debt a payment
+     * covered first.
      */
     fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> {
         require(paymentsMinor >= 0)
         var remaining = paymentsMinor
         val open = ArrayList<Pair<String, Long>>()
-        for (d in debts.sortedWith(compareBy({ it.date }, { it.id }))) {
+        for (d in debts.sortedWith(byDate)) {
             var left = d.amountMinor
             if (remaining > 0) {
                 val applied = minOf(remaining, left)
@@ -152,8 +172,11 @@ object CollectionReminders {
 
         // Snooze wins over everything except dismissal. Report the real next fireable date:
         // at snooze expiry the account may still be FRESH or waiting out its interval.
-        if (state.snoozedUntil != null && today < state.snoozedUntil) {
-            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), state.snoozedUntil, dueAfterDays)
+        // A stored date that is not a real ISO date (a damaged preference) counts as no snooze and no earlier reminder, the way an
+        // unreadable debt date is left out above, instead of throwing out of LocalDate.parse.
+        val snoozedUntil = state.snoozedUntil?.takeIf { IsoDate.isValid(it) }
+        if (snoozedUntil != null && today < snoozedUntil) {
+            val atWake = assess(partyId, side, currency, items, state.copy(snoozedUntil = null), snoozedUntil, dueAfterDays)
             // Bucket and balance describe the account today; only the fire date comes from the wake assessment.
             return atWake.copy(due = false, bucket = bucket)
         }
@@ -166,7 +189,7 @@ object CollectionReminders {
 
         // A persisted interval of 0 or less would make every assessment due (reminder spam); clamp to 1.
         val interval = (state.intervalDays ?: DEFAULT_INTERVAL_DAYS).coerceAtLeast(1).toLong()
-        val last = state.lastRemindedAt
+        val last = state.lastRemindedAt?.takeIf { IsoDate.isValid(it) }
         return if (last == null) {
             Assessment(partyId, side, currency, bucket, outstanding, oldest, due = true, nextReminderDate = today, remainingWording = wording)
         } else {
@@ -192,6 +215,23 @@ object CollectionReminders {
             }
             .sortedWith(compareBy({ it.partyId }, { it.side }, { it.currency }))
 
+    /** The time of day an account is reminded at: the merchant's choice when there is one, else [FIRE_TIME_LOCAL]. */
+    fun scheduleTime(state: ReminderState): String = state.timeOfDay ?: FIRE_TIME_LOCAL
+
+    /** True when a reminder for this account may fire at [at] on [date]: its chosen day (or any day) and its chosen time. */
+    fun isScheduledFor(state: ReminderState, date: java.time.LocalDate, at: java.time.LocalTime): Boolean {
+        val day = state.dayOfWeek
+        if (day != null && day != date.dayOfWeek.value) return false
+        return scheduleTime(state) == "%02d:%02d".format(at.hour, at.minute)
+    }
+
+    /**
+     * Every time of day the app has to run at, so each account's chosen time actually fires: the default plus every
+     * distinct per-account time, sorted. Always contains [FIRE_TIME_LOCAL].
+     */
+    fun scheduledTimes(states: Collection<ReminderState>): List<String> =
+        (states.map { scheduleTime(it) } + FIRE_TIME_LOCAL).distinct().sorted()
+
     /** State key used by [assessAll]: "partyId|SIDE|currency". */
     fun stateKey(partyId: String, side: Side, currency: String) = "$partyId|$side|$currency"
 
@@ -212,7 +252,7 @@ object CollectionReminders {
     const val PAYMENT_CUSTOMER = "دفع لي"
     const val DEBT_SUPPLIER = "دين له عندي"
     const val PAYMENT_SUPPLIER = "ما دفعته له"
-    const val REMAINING_CUSTOMER = "الدين باقي عنده"
+    const val REMAINING_CUSTOMER = "باقي الدين عنده"
     const val REMAINING_SUPPLIER = "الدين باقي له عندي"
 
     private val ISO: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE

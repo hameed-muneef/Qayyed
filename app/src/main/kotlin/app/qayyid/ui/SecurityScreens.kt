@@ -24,6 +24,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +49,7 @@ import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.data.BiometricUnlock
 import app.qayyid.data.PinResult
+import app.qayyid.data.PinTrace
 import app.qayyid.domain.BiometricRules
 import app.qayyid.data.Snapshot
 import kotlinx.coroutines.delay
@@ -57,6 +59,10 @@ import kotlinx.coroutines.delay
 fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true, busy: Boolean = false, onComplete: (String) -> Unit) {
     val t = LocalTokens.current
     var pin by remember(length, title) { mutableStateOf("") }
+    androidx.compose.runtime.DisposableEffect(length, title) {
+        PinTrace.log("pad entered composition: length=" + length + " digits kept=0 (state created or reset because length or title changed)")
+        onDispose { PinTrace.log("pad left composition or was reset: digits held=" + pin.length) }
+    }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = t.text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("pin_title"))
         Spacer(Modifier.height(16.dp))
@@ -71,12 +77,13 @@ fun PinPad(length: Int, title: String, message: String?, enabled: Boolean = true
         else Text(message ?: " ", color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("pin_message"))
         Spacer(Modifier.height(8.dp))
         NumberPad(dot = false) { k ->
-            if (!enabled || busy) return@NumberPad
-            if (k == "⌫") pin = pin.dropLast(1)
+            if (!enabled || busy) { PinTrace.log("key ignored: enabled=" + enabled + " busy=" + busy + " digits held=" + pin.length); return@NumberPad }
+            if (k == "⌫") { pin = pin.dropLast(1); PinTrace.log("backspace: digits held=" + pin.length) }
             else if (pin.length < length) {
                 pin += k
-                if (pin.length == length) { val done = pin; pin = ""; onComplete(done) }
-            }
+                PinTrace.log("key accepted: digits held=" + pin.length + " of " + length)
+                if (pin.length == length) { val done = pin; pin = ""; PinTrace.log("entry complete: digits cleared (reason: complete), handing to the check"); onComplete(done) }
+            } else PinTrace.log("key ignored: already " + pin.length + " of " + length)
         }
     }
 }
@@ -92,6 +99,10 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     // unlock for about a second. It runs on Dispatchers.Default now and only the result comes back to the main thread.
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        PinTrace.log("lock screen composed")
+        onDispose { PinTrace.log("lock screen disposed (a check still running is cancelled with it)") }
+    }
     LaunchedEffect(locked) { // the wait is read from the monotonic clock in PinManager, never from the date on the phone
         while (true) { val r = pm.lockRemainingMs(); left = (r + 999) / 1000; if (r <= 0L) break; delay(500) }
         if (locked) { locked = false; msg = null }
@@ -129,15 +140,23 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         ) {
             Text("🔒", fontSize = 40.sp)
             PinPad(pm.length, S.lockTitle, if (left > 0) "${S.pinWait}: ${S.secondsCount(left)}" else msg, enabled = left == 0L, busy = busy) { pin ->
+                PinTrace.log("attempt received: length=" + pin.length + " busy=" + busy)
                 if (!busy) {
                     busy = true
+                    PinTrace.log("verification started")
                     scope.launch {
                         val r = withContext(Dispatchers.Default) { pm.verify(pin) }
-                        busy = false
-                        when (r) {
-                            PinResult.Ok -> onUnlocked()
-                            is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                            is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                        // Back on the main thread before anything the composition reads is written. A state write made on a
+                        // worker only reaches the composition when some other event happens to ask for a frame, and a run in
+                        // which nothing else touched the screen left the lock screen up for 36 s with the unlock already decided.
+                        withContext(Dispatchers.Main.immediate) {
+                            busy = false
+                            PinTrace.log("verification returned: " + r.javaClass.simpleName)
+                            when (r) {
+                                PinResult.Ok -> onUnlocked()
+                                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                                is PinResult.Locked -> { locked = true; msg = S.pinWrong }
+                            }
                         }
                     }
                 }
@@ -255,8 +274,8 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                             busy = true
                             scope.launch {
                                 withContext(Dispatchers.Default) { pm.set(entered) }
-                                busy = false
-                                has = true; savedNote = true; mode = SMode.MENU; msg = null
+                                // Same reason as the lock screen: the screen only follows a write made on the main thread.
+                                withContext(Dispatchers.Main.immediate) { busy = false; has = true; savedNote = true; mode = SMode.MENU; msg = null }
                             }
                         }
                     }
@@ -266,11 +285,14 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
                         busy = true
                         scope.launch {
                             val r = withContext(Dispatchers.Default) { pm.verify(pin) }
-                            busy = false
-                            when (r) {
-                                PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
-                                is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
-                                is PinResult.Locked -> msg = S.pinWait
+                            // Same reason as the lock screen: the screen only follows a write made on the main thread.
+                            withContext(Dispatchers.Main.immediate) {
+                                busy = false
+                                when (r) {
+                                    PinResult.Ok -> if (mode == SMode.OLD_CHANGE) { len = pm.length; mode = SMode.LEN; msg = null } else { pm.clear(); prefs.biometricOn = false; bioOn = false; has = false; savedNote = false; mode = SMode.MENU }
+                                    is PinResult.Wrong -> msg = "${S.pinWrong}. ${S.pinTriesLeft}: ${isolate(r.attemptsBeforeDelay.toString())}"
+                                    is PinResult.Locked -> msg = S.pinWait
+                                }
                             }
                         }
                     }
@@ -281,10 +303,12 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
+    var editName by remember { mutableStateOf<String?>(null) }
+    var nameBad by remember { mutableStateOf(false) }
     val country = snap.business?.country
     val cLabel = S.countries.firstOrNull { it.first == country }
     Column(Modifier.fillMaxSize().background(t.bg)) {
@@ -297,11 +321,14 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Spacer(Modifier.height(4.dp))
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
             }
+            SoftButton(S.shopNameEdit, "shop_name_edit", Modifier.fillMaxWidth()) { editName = snap.business?.name ?: ""; nameBad = false }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
             // The two currency screens: what the book uses, and what every amount is also shown in. Both live in the book,
             // so both restore with it (they used to sit in prefs, which the backup never carried).
             SoftButton(S.allCurrenciesWord, "settings_currencies", Modifier.fillMaxWidth()) { onCurrencies() }
             SoftButton(S.ratesTitle, "settings_rates", Modifier.fillMaxWidth()) { onRates() }
+            // Sharing the book with a partner's phone: a setting, because it changes how the book is kept, not a daily action.
+            if (onSharedBox != null) SoftButton(S.boxTitle, "settings_box", Modifier.fillMaxWidth()) { onSharedBox() }
             SectionTitle(S.appearance)
             GroupCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -336,6 +363,8 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Column(Modifier.weight(1f)) {
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
+                    if (qapp.prefs.remindersScheduleFailed) Text(S.reminderScheduleFailed, color = t.rust, fontSize = 12.sp,
+                        modifier = Modifier.testTag("reminders_schedule_failed"))
                 }
                 Switch(checked = remOn, onCheckedChange = {
                     remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp)
@@ -357,6 +386,23 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             SectionTitle(S.privacyTitle)
             Card { Text(S.privacyText, color = t.textSecondary, fontSize = 14.sp) }
         }
+    }
+    editName?.let { cur ->
+        QayyidDialog(
+            onDismiss = { editName = null }, title = S.shopNameEdit,
+            content = {
+                OutlinedTextField(cur, { editName = it.take(60); nameBad = false }, label = { Text(S.shopName) }, isError = nameBad,
+                    supportingText = { if (nameBad) Text(if (cur.isBlank()) S.required else S.shopNameBad) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name_field"))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val ok = app.qayyid.domain.ShopName.clean(cur)
+                    if (ok == null) nameBad = true else onShopName(ok) { editName = null }
+                }, modifier = Modifier.testTag("shop_name_save")) { Text(S.save) }
+            },
+            dismissButton = { TextButton(onClick = { editName = null }) { Text(S.back) } },
+        )
     }
     if (pick) {
         QayyidDialog(

@@ -8,6 +8,7 @@ import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.Qyb
 import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
+import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.database.BackupService
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.ExtraRecord
@@ -15,9 +16,13 @@ import app.qayyid.database.DatabaseSwap
 import app.qayyid.database.LedgerRepository
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.RestoreFailedException
+import app.qayyid.database.RestoreStamp
 import app.qayyid.database.RestoreSummary
 import java.io.File
 import java.io.OutputStream
+
+/** The scheduled backup cannot run: its stored recovery key is missing or the Keystore wrap no longer opens. Never silently replaced. */
+class ScheduledBackupKeyException : Exception("scheduled backup key is missing or unreadable")
 
 /** Blocking backup and restore steps for the screens. Call from Dispatchers.IO. */
 class BackupController(private val app: QayyidApp) {
@@ -29,16 +34,17 @@ class BackupController(private val app: QayyidApp) {
      * Builds the backup in memory and checks it (every chunk decrypts under the password and under the recovery key, the manifest counts match the summary) BEFORE the destination is
      * opened, so a bad backup never touches an existing file. Then writes it and reads the destination back: it must equal what was built.
      */
-    fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS): Pair<RestoreSummary, Boolean> {
+    fun export(open: () -> OutputStream, password: CharArray, recoveryKey: ByteArray, readBack: () -> ByteArray?, iterations: Int = Qyb.DEFAULT_ITERATIONS,
+               previous: () -> ByteArray? = { null }, restore: (ByteArray) -> Unit = {}, discard: () -> Unit = {}, onUndoFailed: () -> Unit = {}): Pair<RestoreSummary, Boolean> {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
         val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
         val summary = BackupService(app.db()).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
-        open().use { it.write(built) }
-        val back = readBack()
-        val verified = back != null && back.contentEquals(built)
+        // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
+        // a new one), so no truncated file is left under a backup name and a good backup of the same name is not lost.
+        val verified = GuardedWrite.write(built, open, readBack, previous, restore, discard, onUndoFailed)
         if (verified) prefs.edit().putLong("last_backup_at", System.currentTimeMillis()).apply()
         return summary to verified
     }
@@ -47,28 +53,108 @@ class BackupController(private val app: QayyidApp) {
      * Opens the whole file with the password AND with the recovery key (as shown to the user) and compares the manifest with the summary,
      * row type by row type. Both wraps must open and give the same content, so "verified" holds for both ways to restore.
      */
-    internal fun checkContent(bytes: ByteArray, password: CharArray, recoveryKey: ByteArray, summary: RestoreSummary): Boolean =
+    internal fun checkContent(bytes: ByteArray, password: CharArray?, recoveryKey: ByteArray, summary: RestoreSummary): Boolean =
         BackupCheck.verify(bytes, password, recoveryKey, summary.counts)
+
+    /**
+     * Turns the scheduled backup on: generates its recovery key, stores it wrapped by an Android Keystore key in
+     * no-backup storage (the db_key.bin pattern), and returns the key in the exact text form the user writes down.
+     * The written-down key is the ONLY way to open these backups on another phone; the stored copy serves this
+     * phone's unattended runs. Enabling again replaces the key: older automatic backups keep opening with the key
+     * that was shown when they were written.
+     */
+    fun enableScheduledBackup(): String {
+        val key = RecoveryKey.generate()
+        storeScheduledKey(key)
+        return RecoveryKey.format(key)
+    }
+
+    /**
+     * Enables with an EXISTING recovery key (the picked folder already held our automatic backups and the typed key
+     * opened one of them): stores THAT key under a fresh Keystore wrap. No new key is generated, so every file
+     * already in the folder keeps opening with the key the merchant already wrote down. False when the text is not
+     * a well-formed recovery key; nothing is stored then.
+     */
+    fun enableScheduledBackupWith(typedKey: String): Boolean {
+        val key = RecoveryKey.parse(typedKey) ?: return false
+        storeScheduledKey(key)
+        return true
+    }
+
+    /** The scheduled-backup recovery key, or null when there is none or the Keystore wrap no longer opens (never silently replaced). */
+    fun scheduledBackupKey(): ByteArray? {
+        if (!scheduledKeyFile.exists()) return null
+        return runCatching { scheduledWrapper.unwrap(scheduledKeyFile.readBytes()) }.getOrNull()
+    }
+
+    /** Forgets the scheduled-backup key. Backups already written still open with the key the user wrote down. */
+    fun disableScheduledBackup() { scheduledKeyFile.delete() }
+
+    /**
+     * Builds a scheduled backup in memory and checks it (the recovery wrap opens and the manifest counts match)
+     * BEFORE any destination is touched, the same discipline as the manual export. Throws [ScheduledBackupKeyException]
+     * when there is no usable key; nothing is written anywhere in that case.
+     */
+    fun buildScheduled(): Pair<ByteArray, RestoreSummary> {
+        val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
+        val buf = java.io.ByteArrayOutputStream()
+        val cash = app.cashbook.backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
+        val summary = BackupService(app.db()).export(buf, null, key, appVersion(), extras = cash)
+        val built = buf.toByteArray()
+        if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
+        return built to summary
+    }
+
+    /** Writes an already-built backup and reads the destination back; true when it holds exactly what was built. */
+    fun writeChecked(built: ByteArray, open: () -> OutputStream, readBack: () -> ByteArray?): Boolean {
+        open().use { it.write(built) }
+        return readBack()?.contentEquals(built) == true
+    }
+
+    /** Marks the shared "last backup" moment the manual screen shows; a scheduled backup is a backup. */
+    fun markBackedUp(at: Long) { prefs.edit().putLong("last_backup_at", at).apply() }
+
+    private fun storeScheduledKey(key: ByteArray) {
+        val tmp = File(scheduledKeyFile.parentFile, scheduledKeyFile.name + ".tmp")
+        // Write, flush to disk, then rename: a power cut never leaves a half-written key file (the db_key.bin discipline).
+        java.io.FileOutputStream(tmp).use { it.write(scheduledWrapper.wrap(key)); it.fd.sync() }
+        check(tmp.renameTo(scheduledKeyFile)) { "could not store the scheduled backup key" }
+        try { java.io.FileInputStream(scheduledKeyFile.parentFile).use { it.fd.sync() } } catch (_: Exception) { }
+    }
+
+    private val scheduledKeyFile: File get() = File(app.noBackupFilesDir, "sched_backup_key.bin")
+    private val scheduledWrapper get() = AndroidKeyWrapper("qayyid_sched_backup_wrap")
 
     fun newRecoveryKey(): ByteArray = RecoveryKey.generate()
 
     /** Loads and fully checks the backup in a staging database. Throws on any problem; nothing else is touched. */
-    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false): RestoreSummary {
+    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
+        // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
+        // touched. The screen then asks, and calls again with discardWaiting = true once the merchant has agreed.
+        if (!discardWaiting) stagedHandoff.refuseIfWaiting()
         app.deleteDatabase(QayyidApp.STAGING_NAME)
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app).stageNew() else DatabaseKeyStore(app).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, QayyidApp.STAGING_NAME, key)
         try {
-            val summary = BackupService.restoreInto(staging, bytes, secret)
+            // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
+            val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp)
+            // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
+            // let go (a wrong password or a damaged file loses nothing).
+            if (discardWaiting) stagedHandoff.discardWaiting()
             // Check the cashbook record now, before anything is replaced; keep it aside until commit. A backup made before the cashbook existed has none.
-            stagedCashbook.delete()
+            // Remember whether THIS restore stages a cashbook. A kept file from an earlier restore has the same name, so the file
+            // alone cannot say whose it is; commit applies the staged file only when this flag says it is this restore's own.
+            prefs.edit().putBoolean("cashbook_staged_own", summary.cashbook != null).apply()
+            stagedHandoff.discard()
             summary.cashbook?.let { rec ->
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
                 // sees the normal "this file cannot be used" step and nothing is replaced.
                 val snap = try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) {
                     throw RestoreFailedException("cashbook record: " + e.message)
                 }
-                java.io.FileOutputStream(stagedCashbook).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) }
+                stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbook.wrapperForStaging())) } }
             }
             return summary
         } catch (e: Throwable) {
@@ -92,35 +178,55 @@ class BackupController(private val app: QayyidApp) {
             app.closeForSwap(); DatabaseSwap.rollback(dir, QayyidApp.DB_NAME, companion = keyCompanion()); throw e
         }
         DatabaseSwap.finish(dir, keyCompanion()) // finished restore: the next start must not roll it back
+        // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
+        // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
+        stagedHandoff.markHandoffOpen(prefs.getBoolean("cashbook_staged_own", false))
         runCatching { (app as QayyidApp).prefs.clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
         runCatching { LedgerRepository(app.db()).recordRestore(backupCreatedAt) }
+            .onSuccess { if (it is app.qayyid.domain.Result.Err) (app as QayyidApp).prefs.recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
+            .onFailure { (app as QayyidApp).prefs.recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
         // undone from the files on disk (BACKUP_AND_RESTORE_DESIGN section 6).
         DatabaseSwap.expirePrevious(dir, QayyidApp.DB_NAME, companion = keyCompanion())
         // The cashbook from the backup replaces the current one (the replaced file stays as the backup copy). A backup without one leaves the current cashbook alone
         // (documented choice: the ledger is replaced, manual cash entries made on this phone are kept; the summary screen shows the backup has none).
         // The restore is now final, so the staged file becomes "pending": it is applied here, or on the next start if the app is killed first.
-        if (!stagedCashbook.exists()) return true
-        if (!stagedCashbook.renameTo(pendingCashbook)) return false
-        return applyPendingCashbook()
+        // A restore that brought no cashbook must not inherit one an earlier restore left behind (a kept staged file or a pending
+        // one): that cashbook belonged to a ledger that has just been replaced, and the confirm screen said this phone's stays.
+        stagedHandoff.clearUnreadable()
+        if (!prefs.getBoolean("cashbook_staged_own", false)) stagedHandoff.forget()
+        prefs.edit().putBoolean("cashbook_staged_own", false).apply()
+        // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
+        return stagedHandoff.handOff { applyPending(fromHandOff = true) }
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
-    fun applyPendingCashbook(): Boolean {
-        if (!pendingCashbook.exists()) return true
-        return try {
-            val snap = CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging())))
-            app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)); pendingCashbook.delete(); true
-        } catch (e: Exception) { false }
+    fun applyPendingCashbook(): Boolean = stagedHandoff.retry { applyPending() }
+
+    private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
+        { prefs.getBoolean("cashbook_staged_kept", false) }, { prefs.edit().putBoolean("cashbook_staged_kept", it).apply() },
+        { prefs.getBoolean("cashbook_pending_unreadable", false) }, { prefs.edit().putBoolean("cashbook_pending_unreadable", it).putBoolean("cashbook_unreadable_told", false).apply() },
+        { prefs.getBoolean("cashbook_handoff_open", false) }, { prefs.edit().putBoolean("cashbook_handoff_open", it).commit() },
+        { prefs.getBoolean("cashbook_pending_applied", false) }, { prefs.edit().putBoolean("cashbook_pending_applied", it).commit() })
+
+    private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
+        read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbook.wrapperForStaging()))) },
+        apply = { snap -> app.cashbook.applyBackupRecord(CashbookCodec.toMap(snap)) },
+        unreadableIsOk = !fromHandOff)
+
+    /** True once after a pending cashbook turned out unreadable, so the app says so one time and not on every start. */
+    fun takePendingUnreadableNotice(): Boolean {
+        if (!prefs.getBoolean("cashbook_pending_unreadable", false) || prefs.getBoolean("cashbook_unreadable_told", false)) return false
+        prefs.edit().putBoolean("cashbook_unreadable_told", true).apply(); return true
     }
 
     private val pendingCashbook: File get() = File(app.noBackupFilesDir, "cashbook.pending")
 
     private val stagedCashbook: File get() = File(app.noBackupFilesDir, "cashbook.staged")
 
-    fun discardStaged() { stagedCashbook.delete(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
+    fun discardStaged() { stagedHandoff.discard(); app.deleteDatabase(QayyidApp.STAGING_NAME); app.noBackupFilesDir.let { java.io.File(it, "db_key.new").delete() } }
 
     private fun keyCompanion() = app.noBackupFilesDir.let { DatabaseSwap.Companion(java.io.File(it, "db_key.bin"), java.io.File(it, "db_key.new"), java.io.File(it, "previous-db_key.bin")) }
 

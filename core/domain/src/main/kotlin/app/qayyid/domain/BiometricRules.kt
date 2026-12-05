@@ -60,6 +60,20 @@ object BiometricRules {
      */
     fun shouldOffer(switchOn: Boolean, hasPin: Boolean, state: State): Boolean = switchOn && hasPin && state == State.AVAILABLE
 
+    /**
+     * How long a prompt may count as on screen without ever reporting. Android can lose the callback: the prompt is destroyed
+     * with its activity, or a vendor build never answers. A flag that stays set stops onStart from deciding to re-lock, so
+     * auto-lock would quietly stop working for the rest of the process.
+     */
+    const val PROMPT_MAX_MS = 120_000L
+
+    /**
+     * Whether a prompt that started at [startedAtMs] and whose activity is [ownerGone] still counts as on screen at [nowMs].
+     * False once the activity is gone or the prompt has been up longer than [PROMPT_MAX_MS], which is what puts auto-lock back.
+     */
+    fun promptOnScreen(startedAtMs: Long, nowMs: Long, ownerGone: Boolean): Boolean =
+        !ownerGone && nowMs >= startedAtMs && nowMs - startedAtMs <= PROMPT_MAX_MS
+
     /** Whether the switch in the Security screen can be turned ON now (turning it off is always possible). */
     fun canEnable(hasPin: Boolean, state: State): Boolean = hasPin && state == State.AVAILABLE
 }

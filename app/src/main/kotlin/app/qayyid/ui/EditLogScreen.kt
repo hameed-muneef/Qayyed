@@ -1,0 +1,82 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.data.Store
+
+/**
+ * The edit log: every change the app recorded, newest first, with the old value, the new value and the merchant's
+ * reason when he gave one. Read-only, and nothing here can change or delete a row: the log is the audit chain, and
+ * the screen only shows what the repository wrote.
+ *
+ * Wording is provisional (see the marked block in Strings.kt) and pending the owner's approval.
+ */
+@Composable
+fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) {
+    var rows by remember { mutableStateOf<List<Store.AuditRow>?>(null) }
+    LaunchedEffect(Unit) { rows = runCatching { load() }.getOrDefault(emptyList()) }
+    Column(Modifier.fillMaxSize()) {
+        TopBar(S.editLogTitle, onBack)
+        val list = rows
+        when {
+            list == null -> {}
+            list.isEmpty() -> Text(S.editLogEmpty, modifier = Modifier.padding(16.dp), fontSize = 14.sp)
+            else -> LazyColumn(
+                Modifier.fillMaxWidth().weight(1f).testTag("edit_log_list"),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(list) { r ->
+                    Column(
+                        Modifier.fillMaxWidth().background(androidx.compose.material3.MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(12.dp)).padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(r.subject, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text(isolate(dateTimeText(r.at)) + " · " + actionLabel(r.action), fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        val before = field(r.before)
+                        val after = field(r.after)
+                        if (before != null || after != null)
+                            Text(S.editLogBefore + ": " + (before ?: "—") + "  →  " + S.editLogAfter + ": " + (after ?: "—"), fontSize = 13.sp)
+                        r.reason?.let { Text(S.editLogReason + ": " + it, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The one value a person recognises in the stored JSON, so the screen shows "Salem" and not a whole record. */
+private fun field(json: String?): String? {
+    if (json == null) return null
+    val m = Regex("\"(name|country|code|default_currency|fx_base|enabled|archived_at|scaled_rate|rate_date|amount_minor|entry_date|purpose)\"\\s*:\\s*(\"([^\"]*)\"|([^,}]+))").find(json) ?: return json.take(60)
+    val quoted = m.groupValues[3]
+    return (if (quoted.isNotEmpty()) quoted else m.groupValues[4]).trim().trim('"')
+}
+
+/** A short human label per recorded action; an unknown action shows as it was written rather than as a guess. */
+private fun actionLabel(action: String): String = when (action) {
+    "party.edit" -> S.customerEdit
+    "party.delete" -> S.customerDelete
+    "party.create" -> S.newCustomer
+    else -> action
+}

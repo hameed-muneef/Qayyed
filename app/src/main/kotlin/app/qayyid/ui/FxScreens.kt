@@ -49,6 +49,14 @@ fun countryCurrency(snap: Snapshot): String =
 /** The display currency: the book's choice, else the country currency. It lives in the book now, so it restores with it. */
 fun baseCurrency(snap: Snapshot): String = snap.displayBase
 
+/**
+ * The order the currency chips are read in: the display currency first when the shop has it enabled, then the rest in
+ * the order the shop enabled them. When the display currency is not among the enabled ones (the country-currency
+ * fallback) the enabled order is left exactly as it is, so no currency the shop has not enabled is put in front.
+ */
+fun currencyOrder(base: String, active: List<String>): List<String> =
+    if (base in active) listOf(base) + active.filter { it != base } else active
+
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
 fun EstimateCard(
@@ -248,7 +256,7 @@ private fun RateRow(
             supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         // The date gets its own line: sharing one row with two buttons left it ~60dp wide and it came out as "تاريخ ال…",
         // which is no use to a merchant who wants to know when the rate was set. The buttons keep a row of their own.
-        Text(S.rateSetOn + ": " + (savedDate?.let { isolate(it) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
+        Text(S.rateSetOn + ": " + (savedDate?.let { isolate(app.qayyid.export.StatementCsv.dateText(it)) } ?: S.rateNone), color = t.textSecondary, fontSize = 12.sp,
             modifier = Modifier.testTag("rate_date_$cur"))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

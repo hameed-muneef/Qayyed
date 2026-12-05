@@ -5,12 +5,19 @@ import androidx.room.migration.Migration
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/**
+ * The Room schema version. The @Database annotation and the backup header both read this one constant, so the file can
+ * no longer say a version the database is not. Raise it here with the migration and the new schemas/N.json.
+ */
+const val DB_SCHEMA_VERSION = 6
+
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
+        BoxEntity::class, SharedOpEntity::class,
     ],
-    version = 3,
+    version = DB_SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class QayyidDatabase : RoomDatabase() {
@@ -56,6 +63,41 @@ abstract class QayyidDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 3 -> 4 adds ledger_entry.purpose: "" for ordinary rows, "wallet_deposit" for a payment the merchant placed in
+         * a customer's prepaid wallet. Additive with a default, so every existing row reads exactly as before. The
+         * backup carries the field on the ledger_entry record with no container bump: older readers ignore the unknown
+         * key, and a missing key reads as "". The balance rule never reads this column; it is display and audit only.
+         */
+        /**
+         * v5 adds the merchant's reason to an audit row. Nullable with no default: every existing row stays exactly as
+         * it was, its hash still verifies (the reason is hashed only when present), and nothing is rewritten.
+         */
+        /**
+         * v6 adds the shared-box tables: the box itself and the per-operation metadata the shared file needs. Two new
+         * tables and nothing else: no existing table is altered, so every row a merchant already has reads exactly as
+         * before and no book is in a box until the merchant makes one.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `box` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `shared_op` (`entry_id` TEXT NOT NULL, `box_id` TEXT NOT NULL, `device_id` TEXT NOT NULL, `device_name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, `actor` TEXT NOT NULL, PRIMARY KEY(`entry_id`))")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_shared_op_box_id_updated_at` ON `shared_op` (`box_id`, `updated_at`)")
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE audit_log ADD COLUMN reason TEXT")
+            }
+        }
+
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE ledger_entry ADD COLUMN purpose TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE payment_allocation ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual'")
@@ -97,7 +139,7 @@ abstract class QayyidDatabase : RoomDatabase() {
                  OR NEW.party_id IS NOT OLD.party_id OR NEW.side IS NOT OLD.side OR NEW.currency IS NOT OLD.currency
                  OR NEW.amount_minor IS NOT OLD.amount_minor OR NEW.effect_minor IS NOT OLD.effect_minor
                  OR NEW.created_at IS NOT OLD.created_at OR NEW.reverses_entry_id IS NOT OLD.reverses_entry_id
-                 OR NEW.correction_of_id IS NOT OLD.correction_of_id OR NEW.actor IS NOT OLD.actor
+                 OR NEW.correction_of_id IS NOT OLD.correction_of_id OR NEW.actor IS NOT OLD.actor OR NEW.purpose IS NOT OLD.purpose
                BEGIN SELECT RAISE(ABORT,'financial fields are immutable; reverse and re-enter'); END""",
             "CREATE TRIGGER entry_no_delete BEFORE DELETE ON ledger_entry BEGIN SELECT RAISE(ABORT,'ledger_entry is append-only'); END",
             "CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT,'audit_log is append-only'); END",
@@ -137,9 +179,41 @@ abstract class QayyidDatabase : RoomDatabase() {
                END""",
         )
 
-        /** Install in [androidx.room.RoomDatabase.Callback.onCreate]. */
+        /**
+         * The stored mark of the trigger set: a hash of the trigger text, kept in the database header (PRAGMA
+         * application_id). A book that has no mark (0: made before this existed) or an older one is out of date. A change
+         * to any trigger changes the hash, so nobody has to remember to bump a number. 0 is kept free for "no mark".
+         */
+        val TRIGGERS_MARK: Int = TRIGGERS.joinToString("\n").hashCode().let { if (it == 0) 1 else it }
+
+        /** The name in a "CREATE TRIGGER name ..." statement. */
+        fun triggerName(sql: String): String = Regex("CREATE TRIGGER (\\w+)").find(sql)!!.groupValues[1]
+
+        /** One read: does the book already carry the current trigger set? */
+        fun triggersAreCurrent(db: SupportSQLiteDatabase): Boolean =
+            db.query("PRAGMA application_id").use { it.moveToFirst() && it.getInt(0) == TRIGGERS_MARK }
+
+        /**
+         * Install in [androidx.room.RoomDatabase.Callback.onCreate]. Each trigger is dropped by name first, so running it on
+         * a book that already has the trigger replaces the old body instead of throwing, and the mark is written in the
+         * same transaction, so a book never has the mark without the triggers.
+         */
         fun installTriggers(db: SupportSQLiteDatabase) {
-            TRIGGERS.forEach { db.execSQL(it) }
+            db.beginTransaction()
+            try {
+                TRIGGERS.forEach { db.execSQL("DROP TRIGGER IF EXISTS " + triggerName(it)); db.execSQL(it) }
+                db.execSQL("PRAGMA application_id = " + TRIGGERS_MARK)
+                db.setTransactionSuccessful()
+            } finally { db.endTransaction() }
+        }
+
+        /**
+         * The onOpen step. A read-only handle does nothing (it cannot write). A book whose mark matches does nothing
+         * either: a normal open is one header read and no write. Otherwise the current set is installed.
+         */
+        fun installTriggersIfStale(db: SupportSQLiteDatabase) {
+            if (db.isReadOnly || triggersAreCurrent(db)) return
+            installTriggers(db)
         }
     }
 }

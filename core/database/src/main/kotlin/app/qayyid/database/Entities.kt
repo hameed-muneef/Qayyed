@@ -74,7 +74,18 @@ data class LedgerEntryEntity(
     @ColumnInfo(name = "reverses_entry_id") val reversesEntryId: String?,
     @ColumnInfo(name = "correction_of_id") val correctionOfId: String?,
     val actor: String,
-)
+    /**
+     * Why this row exists. "" = an ordinary debt or payment. [PURPOSE_WALLET_DEPOSIT] = the merchant put this money in
+     * the customer's prepaid wallet. Display and audit distinction only: the balance rule does not look at it, because
+     * an ordinary unallocated payment is the same money under the same read-time spread (see domain Wallet).
+     */
+    @ColumnInfo(name = "purpose", defaultValue = "") val purpose: String = PURPOSE_NONE,
+) {
+    companion object {
+        const val PURPOSE_NONE = ""
+        const val PURPOSE_WALLET_DEPOSIT = "wallet_deposit"
+    }
+}
 
 @Entity(
     tableName = "payment_allocation",
@@ -98,6 +109,13 @@ data class AllocationEntity(
     companion object {
         const val ORIGIN_MANUAL = "manual"
         const val ORIGIN_AUTO = "auto"
+
+        /**
+         * Placed by the wallet rather than by the merchant's hand: a customer's own prepaid money covering what he owes.
+         * Same table, same caps, its own audit action (wallet.collect, wallet.cover) so the book can always say where a
+         * placement came from.
+         */
+        const val ORIGIN_WALLET = "wallet"
     }
 }
 
@@ -117,6 +135,35 @@ data class AuditEntity(
     @ColumnInfo(name = "entity_id") val entityId: String,
     @ColumnInfo(name = "before_json") val beforeJson: String?,
     @ColumnInfo(name = "after_json") val afterJson: String?,
+    /** Why the change was made, when the merchant typed one. Null on every row written before v5 and on any change made without asking. */
+    val reason: String? = null,
     @ColumnInfo(name = "prev_hash") val prevHash: ByteArray,
     val hash: ByteArray,
+)
+
+/**
+ * One shared box: the group a set of operations belongs to. A book without a box is the ordinary single-device book,
+ * and nothing about it changes.
+ */
+@Entity(tableName = "box")
+data class BoxEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/**
+ * Where one ledger operation came from, for the shared-box file: which box, which device wrote it, when it was created
+ * and when it was last changed. Kept beside the entry rather than inside it so the ledger's own table (and every reader
+ * of it) stays exactly as it was. A row here is metadata only: it never decides a balance.
+ */
+@Entity(tableName = "shared_op", indices = [Index(value = ["box_id", "updated_at"])])
+data class SharedOpEntity(
+    @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+    @ColumnInfo(name = "box_id") val boxId: String,
+    @ColumnInfo(name = "device_id") val deviceId: String,
+    @ColumnInfo(name = "device_name") val deviceName: String,
+    @ColumnInfo(name = "created_at") val createdAt: Long,
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    val actor: String,
 )

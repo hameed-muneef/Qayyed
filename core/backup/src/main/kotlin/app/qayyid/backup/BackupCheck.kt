@@ -16,10 +16,11 @@ import java.security.MessageDigest
  * Returns false for any problem, never throws.
  */
 object BackupCheck {
-    fun verify(bytes: ByteArray, password: CharArray, recoveryKey: ByteArray, expectedCounts: Map<String, Long>): Boolean = try {
-        val byPassword = open(bytes, Secret.Password(password.copyOf()), expectedCounts)
+    /** [password] is null for a scheduled backup: its file has no password wrap, so only the recovery way is checked. */
+    fun verify(bytes: ByteArray, password: CharArray?, recoveryKey: ByteArray, expectedCounts: Map<String, Long>): Boolean = try {
+        val byPassword = password?.let { open(bytes, Secret.Password(it.copyOf()), expectedCounts) }
         val byRecovery = open(bytes, Secret.Recovery(RecoveryKey.format(recoveryKey)), expectedCounts)
-        byPassword != null && byRecovery != null && byPassword.contentEquals(byRecovery)
+        byRecovery != null && (password == null || (byPassword != null && byPassword.contentEquals(byRecovery)))
     } catch (e: Exception) { false }
 
     /** The plaintext hash when this secret opens the file and the content matches [expected]; otherwise null. */

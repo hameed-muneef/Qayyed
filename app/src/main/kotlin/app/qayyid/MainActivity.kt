@@ -1,5 +1,14 @@
 package app.qayyid
 
+import app.qayyid.data.PinTrace
+import app.qayyid.data.WriteTrace
+import app.qayyid.data.WriteFailure
+import app.qayyid.data.StartupTasks
+import app.qayyid.domain.ShopName
+import app.qayyid.ui.importOutcomeText
+import app.qayyid.ui.onMain
+import app.qayyid.data.SharedBoxController
+import app.qayyid.data.PrefsBoxIdentity
 import app.qayyid.data.BiometricUnlock
 import android.os.Bundle
 import android.os.SystemClock
@@ -20,7 +29,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -28,16 +39,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.qayyid.data.CashKind
+import app.qayyid.data.LocalClock
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
+import app.qayyid.database.LedgerRepository
+import app.qayyid.ui.SharedBoxScreen
 import app.qayyid.ui.AddCashEntryScreen
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashbookSnapshot
@@ -45,9 +60,11 @@ import kotlinx.coroutines.sync.withLock
 import app.qayyid.data.CashbookUnreadableException
 import app.qayyid.ui.CashbookScreen
 import app.qayyid.ui.CashbookUnreadableScreen
+import app.qayyid.ui.unreadableView
 import app.qayyid.ui.KeyRecoveryScreen
 import app.qayyid.ui.LicenseScreen
 import app.qayyid.data.Reminders
+import app.qayyid.data.ScheduledBackup
 import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.TopBar
@@ -58,6 +75,7 @@ import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
+import app.qayyid.ui.EditLogScreen
 import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
@@ -85,6 +103,8 @@ sealed interface Route {
     data object Settings : Route
     data object NewTx : Route
     data object Rates : Route
+    data object EditLog : Route
+    data object SharedBox : Route
     data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
     data class Party(val id: String, val side: Side) : Route
@@ -101,6 +121,9 @@ class MainActivity : FragmentActivity() {
     private var stoppedAt = 0L
     private val lockRequested = mutableStateOf(false)
     private val themeMode = mutableStateOf("system")
+    // A file opened from a chat or a file manager: read in onCreate for a cold start, in onNewIntent when the app is already up.
+    private val boxIncoming = mutableStateOf<BoxFile?>(null)
+    private var boxSeq = 0L
 
     private fun applySecure() {
         if ((application as QayyidApp).prefs.secureScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -112,6 +135,7 @@ class MainActivity : FragmentActivity() {
         val app = application as QayyidApp
         themeMode.value = app.prefs.theme
         applySecure()
+        boxIncoming.value = takeBoxFile(intent)
         // Same look on every Android version: content under the bars, bars transparent (Android 15+ does this anyway, and Android 16 no longer allows opting out).
         enableEdgeToEdge()
         setContent {
@@ -150,6 +174,8 @@ class MainActivity : FragmentActivity() {
                             themeMode.value,
                             { themeMode.value = it; app.prefs.theme = it },
                             ::applySecure,
+                            boxIncoming = boxIncoming.value,
+                            onBoxHandled = { f -> if (boxIncoming.value === f) boxIncoming.value = null },
                             onBarsChanged = { hasTop, hasBottom ->
                                 topBarShown = hasTop
                                 bottomBarShown = hasBottom
@@ -161,14 +187,40 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * A second file opened while the app is running does not come back through onCreate: the system delivers it here, on
+     * top of the book that is already open, so it is applied without restarting anything the merchant is doing.
+     */
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeBoxFile(intent)?.let { boxIncoming.value = it }
+    }
+
+    /**
+     * The one file this intent carries, if it is one of ours, taken off the intent as it is read: the activity keeps its
+     * intent across a rotation, and a rotation must not apply the same file a second time.
+     */
+    private fun takeBoxFile(intent: android.content.Intent?): BoxFile? {
+        val uri = boxFileUri(intent) ?: return null
+        if (intent != null) {
+            intent.data = null
+            intent.removeExtra(android.content.Intent.EXTRA_STREAM)
+        }
+        boxSeq += 1
+        return BoxFile(uri, boxSeq)
+    }
+
     // A stop/start caused by the system fingerprint prompt is not the user leaving the app: it must not re-lock right after a good finger.
-    override fun onStop() { super.onStop(); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
+    override fun onStop() { super.onStop(); PinTrace.log("activity stopped: state=" + lifecycle.currentState + " biometric prompt active=" + BiometricUnlock.active); if (!BiometricUnlock.active) stoppedAt = SystemClock.elapsedRealtime() }
 
     override fun onStart() {
         super.onStart()
         val app = application as QayyidApp
-        if (BiometricUnlock.active) return
-        if (stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L) lockRequested.value = true
+        if (BiometricUnlock.active) { PinTrace.log("activity started: state=" + lifecycle.currentState + " biometric prompt active, no lock decision"); return }
+        val relock = stoppedAt > 0 && app.pin.hasPin && SystemClock.elapsedRealtime() - stoppedAt >= app.prefs.autoLockSeconds * 1000L
+        PinTrace.log("activity started: state=" + lifecycle.currentState + " away=" + (if (stoppedAt > 0) (SystemClock.elapsedRealtime() - stoppedAt).toString() + "ms" else "none") + " limit=" + app.prefs.autoLockSeconds + "s lock requested=" + relock)
+        if (relock) lockRequested.value = true
         stoppedAt = 0L
     }
 }
@@ -180,26 +232,60 @@ fun QayyidRoot(
     theme: String,
     onTheme: (String) -> Unit,
     onSecureChange: () -> Unit,
+    boxIncoming: BoxFile? = null,
+    onBoxHandled: (BoxFile) -> Unit = {},
     onBarsChanged: (Boolean, Boolean) -> Unit = { _, _ -> },
 ) {
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
+    // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
+    var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    // The first outcome of each incoming box file that applied, by BoxFile.seq: see the box-import effect below. Declared above the
+    // lock screen's early return, so it survives a re-lock; written from the IO hop, hence the concurrent map.
+    val firstBoxRun = remember { java.util.concurrent.ConcurrentHashMap<Long, LedgerRepository.ImportOutcome>() }
     // An unreadable cashbook is an error state, never an empty one: nothing is shown as zero and nothing is written until the owner decides.
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
     // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
     val cashLock = remember { kotlinx.coroutines.sync.Mutex() }
-    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}) {
+    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}, label: String = "") {
         scope.launch {
             cashLock.withLock {
-                try { cashSnap = withContext(Dispatchers.IO) { op() }; cashError = null; after() }
+                WriteTrace.log("cashRun[" + label + "] work starts")
+                // Everything after the IO hop is written on the main thread explicitly: the cashbook snapshot, the error and the
+                // screen's own follow-up. A continuation that comes back on a worker leaves the composition waiting for an event
+                // that never comes, and the screen keeps the old state until something else happens to ask for a frame.
+                try {
+                    val fresh = withContext(Dispatchers.IO) { op() }
+                    WriteTrace.log("cashRun[" + label + "] resumed after the IO hop")
+                    withContext(Dispatchers.Main.immediate) {
+                        WriteTrace.log("cashRun[" + label + "] state written and after() runs")
+                        cashSnap = fresh; cashError = null; after()
+                    }
+                }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: CashbookUnreadableException) { cashError = e }
+                catch (e: CashbookUnreadableException) { withContext(Dispatchers.Main.immediate) { cashError = e } }
                 // Any other failure (disk full, a refused value): the screen keeps what it had, the app does not close, the user is told.
-                catch (e: Exception) { android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                // The failure is recorded and told apart like every other write: a full phone and a refused value get their own lines.
+                catch (e: Exception) {
+                    val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                    withContext(Dispatchers.Main.immediate) {
+                        android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
             }
         }
+    }
+    // How the cashbook is opened: at start, and again after a restore, so the screen never keeps the snapshot of the book that was replaced.
+    val openCashbook: () -> CashbookSnapshot = {
+        if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
+        val opened = app.cashbook.snapshot()
+        // The file was missing and the last saved copy was opened: say so once, in one plain line.
+        if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
+        }
+        opened
     }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
     // A refused currency change is shown with the number it is about; the write path decides, this only reports it.
@@ -207,29 +293,73 @@ fun QayyidRoot(
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
     var attempt by remember { mutableStateOf(0) }
-    var tab by remember { mutableStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
+    // The stack as text, kept by the saved state so a phone that kills the app in the background brings the merchant back
+    // where he was instead of the home screen. Whether those screens still make sense is decided after the book loads.
+    var stackText by rememberSaveable { mutableStateOf("") }
+    var stackRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
+    // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the
+    // composition never ran (the frame clock), and a line here with lockRequested true after an unlock is a real re-lock.
+    PinTrace.log("lock decision: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
     if (lockedAtStart || lockRequested.value) {
         LaunchedEffect(Unit) { onBarsChanged(false, false) }
-        LockScreen(app) { lockedAtStart = false; lockRequested.value = false }
+        LockScreen(app) {
+            lockedAtStart = false
+            lockRequested.value = false
+            // The line that tells a red run apart: the app decided to unlock here and the screen did not follow (no "lock
+            // screen disposed" after this line), or it never decided at all (no line here). Debug builds only.
+            PinTrace.log("unlock state written: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
+        }
         return
     }
 
     LaunchedEffect(attempt) {
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
-        cashRun({ if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false); app.cashbook.snapshot() })
+        // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
+        val unreadable = withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+        onMain("startupCashbook") {
+            if (unreadable) android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
+            cashRun(openCashbook)
+        }
     }
     LaunchedEffect(attempt) {
         try {
-            // A licence or alarm failure must not stop the books from opening.
-            try { withContext(Dispatchers.IO) { app.license.refresh() } } catch (e: Exception) { }
-            try { Reminders.schedule(app) } catch (e: Exception) { }
+            // A licence or alarm failure must not stop the books from opening, but it is no longer silent: each one is
+            // recorded, so a reminder switch that says "on" with nothing behind it can be found later.
+            val record: (String) -> Unit = { app.prefs.recordStartupFailure(it) }
+            StartupTasks.attempt("license", record) { withContext(Dispatchers.IO) { app.license.refresh() } }
+            // The reminder schedule is the one startup task whose failure gets a line of its own: a switch that says on
+            // with nothing behind it is the case where silence is the harm. One flag, set here, cleared by the next open.
+            app.prefs.remindersScheduleFailed = !StartupTasks.attempt("reminders", record) { Reminders.schedule(app) }
+            StartupTasks.attempt("nightly backup", record) { ScheduledBackup.schedule(app) }
             val s = withContext(Dispatchers.IO) { app.store() }
             val sn = withContext(Dispatchers.IO) { s.snapshot() }
-            store = s; snap = sn
-            if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
-        } catch (e: Exception) { keyProblem = DbKeyProblem.classify(e); failed = true }
+            // The book is readable only from here, so everything that depends on it is applied in one main-thread block: the
+            // store, the snapshot, the kept screen stack and the opening screen. Split it and a frame can draw the new book
+            // beside the old stack, or the opening screen before the book it belongs to.
+            onMain("startupLoad") {
+                store = s; snap = sn
+                // The saved stack is read now, not earlier: a screen is kept only if what it names is still in the book, and
+                // the book is only readable here. Before this point the app shows its opening state, never a restored screen.
+                if (!stackRestored) {
+                    stackRestored = true
+                    val kept = RouteResolution.keep(
+                        RouteCodec.decode(stackText),
+                        partyExists = { id -> sn.party(id) != null },
+                        entryExists = { id -> sn.entries.any { e -> e.id == id } },
+                    )
+                    if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
+                }
+                if (stack.isEmpty()) stack.add(if (sn.business == null) Route.Welcome else Route.Main)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onMain("startupLoadFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+        }
     }
 
     val s = store
@@ -244,19 +374,77 @@ fun QayyidRoot(
 
     fun push(r: Route) { stack.add(r) }
     fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    /** The one place a write's message is put on screen, so a site with its own line and a site with the generic one look the same. */
+    fun toast(text: String) { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
+    /**
+     * For a write whose screen has no place to show an error: a refused or failed write says the same generic line the entry
+     * screens say. The failure log already has its line, written by the storage hook, so only the merchant's line is here.
+     */
+    fun <T> toastIfErr(res: Result<T>) {
+        if (res is Result.Err) toast(S.errGeneric)
+    }
     /**
      * A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags).
      * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
      * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
      */
-    fun <T> io(work: () -> T, onFail: () -> Unit = {}, then: (T, Snapshot) -> Unit) {
+    fun <T> io(work: () -> T, onFail: () -> Unit = {}, label: String = "", then: (T, Snapshot) -> Unit) {
         scope.launch {
+            WriteTrace.log("io[" + label + "] work starts")
             val written: T = try { withContext(Dispatchers.IO) { work() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show(); onFail(); return@launch
+                // A refusal, a storage failure and an unknown one are told apart, and the reason is kept instead of thrown
+                // away: the merchant gets the line for what actually happened, and the log keeps the rest.
+                app.prefs.recordWriteFailure(e)
+                withContext(Dispatchers.Main.immediate) {
+                    WriteTrace.log("io[" + label + "] failed: onFail runs")
+                    android.widget.Toast.makeText(app, WriteFailure.textOf(e), android.widget.Toast.LENGTH_LONG).show(); onFail()
+                }
+                return@launch
             }
+            WriteTrace.log("io[" + label + "] resumed after the IO hop")
             val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            // The snapshot write and the caller's own follow-up (popping a form, pushing the next screen) decide what is on screen
+            // next, so they are written on the main thread explicitly. A continuation that comes back on a worker leaves the
+            // composition waiting for an event that never comes: the form stays up with its save button disabled and nothing moves.
+            withContext(Dispatchers.Main.immediate) {
+                WriteTrace.log("io[" + label + "] state written and then() runs, fresh=" + (fresh != null))
+                if (fresh != null) snap = fresh
+                then(written, fresh ?: snap ?: sn)
+            }
+        }
+    }
+    LaunchedEffect(boxIncoming) {
+        val file = boxIncoming ?: return@LaunchedEffect
+        // "No box" is decided here, from the box itself, so it cannot stand in for every way an import can fail: a
+        // refused or damaged file, and an import that threw, each say what they are.
+        val identity = PrefsBoxIdentity(app.prefs)
+        val hasBox = identity.boxId != null
+        // The import runs once per incoming file. A re-lock cancels this effect (the lock screen replaces everything below it)
+        // before it clears the request, and it runs again on unlock. The outcome of an import that applied is stored in
+        // firstBoxRun, by BoxFile.seq, INSIDE the hop: withContext hands its result back to the caller's dispatcher with a
+        // prompt cancellation guarantee, so a cancel that lands while the import runs discards the returned value even though
+        // the import itself finishes. The second run finds the stored outcome, shows the first run's real counts through
+        // importOutcomeText instead of a bare "nothing new", and does not import the file again (so no second box.import audit
+        // row). Only an import that applied (ok) is stored: a refused or failed file may be tried again.
+        val earlier = firstBoxRun[file.seq]
+        val outcome = earlier ?: if (hasBox) withContext(Dispatchers.IO) {
+            val r = runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+            if (r != null && r.ok) firstBoxRun[file.seq] = r
+            r
+        } else null
+        // The snapshot is read before the block, so the block itself never suspends and a frame cannot land between the result
+        // and the book it describes. If the stored outcome is missing on a re-run (the activity was recreated, or the unlock came
+        // before the first import finished), the file is imported again; that is safe because the import merges by operation id
+        // and an already-applied file decides SAME (SharedBox.merge), so no money row is written twice, but that run writes one
+        // more box.import audit row and may update member-seen.
+        val fresh = if (outcome != null && outcome.ok) {
+            withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
+        } else null
+        onMain("boxImport") {
+            boxImport = importOutcomeText(hasBox, outcome)
             if (fresh != null) snap = fresh
-            then(written, fresh ?: snap ?: sn)
+            // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
+            onBoxHandled(file)
         }
     }
     BackHandler(enabled = stack.size > 1) { pop() }
@@ -281,7 +469,7 @@ fun QayyidRoot(
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur, onFail ->
-                io({ s.setup(name, country, listOf(cur)) }, onFail) { _, _ -> stack.clear(); stack.add(Route.Main) }
+                io({ s.setup(name, country, listOf(cur)) }, onFail) { res, _ -> if (res is Result.Ok) { stack.clear(); stack.add(Route.Main) } else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } }
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
@@ -298,6 +486,7 @@ fun QayyidRoot(
                     "backup" -> push(Route.Backup)
                     "security" -> push(Route.Security)
                     "rates" -> push(Route.Rates)
+                    "editlog" -> push(Route.EditLog)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
                     else -> push(Route.Settings)
@@ -307,8 +496,9 @@ fun QayyidRoot(
             cashSnap = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
+            cashUnreadableTitle = cashError?.let { unreadableView(it.afterRestore, it.hasBackupCopy, it.openFailedAfterRestore).title } ?: S.cashUnreadableTitle,
         )
-        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else CashbookScreen(
+        Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else CashbookScreen(
             ledger = sn,
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
@@ -318,12 +508,12 @@ fun QayyidRoot(
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
         )
-        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }) else AddCashEntryScreen(
+        is Route.AddCash -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else AddCashEntryScreen(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,
             onSave = { kind, cat, cur, minor, dateIso, note ->
-                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() })
+                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() }, label = "addCashEntry")
             },
             onAddCategory = { kind, name ->
                 cashRun({ app.cashbook.addCategory(kind, name) })
@@ -345,7 +535,7 @@ fun QayyidRoot(
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
                     else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                    else { onFail(); android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                    else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
@@ -359,18 +549,37 @@ fun QayyidRoot(
                 try {
                     val ns = withContext(Dispatchers.IO) { app.store() }
                     val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
-                    store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                    // One block, in this order: the restored book, the screen stack it belongs to, and the cashbook cleared.
+                    // Split it and a frame can show the restored ledger beside the replaced cashbook's numbers, which is the
+                    // one thing this path must never draw.
+                    onMain("restoreApplied") {
+                        store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
+                        // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
+                        // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
+                        cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                    }
+                    cashLock.withLock {
+                        try {
+                            val opened = withContext(Dispatchers.IO) { openCashbook() }
+                            onMain("restoreCashbook") { cashSnap = opened; cashError = null }
+                        }
+                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (e: CashbookUnreadableException) { onMain("restoreCashbookFailed") { cashError = e } }
+                        catch (e: Exception) { onMain("restoreCashbookFailed") { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) } }
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    keyProblem = DbKeyProblem.classify(e); failed = true
+                    onMain("restoreFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
                 }
             }
         }
+        Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
+        Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
-            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { _, _ -> } },
-            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { _, _ -> } },
-            onPickDisplay = { c -> io({ s.setFxBase(c) }) { _, _ -> } },
+            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { res, _ -> toastIfErr(res) } },
+            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { res, _ -> toastIfErr(res) } },
+            onPickDisplay = { c -> io({ s.setFxBase(c) }) { res, _ -> toastIfErr(res) } },
             onBack = { pop() },
         )
         Route.Currencies -> CurrenciesScreen(sn,
@@ -387,26 +596,35 @@ fun QayyidRoot(
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }
             },
-            onSetDefault = { code -> io({ s.setDefaultCurrency(code) }) { _, _ -> } },
+            onSetDefault = { code -> io({ s.setDefaultCurrency(code) }) { res, _ -> toastIfErr(res) } },
             onBack = { pop() },
         )
         is Route.License -> LicenseScreen(app, r.note) { pop() }
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
-        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { _, _ -> } },
+        Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
+            onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
-            onCashbookToggle = { cashbookEnabled = it }) { pop() }
+            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
-            io({ s.addParty(name, phone, c, sp) }, onFail) { res, _ ->
+            io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                else { onFail(); android.widget.Toast.makeText(app, S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,
             onDebt = { push(Route.AddEntry(true, r.id, r.side)) },
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
-            onEntry = { push(Route.Details(it)) }, onBack = { pop() })
+            onEntry = { push(Route.Details(it)) }, onBack = { pop() },
+            onWalletDeposit = { cur, amt ->
+                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ ->
+                    // The deposit field takes more digits than the ledger does, so a deposit above the limit comes back as
+                    // AmountTooLarge: it gets the line the entry screens give that same refusal. Every other error keeps the
+                    // generic one, which is what a storage failure and an unknown account both need.
+                    if ((res as? Result.Err)?.error == LedgerError.AmountTooLarge) toast(S.errTooBig) else toastIfErr(res)
+                }
+            })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
             save = { debt, pid, side, cur, amt, note, dateIso, done ->
                 io({ if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
@@ -428,9 +646,9 @@ fun QayyidRoot(
             LaunchedEffect(r.paymentId) {
                 try {
                     val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
-                    if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric
+                    onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { allocErr = S.errGeneric }
+                catch (e: Exception) { onMain("allocationViewFailed") { allocErr = S.errGeneric } }
             }
             val v = allocView
             if (v == null) {
@@ -464,5 +682,37 @@ fun QayyidRoot(
             }
         }
     }
+    // What an opened file did, over whatever screen the merchant was on. Nothing was applied before this line ran.
+    boxImport?.let { (text, bad) ->
+        AlertDialog(
+            onDismissRequest = { boxImport = null },
+            title = { Text(S.boxImport) },
+            text = { Text(text) },
+            confirmButton = { TextButton(onClick = { boxImport = null }) { Text(S.ok) } },
+        )
     }
+    }
+}
+
+/** A box file that arrived from outside the app. [seq] keeps two opens of the same file two separate arrivals. */
+data class BoxFile(val uri: android.net.Uri, val seq: Long)
+
+private const val ACTION_VIEW = "android.intent.action.VIEW"
+
+/**
+ * Whether an opened intent carries one of our files. Kept pure and free of Android classes so it is tested on the JVM,
+ * where every answer below is checked without an emulator.
+ */
+internal fun isBoxFileIntent(action: String?, uri: String?, type: String?): Boolean {
+    if (uri == null) return false
+    val path = uri.substringBefore('?').substringBefore('#')
+    val looksOurs = path.endsWith("." + app.qayyid.data.SharedBoxFiles.EXTENSION, ignoreCase = true) ||
+        type == app.qayyid.data.SharedBoxFiles.TYPE
+    return action == ACTION_VIEW && looksOurs
+}
+
+/** The file a launched intent carries, when it is one of ours. Nothing else opens this app. */
+private fun boxFileUri(intent: android.content.Intent?): android.net.Uri? {
+    if (intent == null) return null
+    return if (isBoxFileIntent(intent.action, intent.data?.toString(), intent.type)) intent.data else null
 }

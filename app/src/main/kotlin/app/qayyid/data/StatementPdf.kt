@@ -27,42 +27,119 @@ import java.io.OutputStream
 object StatementPdf {
     private const val W = 595; private const val H = 842; private const val M = 36
     private const val CW = W - 2 * M
-    /** date, number, description, payment, debt, running balance (right to left). */
-    private val colW = intArrayOf(66, 60, 97, 92, 92, 116) // sums to CW (523)
+    /**
+     * date, number, description, payment, debt, running balance, balance word, cancellation (right to left).
+     * The merchant's note is not a column: it is a line under the description inside the same row (see tableRow).
+     *
+     * The last column holds a cancellation's figure, as the إلغاء column does in the sheet and the CSV, so a cancellation
+     * row is in neither the payment nor the debt column and its amount still shows on the page. The width came out of the
+     * money columns, which wrap a very long figure onto a second line rather than lose it.
+     */
+    private val colW = intArrayOf(58, 44, 86, 68, 68, 78, 66, 55) // sums to CW (523)
+    /**
+     * The height of the summary box: the right side's lines, or the left side's figure and the word line under it
+     * (placed at 27 + the figure's height, so the box has to reach that line's bottom plus a margin), and never under 72.
+     */
+    internal fun summaryBoxHeight(rightSideH: Float, figureH: Float, wordLineH: Float): Float =
+        maxOf(72f, rightSideH, 27f + figureH + wordLineH + 10f)
+
+    /** The word that opens a note line, so it is never read as part of the label above it. */
+    private const val NOTE_PREFIX = "ملاحظة: "
+
+    /**
+     * A note: right-to-left, wrapped to [width] with no line cap. The cells use layoutOf, which stops at three lines and
+     * cuts with an ellipsis; a merchant's note is words the reader has to see whole, so the row grows instead.
+     */
+    private fun noteLayoutOf(s: String, width: Int, p: TextPaint): StaticLayout =
+        StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setTextDirection(TextDirectionHeuristics.RTL).build()
+
     private const val FOOTER = "تم إنشاء هذا الكشف آلياً بواسطة تطبيق قيّد (Qayyid) لإدارة الحسابات والديون"
 
-    /** 1234567 minor -> "12,345.67": thousands separators, two decimals, Western digits. */
+    /**
+     * 1234567 minor -> "12,345.67": thousands separators, two decimals, Western digits, and never a sign. A statement
+     * that reaches the customer's hands carries direction in a column or in a word (see [app.qayyid.export.Unsigned]),
+     * so this function drops the sign on purpose: it cannot print a minus even if a negative slips in.
+     */
     internal fun money(minor: Long): String {
         val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
         val whole = if (dot < 0) t else t.substring(0, dot)
         val grouped = whole.reversed().chunked(3).joinToString(",").reversed()
-        return (if (minor < 0) "-" else "") + grouped + (if (dot < 0) "" else t.substring(dot))
+        return grouped + (if (dot < 0) "" else t.substring(dot))
     }
+
+    /**
+     * A row's figure in the debts column, or null when the row writes nothing there: a cancellation is in neither column,
+     * it has the إلغاء column and its own total line. The row and the column total below it ask the same function, so the
+     * total can never count a row the column does not show.
+     */
+    private fun debtsCellMinor(type: String, effectMinor: Long): Long? = if (type == "REVERSAL") null else effectMinor.takeIf { it >= 0 }
+    private fun paymentsCellMinor(type: String, effectMinor: Long): Long? = if (type == "REVERSAL") null else (-effectMinor).takeIf { effectMinor < 0 }
+
+    /**
+     * A cancellation row's label: the word for the entry it cancels and that entry's date, from the same function the CSV
+     * and the text file ask, so all three read "إلغاء قيد: دين 1/1/2026". The figure is not here: it has the إلغاء column.
+     * A target that is not in the book (an old row whose entry was deleted) leaves the label at "إلغاء قيد" rather than
+     * inventing a date.
+     */
+    /**
+     * The cells of a cancellation total line: the label in the description column and the figure in the إلغاء column,
+     * where a cancellation row's figure sits. No label carries a figure, and every number is in the column it belongs to,
+     * as in the sheet and the CSV.
+     */
+    internal fun cancelTotalCells(label: String, minor: Long): Array<String> =
+        arrayOf("", "", label, "", "", "", "", money(minor))
+
+    internal fun cancelRowLabel(target: app.qayyid.database.LedgerEntryEntity?): String {
+        val type = target?.type?.let { t -> app.qayyid.domain.EntryType.values().firstOrNull { it.name == t } }
+        val date = target?.entryDate?.takeIf { it.isNotBlank() }?.let { StatementCsv.dateText(it) }
+        return app.qayyid.export.Unsigned.reversalLabel(type, date)
+    }
+
+    /**
+     * A cancellation row's figure in the إلغاء column, or null when the row writes nothing there. Only a cancellation has a
+     * figure in that column, and it is the amount the row undoes without its sign. The cell asks this function, so what the
+     * page prints is what a test can pin. Nothing here looks at the entry the cancellation undoes: the figure is the row's
+     * own, and it does not change with whether its target is still on the book.
+     */
+    internal fun cancelCellMinor(type: String, effectMinor: Long): Long? =
+        if (type == "REVERSAL") app.qayyid.export.Unsigned.magnitude(effectMinor) else null
+
+    /** The word for a balance beside its amount; empty at zero, so a zero balance shows no word. */
+    private fun word(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
 
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(compareBy({ it.entryDate }, { it.id }))
+        val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(StatementExport.rowOrder)
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
-        write(out, rows, party.name, side, currency, today, period, opening, all.mapNotNull { it.reversesEntryId }.toSet(), snap.business?.name, party.phone)
-        return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
+        write(out, rows, party.name, side, currency, today, period, opening, StatementExport.reversedAsOf(all, period), snap.business?.name, party.phone,
+            walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period), byId = all.associateBy { it.id })
+        return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
 
     fun write(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, openingMinor: Long = 0L,
-              reversedIds: Set<String>? = null, shopName: String? = null, partyPhone: String? = null) {
+              reversedIds: Set<String>? = null, shopName: String? = null, partyPhone: String? = null,
+              /** The customer's wallet balance at the end of the statement. Zero keeps the block exactly as it was. */
+              walletMinor: Long = 0L,
+              /** Every entry of the book by id: a cancellation row names the date of the entry it cancels. */
+              byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap()) {
         // Two passes: the first counts the pages so every footer can say "page N of X".
         val count = java.io.ByteArrayOutputStream()
-        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0)
-        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages)
+        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0, walletMinor, byId)
+        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages, walletMinor, byId)
     }
 
     private fun render(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period?,
-                       openingMinor: Long, reversedIds: Set<String>?, shopName: String?, partyPhone: String?, totalPages: Int): Int {
+                       openingMinor: Long, reversedIds: Set<String>?, shopName: String?, partyPhone: String?, totalPages: Int,
+                       walletMinor: Long = 0L,
+                       /** Every entry of the book by id, so a cancellation row can name the date of the entry it cancels even when that entry is before the period. */
+                       byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap()): Int {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
-        val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
+        val debtW = wd.debt; val payW = wd.payment
         // Emerald for money owed to the shop; rust for money the shop owes (the pastel red of the brief is darkened to pass AA).
         val tone = if (cust) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
         val ink = Color.rgb(0x0F, 0x17, 0x2A); val grey = Color.rgb(0x55, 0x5E, 0x70)
@@ -101,7 +178,7 @@ object StatementPdf {
         fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
             cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, tp(size, ink, bold), ltr = it != 2).height }.toFloat() + 12f
         fun tableHeader() {
-            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, remW)
+            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
             val h = cellsHeight(names, true, 9.5f)
             rect(M.toFloat(), y, CW.toFloat(), h, navy)
             val hp = tp(9.5f, Color.WHITE, true)
@@ -128,7 +205,7 @@ object StatementPdf {
             block(S.statementWord, tr - 170, 170, tp(11f, grey), atY = y + nameH + 1)
             var ly = y + 2
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
-            block("تاريخ الإنشاء: $today", M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
             val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
@@ -143,17 +220,25 @@ object StatementPdf {
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
             lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
-            if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
-            val h = maxOf(72f, 20f + lays.sumOf { it.height + 2 })
+            // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
+            // a box sized from the right side alone let the word line fall below the border.
+            val wordLine = listOfNotNull(app.qayyid.export.Unsigned.balanceWord(side, closing), S.currencyName(currency)).joinToString(" · ")
+            val amtText = money(closing)
+            val amtPaint = fitted(tp(22f, tone, true), amtText, 200)
+            val amtH = layoutOf(amtText, 200, amtPaint, true, false).height.toFloat()
+            val wordH = layoutOf(wordLine, 200, tp(10f, grey), false, false).height.toFloat()
+            val h = summaryBoxHeight(20f + lays.sumOf { it.height + 2 }, amtH, wordH)
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
             var ry = y + 10
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
-            block(remW, bx, 200, tp(10f, grey), right = false, atY = y + 12)
-            val amtH = block(money(closing), bx, 200, tp(22f, tone, true), ltr = true, right = false, atY = y + 27)
-            block(S.currencyName(currency), bx, 200, tp(10f, grey), right = false, atY = y + 27 + amtH)
+            block(app.qayyid.export.Unsigned.summaryLabel(side, closing), bx, 200, tp(10f, grey), right = false, atY = y + 12)
+            block(amtText, bx, 200, amtPaint, ltr = true, right = false, atY = y + 27)
+            // The direction is a word on its own line, never a sign in front of the figure.
+            block(wordLine, bx, 200, tp(10f, grey), right = false, atY = y + 27 + amtH)
             y += h + 14f
         }
         fun newPage() {
@@ -167,34 +252,70 @@ object StatementPdf {
         newPage()
         var zebra = 0
         /** One table row; a new page starts when the measured row would pass the bottom margin (a row taller than a page is drawn anyway). */
-        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false, note: String = "") {
             val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) } // measured once, drawn from the same layouts
-            val h = lays.maxOf { it.height }.toFloat() + 12f
+            val figH = lays.maxOf { it.height }.toFloat()
+            // The merchant's note sits under the label, inside the same row, across the width of the label and every
+            // column to its left (colX(7) is the left edge of the last column). The figures keep their own columns and
+            // their own top line; only the row gets taller, so nothing moves sideways. See noteLayoutOf for the wrapping.
+            val noteLay = if (note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + note, (colX(2) + colW[2] - colX(7)).toInt() - 12, tp(9f, grey))
+            val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
             if (y + h > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
             for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            noteLay?.let { c!!.save(); c!!.translate(colX(7) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
         }
         var running = openingMinor
-        if (period != null) tableRow(arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", "", money(running)), -1)
+        if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running), ""), -1)
         for (e in rows) {
             running += e.effectMinor
-            val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
+            val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> cancelRowLabel(e.reversesEntryId?.let { byId[it] }) } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
             // A negative effect (payment) goes in the payment column; zero or positive in the debt column.
-            val pay = if (e.effectMinor < 0) money(-e.effectMinor) else ""
-            val debt = if (e.effectMinor >= 0) money(e.effectMinor) else ""
-            tableRow(arrayOf(e.entryDate, e.reference, label, pay, debt, money(running)), if (e.effectMinor < 0) 3 else 4)
+            // A cancellation is neither a payment nor a debt: its figure sits in the إلغاء column, and its label names the
+            // entry it cancels and that entry's date, the same words the CSV and the text file print.
+            val cancel = e.type == "REVERSAL"
+            val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+            val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
         }
-        // Totals, same labels as the Excel file: total debts, total payments, then the balance.
-        val debts = rows.sumOf { maxOf(it.effectMinor, 0L) }; val pays = rows.sumOf { maxOf(-it.effectMinor, 0L) }
-        tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
-        tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
-        tableRow(arrayOf("", "", remW, "", "", money(closing)), -1, true)
+        // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
+        // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
+        // cancellation line below takes it back out, so nothing is counted twice and the reader can add the column up.
+        // The totals sum exactly what the column shows, from the same two functions that write the cells.
+        val debts = rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }; val pays = rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
+        tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
+        tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
+        // The two cancellation totals, each only when the statement has one: a cancelled debt comes off the debts
+        // total, a cancelled payment off the payments total, and the figure sits in the إلغاء column exactly as a
+        // cancellation row's does. Opening + debts - payments - إلغاء دين + إلغاء دفعة reaches the balance below.
+        val cancelEffects = rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
+        val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
+        val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
+        if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
+        if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
+        // One line when the customer holds no money with the shop, two when he does, from the same object the other
+        // three exporters ask. money() formats both lines, so the two numbers always look alike.
+        for (line in app.qayyid.export.StatementTotals.bottom(closing, walletMinor, side))
+            tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: "", ""), -1, true)
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out) // the counting pass only needs the page count: skip encoding a whole discarded PDF
         doc.close()
         return pageNo
+    }
+
+    /**
+     * The paint, made smaller if the text would not fit [width] on one line. These summary blocks sit at fixed heights,
+     * so text that wraps would run into the line below it; a long amount shrinks instead, down to 7pt, and the box
+     * it sits in never has to grow.
+     */
+    private fun fitted(p: TextPaint, text: String, width: Int): TextPaint {
+        if (p.measureText(text) <= width) return p
+        val q = TextPaint(p)
+        var size = p.textSize
+        while (size > 7f && q.measureText(text) > width) { size -= 0.5f; q.textSize = size }
+        return q
     }
 
     private class CombinedSection(
@@ -203,6 +324,8 @@ object StatementPdf {
         val rows: List<app.qayyid.database.LedgerEntryEntity>,
         val reversedIds: Set<String>,
         val closingMinor: Long,
+        /** The customer's wallet balance at the end of this currency's section. Zero draws exactly what this file drew before. */
+        val walletMinor: Long = 0L,
     )
 
     fun fileCombined(
@@ -216,20 +339,22 @@ object StatementPdf {
         val party = snap.party(partyId) ?: return null
         val sections = currencies.mapNotNull { cur ->
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
-                .sortedWith(compareBy({ it.entryDate }, { it.id }))
+                .sortedWith(StatementExport.rowOrder)
             if (all.isEmpty()) return@mapNotNull null
             val rows = if (period == null) all else all.filter { app.qayyid.domain.StatementPeriod.contains(period, it.entryDate) }
             val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, cur, period)
             val closing = opening + rows.sumOf { it.effectMinor }
-            CombinedSection(cur, opening, rows, all.mapNotNull { it.reversesEntryId }.toSet(), closing)
+            CombinedSection(cur, opening, rows, StatementExport.reversedAsOf(all, period), closing,
+                walletMinor = StatementExport.walletAt(snap, partyId, side, cur, period))
         }
         if (sections.isEmpty()) return null
         val out = java.io.ByteArrayOutputStream()
         val count = java.io.ByteArrayOutputStream()
-        val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0)
-        renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages)
+        val byId = snap.entries.filter { it.partyId == partyId && it.side == side.name }.associateBy { it.id }
+        val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0, byId)
+        renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages, byId)
         return StatementFile(
-            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today).removeSuffix(".csv") + ".pdf", period),
+            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
             out.toByteArray(),
         )
     }
@@ -244,10 +369,12 @@ object StatementPdf {
         shopName: String?,
         partyPhone: String?,
         totalPages: Int,
+        /** Every entry of the book by id: a cancellation row names the date of the entry it cancels. */
+        byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap(),
     ): Int {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
-        val debtW = wd.debt; val payW = wd.payment; val remW = wd.remaining
+        val debtW = wd.debt; val payW = wd.payment
         val tone = if (cust) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
         val ink = Color.rgb(0x0F, 0x17, 0x2A); val grey = Color.rgb(0x55, 0x5E, 0x70)
         val navy = Color.rgb(0x0F, 0x17, 0x2A); val hair = Color.rgb(0xE5, 0xE7, 0xEB)
@@ -284,7 +411,7 @@ object StatementPdf {
         fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
             cells.indices.maxOf { layoutOf(cells[it], colW[it] - 12, tp(size, ink, bold), ltr = it != 2).height }.toFloat() + 12f
         fun tableHeader() {
-            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, remW)
+            val names = arrayOf("التاريخ", "الرقم", "البيان", payW, debtW, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN)
             val h = cellsHeight(names, true, 9.5f)
             rect(M.toFloat(), y, CW.toFloat(), h, navy)
             val hp = tp(9.5f, Color.WHITE, true)
@@ -311,7 +438,7 @@ object StatementPdf {
             block(S.statementCombinedTitle, tr - 180, 180, tp(11f, grey), atY = y + nameH + 1)
             var ly = y + 2
             if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
-            block("تاريخ الإنشاء: $today", M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
             y += 48f
             val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
             c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
@@ -323,21 +450,35 @@ object StatementPdf {
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
             lines += Triple((if (cust) "العميل" else "المورد") + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
-            if (period != null) lines += Triple(S.periodFrom + " " + period.from + " " + S.periodTo + " " + period.to, tp(10f, grey), false)
+            if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }
-            val leftH = 28f + sections.size * 22f
+            // Long literals: with plain 36/22 the selector is ambiguous between sumOf(Int) and sumOf(Long).
+            val leftH = 28f + sections.sumOf { if (it.walletMinor > 0L) 36L else 22L }.toFloat()
             val h = maxOf(76f, rightH, leftH)
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE2, 0xE8, 0xF0), 12f)
             rect(M + 0.8f, y + 0.8f, CW - 1.6f, h - 1.6f, Color.rgb(0xF8, 0xFA, 0xFC), 11.5f)
             var ry = y + 10
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
-            block(remW, bx, 220, tp(10f, grey), right = false, atY = y + 10)
+            block(app.qayyid.export.Unsigned.BALANCE_COLUMN, bx, 220, tp(10f, grey), right = false, atY = y + 10)
             var by = y + 26f
             for (sec in sections) {
-                block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), bx, 220, tp(13f, tone, true), ltr = true, right = false, atY = by)
-                by += 20f
+                if (sec.walletMinor <= 0L) {
+                    val one = listOfNotNull(app.qayyid.export.Unsigned.balanceWord(side, sec.closingMinor), money(sec.closingMinor) + " " + S.currencyShort(sec.currency)).joinToString(" ")
+                    block(one, bx, 220, fitted(tp(13f, tone, true), one, 220), ltr = true, right = false, atY = by)
+                    by += 20f
+                } else {
+                    // Owed and the wallet, from the same object the other three files ask, so the combined summary
+                    // cannot disagree with the single-currency statement about the same customer on the same day.
+                    val lines = app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side)
+                    for ((i, line) in lines.withIndex()) {
+                        val text = line.label + " " + (line.word?.let { "$it " } ?: "") + money(line.minor) + " " + S.currencyShort(sec.currency)
+                        block(text, bx, 220, fitted(tp(if (i == 0) 13f else 10f, if (i == 0) tone else grey, i == 0), text, 220),
+                            ltr = true, right = false, atY = by)
+                        by += if (i == 0) 20f else 16f
+                    }
+                }
             }
             y += h + 14f
         }
@@ -356,35 +497,52 @@ object StatementPdf {
             if (y + h + 30f > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE8, 0xEE, 0xFB))
             block("العملة: ${S.currencyName(sec.currency)}", M + 180f, CW - 190, tp(10.5f, navy, true), atY = y + 5)
-            block(money(sec.closingMinor) + " " + S.currencyShort(sec.currency), M + 8f, 165, tp(10.5f, tone, true), ltr = true, right = false, atY = y + 5)
+            block(listOfNotNull(app.qayyid.export.Unsigned.balanceWord(side, sec.closingMinor + sec.walletMinor), money(sec.closingMinor + sec.walletMinor) + " " + S.currencyShort(sec.currency)).joinToString(" "), M + 8f, 165, tp(10.5f, tone, true), right = false, atY = y + 5)
             hline(y + h, Color.rgb(0xCB, 0xD5, 0xEB))
             y += h; zebra = 0
         }
-        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false) {
-            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) }
-            val h = lays.maxOf { it.height }.toFloat() + 12f
+        fun tableRow(cells: Array<String>, amountCol: Int, total: Boolean = false, note: String = "") {
+            val lays = cells.indices.map { i -> layoutOf(cells[i], colW[i] - 12, tp(10f, if (i == 5) tone else ink, total || i == 5 || i == amountCol), ltr = i != 2) } // measured once, drawn from the same layouts
+            val figH = lays.maxOf { it.height }.toFloat()
+            // The merchant's note sits under the label, inside the same row, across the width of the label and every
+            // column to its left (colX(7) is the left edge of the last column). The figures keep their own columns and
+            // their own top line; only the row gets taller, so nothing moves sideways. See noteLayoutOf for the wrapping.
+            val noteLay = if (note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + note, (colX(2) + colW[2] - colX(7)).toInt() - 12, tp(9f, grey))
+            val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
             if (y + h > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, if (total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
             for (i in cells.indices) if (cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            noteLay?.let { c!!.save(); c!!.translate(colX(7) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
         }
         for (sec in sections) {
             sectionBanner(sec)
             var running = sec.openingMinor
-            if (period != null) tableRow(arrayOf(period.from, "", StatementCsv.OPENING_LABEL, "", "", money(running)), -1)
+            if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running), ""), -1)
             for (e in sec.rows) {
                 running += e.effectMinor
-                val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> "إلغاء قيد" } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
-                val pay = if (e.effectMinor < 0) money(-e.effectMinor) else ""
-                val debt = if (e.effectMinor >= 0) money(e.effectMinor) else ""
-                tableRow(arrayOf(e.entryDate, e.reference, label, pay, debt, money(running)), if (e.effectMinor < 0) 3 else 4)
+                val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> cancelRowLabel(e.reversesEntryId?.let { byId[it] }) } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
+                val cancel = e.type == "REVERSAL"
+                val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+                val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
+                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
             }
-            val debts = sec.rows.sumOf { maxOf(it.effectMinor, 0L) }
-            val pays = sec.rows.sumOf { maxOf(-it.effectMinor, 0L) }
-            tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), ""), 4, true)
-            tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", ""), 3, true)
-            tableRow(arrayOf("", "", "$remW (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor)), -1, true)
+            val debts = sec.rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }
+            val pays = sec.rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
+            tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
+            tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
+            val cancelEffects = sec.rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
+            val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
+            val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
+            if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
+            if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
+            if (sec.walletMinor <= 0L) {
+                tableRow(arrayOf("", "", "${app.qayyid.export.Unsigned.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor), ""), -1, true)
+            } else {
+                for (line in app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, " (${S.currencyName(sec.currency)})"))
+                    tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: "", ""), -1, true)
+            }
         }
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out)

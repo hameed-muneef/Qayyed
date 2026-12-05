@@ -16,3 +16,8 @@ tools/issuer/ledger.json
 qayyid-data*
 qayyid-ledger-*.json
 *.tgz
+.kotlin/
+
+# Merge leftovers
+*.orig
+*.rej

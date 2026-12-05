@@ -15,8 +15,31 @@ import app.qayyid.domain.BiometricRules
  * It never touches the PIN hash or the database key.
  */
 object BiometricUnlock {
-    /** True while the system prompt is on screen (MainActivity ignores stop/start caused by it). */
-    @Volatile var active = false
+    /** Set while a prompt is up; only read through [active], which decides whether it still counts. */
+    @Volatile private var showing = false
+    private var promptStartedAt = 0L
+    private var owner: java.lang.ref.WeakReference<FragmentActivity>? = null
+
+    /**
+     * True while the system prompt is on screen (MainActivity ignores stop/start caused by it).
+     *
+     * It used to be a plain flag cleared only when the prompt reported. Android can lose that report, and then the flag stayed
+     * true for the rest of the process: onStop stopped recording when the app was left, and onStart returned before deciding, so
+     * auto-lock silently stopped working until the app was killed. Reading it here clears it once the prompt's activity is gone
+     * or the prompt has been up longer than [BiometricRules.PROMPT_MAX_MS]. Clearing it can only re-arm the lock, never disarm it.
+     */
+    val active: Boolean
+        get() {
+            if (!showing) return false
+            val o = owner?.get()
+            val gone = o == null || o.isDestroyed
+            if (!BiometricRules.promptOnScreen(promptStartedAt, android.os.SystemClock.elapsedRealtime(), gone)) {
+                showing = false
+                owner = null
+                return false
+            }
+            return true
+        }
 
     fun state(context: Context): BiometricRules.State =
         BiometricRules.state(BiometricManager.from(context).canAuthenticate(BIOMETRIC_STRONG))
@@ -31,8 +54,10 @@ object BiometricUnlock {
     /** Shows the system prompt. [onResult] is called once, on the main thread. A wrong finger keeps the prompt open (the system handles the retries and its own lockout). */
     fun prompt(activity: FragmentActivity, title: String, usePinText: String, onResult: (BiometricRules.Result) -> Unit) {
         var done = false
-        active = true
-        fun finish(r: BiometricRules.Result) { if (!done) { done = true; active = false; onResult(r) } }
+        showing = true
+        owner = java.lang.ref.WeakReference(activity)
+        promptStartedAt = android.os.SystemClock.elapsedRealtime()
+        fun finish(r: BiometricRules.Result) { if (!done) { done = true; showing = false; owner = null; onResult(r) } }
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = finish(BiometricRules.Result.Success)
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = finish(BiometricRules.fromError(errorCode))

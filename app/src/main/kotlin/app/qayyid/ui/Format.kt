@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.data.DisplayRates
+import app.qayyid.domain.Side
 
 private const val LRI = "\u2066"
 private const val PDI = "\u2069"
@@ -60,6 +61,54 @@ private fun withEquivalent(plain: String, minor: Long, currency: String, sign: S
     return plain + " ≈ " + shown
 }
 
+/**
+ * A cashbook net in words: "فائض 5,000 ر.ي", "عجز 5,000 ر.ي", and at zero the figure alone. The sign the app used to print
+ * said the same thing in a character the owner asked us to remove, so the word says it instead.
+ */
+fun netText(minor: Long, currency: String, surplus: String = app.qayyid.S.cashSurplus, deficit: String = app.qayyid.S.cashDeficit): String {
+    val plain = formatMoney(app.qayyid.export.Unsigned.magnitude(minor), currency)
+    return when {
+        minor > 0L -> surplus + " " + plain
+        minor < 0L -> deficit + " " + plain
+        else -> plain
+    }
+}
+
+/** The same for one day of the cashbook: "فائض اليوم 5,000 ر.ي" / "عجز اليوم 5,000 ر.ي". */
+fun dayNetText(minor: Long, currency: String): String =
+    netText(minor, currency, app.qayyid.S.cashDaySurplus, app.qayyid.S.cashDayDeficit)
+
+/**
+ * The word a balance carries where it sits on a row of a list: "مستحق" when the amount is still owed, "رصيد" when it
+ * stands in the party's favour, and nothing at all at zero. The long words (مستحق على العميل, رصيدك عند المورد) belong to
+ * the statement summary, not to a list row.
+ */
+fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
+
+/**
+ * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the
+ * amount owed and never shown as a minus, so the two figures can be read and checked apart.
+ */
+fun heldCreditText(minor: Long): String = balanceWords(Side.RECEIVABLE, minor) + " " + formatMinor(minor)
+
+/**
+ * The reminder sentence for one account, built once so the sheet that shows it and the link that carries it cannot
+ * disagree by a single character: whatever the merchant reads is exactly what WhatsApp is given, isolate and all.
+ */
+fun reminderMessageText(name: String, amountMinor: Long, currency: String): String =
+    reminderMessageTextFor(name, listOf(currency to amountMinor))
+
+/**
+ * The same sentence for one or more currencies ("500 ر.ي و 10 دولار"), used by the collection list and the profile so the
+ * two can never say different things. Each figure is the customer's open debt in that currency.
+ */
+fun reminderMessageTextFor(name: String, amounts: List<Pair<String, Long>>): String {
+    val joined = amounts.joinToString(" و ") { (cur, minor) ->
+        formatMinor(minor).filter { c -> c != '\u2066' && c != '\u2069' } + " " + app.qayyid.S.currencyShort(cur)
+    }
+    return app.qayyid.S.customerReminderText(isolateName(name), joined, "")
+}
+
 /** Digits typed on the pad shown with thousands separators, keeping what the user typed after the dot. */
 fun groupTyped(text: String): String {
     if (text.isEmpty()) return "0"
@@ -69,6 +118,32 @@ fun groupTyped(text: String): String {
 }
 
 fun isolate(text: String) = LRI + text + PDI
+
+/**
+ * A name as it sits inside an Arabic sentence. A Latin name is wrapped so the words after it keep their place; an Arabic
+ * name is left exactly as the merchant typed it. There is no fallback to any other name: if the customer has none, the
+ * sentence is built without one, never with the app's or the shop's.
+ */
+fun isolateName(name: String): String =
+    if (name.any { it in 'A'..'Z' || it in 'a'..'z' }) isolate(name) else name
+
+/**
+ * A moment as the app shows it everywhere: the date, then the time the way [Clock12] writes it, e.g. "2026-12-03 3:05 م".
+ * The phone's own 12/24-hour setting is not consulted: the app decides, so the same moment reads the same on every phone.
+ */
+/**
+ * A date as a person reads it: day/month/year, the same shape every document prints, and empty when there is no date.
+ * The value itself stays ISO everywhere; this is only what the screen shows. A field that a person types into, or one
+ * whose text is parsed back, must not go through here.
+ */
+fun shownDate(iso: String): String = if (iso.isEmpty()) "" else app.qayyid.export.StatementCsv.dateText(iso)
+
+fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val at = java.time.Instant.ofEpochMilli(ms).atZone(zone)
+    // The date reads like every other date in the app; the time of day stays beside it, because these lines say when
+    // something last happened.
+    return app.qayyid.export.StatementCsv.dateText(at.toLocalDate().toString()) + " " + Clock12.format(at.toLocalTime())
+}
 
 /** Digits typed on the pad ("12.5") to minor units, or null when empty or not a number. */
 fun parseAmount(text: String): Long? {

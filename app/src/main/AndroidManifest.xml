@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
@@ -17,6 +18,27 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              A shared-box file opened from a chat or a file manager. Deliberately narrow: our own MIME type, or a binary
+              file whose name ends in our extension. This app must never appear as a target for every binary file, and a
+              file that arrives here is still checked before anything is applied.
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/x-qayyid-box" />
+            </intent-filter>
+            <!--
+              Lint's AppLinkUrlError expects a host here because this filter starts with ACTION_VIEW. It is not an app link
+              and has no host on purpose: it matches a binary file by its extension, which is the only thing a chat app hands
+              over. Suppressed for that reason alone, not to silence a real finding.
+            -->
+            <intent-filter tools:ignore="AppLinkUrlError">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="application/octet-stream" android:pathPattern=".*\.qayyidbox" />
+                <data android:scheme="file" android:mimeType="application/octet-stream" android:pathPattern=".*\.qayyidbox" />
+            </intent-filter>
         </activity>
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -26,6 +48,7 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
         </provider>
         <receiver android:name=".data.ReminderReceiver" android:exported="false" />
+        <receiver android:name=".data.ScheduledBackupReceiver" android:exported="false" />
         <receiver android:name=".data.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

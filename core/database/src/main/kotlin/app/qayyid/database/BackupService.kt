@@ -15,6 +15,13 @@ class RestoreFailedException(val reason: String) : Exception(reason)
 /** One extra record kept in a backup next to the ledger rows (the cashbook). [type] names the record, [row] is its content. */
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
 
+/**
+ * Who a restore makes the author of the shared-box origin rows it brings back: the restoring device's id and name, and
+ * the restore time as the rows' last-change time. A restored book belongs to the device that restored it, so every
+ * restored row says so, in one place ([Rows.sharedOp]); the row's own creation time stays as it was written.
+ */
+class RestoreStamp(val deviceId: String, val deviceName: String, val at: Long)
+
 /** What a restore found, shown to the merchant before anything replaces the current data. */
 data class RestoreSummary(
     val createdAt: Long,
@@ -23,6 +30,8 @@ data class RestoreSummary(
     val cashbook: Map<String, Any?>? = null,
     /** The container version the file was written with. Below 4 means it carries no rates, and the restore flow says so. */
     val formatVersion: Int = Qyb.FORMAT_VERSION,
+    /** Names of archived customers or suppliers the file carried with a non-zero balance: they were restored active, and the restore says so. */
+    val reactivated: List<String> = emptyList(),
 )
 
 /**
@@ -35,9 +44,12 @@ data class RestoreSummary(
 class BackupService(private val db: QayyidDatabase) {
     private val dao = db.ledgerDao()
 
-    /** Writes an encrypted backup. Returns the summary of what was written. */
+    /**
+     * Writes an encrypted backup. Returns the summary of what was written. A null [password] writes a scheduled
+     * (unattended) backup: no password wrap, the file opens with the recovery key alone.
+     */
     fun export(
-        out: OutputStream, password: CharArray, recoveryKey: ByteArray, appVersion: String,
+        out: OutputStream, password: CharArray?, recoveryKey: ByteArray, appVersion: String,
         now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
         // Only tests pass this: a restore has to be provable against a file an older build wrote.
@@ -46,11 +58,13 @@ class BackupService(private val db: QayyidDatabase) {
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
+        lateinit var boxes: List<BoxEntity>; lateinit var ops: List<SharedOpEntity>
         db.runInTransaction { // one consistent snapshot
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
+            boxes = dao.boxes(); ops = dao.allSharedOps()
         }
-        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to 3)
+        val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to DB_SCHEMA_VERSION)
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
@@ -69,11 +83,17 @@ class BackupService(private val db: QayyidDatabase) {
         // Only a version 4 file carries rates: writing them into a file labelled 3 would be a file no build ever made,
         // and the test that proves an old backup still restores has to see the shape an old build actually wrote.
         if (formatVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
+        // The shared box rows (box, shared_op) are written from format 5 on. A book with no box writes none.
+        val withBox = formatVersion >= Qyb.BOX_FROM_VERSION
+        if (withBox) boxes.forEach { line("box", Rows.toMap(it)) }
+        if (withBox) ops.forEach { line("shared_op", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
             "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(),
             "fx_rate" to (if (formatVersion >= 4) fx.size.toLong() else 0L))
+        if (withBox && boxes.isNotEmpty()) counts["box"] = boxes.size.toLong()
+        if (withBox && ops.isNotEmpty()) counts["shared_op"] = ops.size.toLong()
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
         val balances = ent.groupBy { Triple(it.partyId, it.side, it.currency) }.map { (k, v) ->
             linkedMapOf<String, Any?>("party" to k.first, "side" to k.second, "currency" to k.third,
@@ -96,12 +116,19 @@ class BackupService(private val db: QayyidDatabase) {
          * then installs the triggers. On any failure it throws and the caller discards [staging]; nothing else is touched.
          * A row that breaks a database constraint is reported as [RestoreFailedException], never as a raw SQLite error.
          * Throws the backup exceptions for a wrong secret, damage or a newer format.
+         *
+         * [stamp] is null by default only so that the many existing call sites (about forty, in tests and instrumented
+         * tests) keep compiling without being edited: the author of this change cannot compile them. With null the shared-box
+         * origin rows are read as stored. The one production caller, BackupController.stage, passes a stamp, and that is
+         * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
+         * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null): RestoreSummary {
             val d = staging.ledgerDao()
             // Every table, not only business and entries: a leftover row anywhere would collide on insert.
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
-                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0
+                d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0 ||
+                d.boxCount() != 0 || d.sharedOpCount() != 0
             ) fail("staging database is not empty")
             val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
             val createdAt = (header["created_at"] as? Long) ?: 0L
@@ -138,6 +165,8 @@ class BackupService(private val db: QayyidDatabase) {
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
                             "fx_rate" -> d.putFxRate(Rows.fxRate(row))
+                            "box" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file"); d.insertBox(Rows.box(row)) }
+                            "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
                         }
@@ -159,7 +188,7 @@ class BackupService(private val db: QayyidDatabase) {
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
-                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", CASHBOOK)) {
+                for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", "box", "shared_op", CASHBOOK)) {
                     if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
                 }
                 if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
@@ -238,7 +267,10 @@ class BackupService(private val db: QayyidDatabase) {
                 if (repo.auditBroken() != null) fail("audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
                 if (head != m["audit_head"]) fail("audit head differs from the manifest")
-                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion)
+                // After the manifest balances and the audit head have been checked against the file as written, and as its own step
+                // on the staging database: an archived party with a non-zero balance comes back active, with an audit row.
+                val brought = repo.reactivateArchivedWithBalance(null, "restore: the party has a non-zero balance")
+                RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought)
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
@@ -289,10 +321,14 @@ internal object Rows {
     fun toMap(e: LedgerEntryEntity) = linkedMapOf<String, Any?>("id" to e.id, "reference" to e.reference, "type" to e.type,
         "party_id" to e.partyId, "side" to e.side, "currency" to e.currency, "amount_minor" to e.amountMinor, "effect_minor" to e.effectMinor,
         "entry_date" to e.entryDate, "due_date" to e.dueDate, "description" to e.description, "created_at" to e.createdAt,
-        "reverses_entry_id" to e.reversesEntryId, "correction_of_id" to e.correctionOfId, "actor" to e.actor)
+        "reverses_entry_id" to e.reversesEntryId, "correction_of_id" to e.correctionOfId, "actor" to e.actor,
+        "purpose" to e.purpose)
+    // purpose rides on the ledger_entry record with no container bump: a build that does not know it ignores it, and a
+    // file without it (every pre-4 file) reads as PURPOSE_NONE, which is what those rows were.
     fun entry(m: Map<String, Any?>) = LedgerEntryEntity(s(m, "id"), s(m, "reference"), s(m, "type"), s(m, "party_id"), s(m, "side"),
         s(m, "currency"), l(m, "amount_minor"), l(m, "effect_minor"), s(m, "entry_date"), sn(m, "due_date"), sn(m, "description"),
-        l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"))
+        l(m, "created_at"), sn(m, "reverses_entry_id"), sn(m, "correction_of_id"), s(m, "actor"),
+        sn(m, "purpose") ?: LedgerEntryEntity.PURPOSE_NONE)
     fun toMap(e: AllocationEntity) = linkedMapOf<String, Any?>("id" to e.id, "payment_entry_id" to e.paymentEntryId,
         "debt_entry_id" to e.debtEntryId, "amount_minor" to e.amountMinor, "created_at" to e.createdAt,
         "voided_at" to e.voidedAt, "origin" to e.origin)
@@ -317,9 +353,24 @@ internal object Rows {
         if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
         return FxRateEntity(code, scaled, date)
     }
+    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt)
+    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"))
+    fun toMap(e: SharedOpEntity) = linkedMapOf<String, Any?>("entry_id" to e.entryId, "box_id" to e.boxId,
+        "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
+        "actor" to e.actor)
+    /**
+     * With a [stamp] the row takes the restoring device's id and name and the restore time as updated_at; created_at,
+     * the entry, the box and the actor stay as written. Without one (tests only) the row is read as stored. The box row
+     * itself carries no device fields, so it needs no stamp.
+     */
+    fun sharedOp(m: Map<String, Any?>, stamp: RestoreStamp? = null) = SharedOpEntity(s(m, "entry_id"), s(m, "box_id"),
+        stamp?.deviceId ?: s(m, "device_id"), stamp?.deviceName ?: s(m, "device_name"),
+        l(m, "created_at"), stamp?.at ?: l(m, "updated_at"), s(m, "actor"))
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
-        "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
-    fun audit(m: Map<String, Any?>) = AuditEntity(l(m, "seq"), l(m, "at"), s(m, "actor"), s(m, "action"), s(m, "entity_type"),
-        s(m, "entity_id"), sn(m, "before_json"), sn(m, "after_json"), unb64(s(m, "prev_hash")), unb64(s(m, "hash")))
+        "reason" to e.reason, "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
+    /** [reason] is optional: a backup written before v5 has no such key and restores with null, so both directions read. */
+    fun audit(m: Map<String, Any?>) = AuditEntity(seq = l(m, "seq"), at = l(m, "at"), actor = s(m, "actor"), action = s(m, "action"),
+        entityType = s(m, "entity_type"), entityId = s(m, "entity_id"), beforeJson = sn(m, "before_json"),
+        afterJson = sn(m, "after_json"), reason = sn(m, "reason"), prevHash = unb64(s(m, "prev_hash")), hash = unb64(s(m, "hash")))
 }

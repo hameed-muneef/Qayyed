@@ -28,17 +28,33 @@ class LedgerRepository(
         try {
             db.runInTransaction { out = block(); if (out is Result.Err) throw Rollback() }
         } catch (_: Rollback) {
+        } catch (e: android.database.sqlite.SQLiteException) {
+            // The domain checks passed and the database still refused (a trigger or a unique index, as when two saves race).
+            // The transaction is rolled back; the caller gets a result instead of an exception it does not handle. The
+            // exception itself goes to whoever is listening, so the refusal is still one line in the failure log.
+            reportRefusal(e)
+            return err(LedgerError.Storage)
         }
         return out!!
+    }
+
+    /**
+     * Tells the listener about a refusal. The listener is the app's failure log, and a log that cannot be written (a full
+     * disk is the case that matters) must never replace the refusal the caller is about to get: whatever the listener
+     * throws stays here, and the caller still receives its result.
+     */
+    private fun reportRefusal(e: Throwable) {
+        try { StorageRefusals.onRefusal?.invoke(e) } catch (_: Exception) { }
     }
     private class Rollback : RuntimeException()
     private fun err(e: LedgerError) = Result.Err(e)
 
-    private fun audit(action: String, type: String, id: String, before: String?, after: String?) {
+    private fun audit(action: String, type: String, id: String, before: String?, after: String?, reason: String? = null) {
         val prev = dao.lastAudit()?.hash ?: AuditChain.GENESIS
         val at = clock()
-        val h = AuditChain.hash(prev, at, actor, action, type, id, before, after)
-        dao.insertAudit(AuditEntity(at = at, actor = actor, action = action, entityType = type, entityId = id,
+        val cleanReason = reason?.trim()?.ifEmpty { null }
+        val h = AuditChain.hash(prev, at, actor, action, type, id, before, after, cleanReason)
+        dao.insertAudit(AuditEntity(at = at, actor = actor, action = action, entityType = type, entityId = id, reason = cleanReason,
             beforeJson = before, afterJson = after, prevHash = prev, hash = h))
     }
 
@@ -53,12 +69,24 @@ class LedgerRepository(
     }
 
     // ---- setup ----
-    fun setupBusiness(name: String, country: String, currencies: List<String>) {
-        db.runInTransaction {
-            dao.insertBusiness(BusinessEntity(name = name, country = country, createdAt = clock()))
+    fun setupBusiness(name: String, country: String, currencies: List<String>): Result<Unit> {
+        val clean = app.qayyid.domain.ShopName.clean(name) ?: return Result.Err(LedgerError.BusinessNameInvalid)
+        return tx {
+            dao.insertBusiness(BusinessEntity(name = clean, country = country, createdAt = clock()))
             currencies.forEach { dao.insertCurrency(CurrencyEntity(it)) }
-            audit("business.create", "business", "1", null, json("name" to name, "country" to country))
+            audit("business.create", "business", "1", null, json("name" to clean, "country" to country))
+            Result.Ok(Unit)
         }
+    }
+
+    /** The shop's name, edited. Same rule as first run (ShopName), audited with old and new value like a country change. */
+    fun renameBusiness(newName: String): Result<Unit> = tx {
+        val clean = app.qayyid.domain.ShopName.clean(newName) ?: return@tx err(LedgerError.BusinessNameInvalid)
+        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        if (b.name == clean) return@tx Result.Ok(Unit)
+        dao.setBusinessName(clean)
+        audit("business.name.change", "business", "1", json("name" to b.name), json("name" to clean))
+        Result.Ok(Unit)
     }
 
     /** Country decides the free currency (D-15). Changing it is audited with old and new value. */
@@ -71,11 +99,16 @@ class LedgerRepository(
 
     /** Using a currency in a transaction switches it on (owner, Telegram 33058559). Which currencies a plan may use is a licence matter, not a ledger one. */
     fun useCurrency(code: String): Result<Unit> = tx {
+        useCurrencyInTx(code)
+        Result.Ok(Unit)
+    }
+
+    /** Adds [code] to the book when it is not there. Only for use inside a transaction the caller already holds. */
+    private fun useCurrencyInTx(code: String) {
         if (dao.currency(code) == null) {
             dao.insertCurrency(CurrencyEntity(code))
             audit("currency.enable", "currency", code, null, json("code" to code))
         }
-        Result.Ok(Unit)
     }
 
     /**
@@ -205,12 +238,31 @@ class LedgerRepository(
         // which is the state the app already has for a currency with no rate.
         val usable = rates.filterValues { it >= 1L && it <= app.qayyid.domain.FxEstimate.MAX_RATE_SCALED }
         val skipped = rates.size - usable.size
-        db.runInTransaction {
-            for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
-            dao.setFxBase(nb)
-            audit("fx.import", "fx_rate", "all", null, json("count" to usable.size.toString(), "skipped" to skipped.toString()))
+        // A refusal is reported to the failure log and then thrown on. Returning false here would read as "nothing to import",
+        // and the caller sets its flag after a normal return: the migration would never run again and the old rates would sit
+        // in the prefs unused. Thrown, the caller never reaches its flag, so the next start tries again.
+        try {
+            db.runInTransaction {
+                for ((c, r) in usable) dao.putFxRate(FxRateEntity(c.trim().uppercase(), r, dates[c] ?: java.time.LocalDate.now().toString()))
+                dao.setFxBase(nb)
+                audit("fx.import", "fx_rate", "all", null, json("count" to usable.size.toString(), "skipped" to skipped.toString()))
+            }
+        } catch (e: android.database.sqlite.SQLiteException) {
+            reportRefusal(e)
+            throw e
         }
         return true
+    }
+
+    /**
+     * The party-name rule for what a person types (the shop name's rule, ShopName.clean): invalid when blank or when it
+     * carries a control or format character; too long over PARTY_MAX code points. Input only: the backup reader and the
+     * shared-box import never call this, so a file is never refused over a name.
+     */
+    private fun cleanPartyName(name: String): Result<String> {
+        val clean = app.qayyid.domain.ShopName.clean(name, Int.MAX_VALUE) ?: return err(LedgerError.PartyNameInvalid)
+        if (clean.codePointCount(0, clean.length) > app.qayyid.domain.ShopName.PARTY_MAX) return err(LedgerError.PartyNameTooLong)
+        return Result.Ok(clean)
     }
 
     fun addParty(name: String, phone: String?, isCustomer: Boolean, isSupplier: Boolean): Result<String> = tx {
@@ -218,12 +270,46 @@ class LedgerRepository(
         // A name is what every list, statement, reminder and file name shows. A blank one would render as an empty row, and
         // a control character (a newline in particular) breaks the statement header it is written into. The store trimmed
         // the name and never checked what was left, so this was a UI rule rather than a book rule.
-        val clean = name.trim()
-        if (clean.isEmpty() || clean.any { it < ' ' || it == '\u007F' || it == '\u0085' || it == '\u2028' || it == '\u2029' }) return@tx err(LedgerError.PartyNameInvalid)
+        // The same rule as the shop name (ShopName.clean): a format character such as a direction override is refused, every
+        // kind of space is one space, a name over PARTY_MAX is refused, not cut. It is written into every statement header and file name.
+        val clean = when (val r = cleanPartyName(name)) { is Result.Ok -> r.value; is Result.Err -> return@tx r }
         val id = newId()
         dao.insertParty(PartyEntity(id, clean, phone, isCustomer, isSupplier, null, clock()))
         audit("party.create", "party", id, null, json("name" to clean))
         Result.Ok(id)
+    }
+
+    /**
+     * Name and phone edit (owner: edit a customer). The id never changes, so every entry, allocation, reminder and
+     * report keeps pointing at the same account. Audited with the old and the new value.
+     */
+    fun editParty(partyId: String, name: String, phone: String?, reason: String? = null): Result<Unit> = tx {
+        val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
+        // The same rule as the shop name (ShopName.clean): a format character such as a direction override is refused, every
+        // kind of space is one space, a name over PARTY_MAX is refused, not cut. It is written into every statement header and file name.
+        val clean = when (val r = cleanPartyName(name)) { is Result.Ok -> r.value; is Result.Err -> return@tx r }
+        val cleanPhone = phone?.trim()?.ifEmpty { null }
+        dao.renameParty(partyId, clean, cleanPhone)
+        audit("party.edit", "party", partyId, json("name" to o.name, "phone" to o.phone), json("name" to clean, "phone" to cleanPhone), reason)
+        Result.Ok(Unit)
+    }
+
+    /**
+     * Delete a customer: archived, never removed from the database, so his entries, allocations and every historical
+     * report keep him and nothing is rewritten. He leaves the customer and supplier lists and the collection list.
+     * Refused while any currency still shows a balance, because deleting a debtor would hide money the books still
+     * say he owes; deleting twice is a no-op rather than an error.
+     */
+    fun deleteParty(partyId: String, reason: String? = null): Result<Unit> = tx {
+        val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
+        if (o.archivedAt != null) return@tx Result.Ok(Unit)
+        for (side in Side.values()) for (c in dao.allCurrencies()) {
+            if (dao.balance(partyId, side.name, c.code) != 0L) return@tx err(LedgerError.PartyHasBalance)
+        }
+        val at = clock()
+        dao.archiveParty(partyId, at)
+        audit("party.delete", "party", partyId, json("archived_at" to o.archivedAt?.toString()), json("archived_at" to at.toString()), reason)
+        Result.Ok(Unit)
     }
 
     // ---- ledger use cases ----
@@ -250,29 +336,40 @@ class LedgerRepository(
     }
 
     private fun insertEntry(type: EntryType, partyId: String, side: Side, currency: String, amount: Minor, effect: Long,
-                            date: String, due: String?, text: String?, reverses: String?, correctionOf: String?): LedgerEntryEntity {
+                            date: String, due: String?, text: String?, reverses: String?, correctionOf: String?,
+                            purpose: String = LedgerEntryEntity.PURPOSE_NONE): LedgerEntryEntity {
         val kind = when (type) { EntryType.DEBT -> "D"; EntryType.PAYMENT -> "P"; EntryType.REVERSAL -> "R" }
         val e = LedgerEntryEntity(newId(), reference(kind), type.name, partyId, side.name, currency, amount.units, effect,
-            date, due, text, clock(), reverses, correctionOf, actor)
+            date, due, text, clock(), reverses, correctionOf, actor, purpose)
         dao.insertEntry(e)
         audit("entry.create", "ledger_entry", e.id, null, json("reference" to e.reference, "type" to e.type, "amount" to e.amountMinor.toString()))
         return e
     }
 
     fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
-                   due: String? = null, description: String? = null, correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+                   due: String? = null, description: String? = null, correctionOf: String? = null,
+                   collectWallet: Boolean = false, useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
+        // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
+        if (useCurrency) useCurrencyInTx(currency)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
-        Result.Ok(insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf))
+        val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
+        // The wallet covers the debt in the same transaction, so a debt is never saved without the cover it was meant to get.
+        // An error here means there was nothing to place, which is the normal case: it must not undo the debt.
+        if (collectWallet && side == Side.RECEIVABLE) collectInTx(partyId, currency, null)
+        Result.Ok(e)
     }
 
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                       allocs: Map<String, Minor> = emptyMap(), description: String? = null,
-                      correctionOf: String? = null): Result<LedgerEntryEntity> = tx {
+                      correctionOf: String? = null, purpose: String = LedgerEntryEntity.PURPOSE_NONE,
+                      useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Adding the currency is part of this transaction: if the payment is refused or fails, the currency is not left active.
+        if (useCurrency) useCurrencyInTx(currency)
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         // Each amount is checked (and capped) before they are added, so the sum cannot overflow.
@@ -281,15 +378,557 @@ class LedgerRepository(
         for ((debtId, a) in allocs) {
             checkAllocatable(debtId, partyId, side, currency, a)?.let { return@tx err(it) }
         }
-        val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf)
+        val e = insertEntry(EntryType.PAYMENT, partyId, side, currency, amount, -amount.units, date, null, description, null, correctionOf, purpose)
         for ((debtId, a) in allocs) insertAllocation(e.id, debtId, a)
         Result.Ok(e)
     }
 
-    private fun insertAllocation(paymentId: String, debtId: String, a: Minor): String {
+    // ---- shared boxes: where each row came from, the day a device exports, and what one file does on arrival.
+    // The file format and every conflict rule live in domain SharedBox; this side only reads rows, writes rows and
+    // counts what it did. Nothing here decides a balance: the ledger tables change only where a file brings a row this
+    // book does not have, or a change to one of the three fields the ledger lets a merchant edit.
+
+    /** What one import did, so the screen can say it in a line and the merchant can see that nothing went missing. */
+    class ImportCounts(
+        val entriesAdded: Int, val entriesUpdated: Int, val entriesAlreadyThere: Int, val entriesKeptLocal: Int,
+        val entriesRejectedFuture: Int, val partiesAdded: Int, val partiesUpdated: Int, val partiesRejectedFuture: Int,
+        val placementsAdded: Int, val placementsVoided: Int, val placementsAlreadyThere: Int, val placementsKeptLocal: Int,
+        /**
+         * Cancellations in the file for an entry this book had already cancelled with its own row. The same fact
+         * recorded on two phones, so nothing was applied and nothing was refused: the local row stays as it is.
+         */
+        val reversalsAlreadyThere: Int = 0,
+    ) {
+        /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
+        val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
+            partiesUpdated == 0 && placementsAdded == 0 && placementsVoided == 0
+    }
+
+    enum class Refusal {
+        /** The file's copy of an entry this book already has disagrees on a field the ledger will not change. */
+        LOCKED_ENTRY,
+        /** The database itself refused a row (a trigger): the whole file was rolled back. */
+        LEDGER,
+        /** Something other than the database failed while importing (a bug, not a refusal): the file was rolled back. */
+        UNEXPECTED,
+        /**
+         * A placement in the file would leave a payment or a debt holding more money than the row itself, next to the
+         * placements this phone already has. Its own value so the merchant is told the situation and the way out.
+         */
+        PLACEMENT_CONFLICT,
+        /** The file archives a customer or supplier who still has a balance on this phone, which the ledger's own delete refuses. Nothing was applied. */
+        PARTY_HAS_BALANCE,
+    }
+
+
+    /**
+     * The result of one import: either what landed, or why nothing did. [refusedEntryId] names the row when the file
+     * carried one this book cannot take, so the merchant can be told which entry rather than "something went wrong".
+     */
+    class ImportOutcome(
+        val counts: ImportCounts? = null,
+        val readError: app.qayyid.domain.SharedBox.ReadError? = null,
+        val refusal: Refusal? = null,
+        val refusedEntryId: String? = null,
+        /** Names of customers or suppliers who were archived here, were touched by this file, and ended with a non-zero balance: they came back active. */
+        val reactivated: List<String> = emptyList(),
+        /** Names of parties this file brought back active after they had been archived on this phone. */
+        val cameBack: List<String> = emptyList(),
+        /** Names of parties that arrived archived in the file while this phone holds a non-zero balance on them: kept active. */
+        val keptActive: List<String> = emptyList(),
+    ) {
+        val ok: Boolean get() = counts != null
+    }
+
+    fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
+    fun boxes(): List<BoxEntity> = dao.boxes()
+    fun box(boxId: String): BoxEntity? = dao.box(boxId)
+    fun deleteBox(boxId: String) = dao.deleteBox(boxId)
+
+    /**
+     * When this book last changed a row: when it was written, when the box last saw it change, or the newest thing the
+     * audit trail records for it. The audit trail is why no write path has to report itself: an edit to a description or
+     * a date is in there already, and a row this book created before it had a box is dated from its creation.
+     */
+    private fun entryLastModified(e: LedgerEntryEntity, meta: SharedOpEntity?): Long =
+        maxOf(e.createdAt, meta?.updatedAt ?: 0L, dao.lastEntryEditAt(e.id) ?: 0L)
+
+    private fun partyLastModified(p: PartyEntity): Long =
+        maxOf(p.createdAt, p.archivedAt ?: 0L, dao.lastPartyEditAt(p.id) ?: 0L)
+
+    private fun opOf(e: LedgerEntryEntity, meta: SharedOpEntity?): app.qayyid.domain.SharedBox.Op =
+        app.qayyid.domain.SharedBox.Op(
+            id = e.id, type = e.type, partyId = e.partyId, side = e.side, currency = e.currency,
+            amountMinor = e.amountMinor, effectMinor = e.effectMinor, entryDate = e.entryDate,
+            reference = e.reference, dueDate = e.dueDate, description = e.description,
+            reversesEntryId = e.reversesEntryId, correctionOfId = e.correctionOfId, actor = e.actor,
+            purpose = e.purpose, createdAt = e.createdAt,
+            updatedAt = entryLastModified(e, meta), deviceId = meta?.deviceId ?: "",
+        )
+
+    private fun partyOf(p: PartyEntity, deviceId: String = ""): app.qayyid.domain.SharedBox.Party =
+        app.qayyid.domain.SharedBox.Party(p.id, p.name, p.phone, p.isCustomer, p.isSupplier, p.archivedAt,
+            p.createdAt, partyLastModified(p), deviceId)
+
+    private fun allocOf(a: AllocationEntity): app.qayyid.domain.SharedBox.Allocation =
+        app.qayyid.domain.SharedBox.Allocation(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor, a.createdAt,
+            a.voidedAt, a.origin)
+
+    /**
+     * The file one member sends: everything this book changed between [fromMillis] and [toMillis], with the customers
+     * and the placements it needs to make sense on a phone that has never seen them.
+     *
+     * The two dependencies are why this is not just a query. A reversal exported without the row it reverses is refused
+     * on arrival, and a payment exported without its placements leaves the two phones disagreeing about how much of a
+     * debt is still open. So the window is a seed, and the rows those rows depend on travel with them.
+     */
+    fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String {
+        val ops = ArrayList<app.qayyid.domain.SharedBox.Op>()
+        val allocations = ArrayList<app.qayyid.domain.SharedBox.Allocation>()
+        val partyIds = LinkedHashSet<String>()
+        db.runInTransaction {
+            val entries = dao.allEntries().associateBy { it.id }
+            val allAllocs = dao.allAllocations()
+            val chosen = LinkedHashSet<String>()
+            for (e in entries.values) if (entryLastModified(e, dao.sharedOp(e.id)) in fromMillis..toMillis) chosen += e.id
+            // A placement (a wallet collect, a hand placement, a void) is a change to the book that writes no entry. A day
+            // whose only change is one still has to travel, so the payment and the debt it touches come with it, and the
+            // allocation pass below carries the placement rows themselves, voids included.
+            for (a in allAllocs) if (a.createdAt in fromMillis..toMillis || (a.voidedAt != null && a.voidedAt in fromMillis..toMillis)) {
+                if (entries.containsKey(a.paymentEntryId)) chosen += a.paymentEntryId
+                if (entries.containsKey(a.debtEntryId)) chosen += a.debtEntryId
+            }
+            var grew = true
+            while (grew) {
+                grew = false
+                for (id in chosen.toList()) {
+                    val e = entries[id] ?: continue
+                    for (dep in listOfNotNull(e.reversesEntryId, e.correctionOfId)) {
+                        if (entries.containsKey(dep) && chosen.add(dep)) grew = true
+                    }
+                }
+                for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) {
+                    for (dep in listOf(a.paymentEntryId, a.debtEntryId)) {
+                        if (entries.containsKey(dep) && chosen.add(dep)) grew = true
+                    }
+                }
+            }
+            for (id in chosen) {
+                val e = entries[id] ?: continue
+                val meta = dao.sharedOp(id)
+                val at = entryLastModified(e, meta)
+                // Stamp on the way out the first time, and keep the stamp current when the audit trail shows a newer
+                // change. A row restored from a backup has no stamp, so it is dated from its own creation, not from now:
+                // an old row must not win a conflict just because it happened to be exported today.
+                if (meta == null) dao.insertSharedOp(SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor))
+                else if (meta.updatedAt != at) dao.insertSharedOp(SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor))
+                ops += opOf(e, dao.sharedOp(id)!!)
+                partyIds += e.partyId
+            }
+            for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) allocations += allocOf(a)
+        }
+        // A customer who was only renamed or archived in the window has no chosen operation pointing at him, and still has
+        // to travel: his own last change (partyLastModified) is what selects him.
+        for (p in dao.allParties()) if (partyLastModified(p) in fromMillis..toMillis) partyIds += p.id
+        val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
+        return app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
+            ops, parties, allocations)
+    }
+
+    /** The fields the ledger will not change after a row is written (the entry_locked trigger is the backstop). */
+    private fun lockedFieldsDiffer(local: LedgerEntryEntity, inc: app.qayyid.domain.SharedBox.Op): Boolean =
+        local.reference != inc.reference || local.type != inc.type || local.partyId != inc.partyId ||
+            local.side != inc.side || local.currency != inc.currency || local.amountMinor != inc.amountMinor ||
+            local.effectMinor != inc.effectMinor || local.createdAt != inc.createdAt ||
+            local.reversesEntryId != inc.reversesEntryId || local.correctionOfId != inc.correctionOfId ||
+            local.actor != inc.actor || local.purpose != inc.purpose
+
+    /**
+     * True when the file's placements, added to the live ones this phone already has and with the ones it voids taken
+     * away, would leave a payment or a debt holding more than the row's own amount. Read-only: nothing is written.
+     *
+     * The rows it does not know are skipped: a placement pointing at a row neither book has is refused by the ledger for
+     * a different reason, and that stays the generic refusal rather than borrowing words that do not fit it.
+     */
+    private fun placementConflict(file: app.qayyid.domain.SharedBox.File): Boolean {
+        val allLocal = dao.allAllocations()
+        val localById = allLocal.associateBy { it.id }
+        val decisions = app.qayyid.domain.SharedBox.mergeAllocations(
+            file.allocations.mapNotNull { localById[it.id] }.associate { it.id to allocOf(it) }, file.allocations,
+        ).toMap()
+        val byPayment = HashMap<String, Long>()
+        val byDebt = HashMap<String, Long>()
+        fun move(payment: String, debt: String, amount: Long) {
+            byPayment[payment] = (byPayment[payment] ?: 0L) + amount
+            byDebt[debt] = (byDebt[debt] ?: 0L) + amount
+        }
+        for (a in allLocal) if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+        for (a in file.allocations) when (decisions[a.id]) {
+            app.qayyid.domain.SharedBox.Decision.NEW -> if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+            // UPDATE always means the file voids a live local placement: mergeAllocations answers LOCAL_WINS for any live
+            // incoming row that differs, so an UPDATE never carries a new figure. The local amount is subtracted and
+            // nothing is added, because the row stops counting. A void that is not counted here would leave money on a
+            // payment that no longer has it, and could refuse a good file.
+            app.qayyid.domain.SharedBox.Decision.UPDATE -> localById[a.id]?.let { if (it.voidedAt == null) move(it.paymentEntryId, it.debtEntryId, -it.amountMinor) }
+            else -> {}
+        }
+        val fileOps = file.ops.associateBy { it.id }
+        fun cap(id: String): Long? = dao.entry(id)?.amountMinor ?: fileOps[id]?.amountMinor
+        for ((payment, sum) in byPayment) { val c = cap(payment) ?: continue; if (sum > c) return true }
+        for ((debt, sum) in byDebt) { val c = cap(debt) ?: continue; if (sum > c) return true }
+        return false
+    }
+
+    /**
+     * Applies one file. Everything is read and checked first, then the whole apply runs in one transaction, so a file
+     * either lands completely or not at all: the failure mode this whole format exists to prevent is a merchant's book
+     * quietly holding half of somebody else's day.
+     *
+     * A file whose copy of an entry disagrees with this book on a field the ledger locks is refused whole rather than
+     * half-applied, and names the entry. That should be impossible in normal use (the app cannot edit an amount), which
+     * is exactly why it must never be resolved by guessing.
+     */
+    /**
+     * The invariant behind every archive: no archived party holds a non-zero balance on any side or in any currency (the same
+     * test [deleteParty] applies). A party that arrives archived and holds one, by a restore or an import, comes back active:
+     * the money is never refused and the party is never kept hidden with a balance. Each one gets an audit row now, through the
+     * normal chain, so the log and the row agree and the party's last change is newer than the archived copy on another phone.
+     * [only] limits the check to those parties (an import looks only at the ones its file touched); null checks every party.
+     * Returns the names, for the report. Accounts come from the entries, so a currency the app has since disabled is covered.
+     */
+    fun reactivateArchivedWithBalance(only: Collection<String>?, reason: String): List<String> =
+        reactivateArchivedWithBalanceIds(only, reason).map { it.second }
+
+    /** Same as [reactivateArchivedWithBalance], but each party comes back as its id and its name, so callers never match by name. */
+    fun reactivateArchivedWithBalanceIds(only: Collection<String>?, reason: String): List<Pair<String, String>> {
+        val brought = ArrayList<Pair<String, String>>()
+        db.runInTransaction {
+            val accounts = dao.accounts()
+            for (p in dao.allParties()) {
+                if (p.archivedAt == null) continue
+                if (only != null && p.id !in only) continue
+                if (accounts.none { it.partyId == p.id && dao.balance(p.id, it.side, it.currency) != 0L }) continue
+                dao.unarchiveParty(p.id)
+                audit("party.reactivate", "party", p.id, json("archived_at" to p.archivedAt.toString()), json("archived_at" to null), reason)
+                brought += p.id to p.name
+            }
+        }
+        return brought
+    }
+
+    fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
+                  importerNow: Long = clock()): ImportOutcome {
+        val read = app.qayyid.domain.SharedBox.decode(text, expectedBox)
+        if (!read.ok) return ImportOutcome(readError = read.error)
+        val file = read.file!!
+
+        val decisionOf = app.qayyid.domain.SharedBox.merge(
+            file.ops.mapNotNull { o -> dao.entry(o.id)?.let { opOf(it, dao.sharedOp(o.id)) } }.associateBy { it.id },
+            file.ops, importerNow,
+        ).toMap()
+        for (o in file.ops) {
+            if (decisionOf[o.id] != app.qayyid.domain.SharedBox.Decision.UPDATE) continue
+            val local = dao.entry(o.id) ?: continue
+            if (lockedFieldsDiffer(local, o)) return ImportOutcome(refusal = Refusal.LOCKED_ENTRY, refusedEntryId = o.id)
+        }
+
+        // The ledger's own trigger refuses a placement that would put more money on a payment or a debt than the row
+        // holds, and a rolled-back transaction cannot say which row it was. The same sum is worked out here, read-only,
+        // on the state the file would leave behind, so the merchant hears what happened and what to do about it.
+        if (placementConflict(file)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
+
+        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0; var alreadyR = 0
+        val alreadyDetail = ArrayList<String>()
+        var aP = 0; var uP = 0; var rP = 0
+        var aA = 0; var vA = 0; var sA = 0; var kA = 0
+        val boxId = file.header.boxId
+        val archiving = ArrayList<String>()
+        val reactivated = ArrayList<String>()
+        val cameBack = ArrayList<String>()
+        val keptActive = ArrayList<String>()
+        val cameBackFrom = LinkedHashMap<String, Long>()
+        try {
+            db.runInTransaction {
+                // 1. the customers, so no operation can land pointing at somebody this phone has never heard of
+                val localParties = file.parties.mapNotNull { dao.party(it.id) }.associateBy { it.id }
+                for ((id, d) in app.qayyid.domain.SharedBox.mergeParties(localParties.mapValues { partyOf(it.value) }, file.parties, importerNow)) {
+                    val inc = file.parties.first { it.id == id }
+                    val row = PartyEntity(inc.id, inc.name, inc.phone, inc.isCustomer, inc.isSupplier, inc.archivedAt, inc.createdAt)
+                    if (inc.archivedAt == null && localParties[id]?.archivedAt != null && d == app.qayyid.domain.SharedBox.Decision.UPDATE) {
+                        cameBack += inc.name; cameBackFrom[id] = localParties[id]!!.archivedAt!!
+                    }
+                    if (inc.archivedAt != null && localParties[id]?.archivedAt == null &&
+                        (d == app.qayyid.domain.SharedBox.Decision.UPDATE || d == app.qayyid.domain.SharedBox.Decision.NEW)) archiving += id
+                    when (d) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> { dao.upsertParty(row); aP++ }
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.upsertParty(row); uP++ }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE -> rP++
+                        else -> {}
+                    }
+                }
+
+                // An update that takes a party from archived to active writes the same audit row a reactivation writes. An incoming
+                // update leaves no row of its own, so without this the party's stamp would stay below the archive it replaced, and an
+                // old archived day file imported again would archive it a second time and name it again.
+                for ((id, was) in cameBackFrom) audit("party.reactivate", "party", id, json("archived_at" to was.toString()), json("archived_at" to null), "import: the file brought the party back active")
+
+                // 2. every operation that is not a reversal
+                for (o in file.ops) {
+                    if (o.type == "REVERSAL") continue
+                    when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> aE++
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
+                        app.qayyid.domain.SharedBox.Decision.SAME -> sE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        else -> rE++
+                    }
+                }
+
+                // 3. the placements. A void has to land before the reversal of the row it sat on: the ledger refuses to
+                //    reverse a payment or a debt while one of its placements is still live.
+                val localAllocs = file.allocations.mapNotNull { dao.allocation(it.id) }.associateBy { it.id }
+                val allocDecisions = app.qayyid.domain.SharedBox.mergeAllocations(
+                    localAllocs.mapValues { allocOf(it.value) }, file.allocations).toMap()
+                for (a in file.allocations) when (allocDecisions[a.id]!!) {
+                    app.qayyid.domain.SharedBox.Decision.NEW -> {
+                        dao.insertAllocation(AllocationEntity(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor,
+                            a.createdAt, a.voidedAt, a.origin))
+                        aA++
+                    }
+                    app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.voidAllocation(a.id, a.voidedAt ?: importerNow); vA++ }
+                    app.qayyid.domain.SharedBox.Decision.SAME -> sA++
+                    app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kA++
+                    else -> {}
+                }
+
+                // 4. the reversals, now that their targets and the voids on those targets are in place.
+                //    A reversal is a fact about the entry it reverses, not a row of its own: two phones that cancelled
+                //    the same entry recorded the same fact twice. Keying the merge on the row id made the second one
+                //    look new, and the unique index on reverses_entry_id then refused the WHOLE file - every other row
+                //    in it lost, and no resend could ever fix it. So the key here is the target: if this book already
+                //    holds a cancellation of that entry, the incoming row is counted and the local row is kept.
+                for (o in file.ops) {
+                    if (o.type != "REVERSAL") continue
+                    val alreadyHere = o.reversesEntryId?.let { dao.reversalIdOf(it) }
+                    if (alreadyHere != null && alreadyHere != o.id) {
+                        alreadyR++
+                        // which row, which entry it cancels, and the two dates, so a different date is visible in the log
+                        alreadyDetail.add("entry=" + o.id + " reverses=" + o.reversesEntryId + " local=" + alreadyHere +
+                            " local_date=" + (dao.entry(alreadyHere)?.entryDate ?: "") + " incoming_date=" + o.entryDate)
+                        continue
+                    }
+                    when (applyEntry(boxId, o, decisionOf[o.id]!!, file.header.deviceName)) {
+                        app.qayyid.domain.SharedBox.Decision.NEW -> aE++
+                        app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
+                        app.qayyid.domain.SharedBox.Decision.SAME -> sE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        else -> rE++
+                    }
+                }
+
+                // An archived customer or supplier that this file touched (its row, or any operation naming it) and that now holds
+                // a non-zero balance on any side or in any currency comes back active. The test is the result, not the touch: a
+                // file that settles the account, or one that only edits a description, leaves it archived. Only parties this
+                // import touched are looked at. The party gets an audit row now, so its last change is newer than the archived
+                // copy on the other phone and the active copy wins the next merge; without it the archive would come back and the
+                // guard above would refuse the whole file.
+                val touched = LinkedHashSet<String>().apply { file.parties.forEach { add(it.id) }; file.ops.forEach { add(it.partyId) } }
+                // A party that arrives archived while this phone holds a non-zero balance on it is not a reason to refuse the file
+                // (every other row in it would be lost): it is kept active, with the same audit row, and named apart from the others.
+                val brought = reactivateArchivedWithBalanceIds(touched, "import: the party has a non-zero balance")
+                // Told apart by id, never by name: two parties can share a name.
+                val keptIds = LinkedHashSet<String>()
+                for (id in archiving) if (dao.party(id)?.archivedAt == null) dao.party(id)?.let { keptIds += id; keptActive += it.name }
+                reactivated += brought.filter { it.first !in keptIds }.map { it.second }
+
+                // 5. one line in the edit log, so the book's own record says where the rows came from
+                audit("box.import", "box", boxId, null,
+                    json("device" to file.header.deviceId, "entries_added" to aE.toString(), "entries_updated" to uE.toString(),
+                        "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
+                        "placements_added" to aA.toString(), "placements_voided" to vA.toString(),
+                        "reversals_already_there" to alreadyR.toString(),
+                        "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
+            }
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            // A cancelled import is not a refusal by anyone. The transaction has rolled back; the cancellation goes on up.
+            throw e
+        } catch (e: android.database.SQLException) {
+            // The database itself refused a row (a trigger, a constraint, a full disk). The cause goes to the same sink as every
+            // other write path, so the failure log tells a refusal from a full disk.
+            reportRefusal(e)
+            return ImportOutcome(refusal = Refusal.LEDGER)
+        } catch (e: Exception) {
+            // Not the database's doing: a bug. It rolled back all the same and the merchant reads the same safe sentence, but it is
+            // its own outcome and its own log line, so it is never counted as a database refusal.
+            reportRefusal(e)
+            return ImportOutcome(refusal = Refusal.UNEXPECTED)
+        }
+        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR),
+            reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList())
+    }
+
+    /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */
+    private fun applyEntry(boxId: String, o: app.qayyid.domain.SharedBox.Op,
+                           decision: app.qayyid.domain.SharedBox.Decision,
+                           senderDeviceName: String): app.qayyid.domain.SharedBox.Decision {
+        when (decision) {
+            app.qayyid.domain.SharedBox.Decision.NEW -> {
+                dao.insertEntry(LedgerEntryEntity(o.id, o.reference, o.type, o.partyId, o.side, o.currency,
+                    o.amountMinor, o.effectMinor, o.entryDate, o.dueDate, o.description, o.createdAt,
+                    o.reversesEntryId, o.correctionOfId, o.actor, o.purpose))
+                dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            app.qayyid.domain.SharedBox.Decision.UPDATE -> {
+                dao.updateEditable(o.id, o.description, o.dueDate, o.entryDate)
+                dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            app.qayyid.domain.SharedBox.Decision.SAME -> {
+                // the row is already right; the stamp may still be missing (a book that had no box when it was written)
+                if (dao.sharedOp(o.id) == null)
+                    dao.insertSharedOp(SharedOpEntity(o.id, boxId, o.deviceId, senderDeviceName, o.createdAt, o.updatedAt, o.actor))
+            }
+            else -> {}
+        }
+        return decision
+    }
+
+    /**
+     * A deposit into a customer's prepaid wallet. It is an ordinary unallocated RECEIVABLE payment marked
+     * [LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT]: under the ledger's own rule an automatic payment covers the account's
+     * debts as they stand now (oldest first) and its unspent part is credit, which is exactly "purchases deduct from
+     * the wallet" with no second bookkeeping to drift. Same checks and caps as any payment.
+     */
+    fun recordWalletDeposit(partyId: String, currency: String, amount: Minor, date: String,
+                            description: String? = null): Result<LedgerEntryEntity> =
+        recordPayment(partyId, Side.RECEIVABLE, currency, amount, date, emptyMap(), description, null,
+            LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT)
+
+    // ---- the wallet as a movement ---------------------------------------------------------------------------------
+    // A customer's wallet is the unspent part of the payments he has made (domain Wallet). Spending it is not a new
+    // payment: that money is already in the ledger, so writing a PAYMENT here would leave the deposit standing and
+    // reduce the debt as well, and the same money would be counted twice. A movement is a placement row on the payment
+    // that holds the credit, with its own origin and its own audit action, so it is never disguised as cash.
+
+    /** The debts still open after the pool, with their ids, oldest first: the order wallet money is placed in. */
+    private fun openDebtsInOrder(partyId: String, side: Side, currency: String): List<Pair<LedgerEntryEntity, Long>> {
+        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side.name, currency)
+        val toDebt = HashMap<String, Long>(); val fromPayment = HashMap<String, Long>()
+        for (a in allocs) {
+            toDebt[a.debtEntryId] = (toDebt[a.debtEntryId] ?: 0L) + a.amountMinor
+            fromPayment[a.paymentEntryId] = (fromPayment[a.paymentEntryId] ?: 0L) + a.amountMinor
+        }
+        var pool = 0L
+        for (p in payments) if ((fromPayment[p.id] ?: 0L) == 0L) pool += p.amountMinor
+        val out = ArrayList<Pair<LedgerEntryEntity, Long>>()
+        for (d in debts.sortedWith(entryOrder)) {
+            var left = d.amountMinor - (toDebt[d.id] ?: 0L)
+            if (left < 0L) left = 0L
+            if (pool > 0L) { val applied = minOf(pool, left); left -= applied; pool -= applied }
+            if (left > 0L) out += d to left
+        }
+        return out
+    }
+
+    /**
+     * The payments holding unspent MANUAL credit, oldest first, with the room each has left. The automatic pool is left
+     * out on purpose and always: an automatic payment already covers the debts as they stand at read time (the pool is
+     * spent oldest-first by the read rule), so its money is never available here, and placing it by hand would freeze a
+     * spread that is meant to follow the debts and reopen debts it covers. Automatic credit and an open debt never exist
+     * together, because the read rule spends the pool on open debts before anything is left over; so the credit that
+     * can sit beside an open debt is exactly the manual credit, and the sum of these rooms equals the wallet's manual
+     * credit.
+     */
+    private fun creditRoom(partyId: String, side: Side, currency: String): List<Pair<LedgerEntryEntity, Long>> {
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val fromPayment = HashMap<String, Long>()
+        for (a in dao.liveAllocationsForAccount(partyId, side.name, currency))
+            fromPayment[a.paymentEntryId] = (fromPayment[a.paymentEntryId] ?: 0L) + a.amountMinor
+        return payments.sortedWith(entryOrder).mapNotNull { p ->
+            val placed = fromPayment[p.id] ?: 0L
+            if (placed == 0L) return@mapNotNull null
+            val room = p.amountMinor - placed
+            if (room > 0L) p to room else null
+        }
+    }
+
+    /** What one placement did: how much it placed, and which debt each part of it settled. */
+    private class Placement(val placed: Long, val settled: List<Pair<String, Long>>)
+
+    /** Places up to [limit] of the credit in [payments] on [debts] (id and open amount), oldest first. */
+    private fun placeCredit(payments: List<Pair<LedgerEntryEntity, Long>>,
+                            debts: List<Pair<LedgerEntryEntity, Long>>, limit: Long): Placement {
+        if (limit <= 0L) return Placement(0L, emptyList())
+        var left = limit
+        val settled = ArrayList<Pair<String, Long>>()
+        val rooms = payments.map { it.first.id to it.second }.toMutableList()
+        var pi = 0
+        for ((debt, open) in debts) {
+            var debtLeft = open
+            while (debtLeft > 0L && left > 0L) {
+                while (pi < rooms.size && rooms[pi].second <= 0L) pi++
+                if (pi >= rooms.size) return Placement(limit - left, settled)
+                val take = minOf(debtLeft, rooms[pi].second, left)
+                insertAllocation(rooms[pi].first, debt.id, Minor(take), AllocationEntity.ORIGIN_WALLET)
+                rooms[pi] = rooms[pi].first to (rooms[pi].second - take)
+                debtLeft -= take; left -= take
+                settled += debt.id to take
+            }
+        }
+        return Placement(limit - left, settled)
+    }
+
+    /**
+     * Takes money out of a customer's wallet and puts it on what he owes: oldest debt first, up to [amount] or the open
+     * debt, whichever is smaller, and never more than he actually holds. Returns how much was placed, so the screen can
+     * say it. Refused when he holds nothing.
+     */
+    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null): Result<Long> =
+        tx { collectInTx(partyId, currency, amount) }
+
+    /** The body of [collectFromWallet], for a caller that is already inside a transaction. It writes nothing when it returns an error. */
+    private fun collectInTx(partyId: String, currency: String, amount: Minor?): Result<Long> {
+        checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return err(it) }
+        val rooms = creditRoom(partyId, Side.RECEIVABLE, currency)
+        val available = rooms.sumOf { it.second }
+        val debts = openDebtsInOrder(partyId, Side.RECEIVABLE, currency)
+        val wanted = minOf(amount?.units ?: Long.MAX_VALUE, available, debts.sumOf { it.second })
+        if (wanted <= 0L) return err(LedgerError.NothingInWallet)
+        val placement = placeCredit(rooms, debts, wanted)
+        if (placement.placed <= 0L) return err(LedgerError.NothingInWallet)
+        // The edit log has to answer the customer's question ("where did my balance go") without a search: the party
+        // is the entity, so the row sits in his own history, and the after side names every debt the money settled.
+        audit("wallet.collect", "party", partyId, json("available" to available.toString()),
+            json("placed" to placement.placed.toString(), "currency" to currency,
+                "settled" to placement.settled.joinToString(" ") { it.first + ":" + it.second }))
+        return Result.Ok(placement.placed)
+    }
+
+    /**
+     * The wallet state of one customer in one currency, computed from the live ledger each time (nothing stored):
+     * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
+     * debts it was covering at read time show open again, so no balance is ever phantom.
+     */
+    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
+        val side = Side.RECEIVABLE.name
+        val debts = dao.activeEntries(partyId, side, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side, currency)
+        return app.qayyid.domain.Wallet.state(
+            debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
+            payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
+            allocs.map { app.qayyid.domain.Wallet.Alloc(it.paymentEntryId, it.debtEntryId, it.amountMinor) },
+        )
+    }
+
+    private fun insertAllocation(paymentId: String, debtId: String, a: Minor,
+                                 origin: String = AllocationEntity.ORIGIN_MANUAL): String {
         val id = newId()
-        dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null))
-        audit("allocation.create", "payment_allocation", id, null, json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString()))
+        dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null, origin))
+        audit("allocation.create", "payment_allocation", id, null,
+            json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString(), "origin" to origin))
         return id
     }
 
@@ -345,15 +984,22 @@ class LedgerRepository(
             dao.voidAllocation(row.id, at)
             audit("allocation.void", "payment_allocation", row.id, json("payment" to paymentId, "debt" to row.debtEntryId), json("reason" to "replaced"))
         }
-        for ((debtId, a) in allocs) insertAllocation(paymentId, debtId, a)
+        // A row the merchant left as it was keeps the origin it had: saving the distribution screen without changing a
+        // wallet placement must not turn it into a hand placement (the debt would stop saying "from the wallet").
+        // Any amount he changed, and any new row, is his own placement.
+        val ownOrigin = ownRows.groupBy { it.debtEntryId }.mapValues { (_, v) -> v.map { it.origin }.distinct().singleOrNull() }
+        for ((debtId, a) in allocs) {
+            val kept = if (a.units == (ownByDebt[debtId] ?: -1L)) ownOrigin[debtId] else null
+            insertAllocation(paymentId, debtId, a, kept ?: AllocationEntity.ORIGIN_MANUAL)
+        }
         Result.Ok(Unit)
     }
 
     fun voidAllocation(allocationId: String): Result<Unit> = tx {
         val a = dao.allocation(allocationId) ?: return@tx err(LedgerError.UnknownEntry)
-        // Defensive pre-check: the UPDATE below is already limited to `voided_at IS NULL`, and the
-        // alloc_only_void trigger aborts the whole transaction with a raw SQLiteException on a second
-        // void. Refuse here so a caller gets a domain error instead of a database abort.
+        // Pre-check: the UPDATE below is already limited to `voided_at IS NULL`, and the alloc_only_void trigger aborts the
+        // transaction on a second void. tx would turn that abort into Err(Storage), which says nothing about why and is
+        // reported to the failure log as a refusal. Refuse here so a caller gets AllocationAlreadyVoided instead.
         if (a.voidedAt != null) return@tx err(LedgerError.AllocationAlreadyVoided)
         if (dao.voidAllocation(allocationId, clock()) == 1) {
             audit("allocation.void", "payment_allocation", allocationId, null, null)
@@ -397,8 +1043,11 @@ class LedgerRepository(
 
     // ---- derived quantities ----
     fun balance(partyId: String, side: Side, currency: String) = dao.balance(partyId, side.name, currency)
-    fun outstanding(debtId: String) = dao.entry(debtId)!!.amountMinor - dao.allocatedToDebt(debtId)
-    fun unallocated(paymentId: String) = dao.entry(paymentId)!!.amountMinor - dao.allocatedFromPayment(paymentId)
+    /** What is still open on a debt. A stale id is the same refusal every other lookup here gives, not a crash. */
+    fun outstanding(debtId: String): Result<Long> =
+        dao.entry(debtId)?.let { Result.Ok(it.amountMinor - dao.allocatedToDebt(debtId)) } ?: err(LedgerError.UnknownEntry)
+    fun unallocated(paymentId: String): Result<Long> =
+        dao.entry(paymentId)?.let { Result.Ok(it.amountMinor - dao.allocatedFromPayment(paymentId)) } ?: err(LedgerError.UnknownEntry)
 
     /**
      * balance = sum(outstanding of active debts) - sum(unallocated of active payments).

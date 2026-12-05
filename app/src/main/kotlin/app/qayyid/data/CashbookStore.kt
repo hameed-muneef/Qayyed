@@ -213,21 +213,44 @@ object CashbookAggregator {
  * The cashbook cannot be read (damaged, wrong key, newer format, or a legacy file that does not parse). Nothing is shown as empty and
  * nothing is written until the owner decides. [hasBackupCopy] says the last good copy can be put back with [CashbookStore.restoreBackupCopy].
  */
-class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null) : Exception("cashbook unreadable: $reason", cause)
+class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean, cause: Throwable? = null, val afterRestore: Boolean = false, val openFailedAfterRestore: Boolean = false) : Exception("cashbook unreadable: $reason", cause)
 
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
  * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
  * A legacy plain file ([legacy], qayyid_cashbook.json) is migrated once, verified, then overwritten and deleted.
  */
-class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.database.KeyWrapper, private val legacy: File? = null) {
+class CashbookFiles(
+    private val dir: File,
+    private val wrapper: app.qayyid.database.KeyWrapper,
+    private val legacy: File? = null,
+    /** The rename the writer uses. A parameter only so a test can make one step fail; production always uses File.renameTo. */
+    private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+) {
+    private val aside = File(dir, "cashbook.enc.old")
+    @Volatile private var recovered = false
+    private var repairTried = false
+    private var recoveryNoticed = false
+
+    /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
+    fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
+
     private val main = File(dir, "cashbook.enc")
     private val bak = File(dir, "cashbook.enc.bak")
     private val tmp = File(dir, "cashbook.enc.tmp")
+    /** A copy of a tmp that was the only readable file, made before a write truncates it. Tried after the backup and before the tmp. */
+    private val keep = File(dir, "cashbook.enc.keep")
 
     private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
         CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
     )
+
+    /**
+     * The newest readable recovery copy: the last saved copy (.bak) or the file a replace set aside (.old). A copy that cannot be
+     * read does not count. With the same modification time the saved copy wins (it is a full copy made on a save). Null when neither reads.
+     */
+    private fun recoverySource(): File? =
+        listOf(bak, aside, keep).filter { canRead(it) }.maxWithOrNull(compareBy<File> { it.lastModified() }.thenBy { if (it == bak) 1 else 0 })
 
     private fun canRead(f: File): Boolean = f.exists() && try { readFile(f); true } catch (_: Exception) { false }
 
@@ -235,17 +258,35 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     fun load(): CashbookSnapshot {
         if (main.exists()) {
             try { return readFile(main) }
-            catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, canRead(bak), e) }
+            catch (e: Exception) { throw CashbookUnreadableException(e.message ?: e.javaClass.simpleName, recoverySource() != null, e) }
         }
         if (legacy != null && legacy.exists()) return migrateLegacy(legacy)
-        if (bak.exists() && canRead(bak)) throw CashbookUnreadableException("current file missing, a backup copy exists", true)
+        // The current file is gone (a replace that was interrupted): never an empty book while a readable copy exists. The file that
+        // was set aside during a replace is the newest state, then the last saved copy. Opening one of them is not silent.
+        // The unfinished tmp is the last candidate: it is only used when nothing else reads, and only when it reads whole.
+        for (f in listOf(aside, bak, tmp, keep)) if (f.exists() && canRead(f)) {
+            val snap = readFile(f)
+            // Repair, not only read: the copy becomes the current file, so exists() is true again, a backup carries the cashbook,
+            // the next save keeps a backup copy, and the notice cannot come twice. The source stays; the next good replace cleans it.
+            // One attempt per launch: on a read-only or full disk a failed repair is not retried at every load, and the app reads the
+            // recovered state for the session and stays quiet. The write is the same rename a normal save ends with (main is missing, so
+            // nothing is deleted first), and a failure never throws: the merchant has his cashbook either way.
+            if (!repairTried) {
+                repairTried = true
+                val rec = File(dir, "cashbook.enc.rec")
+                val repaired = try { f.copyTo(rec, overwrite = true); rename(rec, main) } catch (_: Exception) { false }
+                if (!repaired) runCatching { rec.delete() }
+            }
+            if (!recoveryNoticed) { recovered = true; recoveryNoticed = true }
+            return snap
+        }
         return CashbookSnapshot.EMPTY
     }
 
     private fun migrateLegacy(f: File): CashbookSnapshot {
         val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true) }
         catch (e: Exception) { throw CashbookUnreadableException("old cashbook file: " + (e.message ?: e.javaClass.simpleName), false, e) }
-        write(snap)
+        write(snap, keepBackup = false)
         // Only after the encrypted copy reads back equal is the plain file removed.
         if (readFile(main) != snap) { main.delete(); throw CashbookUnreadableException("migration check failed", false) }
         runCatching { f.writeBytes(ByteArray(f.length().toInt())) }
@@ -253,26 +294,68 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
         return snap
     }
 
-    private fun write(snap: CashbookSnapshot) {
+    /**
+     * [keepBackup] says the caller has already read the current file in this call, so it is readable: the backup copy is
+     * made without decrypting the book a second time. The old check here read the whole file again on every save, which
+     * was the second decryption per entry.
+     */
+    private fun write(snap: CashbookSnapshot, keepBackup: Boolean) {
         dir.mkdirs()
         val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
+        // The tmp can be the only readable copy left (main missing, the repair failed). The write below truncates it first, so a
+        // write that then fails would leave nothing at all: keep a whole copy of it aside before that happens.
+        if (!main.exists() && canRead(tmp)) tmp.copyTo(keep, overwrite = true)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
-        if (main.exists() && canRead(main)) {
+        if (keepBackup && main.exists()) {
             val b = File(dir, "cashbook.enc.bak.tmp")
             main.copyTo(b, overwrite = true)
-            check(b.renameTo(bak) || (bak.delete() && b.renameTo(bak))) { "could not keep the backup copy" }
+            check(rename(b, bak) || (bak.delete() && rename(b, bak))) { "could not keep the backup copy" }
         }
-        // No direct-write fallback: a failed rename leaves the old file whole and throws.
-        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+        replaceMain()
     }
 
-    /** Saves [snap] only on top of a readable (or absent) cashbook. */
-    fun save(snap: CashbookSnapshot) { load(); write(snap) }
+    /**
+     * Puts the finished tmp file in place of the current one without ever deleting the current one first. The rename onto an
+     * existing file is atomic where the platform allows it. Where it does not, the current file is renamed aside, the new one
+     * renamed in, and the old one deleted only after that; if the second rename fails the old file is put back. A process that
+     * dies between the two renames leaves cashbook.enc.old, which [load] finds and opens.
+     */
+    private fun replaceMain() {
+        // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
+        // offered later in place of a newer file.
+        if (rename(tmp, main)) { aside.delete(); keep.delete(); return }
+        // While the current file is missing the aside may be the only whole copy left: it is kept.
+        if (main.exists()) aside.delete()
+        if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
+        if (!rename(tmp, main)) {
+            val back = !aside.exists() || rename(aside, main)
+            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as cashbook.enc.old")
+        }
+        aside.delete(); keep.delete()
+    }
 
-    /** Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt. */
+    /**
+     * Saves [snap] only on top of a readable (or absent) cashbook. No production code calls this: it is exercised by the
+     * writer's tests, and the production path is [saveLoaded] through the store's mutate.
+     */
+    fun save(snap: CashbookSnapshot) { val had = main.exists(); load(); write(snap, keepBackup = had) }
+
+    /**
+     * Saves [snap] for a caller that has just loaded the book itself. The readable-or-absent check [save] makes is the
+     * same load the caller already did, and doing it again decrypted the whole book a second time on every entry.
+     */
+    fun saveLoaded(snap: CashbookSnapshot, keepBackup: Boolean) { write(snap, keepBackup = keepBackup) }
+
+    /**
+     * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
+     * never overwritten: every restore attempt used to write over it, so a second attempt destroyed the only evidence of
+     * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
+     */
     fun restoreBackupCopy(): CashbookSnapshot {
-        val snap = try { readFile(bak) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
-        if (main.exists()) main.copyTo(File(dir, "cashbook.enc.corrupt"), overwrite = true)
+        val src = recoverySource() ?: throw CashbookUnreadableException("no readable backup copy", false)
+        val snap = try { readFile(src) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
+        val kept = File(dir, "cashbook.enc.corrupt")
+        if (main.exists() && !kept.exists()) main.copyTo(kept, overwrite = false)
         write0(snap)
         return snap
     }
@@ -280,14 +363,22 @@ class CashbookFiles(private val dir: File, private val wrapper: app.qayyid.datab
     private fun write0(snap: CashbookSnapshot) {
         val sealed = CashbookCodec.seal(CashbookCodec.json(snap), wrapper)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
-        check(tmp.renameTo(main) || (main.delete() && tmp.renameTo(main))) { "could not replace the cashbook file" }
+        replaceMain()
     }
 
     /** True when a cashbook file exists (current or legacy). */
     fun exists(): Boolean = main.exists() || (legacy?.exists() == true)
 
-    /** Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy. */
-    fun replaceWith(snap: CashbookSnapshot) { write(snap) }
+    /**
+     * Replaces the cashbook with [snap] from a restored backup; the replaced file stays as the backup copy.
+     *
+     * This is the one caller that has not read the current file: a restore replaces a book it never opened, and the book it
+     * replaces is often the damaged one the merchant is restoring away from. So the readable check stays here. Handing the
+     * caller's optimism to [write] instead copied a damaged cashbook.enc over cashbook.enc.bak, which was the last readable
+     * copy and the only way back from the damage.
+     * The check is a read, not a lock; a file that goes bad between the check and the copy is not covered.
+     */
+    fun replaceWith(snap: CashbookSnapshot) { write(snap, keepBackup = canRead(main)) }
 }
 
 /** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
@@ -297,6 +388,9 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     )
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
+
+    /** True once after the last saved copy was opened because the current file was missing. */
+    fun takeRecoveryNotice(): Boolean = files.takeRecoveryNotice()
 
     /**
      * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([CashbookAggregator.currencies]), so the
@@ -309,9 +403,11 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     fun wrapperForStaging(): app.qayyid.database.KeyWrapper = wrapper
 
     @Synchronized private fun mutate(f: (CashbookSnapshot) -> CashbookSnapshot): CashbookSnapshot {
+        val had = files.exists()
         val cur = files.load()
         val next = f(cur)
-        if (next != cur) files.save(next)
+        // The book is already loaded and readable here, so the write does not load it a second time.
+        if (next != cur) files.saveLoaded(next, keepBackup = had)
         return next
     }
 

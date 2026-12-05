@@ -144,6 +144,8 @@ class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_
 object QayyidDatabaseFactory {
     private val triggerCallback = object : RoomDatabase.Callback() {
         override fun onCreate(db: SupportSQLiteDatabase) = QayyidDatabase.installTriggers(db)
+        // A book made by an older build keeps that build's trigger bodies unless they are installed again here.
+        override fun onOpen(db: SupportSQLiteDatabase) = QayyidDatabase.installTriggersIfStale(db)
     }
 
     /** Encrypted database (SQLCipher) with the given key. */
@@ -152,7 +154,7 @@ object QayyidDatabaseFactory {
         return Room.databaseBuilder(context, QayyidDatabase::class.java, name)
             .openHelperFactory(SupportOpenHelperFactory(key))
             .addCallback(triggerCallback)
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6)
             .build()
     }
 
@@ -164,19 +166,19 @@ object QayyidDatabaseFactory {
         System.loadLibrary("sqlcipher")
         return Room.databaseBuilder(context, QayyidDatabase::class.java, name)
             .openHelperFactory(SupportOpenHelperFactory(key))
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6)
             .build()
     }
 
     fun inMemoryStagingForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java).allowMainThreadQueries()
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3).build()
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6).build()
 
     /** Plain in-memory database for JVM tests only. Never use in the app. */
     fun inMemoryForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java)
             .allowMainThreadQueries()
             .addCallback(triggerCallback)
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3)
+            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6)
             .build()
 }

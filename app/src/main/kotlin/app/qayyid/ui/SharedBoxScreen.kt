@@ -1,0 +1,348 @@
+package app.qayyid.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.QayyidApp
+import app.qayyid.S
+import app.qayyid.data.PrefsBoxIdentity
+import app.qayyid.data.SharedBoxController
+import app.qayyid.data.Snapshot
+import app.qayyid.data.Store
+import app.qayyid.database.LedgerRepository
+import app.qayyid.domain.SharedBox
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+/**
+ * What one imported file did, in the words the merchant will read: what landed, that nothing was new, or why nothing was
+ * applied. Pure, so every branch is tested without a screen.
+ */
+fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
+    val bad = r.readError != null || r.refusal != null
+    val text = when {
+        r.readError == SharedBox.ReadError.BAD_MAGIC -> S.boxImportBadFile
+        r.readError == SharedBox.ReadError.NEWER_FORMAT -> S.boxImportNewer
+        r.readError == SharedBox.ReadError.CHECKSUM -> S.boxImportChecksum
+        r.readError == SharedBox.ReadError.FOREIGN_BOX -> S.boxImportForeign
+        r.readError != null -> S.boxImportCorrupt
+        r.refusal == LedgerRepository.Refusal.PLACEMENT_CONFLICT -> S.boxImportPlacementClash
+        r.refusal == LedgerRepository.Refusal.LOCKED_ENTRY -> S.boxImportLocked
+        r.refusal == LedgerRepository.Refusal.PARTY_HAS_BALANCE -> S.boxImportPartyHasBalance
+        r.refusal != null -> S.boxImportFailed
+        else -> {
+            val c = r.counts!!
+            val refused = c.entriesRejectedFuture + c.partiesRejectedFuture
+            val partiesOnly = c.entriesAdded == 0 && c.entriesUpdated == 0 && c.placementsAdded == 0 && c.placementsVoided == 0 &&
+                (c.partiesAdded > 0 || c.partiesUpdated > 0)
+            val news = r.reactivated.isNotEmpty() || r.cameBack.isNotEmpty() || r.keptActive.isNotEmpty()
+            val head = if (c.nothingApplied && refused == 0 && news) ""
+                else if (c.nothingApplied && refused == 0) S.boxImportNothing
+                else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
+            val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
+            val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
+            val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
+            val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
+            val stayed = if (r.keptActive.isNotEmpty()) "\n" + S.boxImportKeptActive(r.keptActive) else ""
+            (head + kept + rejected + back + came + stayed).trimStart('\n')
+        }
+    }
+    return text to bad
+}
+
+/**
+ * What the screen says about an import that just came in, from the two facts the caller has: whether this phone is in a
+ * box at all, and what the import answered (null when it threw before answering). "This phone has no box" is one case
+ * and says only that; a file that was refused, damaged, foreign or from a newer app has its own line, and an import
+ * that failed unexpectedly says it failed rather than sending the merchant to set up a box he already has.
+ */
+fun importOutcomeText(hasBox: Boolean, outcome: LedgerRepository.ImportOutcome?): Pair<String, Boolean> = when {
+    !hasBox -> S.boxImportNoBox to true
+    outcome == null -> S.boxImportFailed to true
+    else -> importResultText(outcome)
+}
+
+/**
+ * The shared box's screen, drawn from plain values so it can be rendered in a test without a database: the state comes in,
+ * the actions go out. The live screen below owns the state, the controller and the two dialogs.
+ */
+@Composable
+fun SharedBoxView(
+    inBox: Boolean,
+    boxName: String,
+    code: String,
+    name: String,
+    onName: (String) -> Unit,
+    joinCode: String,
+    onJoinCode: (String) -> Unit,
+    joinError: String?,
+    createdCode: String?,
+    members: List<Pair<String, String>>,
+    ready: Int,
+    handedOff: Boolean,
+    result: Pair<String, Boolean>?,
+    onCreate: () -> Unit,
+    onJoin: () -> Unit,
+    onCopy: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onLeave: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg)) {
+        TopBar(S.boxTitle, onBack)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!inBox) {
+                Text(S.boxOff, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("box_off"))
+                Text(S.boxOffNote, color = t.textSecondary, fontSize = 13.sp)
+                SectionTitle(S.boxCreate)
+                OutlinedTextField(name, onName, singleLine = true, label = { Text(S.boxName) },
+                    placeholder = { Text(S.boxNameHint) }, shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("box_name"))
+                BigButton(S.boxCreate, "box_create", onClick = onCreate)
+                createdCode?.let { c ->
+                    Text(S.boxCreatedWith(isolate(c)), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("box_created"))
+                    SoftButton(S.boxCopyCode, "box_copy", onClick = onCopy)
+                }
+                SectionTitle(S.boxJoin)
+                OutlinedTextField(joinCode, onJoinCode, singleLine = true, label = { Text(S.boxCode) },
+                    placeholder = { Text(S.boxCodeHint) }, shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("box_code"))
+                joinError?.let { Text(it, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("box_join_error")) }
+                BigButton(S.boxJoin, "box_join", onClick = onJoin)
+            } else {
+                Card {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(boxName.ifEmpty { S.boxTitle }, color = t.text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(isolate(code), color = t.textSecondary, fontSize = 16.sp, modifier = Modifier.testTag("box_code_value"))
+                            SoftButton(S.boxCopyCode, "box_copy", onClick = onCopy)
+                        }
+                    }
+                }
+
+                SectionTitle(S.boxMembers)
+                for ((who, whenSeen) in members) Text(S.boxMemberLastFile(who, whenSeen), color = t.text, fontSize = 14.sp)
+                Text(S.boxMembersNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_members_note"))
+
+                SectionTitle(S.boxExport)
+                Text(if (ready == 0) S.boxExportNothing else S.boxExportReady(ready), color = t.textSecondary, fontSize = 13.sp,
+                    modifier = Modifier.testTag("box_export_ready"))
+                BigButton(S.boxExport, "box_export", Modifier.fillMaxWidth(), enabled = ready > 0, onClick = onExport)
+                if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
+
+                result?.let { (text, bad) ->
+                    Text(text, color = if (bad) t.rust else t.text, fontSize = 13.sp, modifier = Modifier.testTag("box_result"))
+                }
+
+                SoftButton(S.boxImport, "box_import", onClick = onImport)
+                Text(S.boxImportHint, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_import_hint"))
+                Spacer(Modifier.height(4.dp))
+                SoftButton(S.boxLeave, "box_leave", onClick = onLeave)
+            }
+        }
+    }
+}
+
+/**
+ * The live screen: the controller, the day, the file picker, and the two dialogs. It never claims more than it knows, and
+ * the owner's privacy line is the last thing between the merchant and a file that leaves the phone.
+ *
+ * Wording is provisional (see the marked block in Strings.kt) and pending the owner's approval.
+ */
+@Composable
+fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val app = ctx.applicationContext as QayyidApp
+    val prefs = app.prefs
+    val scope = rememberCoroutineScope()
+    val identity = remember { PrefsBoxIdentity(prefs) }
+    val ctl = remember(store) { SharedBoxController(ctx, store, identity) }
+    val today = remember { LocalDate.now() }
+
+    var boxId by remember { mutableStateOf(prefs.boxId) }
+    var boxName by remember { mutableStateOf(prefs.boxName) }
+    var name by remember { mutableStateOf("") }
+    var joinCode by remember { mutableStateOf("") }
+    var created by remember { mutableStateOf<String?>(null) }
+    var joinError by remember { mutableStateOf<String?>(null) }
+    var askSend by remember { mutableStateOf(false) }
+    var askLeave by remember { mutableStateOf(false) }
+    var handedOff by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(0) }
+    var result by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var members by remember { mutableStateOf(memberRows(prefs.boxMembersSeen())) }
+
+    fun refreshReady() {
+        scope.launch {
+            val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+            // changesIn is work, not state: it runs before the block, and only its number is written inside it.
+            val changes = if (day is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(day.text) } else 0
+            onMain("boxRefreshReady") {
+                ready = when (day) {
+                    is SharedBoxController.DayFile.Ready -> changes
+                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true; 0 }
+                    else -> 0
+                }
+            }
+        }
+    }
+    LaunchedEffect(boxId) { refreshReady() }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            // The box identity is read once, before the import starts: "this phone has no box" is decided here and
+            // nowhere else, so a file that was refused, damaged or threw cannot be reported as a missing box.
+            val inBox = boxId?.isNotEmpty() == true
+            val outcome = withContext(Dispatchers.IO) { runCatching { ctl.importFile(uri) }.getOrNull() }
+            onMain("boxImportFile") {
+                result = importOutcomeText(inBox, outcome)
+                if (outcome?.ok == true) onChanged()
+                members = memberRows(prefs.boxMembersSeen())
+                refreshReady()
+            }
+        }
+    }
+
+    SharedBoxView(
+        inBox = boxId != null,
+        boxName = boxName,
+        code = boxId ?: "",
+        name = name,
+        onName = { name = it },
+        joinCode = joinCode,
+        onJoinCode = { joinCode = it; joinError = null },
+        joinError = joinError,
+        createdCode = created,
+        members = members,
+        ready = ready,
+        handedOff = handedOff,
+        result = result,
+        onCreate = {
+            ctl.tryCreateBox(name).onSuccess { made ->
+                created = made
+                boxId = made
+                boxName = prefs.boxName
+                name = ""
+            }.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+        },
+        onJoin = {
+            val joined = ctl.tryJoinBox(joinCode, "")
+            joined.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+            if (joined.getOrNull() == true) {
+                boxId = prefs.boxId
+                boxName = prefs.boxName
+                joinCode = ""
+                joinError = null
+            } else if (joined.isSuccess) {
+                joinError = S.boxWrongCode
+            }
+        },
+        onCopy = { boxId?.let { copyToClipboard(ctx, it) } ?: created?.let { copyToClipboard(ctx, it) } },
+        onExport = { if (ready > 0) askSend = true },
+        onImport = { runCatching { picker.launch(arrayOf("*/*")) } },
+        onLeave = { askLeave = true },
+        onBack = onBack,
+    )
+
+    if (askSend) {
+        AlertDialog(
+            onDismissRequest = { askSend = false },
+            title = { Text(S.boxExportWarnTitle) },
+            text = { Text(S.boxExportWarnText, modifier = Modifier.testTag("box_export_warn")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askSend = false
+                    scope.launch {
+                        val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+                        val text = (day as? SharedBoxController.DayFile.Ready)?.text
+                        // The file and the send intent are disk work; only starting it touches the screen.
+                        // A build failure and a send failure said the same thing before this change and still do.
+                        val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, today) } } else null
+                        onMain("boxShare") {
+                            if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
+                            if (send != null) {
+                                // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
+                                // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
+                                val sent = send.mapCatching { intent -> ctl.startSend(intent) }
+                                handedOff = sent.isSuccess
+                                if (sent.isFailure) {
+                                    val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
+                                    result = why to true
+                                }
+                            }
+                        }
+                    }
+                }) { Text(S.boxExportSend) }
+            },
+            dismissButton = { TextButton(onClick = { askSend = false }) { Text(S.boxCancel) } },
+        )
+    }
+    if (askLeave) {
+        AlertDialog(
+            onDismissRequest = { askLeave = false },
+            title = { Text(S.boxLeave) },
+            text = { Text(S.boxLeaveWarn) },
+            confirmButton = {
+                TextButton(onClick = {
+                    askLeave = false
+                    val left = ctl.tryLeaveBox()
+                    left.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+                    if (left.isFailure) return@TextButton
+                    boxId = null
+                    boxName = ""
+                    created = null
+                    members = emptyList()
+                    ready = 0
+                    handedOff = false
+                    result = null
+                }) { Text(S.boxLeave) }
+            },
+            dismissButton = { TextButton(onClick = { askLeave = false }) { Text(S.boxCancel) } },
+        )
+    }
+}
+
+/** Device id to "name|date" becomes name and date for the list; a file from a phone that sent no name shows a short id. */
+private fun memberRows(seen: Map<String, String>): List<Pair<String, String>> = seen.map { (id, value) ->
+    val parts = value.split("|")
+    val who = parts.getOrNull(0)?.ifEmpty { id.take(6) } ?: id.take(6)
+    who to (parts.getOrNull(1) ?: "")
+}
+
+private fun copyToClipboard(ctx: android.content.Context, text: String) {
+    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("box", text))
+}

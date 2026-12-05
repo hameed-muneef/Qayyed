@@ -1,5 +1,6 @@
 package app.qayyid.ui
 
+import app.qayyid.domain.CollectionFilter.encode
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,7 +119,7 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(
                 value = name, onValueChange = { name = it.take(60); showError = false }, label = { Text(S.shopName) },
-                isError = showError, supportingText = { if (showError) Text(S.required) },
+                isError = showError, supportingText = { if (showError) Text(if (name.isBlank()) S.required else S.shopNameBad) },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name"),
             )
             Text(S.country, fontWeight = FontWeight.SemiBold, color = t.text)
@@ -138,10 +139,11 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
         }
         Box(Modifier.padding(16.dp)) {
             BigButton(S.next, "continue", enabled = !busy) {
-                if (name.isBlank()) showError = true
+                val ok = app.qayyid.domain.ShopName.clean(name)
+                if (ok == null) showError = true
                 else {
                     busy = true
-                    onDone(name.trim(), country, S.countries.first { it.first == country }.third) { busy = false }
+                    onDone(ok, country, S.countries.first { it.first == country }.third) { busy = false }
                 }
             }
         }
@@ -159,6 +161,7 @@ fun MainScaffold(
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
+    cashUnreadableTitle: String = S.cashUnreadableTitle,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -183,6 +186,7 @@ fun MainScaffold(
                     cashSnap = cashSnap,
                     onAddCash = onAddCash,
                     cashUnreadable = cashUnreadable,
+                    cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
                 )
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
@@ -276,6 +280,7 @@ fun HomeScreen(
     cashSnap: app.qayyid.data.CashbookSnapshot = app.qayyid.data.CashbookSnapshot.EMPTY,
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
+    cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
 ) {
     val t = LocalTokens.current
@@ -299,11 +304,20 @@ fun HomeScreen(
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
-        val curs = if (baseCur != null && baseCur in rawCurs) listOf(baseCur) + rawCurs.filter { it != baseCur } else rawCurs
+        val curs = currencyOrder(baseCur, rawCurs)
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
-        val rec = snap.totals(Side.RECEIVABLE)
+        // The receivables card shows what customers still owe, not the net: a customer's unspent credit must not pull
+        // down what another customer owes. The net stays what it always was, totals() of the side, and it is the figure
+        // the net tile and every report read. The estimate card is fed what is owed as well: a deposit no debt uses is
+        // money already in the till, and a projection that dropped by it would be predicting less money to collect
+        // because some of it arrived early.
+        val rec = snap.openDebtsTotals()
+        val recNet = snap.totals(Side.RECEIVABLE)
         val pay = snap.totals(Side.PAYABLE)
+        // The payables card reads open bills, the same rule the receivables card has always had: a supplier's credit (a
+        // payment no bill used) must not pull down what another supplier is still owed. The net card keeps totals().
+        val payOpen = snap.openDebtsTotals(Side.PAYABLE)
         var openNet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openRec by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         var openPay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -322,8 +336,8 @@ fun HomeScreen(
         val homeTiles = buildList<SquareTileItem> {
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("home_net", openNet) { mod ->
-                    val net = curs.map { c -> c to (rec.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
-                    val r0 = (rec.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
+                    val net = curs.map { c -> c to (recNet.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
+                    val r0 = (recNet.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                     val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
                     val net0 = net.firstOrNull()?.second ?: 0L
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
@@ -334,14 +348,18 @@ fun HomeScreen(
                     }
                     val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(
-                        title = S.netLabel,
-                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyName(c0),
+                        title = when {
+                            net0 > 0L -> S.netLabelMine
+                            net0 < 0L -> S.netLabelOwed
+                            else -> S.netLabel
+                        },
+                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyShort(c0),
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
                         glyphColor = Color.White,
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
-                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(net0, c0) else formatMinor(net0),
+                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -355,12 +373,12 @@ fun HomeScreen(
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                                     FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                    Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                             } else
                             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
                                 FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyName(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         if (r0 + p0 > 0) {
@@ -386,13 +404,13 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalCustomerDebt,
-                    subtitle = "$custDebtCount ${S.customersWithDebt.keepLastWordsTogether()}",
+                    subtitle = S.customersWithDebtCount(custDebtCount.toLong()).keepLastWordsTogether(),
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(recPrimary, c0) else formatMinor(recPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -403,12 +421,25 @@ fun HomeScreen(
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyName(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyShort(c), t.textSecondary, 12f)
+                    }
+                    // What the shop is holding for its customers, on its own line and in the colour of money it owes
+                    // back. Never added into the total above: a deposit is already a payment inside that total, so
+                    // showing the balance next to it is what keeps the two apart instead of counting them twice.
+                    val held = snap.walletTotals()
+                    if (held.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("wallet_held_label"))
+                        held.forEach { (c, v) ->
+                            AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
+                                modifier = Modifier.testTag("wallet_held_" + c))
+                        }
                     }
                 }
             })
             add(SquareTileItem("home_pay", openPay) { mod ->
-                val payPrimary = pay.firstOrNull { it.first == c0 }?.second ?: pay.firstOrNull()?.second ?: 0L
+                val payPrimary = payOpen.firstOrNull { it.first == c0 }?.second ?: payOpen.firstOrNull()?.second ?: 0L
                 val plumGrad = if (t.isDark) {
                     listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
                 } else {
@@ -416,13 +447,13 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = S.totalSupplierDebt,
-                    subtitle = "$supDebtCount ${S.suppliersWithDebt.keepLastWordsTogether()}",
+                    subtitle = S.suppliersWithDebtCount(supDebtCount.toLong()).keepLastWordsTogether(),
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(payPrimary, c0) else formatMinor(payPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -431,9 +462,9 @@ fun HomeScreen(
                     modifier = mod.testTag("card_payable"),
                     pageTag = "page_card_payable",
                 ) {
-                    val rows = if (pay.isNotEmpty()) pay else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
+                    val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyName(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyShort(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -452,7 +483,7 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(collPrimary, c0) else formatMinor(collPrimary),
+                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -481,13 +512,13 @@ fun HomeScreen(
                     }
                     CollapsibleCard(
                         title = S.cashbookTitle,
-                        subtitle = if (cashUnreadable) S.cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
+                        subtitle = if (cashUnreadable) cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
                         glyph = "₪",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
-                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else formatMoneyEquivalent(monthCash.netMinor, cashCur, signed = true),
+                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else netText(monthCash.netMinor, cashCur),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
@@ -496,7 +527,7 @@ fun HomeScreen(
                         modifier = mod.testTag("home_cashbook"),
                     ) {
                         if (cashUnreadable) {
-                            BigButton(S.cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
+                            BigButton(cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
                         } else CashbookHomeCardBody(
                             ledger = snap,
                             cash = cashSnap,
@@ -522,7 +553,7 @@ fun HomeScreen(
                         listOf(Color(0xFF1E415E), Color(0xFF295978), Color(0xFF29466B))
                     }
                     CollapsibleCard(
-                        title = S.weekTitle + if (curs.size > 1) " · " + S.currencyName(c0) else "",
+                        title = S.weekTitle + if (curs.size > 1) " · " + S.currencyShort(c0) else "",
                         subtitle = "$custDebtCount ${S.customers} · $supDebtCount ${S.suppliers}",
                         glyph = "▤",
                         glyphBg = Color(0x29FFFFFF),
@@ -552,7 +583,7 @@ fun HomeScreen(
             add(SquareTileItem("home_backup", false) { mod ->
                 val days = if (lastBackup == 0L) -1L else (System.currentTimeMillis() - lastBackup) / 86_400_000L
                 val bad = lastBackup == 0L || days >= 7
-                val subText = if (lastBackup == 0L) S.backupNever else isolate(java.time.Instant.ofEpochMilli(lastBackup).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())
+                val subText = if (lastBackup == 0L) S.backupNever else isolate(app.qayyid.export.StatementCsv.dateText(java.time.Instant.ofEpochMilli(lastBackup).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()))
                 val backupGrad = if (bad) {
                     if (t.isDark) listOf(Color(0xFF423122), Color(0xFF523D28), Color(0xFF3C2F2D))
                     else listOf(Color(0xFF573C22), Color(0xFF704D2B), Color(0xFF523B32))
@@ -681,7 +712,9 @@ fun AgingCard(
     }
     CollapsibleCard(
         title = S.agingTitle,
-        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyName(currency)}" else S.allSettled,
+        // One currency form per screen, the short one inside a card: the figure on this card is already "5,000 ر.ي", so the
+        // subtitle names the same currency the same way instead of carrying the full name beside it.
+        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyShort(currency)}" else S.allSettled,
         glyph = "◷",
         glyphBg = Color(0x29FFFFFF),
         glyphColor = Color.White,
@@ -969,7 +1002,7 @@ fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
     val bad = lastAt == 0L || days >= 7 // 7 days is my assumption, not an owner decision
     val text = when {
         lastAt == 0L -> S.backupNever
-        else -> S.backupOk + ": " + isolate(java.time.Instant.ofEpochMilli(lastAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) + if (bad) " · " + S.backupStale else ""
+        else -> S.backupOk + ": " + isolate(app.qayyid.export.StatementCsv.dateText(java.time.Instant.ofEpochMilli(lastAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString())) + if (bad) " · " + S.backupStale else ""
     }
     val shape = RoundedCornerShape(20.dp)
     Row(
@@ -1010,10 +1043,11 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
             Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(buildString { append(isolate(e.entryDate)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
+            Text(buildString { append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
-            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
+            // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
+            formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(e.effectMinor), e.currency),
             color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1044,7 +1078,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     java.time.temporal.ChronoUnit.DAYS.between(d, todayD).coerceAtLeast(0L)
                 }
             }.maxOrNull() ?: -1L
-            val latestDate = snap.entriesOf(p.id, side).firstOrNull()?.entryDate ?: ""
+            val latestDate = snap.entriesOf(p.id, side).maxWithOrNull(app.qayyid.database.entryOrder)?.entryDate ?: ""
             p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, maxBal, latestDate))
         }
     }
@@ -1148,8 +1182,12 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
-                    bal.forEach { (c, v) -> if (bigText) FitAmountText(formatMoneyEquivalent(v, c), accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(formatMoneyEquivalent(v, c), color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")) }
+                    // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
+                    bal.forEach { (c, v) ->
+                        val shown = balanceWords(side, v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
+                        if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                    }
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
@@ -1225,7 +1263,7 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
 }
 
 @Composable
-fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit) {
+fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }) {
     val t = LocalTokens.current
     val p = snap.party(partyId)
     val customers = side == Side.RECEIVABLE
@@ -1240,6 +1278,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var openBalance by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openTx by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openContact by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
+        var openWallet by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openStatement by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         var openLog by androidx.compose.runtime.saveable.rememberSaveable(partyId, side) { mutableStateOf(false) }
         val presets = remember(todayIso) {
@@ -1252,7 +1291,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         }
         val bal = snap.balances(p.id, side)
         val accent = if (customers) t.teal else t.rust
-        val allLog = snap.entriesOf(p.id, side).sortedByDescending { it.entryDate }
+        // The ledger screen and the statement are the same sequence read twice, so they use the same order, newest
+        // first: entry date, then the moment the row was written, then the reference, then the id. Sorting by the date
+        // alone left same-day rows in the order they happen to sit in the book, which a restore or a shared-box import
+        // can make differ from the file the merchant sends.
+        val allLog = snap.entriesOf(p.id, side).sortedWith(app.qayyid.database.entryOrder.reversed())
         val activeLogRange = presets.firstOrNull { it.first == logFilter }?.third ?: ("" to "")
         val hasLogFilter = logFilter != "all"
         val log = if (hasLogFilter) {
@@ -1270,10 +1313,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
             if (uri == null || f == null) return
             stmtScope.launch {
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(f.bytes) } ?: error("no stream") }.isSuccess
+                val outcome = attempt {
+                    withContext(Dispatchers.IO) {
+                        app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                    }
                 }
-                msg = if (ok) S.statementSaved else S.statementFailed
+                onMain("statementSave") {
+                    msg = if (outcome.getOrDefault(false)) S.statementSaved else S.statementFailed
+                }
             }
         }
         val saver = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/csv")) { uri: android.net.Uri? ->
@@ -1345,18 +1392,32 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 if (o is app.qayyid.domain.StatementPeriod.Outcome.Ok) true to o.period else false to null
                             }
                         } else periodFor(cur)
-                        if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
-                        if (!stmtBusy && okP) stmtScope.launch { stmtBusy = true; try {
-                            val f = withContext(Dispatchers.Default) {
-                                buildStatementFileFor(cur, stmtFmt, isAllShare, per)
-                            }
+                        if (okP) sharePrefs.edit().putBoolean(warnedKey, true).apply() else msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
+                        if (!stmtBusy && okP) {
+                            // busy is set on the click, not inside the launch: two taps before the first write landed both
+                            // passed the guard, and the statement was built and shared twice.
+                            stmtBusy = true
+                            val curLocal = cur; val fmtLocal = stmtFmt; val allLocal = isAllShare
                             val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
-                            if (f == null) { msg = S.statementEmpty } else {
-                                try { app.qayyid.data.ShareStatement.startWhatsapp(ctx, f, text) }
-                                catch (_: android.content.ActivityNotFoundException) { msg = S.noWhatsappShare }
-                                catch (_: Exception) { msg = S.whatsappShareFailed }
+                            stmtScope.launch {
+                                // The build and the cache write are told apart because the user was told them apart: a build
+                                // failure used to crash this launch, so it gets its own line; a send failure keeps the line the
+                                // share has always shown. The file and the intent are disk work; only starting it touches the screen.
+                                val built = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, fmtLocal, allLocal, per) } }
+                                val send = built.getOrNull()?.let { file ->
+                                    attempt { withContext(Dispatchers.IO) { app.qayyid.data.ShareStatement.whatsappSend(ctx, file, text) } }
+                                }
+                                onMain("statementShare") {
+                                    try {
+                                        if (built.isFailure) msg = S.statementFailed
+                                        else if (send == null) msg = S.statementEmpty
+                                        else if (send.isFailure) msg = S.whatsappShareFailed
+                                        else attempt { app.qayyid.data.ShareStatement.startSend(ctx, send.getOrThrow()) }
+                                            .onFailure { e -> msg = if (e is android.content.ActivityNotFoundException) S.noWhatsappShare else S.whatsappShareFailed }
+                                    } finally { stmtBusy = false }
+                                }
                             }
-                        } finally { stmtBusy = false } }
+                        }
                     }, modifier = Modifier.testTag("share_confirm")) { Text(actionTitle) }
                 },
                 dismissButton = { TextButton(onClick = { shareCur = null }) { Text(S.baseChangeCancel) } }) {
@@ -1393,33 +1454,50 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             add(SquareTileItem("prof_balance", openBalance) { mod ->
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
-                val primaryBalText = if (bal.isEmpty()) formatMinor(0) else formatMinor(bal.first().second) + " " + S.currencyShort(bal.first().first)
+                val cardState = balanceCardState(bal)
+                // The word carries the direction, so the figure never does: the same short words the open card draws
+                // below, and no sign, because the app prints none in front of a figure. A zero balance carries no word,
+                // so a card with nothing owed still reads "0" and the currency code it always carried.
+                val primaryBalText = cardState.primary?.let { (c, v) ->
+                    listOf(balanceWords(side, v), formatMinor(app.qayyid.export.Unsigned.magnitude(v)), S.currencyShort(c))
+                        .filter { it.isNotEmpty() }.joinToString(" ")
+                } ?: formatMinor(0)
+                // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
+                // carrying the weight and the colour of a figure he has to act on.
+                val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
                     title = S.remainingWord(customers),
-                    subtitle = if (bal.size > 1) "${bal.size} عملات" else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
+                    subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
-                    glyphBg = if (customers) t.tealTint else t.rustTint,
-                    glyphColor = accent,
+                    glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
+                    glyphColor = if (nothingOwed) t.textSecondary else accent,
                     summaryText = primaryBalText,
-                    summaryColor = accent,
+                    summaryColor = if (nothingOwed) t.textSecondary else accent,
                     tint = if (customers) t.tealTint else t.rustTint,
-                    borderColor = accent.copy(alpha = 0.24f),
+                    borderColor = if (nothingOwed) t.border else accent.copy(alpha = 0.24f),
                     expanded = openBalance,
                     onToggle = { openBalance = !openBalance },
                     modifier = mod.testTag("profile_balance"),
                 ) {
                     p.phone?.let { ph -> Text(isolate(ph), color = t.textSecondary, fontSize = 12.sp) }
                     Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (bal.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                        // Nothing owed is not money inside the card either: the collapsed card already drops the accent when
+                        // the balance is zero, and the figure drawn here has to follow the same rule or the open card says
+                        // the opposite of the closed one.
+                        val figureColor = if (nothingOwed) t.textSecondary else accent
+                        if (bal.isEmpty()) Text(formatMinor(0), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            AmountWithCurrency(formatMinor(v), accent, 32f, S.currencyName(c), accent, 14f, modifier = Modifier.testTag("bal_$c"))
+                            // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
+                            // "مستحق 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
+                            val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
+                            AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
                     if (customers && curs.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
                         val todayR = java.time.LocalDate.now()
                         for (c in curs) {
-                            if (curs.size > 1) Text(S.currencyName(c), color = t.textSecondary, fontSize = 12.sp)
+                            if (curs.size > 1) Text(S.currencyShort(c), color = t.textSecondary, fontSize = 12.sp)
                             RepaymentProfileBlock(snap.repayment(p.id, c, todayR), c) { info = true }
                         }
                     }
@@ -1443,10 +1521,25 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 }
             })
             add(SquareTileItem("prof_contact", openContact) { mod ->
-                val positiveBals = bal.filter { it.second > 0L }
+                // What he owes is his open debts per currency, the figure the collection list reminds him for; the net
+                // balance is not used, so a customer with credit held is neither skipped nor asked for the wrong sum.
+                val positiveBals = bal.map { (c, _) -> c to snap.openDebts(p.id, app.qayyid.domain.Side.RECEIVABLE, c).sumOf { it.second } }.filter { it.second > 0L }
+                var showProfileRemind by remember { mutableStateOf(false) }
                 val showContactReminder = customers && positiveBals.isNotEmpty()
                 val contactReminderAmt = positiveBals.joinToString(" و ") { (c, v) ->
                     formatMinor(v).filter { it != '\u2066' && it != '\u2069' } + " " + S.currencyShort(c)
+                }
+                if (showProfileRemind && waNumber != null) {
+                    ReminderConfirmDialog(reminderMessageTextFor(p.name, positiveBals), waNumber, onDismiss = { showProfileRemind = false }, onSend = {
+                        showProfileRemind = false
+                        val link = app.qayyid.domain.Phone.whatsappLink(waNumber, reminderMessageTextFor(p.name, positiveBals))
+                        runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
+                            .onSuccess {
+                                val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
+                                positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
+                            }
+                            .onFailure { msg = S.noWhatsapp }
+                    })
                 }
                 CollapsibleCard(
                     title = "التواصل",
@@ -1485,20 +1578,50 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             color = t.tealTint,
                             onColor = t.teal,
                         ) {
-                            if (waNumber == null) msg = S.noPhone else {
-                                val link = app.qayyid.domain.Phone.whatsappLink(waNumber, S.customerReminderText(p.name, contactReminderAmt, ""))
-                                runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
-                                    .onSuccess {
-                                        val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
-                                        positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
-                                    }
-                                    .onFailure { msg = S.noWhatsapp }
-                            }
+                            // The exact message is shown first, the same sheet and the same builder as the collection list.
+                            if (waNumber == null) msg = S.noPhone else showProfileRemind = true
                         }
                     }
+                    // The day and time the app reminds this customer, per account he owes in. Setting one re-arms the
+                    // alarms, because the app runs at the set of times its accounts are set to.
+                    for ((c, _) in positiveBals) ReminderScheduleRow(p.id, app.qayyid.domain.Side.RECEIVABLE, c)
                     msg?.let { Text(it, color = if (it == S.statementSaved || it == S.statementCopied) t.teal else t.rust, fontSize = 12.sp, modifier = Modifier.testTag("profile_msg")) }
                 }
             })
+            // The prepaid wallet: what the customer has already paid that no debt is using yet. Read from the same
+            // ledger rule as everything else; a deposit is an ordinary payment marked as one.
+            if (curs.isNotEmpty()) {
+                add(SquareTileItem("prof_wallet", openWallet) { mod ->
+                    val walletCur = curs.first()
+                    val ws = snap.wallet(p.id, walletCur)
+                    var amount by remember { mutableStateOf("") }
+                    var walletMsg by remember { mutableStateOf<String?>(null) }
+                    CollapsibleCard(
+                        title = S.walletBalance,
+                        subtitle = S.currencyShort(walletCur),
+                        glyph = "◍",
+                        glyphBg = t.tealTint,
+                        glyphColor = t.teal,
+                        summaryText = formatMinor(ws.total).filter { it != '\u2066' && it != '\u2069' },
+                        summaryColor = if (ws.total > 0) t.teal else t.textSecondary,
+                        expanded = openWallet,
+                        onToggle = { openWallet = !openWallet },
+                        modifier = mod,
+                    ) {
+                        Text(S.walletBalance + ": " + formatMinor(ws.total) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
+                        OutlinedTextField(amount, { amount = it; walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"))
+                        walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
+                        BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
+                            val amt = parseAmount(amount)
+                            when {
+                                amt == null || amt <= 0 -> walletMsg = S.errAmount
+                                else -> { amount = ""; onWalletDeposit(walletCur, amt) }
+                            }
+                        }
+                    }
+                })
+            }
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("prof_statement", openStatement) { mod ->
                     val stmtSub = if (pFrom.isNotBlank() || pTo.isNotBlank()) {
@@ -1522,7 +1645,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 label = S.periodFromLabel,
                                 value = pFrom,
                                 isError = fromBad || (periodBad && !toBad),
-                                supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_from_msg")) },
+                                supportingText = { if (fromBad) Text(S.dateInvalid + " " + isolate("31/1/2026"), modifier = Modifier.testTag("period_from_msg")) },
                                 tag = "period_from",
                                 modifier = Modifier.weight(1f),
                                 onOpenPicker = { pickingPeriod = "from" },
@@ -1533,7 +1656,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 value = pTo,
                                 isError = toBad || (periodBad && !fromBad),
                                 supportingText = {
-                                    if (toBad) Text(S.dateInvalid + " " + isolate("2026-01-31"), modifier = Modifier.testTag("period_to_msg"))
+                                    if (toBad) Text(S.dateInvalid + " " + isolate("31/1/2026"), modifier = Modifier.testTag("period_to_msg"))
                                     else if (periodBad && !fromBad) Text(S.dateReversed, modifier = Modifier.testTag("period_range_msg"))
                                 },
                                 tag = "period_to",
@@ -1656,35 +1779,54 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                                 SoftButton(S.downloadSelectedFormat(fmtLabel), "profile_download_" + activeStmtCur, Modifier.weight(1f)) {
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
-                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
-                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
-                                        val f = withContext(Dispatchers.Default) {
-                                            buildStatementFileFor(activeStmtCur, stmtFmt, isAllCur, per)
-                                        }
-                                        if (f != null) {
-                                            pending = f
-                                            when (stmtFmt) {
-                                                "xlsx" -> xlsxSaver.launch(f.fileName)
-                                                "csv" -> saver.launch(f.fileName)
-                                                "txt" -> txtSaver.launch(f.fileName)
-                                                else -> pdfSaver.launch(f.fileName)
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
+                                    } else if (!stmtBusy) {
+                                        stmtBusy = true
+                                        val curLocal = activeStmtCur; val fmtLocal = stmtFmt; val allLocal = isAllCur
+                                        stmtScope.launch {
+                                            val outcome = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, fmtLocal, allLocal, per) } }
+                                            onMain("statementDownload") {
+                                                try {
+                                                    val f = outcome.getOrNull()
+                                                    if (outcome.isFailure) msg = S.statementFailed
+                                                    else if (f != null) {
+                                                        pending = f
+                                                        // A launcher can throw; it must stay a message, never a crash out of the launch.
+                                                        attempt {
+                                                            when (fmtLocal) {
+                                                                "xlsx" -> xlsxSaver.launch(f.fileName)
+                                                                "csv" -> saver.launch(f.fileName)
+                                                                "txt" -> txtSaver.launch(f.fileName)
+                                                                else -> pdfSaver.launch(f.fileName)
+                                                            }
+                                                        }.onFailure { msg = S.statementFailed }
+                                                    } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
+                                                } finally { stmtBusy = false }
                                             }
-                                        } else msg = S.statementEmpty // nothing to build for this currency: say so instead of doing nothing
-                                    } finally { stmtBusy = false } }
+                                        }
+                                    }
                                 }
                                 SoftButton(S.copyStatementText, "profile_copy_" + activeStmtCur, Modifier.weight(1f)) {
                                     val (okP, per) = resolveSelectedPeriod()
                                     if (!okP) {
-                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("2026-01-31") else S.dateReversed
-                                    } else if (!stmtBusy) stmtScope.launch { stmtBusy = true; try {
-                                        val f = withContext(Dispatchers.Default) {
-                                            buildStatementFileFor(activeStmtCur, "txt", isAllCur, per)
+                                        msg = if (fromBad || toBad) S.dateInvalid + " " + isolate("31/1/2026") else S.dateReversed
+                                    } else if (!stmtBusy) {
+                                        stmtBusy = true
+                                        val curLocal = activeStmtCur; val allLocal = isAllCur
+                                        stmtScope.launch {
+                                            val outcome = attempt { withContext(Dispatchers.Default) { buildStatementFileFor(curLocal, "txt", allLocal, per) } }
+                                            onMain("statementCopy") {
+                                                try {
+                                                    val f = outcome.getOrNull()
+                                                    if (outcome.isFailure) msg = S.statementFailed
+                                                    else if (f != null) {
+                                                        clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
+                                                        msg = S.statementCopied
+                                                    } else msg = S.statementEmpty // nothing copied, so never say it was
+                                                } finally { stmtBusy = false }
+                                            }
                                         }
-                                        if (f != null) {
-                                            clipboard.setText(AnnotatedString(String(f.bytes, Charsets.UTF_8)))
-                                            msg = S.statementCopied
-                                        } else msg = S.statementEmpty // nothing copied, so never say it was
-                                    } finally { stmtBusy = false } }
+                                    }
                                 }
                             }
                         }
@@ -1807,10 +1949,11 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
                 Text(word, color = if (cancelled) t.textSecondary else t.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (cancelled) Pill(S.cancelled, t.textSecondary, Color.Transparent, outlined = true)
             }
-            Text(isolate(e.entryDate), color = t.textSecondary, fontSize = 12.sp)
+            Text(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
-            formatMoneyEquivalent(e.effectMinor, e.currency, signed = true),
+            // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
+            formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(e.effectMinor), e.currency),
             color = color, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
             textDecoration = if (cancelled) TextDecoration.LineThrough else null,
         )
@@ -1818,6 +1961,22 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
 }
 
 // ---------- add debt / payment ----------
+
+/** True when the add-entry form holds something typed that Back would lose: an amount or a note. */
+fun entryFormHasUnsavedContent(amountText: String, note: String): Boolean = amountText.isNotBlank() || note.isNotBlank()
+
+/** True when the form differs from how it opened: typed content, or a party, currency or date that was changed. */
+fun entryFormIsDirty(
+    amountText: String, note: String,
+    partyId: String?, initialPartyId: String?, currency: String, initialCurrency: String, date: String, initialDate: String,
+): Boolean = entryFormHasUnsavedContent(amountText, note) || partyId != initialPartyId || currency != initialCurrency || date != initialDate
+
+/** What Back does on the add-entry form. */
+enum class EntryBack { NOTHING, ASK_LEAVE, CLOSE }
+
+/** While a save is running Back does nothing; else a changed form asks first; else it closes. */
+fun entryBackAction(hasUnsaved: Boolean, busy: Boolean): EntryBack =
+    if (busy) EntryBack.NOTHING else if (hasUnsaved) EntryBack.ASK_LEAVE else EntryBack.CLOSE
 
 @Composable
 fun AddEntryScreen(
@@ -1835,7 +1994,8 @@ fun AddEntryScreen(
     val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
         ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
     var currency by remember { mutableStateOf(defaultCur) }
-    var entryDate by remember { mutableStateOf(app.qayyid.data.LocalClock.today().toString()) }
+    val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
+    var entryDate by remember { mutableStateOf(initialDate) }
     var proPrompt by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
@@ -1855,7 +2015,13 @@ fun AddEntryScreen(
         val now = snapshotNow()
         val doneParty = now.party(done.partyId)
         val isCustDone = done.side == "RECEIVABLE"
-        val txWord = if (done.type == "DEBT") S.debtWord(isCustDone) else S.paymentWord(isCustDone)
+        // The receipt goes to the customer, so the payment line says "دفعة", the word the files use, not "دفع لي":
+        // the ledger screen keeps "دفع لي" because only the shop owner reads it.
+        val txWord = when {
+            done.type == "DEBT" -> S.debtWord(isCustDone)
+            isCustDone -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
+            else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
+        }
         val bal = now.balance(done.partyId, Side.valueOf(done.side), done.currency)
         var undoing by remember(done.id) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1864,8 +2030,9 @@ fun AddEntryScreen(
             Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
-            Text("${S.date}: ${isolate(done.entryDate)}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + formatMoneyEquivalent(bal, done.currency), color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
+            Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(done.entryDate))}", color = t.textSecondary, fontSize = 14.sp)
+            Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
+                color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
             BigButton(
@@ -1884,8 +2051,9 @@ fun AddEntryScreen(
                     dateIso = done.entryDate,
                     ref = done.reference,
                     note = done.description,
-                    remainingLabel = S.remainingWord(isCustDone),
-                    balanceText = strip(formatMoney(bal, done.currency)),
+                    // The label carries the direction for the amount that follows it; a credit says so in words.
+                    remainingLabel = app.qayyid.export.Unsigned.summaryLabel(if (isCustDone) Side.RECEIVABLE else Side.PAYABLE, bal),
+                    balanceText = strip(formatMoney(app.qayyid.export.Unsigned.magnitude(bal), done.currency)),
                 )
                 val intl = doneParty?.phone?.let { app.qayyid.domain.Phone.international(it, now.business?.country) }
                 val link = if (intl != null) {
@@ -1915,8 +2083,27 @@ fun AddEntryScreen(
     }
 
     val amount = parseAmount(text)
+    // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
+    val hasUnsaved = entryFormIsDirty(text, note, partyId, presetParty, currency, defaultCur, entryDate, initialDate)
+    var askLeave by remember { mutableStateOf(false) }
+    // Stays enabled while a save runs and does nothing: a disabled handler would let MainActivity's own Back pop the screen.
+    androidx.activity.compose.BackHandler(enabled = hasUnsaved || busy) {
+        if (entryBackAction(hasUnsaved, busy) == EntryBack.ASK_LEAVE) askLeave = true
+    }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), onClose)
+        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), {
+            when (entryBackAction(hasUnsaved, busy)) {
+                EntryBack.NOTHING -> {}
+                EntryBack.ASK_LEAVE -> askLeave = true
+                EntryBack.CLOSE -> onClose()
+            }
+        })
+        if (askLeave) QayyidDialog(
+            onDismiss = { askLeave = false }, title = S.unsavedTitle,
+            confirmButton = { TextButton({ askLeave = false; onClose() }, modifier = Modifier.testTag("leave_unsaved")) { Text(S.leaveUnsaved) } },
+            dismissButton = { TextButton({ askLeave = false }, modifier = Modifier.testTag("keep_editing")) { Text(S.keepEditing) } },
+            content = { Text(S.unsavedBody, modifier = Modifier.testTag("unsaved_body")) },
+        )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (presetParty == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2086,7 +2273,7 @@ fun EntryDetailsScreen(
                     Text("${S.reference}: ${isolate(e.reference)}", color = t.textSecondary)
                     // Note and date are editable on any entry that is not itself a reversal (D-3); the repo audits both.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("${S.date}: ${isolate(e.entryDate)}", color = t.textSecondary, modifier = Modifier.weight(1f))
+                        Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))}", color = t.textSecondary, modifier = Modifier.weight(1f))
                         if (e.type != "REVERSAL") TextButton(onClick = { dateDraft = e.entryDate; editDate = true }, modifier = Modifier.testTag("edit_date")) { Text(S.changeKind) }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2135,7 +2322,7 @@ fun EntryDetailsScreen(
                     onEditDate(entryId, dateDraft) { r ->
                         busy = false
                         if (r is Result.Ok) editDate = false
-                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("2026-01-31") else S.errGeneric
+                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("31/1/2026") else S.errGeneric
                     }
                 }, modifier = Modifier.testTag("save_date")) { Text(S.save) }
             },
@@ -2190,6 +2377,24 @@ fun EntryDetailsScreen(
     }
 }
 
+/** The sheet that shows the exact reminder before WhatsApp opens. Sending stays the merchant's own press. One sheet for every reminder path. */
+@Composable
+fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit, onSend: () -> Unit) {
+    val t = LocalTokens.current
+    QayyidDialog(onDismiss = onDismiss, title = S.remindConfirmTitle,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onSend, modifier = Modifier.testTag("remind_preview_send")) { Text(S.remindConfirmSend) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.testTag("remind_preview_back")) { Text(S.back) } },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(S.remindConfirmNote, color = t.textSecondary, fontSize = 12.sp)
+                Text(message, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("remind_preview_text"))
+                Text(isolate(number), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("remind_preview_number"))
+            }
+        })
+}
+
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
 @Composable
 fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
@@ -2198,6 +2403,22 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val qapp = rctx.applicationContext as app.qayyid.QayyidApp
     val todayD = app.qayyid.data.LocalClock.today()
     val items = remember(snap, todayD) { snap.collection(todayD) }
+    // The approved collection filter (owner, Telegram 51931886). Status and sort are the always-visible choices; the rest
+    // of the approved options live behind the filter tile and reuse the same CollectionFilter, so the screen and the
+    // engine can never disagree about what a filter means.
+    // The whole filter is one encoded value, so a saved preset can be applied as easily as a chip: the screen and the
+    // engine can never disagree about what a filter means, and there is only one thing to save.
+    var colEncoded by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(app.qayyid.domain.CollectionFilter.Filter(status = app.qayyid.domain.CollectionFilter.Status.OWES, sort = app.qayyid.domain.CollectionFilter.Sort.OLDEST).encode())
+    }
+    val colFilter = remember(colEncoded) { app.qayyid.domain.CollectionFilter.decode(colEncoded) }
+    val colStatus = colFilter.status
+    val colSort = colFilter.sort
+    fun setFilter(f: app.qayyid.domain.CollectionFilter.Filter) { colEncoded = f.encode() }
+    val shown = remember(snap, todayD, colEncoded) { snap.collection(todayD, colFilter) }
+    var presets by remember { mutableStateOf(qapp.prefs.collectionPresets()) }
+    var presetNameOpen by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
     var remindTick by remember { mutableStateOf(0) }
     var lastTapMs by remember { mutableStateOf(0L) }
     var remindMsg by remember { mutableStateOf<String?>(null) }
@@ -2207,15 +2428,22 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
         app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
     }
+    // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given.
+    fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String =
+        reminderMessageText(it0.name, it0.openMinor, it0.currency)
     fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
-        val amount = formatMinor(it0.openMinor).filter { c -> c != '\u2066' && c != '\u2069' }
-        val link = app.qayyid.domain.Phone.whatsappLink(number, S.customerReminderText(it0.name, amount, S.currencyShort(it0.currency)))
+        val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessage(it0))
         try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
         catch (_: android.content.ActivityNotFoundException) { remindMsg = S.noWhatsapp }
     }
+    // The exact words are shown before WhatsApp opens, and sending stays the merchant's own press.
+    var remindPreview by remember { mutableStateOf<Pair<app.qayyid.data.Snapshot.CollectionItem, String>?>(null) }
+    remindPreview?.let { (it0, number) ->
+        ReminderConfirmDialog(reminderMessage(it0), number, onDismiss = { remindPreview = null }, onSend = { remindPreview = null; openReminder(it0, number) })
+    }
     again?.let { (it0, number) ->
         QayyidDialog(onDismiss = { again = null }, title = S.remindAgainTitle,
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { again = null; openReminder(it0, number) }, modifier = Modifier.testTag("remind_again_yes")) { Text(S.remindAgainYes) } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { again = null; remindPreview = it0 to number }, modifier = Modifier.testTag("remind_again_yes")) { Text(S.remindAgainYes) } },
             dismissButton = { androidx.compose.material3.TextButton(onClick = { again = null }, modifier = Modifier.testTag("remind_again_no")) { Text(S.back) } },
             content = { Text(S.remindAgainText(S.daysAgo(app.qayyid.domain.RemindToday.daysSince(qapp.prefs.lastWhatsappReminder(it0.partyId + "|" + it0.currency), todayD) ?: 0L))) })
     }
@@ -2246,7 +2474,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                         Text(S.currencyName(g.currency), color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         for (r in g.rows) {
                             val ci = items.first { x -> x.partyId == r.partyId && x.currency == r.currency }
-                            val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }
+                            val number = r.phone?.let { app.qayyid.domain.Phone.international(it, snap.business?.country) }?.takeIf { it.isNotBlank() }
                             val key = r.partyId + "|" + r.currency
                             val last = qapp.prefs.lastWhatsappReminder(key)
                             val recent = app.qayyid.domain.RemindToday.remindedRecently(last, todayD)
@@ -2263,6 +2491,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                     Column(horizontalAlignment = Alignment.End) {
                                         FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
                                         Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                        // What the shop holds for him is its own line, never folded into the amount above.
+                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
                                     }
                                 }
                                 if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
@@ -2272,7 +2502,10 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                     val now = System.currentTimeMillis()
                                     if (now - lastTapMs < 2000L) return@SoftButton
                                     lastTapMs = now
-                                    if (recent) again = ci to number else openReminder(ci, number)
+                                    // No number, no sheet: the button is not drawn without one, and this keeps a blank
+                                    // number from ever reaching the preview.
+                                    if (number.isBlank()) remindMsg = S.remindNoPhone
+                                    else if (recent) again = ci to number else remindPreview = ci to number
                                 }
                             }
                         }
@@ -2287,17 +2520,17 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                 glyph = "◉",
                 glyphBg = t.tealTint,
                 glyphColor = t.teal,
-                summaryText = items.size.toString(),
+                summaryText = shown.size.toString(),
                 summaryColor = t.teal,
                 expanded = openAllDebtors,
                 onToggle = { openAllDebtors = !openAllDebtors },
                 modifier = mod,
             ) {
-                if (items.isEmpty()) {
+                if (shown.isEmpty()) {
                     Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
                 } else {
                     Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp)
-                    for (it0 in items) {
+                    for (it0 in shown) {
                         val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3
                         val tint = if (t.isDark) listOf(t.amberTint, Color(0xFF4A3510), Color(0xFF4A2A14), t.rustTint)[bucket] else listOf(t.amberTint, Color(0xFFFBE7BE), Color(0xFFF8D9B8), t.rustTint)[bucket]
                         val fg = if (t.isDark) listOf(t.amber, t.amber, Color(0xFFF2B27A), t.rust)[bucket] else listOf(t.amber, t.amber, Color(0xFF8A4E14), t.rust)[bucket]
@@ -2307,11 +2540,18 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                // The last-payment column of the summary: the date of the newest payment that still stands,
+                                // read off the same age the engine already computed so the two can never disagree.
+                                it0.lastPaymentDays?.let { d ->
+                                    Text(S.lastPaymentHeader + ": " + isolate(todayD.minusDays(d).toString()), color = t.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("collect_lastpay_" + it0.name))
+                                }
                                 reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
                                 Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
+                                // What the shop holds for him is its own line, never folded into the amount above.
+                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
                             }
                         }
                     }
@@ -2322,6 +2562,102 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar(S.collection, null)
         LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                // Status first: who the list is about. Then the order, which the note under the tile repeats.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val statuses = listOf(
+                        app.qayyid.domain.CollectionFilter.Status.OWES to S.filterHasDebtCust,
+                        app.qayyid.domain.CollectionFilter.Status.SETTLED to S.filterSettled,
+                        app.qayyid.domain.CollectionFilter.Status.OVERPAID to S.filterOverpaid,
+                    )
+                    for ((st, label) in statuses) {
+                        val sel = colStatus == st
+                        FilterChip(
+                            selected = sel,
+                            onClick = { setFilter(colFilter.copy(status = st)) },
+                            label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_status_" + st.name),
+                        )
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val sorts = listOf(
+                        app.qayyid.domain.CollectionFilter.Sort.BIGGEST to S.sortHighestDebt,
+                        app.qayyid.domain.CollectionFilter.Sort.NEWEST to S.sortRecent,
+                        app.qayyid.domain.CollectionFilter.Sort.NAME to S.sortAlpha,
+                    )
+                    for ((so, label) in sorts) {
+                        val sel = colSort == so
+                        FilterChip(
+                            selected = sel,
+                            onClick = { setFilter(colFilter.copy(sort = so)) },
+                            label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_sort_" + so.name),
+                        )
+                    }
+                    // Oldest first is the list's own default, so it needs no chip of its own: the way back to it is the
+                    // existing clear-filter chip, which appears only once another order is chosen.
+                    if (colSort != app.qayyid.domain.CollectionFilter.Sort.OLDEST) {
+                        FilterChip(
+                            selected = false,
+                            onClick = { setFilter(colFilter.copy(sort = app.qayyid.domain.CollectionFilter.Sort.OLDEST)) },
+                            label = { Text(S.periodClearFilter, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(false),
+                            modifier = Modifier.testTag("col_sort_reset"),
+                        )
+                    }
+                }
+                // Saved filters: a preset is the whole filter, applied in one tap. The save chip names the current one.
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((presetLabel, enc) in presets) {
+                        val sel = enc == colEncoded
+                        FilterChip(
+                            selected = sel,
+                            onClick = { setFilter(app.qayyid.domain.CollectionFilter.decode(enc)) },
+                            label = { Text(presetLabel, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium, maxLines = 1) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = qChipColors(),
+                            border = qChipBorder(sel),
+                            modifier = Modifier.testTag("col_preset_" + presetLabel),
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { presetName = ""; presetNameOpen = true },
+                        label = { Text(S.filterSavePreset, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = qChipColors(),
+                        border = qChipBorder(false),
+                        modifier = Modifier.testTag("col_preset_save"),
+                    )
+                }
+                if (presetNameOpen) AlertDialog(
+                    onDismissRequest = { presetNameOpen = false },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            qapp.prefs.saveCollectionPreset(presetName, colEncoded)
+                            presets = qapp.prefs.collectionPresets()
+                            presetNameOpen = false
+                        }) { Text(S.save) }
+                    },
+                    dismissButton = { TextButton(onClick = { presetNameOpen = false }) { Text(S.ok) } },
+                    title = { Text(S.filterPresets) },
+                    text = {
+                        OutlinedTextField(presetName, { presetName = it }, singleLine = true, label = { Text(S.filterSavePreset) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("col_preset_name"))
+                    },
+                )
+            }
             squareTileGrid(collectionTiles)
         }
     }
@@ -2346,7 +2682,9 @@ private fun PeriodDateField(
         }
     }
     OutlinedTextField(
-        value = value,
+        // The field shows a date the way every document does; the value it holds stays ISO, and the field is
+        // read-only and opened by the picker, so nothing is ever parsed back out of this text.
+        value = shownDate(value),
         onValueChange = {},
         readOnly = true,
         singleLine = true,
@@ -2389,7 +2727,7 @@ internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Uni
         ) {
             Text(S.entryDateLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                isolate(dateIso),
+                isolate(app.qayyid.export.StatementCsv.dateText(dateIso)),
                 color = t.navy,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -2424,7 +2762,7 @@ internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Uni
                 leadingIcon = {
                     CalendarGlyph(if (isCustom) t.onNavy else t.textSecondary)
                 },
-                label = { Text(if (isCustom) isolate(dateIso) else S.dateOther, fontSize = 12.sp, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) },
+                label = { Text(if (isCustom) isolate(app.qayyid.export.StatementCsv.dateText(dateIso)) else S.dateOther, fontSize = 12.sp, fontWeight = if (isCustom) FontWeight.Bold else FontWeight.Medium) },
                 shape = RoundedCornerShape(10.dp),
                 colors = qChipColors(),
                 border = qChipBorder(isCustom),

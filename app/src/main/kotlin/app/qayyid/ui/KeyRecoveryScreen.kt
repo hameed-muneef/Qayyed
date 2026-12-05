@@ -84,8 +84,10 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
                                 true
                             } catch (e: Exception) { false }
                         }
-                        busy = false
-                        if (ok) onDone() else err = S.keyActionFailed
+                        onMain("keyRecovery") {
+                            busy = false
+                            if (ok) onDone() else err = S.keyActionFailed
+                        }
                     }
                 }
             }

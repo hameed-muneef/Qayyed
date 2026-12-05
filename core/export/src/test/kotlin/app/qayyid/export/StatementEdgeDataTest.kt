@@ -26,15 +26,16 @@ class StatementEdgeDataTest {
         val csv = StatementCsv.exportAccount(l, acc)
         val ms = (System.nanoTime() - t0) / 1_000_000
         val rows = lines(csv)
-        assertEquals(10_001, rows.size)
-        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().substringAfterLast(','))
+        assertEquals(10_002, rows.size, "the header, ten thousand rows, and the closing line")
+        assertEquals(StatementCsv.amount(l.balance(acc)), rows[rows.size - 2].split(",")[5], "the balance column, not the word column")
+        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().split(",")[5], "and the closing line agrees with the last row")
         assertTrue(ms < 5_000, "CSV of 10k rows took $ms ms")
     }
 
     @Test fun tenThousandRowXlsxIsWellFormedWithoutBidiControls() {
         var run = 0L
         val rows = (0 until 10_000).map { i -> run += 100L + i; XlsxStatement.Row("2026-01-01", "DEBT-%06d".format(i), "دين عنده", 100L + i, run) }
-        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "2026-11-29", "الدين باقي عنده", rows, run)
+        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "2026-11-29", "باقي الدين عنده", rows, run)
         val db = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
@@ -56,13 +57,28 @@ class StatementEdgeDataTest {
         assertFalse(f.any { it in "/\\:*?\"<>|" })
     }
 
+    @Test fun aReservedPeriodSuffixIsCountedInsideTheSameEighty() {
+        val name = "عبد الرحمن بن محمد ".repeat(30)
+        val bare = StatementCsv.fileName(name, "YER", "2026-11-29")
+        // What StatementExport.named adds for a period: "-" then the two ISO dates joined by "_".
+        val suffix = "-2026-01-01_2026-02-01".length
+        val withPeriod = StatementCsv.fileName(name, "YER", "2026-11-29", reserve = suffix)
+        assertTrue(withPeriod.length + suffix <= 80, "name plus period is ${withPeriod.length + suffix} chars")
+        assertTrue(withPeriod.length < bare.length, "the party name gives up the room, not the tail")
+        assertTrue(withPeriod.startsWith("كشف-عبد"), withPeriod)
+        assertTrue(withPeriod.endsWith("-ريال-يمني-2026-11-29.csv"), withPeriod)
+        // Without a period nothing changes, so an unperioded name is exactly as long as it was.
+        assertEquals(bare, StatementCsv.fileName(name, "YER", "2026-11-29", reserve = 0))
+    }
+
     @Test fun zeroBalanceStatementShowsZeroAndNoNegativeZero() {
         val l = Ledger(setOf("YER"))
         l.recordDebt(acc, Minor(5_000), "2026-01-01").ok()
         l.recordPayment(acc, Minor(5_000), "2026-01-02").ok()
-        val last = lines(StatementCsv.exportAccount(l, acc)).last()
-        assertTrue(last.endsWith(",0.00"), last)
-        assertFalse(last.contains("-0.00"))
+        val last = lines(StatementCsv.exportAccount(l, acc)).last().split(",")
+        assertEquals("0.00", last[5], "a settled balance is 0.00")
+        assertEquals("", last[6], "and it carries no word")
+        assertFalse(last.any { it.contains("-0.00") }, "never a negative zero")
     }
 
     @Test fun cancelledDebtShowsCancelledMarkAndACorrectionRowAndEndsAtZero() {
@@ -70,10 +86,15 @@ class StatementEdgeDataTest {
         val d = l.recordDebt(acc, Minor(7_000), "2026-01-01").ok()
         l.reverse(d.id, "2026-01-02").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc))
-        assertEquals(3, rows.size)
-        assertTrue(rows[1].contains("دين عنده - ملغى"), rows[1])
-        assertTrue(rows[2].contains("إلغاء قيد") && rows[2].contains("-70.00"), rows[2])
-        assertTrue(rows[2].endsWith(",0.00"))
+        assertEquals(4, rows.size, "header, the debt, its cancellation, and the closing line")
+        assertEquals("دين عنده - ملغى", rows[1].split(",")[1], "the cancelled debt says so in its own label cell")
+        assertTrue(rows[2].contains("إلغاء قيد: دين 1/1/2026"), rows[2])
+        val cells = rows[2].split(",")
+        assertEquals("", cells[3], "a cancellation is not a debt")
+        assertEquals("", cells[4], "and not a payment")
+        assertEquals("70.00", cells[7], "its figure is in the cancel column, positive")
+        assertEquals("0.00", cells[5], "and the balance ends at zero")
+        assertEquals("0.00", rows[3].split(",")[5], "and the closing line says the same")
     }
 
     @Test fun mixedCurrenciesNeverShareAFile() {
@@ -91,8 +112,10 @@ class StatementEdgeDataTest {
         val l = Ledger(setOf("YER"))
         l.recordDebt(acc, Minor(9_900), "2026-01-01").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
-        assertEquals(2, rows.size)
-        assertTrue(rows[1].contains("الرصيد السابق") && rows[1].endsWith(",99.00"), rows[1])
+        assertEquals(3, rows.size, "header, the opening row, and the closing line")
+        assertEquals(StatementCsv.OPENING_LABEL, rows[1].split(",")[1], "the opening row is the opening row")
+        assertEquals("99.00", rows[1].split(",")[5], rows[1])
+        assertEquals("99.00", rows[2].split(",")[5], "the closing line repeats it, because nothing moved")
     }
 
     @Test fun biggestAmountIsWrittenExactly() {

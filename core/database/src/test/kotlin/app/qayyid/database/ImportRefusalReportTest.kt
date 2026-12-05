@@ -1,0 +1,81 @@
+package app.qayyid.database
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import app.qayyid.domain.Minor
+import app.qayyid.domain.Result
+import app.qayyid.domain.Side
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** A shared-box import the database refuses keeps its outcome and also reports why, to the sink every write path uses. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ImportRefusalReportTest {
+    private lateinit var dbA: QayyidDatabase
+    private lateinit var dbB: QayyidDatabase
+    private lateinit var a: LedgerRepository
+    private lateinit var b: LedgerRepository
+    private var now = 1_000_000L
+    private var idSeq = 0
+    private val box = "box-1"
+    private val seen = mutableListOf<Throwable>()
+
+    @Before fun setUp() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        a = LedgerRepository(dbA, clock = { now }, newId = { "a-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { now }, newId = { "b-${++idSeq}" })
+        for (r in listOf(a, b)) { r.setupBusiness("Shop", "YE", listOf("YER")); r.ensureBox(box, "دفتر المحل") }
+        now += 1000
+        StorageRefusals.onRefusal = { seen.add(it) }
+    }
+
+    @After fun tearDown() { StorageRefusals.onRefusal = null; dbA.close(); dbB.close() }
+
+    @Test fun aRefusedImportIsStillTheLedgerOutcomeAndTheCauseIsReported() {
+        val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
+        a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
+        val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        dbB.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_entry BEFORE INSERT ON ledger_entry BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        val o = b.importBox(file, box, "dev-b", "هاتف ب", now)
+        assertEquals("the outcome the merchant reads is unchanged", LedgerRepository.Refusal.LEDGER, o.refusal)
+        assertEquals("the cause was reported once", 1, seen.size)
+        assertTrue("and it is the database's own exception", seen[0] is android.database.sqlite.SQLiteConstraintException)
+        assertEquals("nothing was imported", 0, dbB.ledgerDao().allEntries().size)
+    }
+
+    @Test fun aBugDuringImportIsItsOwnOutcomeNotADatabaseRefusal() {
+        val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
+        a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
+        val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        val bugged = LedgerRepository(dbB, clock = { throw IllegalStateException("a bug, not the database") }, newId = { "b-${++idSeq}" })
+        val o = bugged.importBox(file, box, "dev-b", "هاتف ب", now)
+        assertEquals(LedgerRepository.Refusal.UNEXPECTED, o.refusal)
+        assertEquals("the cause was reported once", 1, seen.size)
+        assertTrue(seen[0] is IllegalStateException)
+        assertEquals("nothing was imported", 0, dbB.ledgerDao().allEntries().size)
+    }
+
+    @Test fun aCancelledImportIsNotAnOutcomeAtAll() {
+        val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
+        a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
+        val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        val cancelled = LedgerRepository(dbB, clock = { throw java.util.concurrent.CancellationException("cancelled") }, newId = { "b-${++idSeq}" })
+        try { cancelled.importBox(file, box, "dev-b", "هاتف ب", now); org.junit.Assert.fail("a cancellation was turned into an outcome") }
+        catch (e: kotlin.coroutines.cancellation.CancellationException) { /* goes on up */ }
+        assertEquals("nothing was imported", 0, dbB.ledgerDao().allEntries().size)
+    }
+
+    @Test fun aStaleIdIsARefusalNotACrash() {
+        assertTrue(a.outstanding("no-such-debt") is Result.Err)
+        assertTrue(a.unallocated("no-such-payment") is Result.Err)
+    }
+}

@@ -36,12 +36,19 @@ object ShareStatement {
         return Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    private val WA_PACKAGES = listOf("com.whatsapp", "com.whatsapp.w4b")
+    private val WA_PACKAGES = WhatsApp.PACKAGES
 
-    /** Starts the share straight into WhatsApp (or WhatsApp Business) only, never the all-apps chooser. Throws ActivityNotFoundException when neither is installed. */
-    fun startWhatsapp(ctx: Context, f: StatementFile, text: String?) {
+    /**
+     * The file written to cache and the send intent built, without starting anything. The disk work is the caller's to do off
+     * the main thread; [startSend] is then the only part that touches the screen.
+     */
+    fun whatsappSend(ctx: Context, f: StatementFile, text: String?): Intent {
         val chooser = intent(ctx, f, "", text)
-        @Suppress("DEPRECATION") val send = chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+        @Suppress("DEPRECATION") return chooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)!!
+    }
+
+    /** Starts a send intent built by [whatsappSend] straight into WhatsApp or WhatsApp Business, never the chooser. */
+    fun startSend(ctx: Context, send: Intent) {
         var last: android.content.ActivityNotFoundException? = null
         for (pkg in WA_PACKAGES) {
             try { ctx.startActivity(Intent(send).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK.takeIf { ctx !is android.app.Activity } ?: 0)); return }
@@ -49,6 +56,9 @@ object ShareStatement {
         }
         throw last ?: android.content.ActivityNotFoundException()
     }
+
+    /** Starts the share straight into WhatsApp (or WhatsApp Business) only, never the all-apps chooser. Throws ActivityNotFoundException when neither is installed. */
+    fun startWhatsapp(ctx: Context, f: StatementFile, text: String?) = startSend(ctx, whatsappSend(ctx, f, text))
 
     /** Opens a wa.me link in WhatsApp only (never the browser). Throws ActivityNotFoundException when WhatsApp is missing. */
     fun openWhatsappLink(ctx: Context, link: String) {
