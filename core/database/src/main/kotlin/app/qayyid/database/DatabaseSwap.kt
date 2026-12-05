@@ -201,7 +201,11 @@ object DatabaseSwap {
         // deleted would leave marker + active + no undo copy, and the next start's rollback branch would delete the active key and put the
         // previous one back, leaving the restored book with a key that cannot open it and no other copy. Synced again, so the deletion is on
         // disk before the caller is told the completion finished.
+        // CHECKED, not assumed: a delete() that fails leaves exactly the state this line exists to prevent (marker + active file + no undo
+        // copy), so the completion must FAIL here rather than report success. recover() then propagates it, the mode is unopenable for this
+        // launch, and the next launch retries the completion, which is idempotent over an already-finished state.
         File(dir, marker).delete()
+        check(!File(dir, marker).exists()) { "cannot complete the swap: the marker is still there" }
         syncDir(dir)
     }
 

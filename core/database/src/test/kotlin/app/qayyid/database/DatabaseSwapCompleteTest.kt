@@ -81,6 +81,21 @@ class DatabaseSwapCompleteTest {
         assertEquals("restored", read(File(dir, db)))
     }
 
+    @Test fun aMarkerThatCannotBeDeletedFailsTheCompletionAndLeavesTheKeyInPlace() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "restored")
+        put(companion.staged, "new-key")
+        // A NON-EMPTY directory at the marker path: File.delete() removes an empty one, so this is what a delete() that really fails looks like.
+        File(dir, marker).mkdirs()
+        File(File(dir, marker), "x").writeText("")
+        val threw = try { DatabaseSwap.complete(dir, db, staging, companion, marker); false } catch (_: Exception) { true }
+        assertTrue("a completion that cannot clear the marker is a failure, not a success", threw)
+        assertEquals("the key that was already moved stays where it is", "new-key", read(companion.active))
+        assertEquals("restored", read(File(dir, db)))
+        assertTrue("the marker is still there, so the next launch retries the completion", File(dir, marker).exists())
+    }
+
     @Test fun aSidecarFailureLeavesTheMainFileUnmovedAndTheNextAttemptCompletes() {
         val dir = tmp.newFolder()
         put(File(dir, staging), "restored")

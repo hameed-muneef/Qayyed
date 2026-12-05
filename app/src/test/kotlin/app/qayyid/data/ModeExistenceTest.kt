@@ -142,6 +142,7 @@ class ModeExistenceTest {
             assertEquals("the saved pointer is untouched, so the next launch reads personal again and retries the completion",
                 "personal", raw().getString("mode", null))
             val lines = app.prefsOf(Mode.BUSINESS).startupFailures
+            // That line is store()'s, not mode()'s: mode() writes no record (the ring is install-level and ten lines long).
             assertTrue("and the record says it was not opened, never that it was repaired",
                 lines.any { it.contains("was not opened this launch") })
             val countAfterFirst = lines.size

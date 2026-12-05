@@ -168,8 +168,9 @@ class QayyidApp : Application() {
                 // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
                 // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
                 unopenableThisLaunch.add(m)
-                // Recorded ONCE per mode per process, against the failing mode: a ten-line ring must not fill with one failure repeated
-                // at every store() call, and the business book's record is the wrong place for another book's failure.
+                // Recorded ONCE per mode per process. startupFailures is ONE install-level ten-line ring, shared by both modes (Prefs stores it
+                // under the plain key "startup_failures", not through k()), so "against the failing mode" is only about which Prefs instance
+                // writes: the line itself names the mode. Without the guard a launch would fill the ten lines with one failure repeated.
                 if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
                     prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
                 }

@@ -62,18 +62,18 @@ class CashbookModesTest {
         val b = store(d, Mode.BUSINESS); val p = store(d, Mode.PERSONAL)
         repeat(2) { b.addEntry(CashKind.INCOME, "أ", "YER", 1, "2026-03-04", null) }
         assertTrue(File(d, "cashbook.enc.bak").exists())
-        assertFalse("a business save creates no personal file", File(d, "cashbook.personal.enc").exists())
+        val businessNames = names(d, "cashbook.enc")
         val businessBak = File(d, "cashbook.enc.bak").readBytes()
         repeat(2) { p.addEntry(CashKind.INCOME, "ب", "YER", 2, "2026-03-04", null) }
-        assertArrayEquals("the personal saves did not rewrite the business last-good copy", businessBak, File(d, "cashbook.enc.bak").readBytes())
-        assertTrue(File(d, "cashbook.personal.enc.bak").exists())
-        File(d, "cashbook.personal.enc.bak").delete()
-        p.addEntry(CashKind.EXPENSE, "طعام", "YER", 4, "2026-03-04", null)
-        assertTrue("the personal save makes only its own last-good copy", File(d, "cashbook.personal.enc.bak").exists())
-        assertArrayEquals(businessBak, File(d, "cashbook.enc.bak").readBytes())
-        val names = d.list()!!.toSortedSet()
-        assertTrue("no file of either book carries the other's entries: " + names, names.none { it.startsWith("cashbook.personal.enc") && it.startsWith("cashbook.enc.") })
+        assertEquals("no business-stem file appeared, changed or vanished while personal saved", businessNames, names(d, "cashbook.enc"))
+        assertArrayEquals("the business last-good copy is byte for byte the one its own save left", businessBak, File(d, "cashbook.enc.bak").readBytes())
+        val personalNames = names(d, "cashbook.personal.enc")
+        assertTrue(personalNames.contains("cashbook.personal.enc.bak"))
+        repeat(2) { b.addEntry(CashKind.INCOME, "أ", "YER", 1, "2026-03-04", null) }
+        assertEquals("and no personal-stem file changed while business saved", personalNames, names(d, "cashbook.personal.enc"))
     }
+
+    private fun names(d: File, stem: String): List<String> = (d.list() ?: emptyArray()).filter { it.startsWith(stem) }.sorted()
 
     @Test fun onlyTheBusinessBookAdoptsTheLegacyPlainFile() {
         val d = tmp.newFolder()
