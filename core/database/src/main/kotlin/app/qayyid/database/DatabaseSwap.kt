@@ -9,7 +9,14 @@ import java.io.File
  */
 object DatabaseSwap {
     private val suffixes = listOf("", "-wal", "-shm", "-journal")
-    private const val MARKER = "swap.pending"
+    /**
+     * The swap marker's file name. One per database: with a single name for the directory, an interrupted restore of one database and a
+     * finished restore of the other would roll the finished one back and leave the half swap alone. Every function below takes the
+     * [marker] of the database it acts on. The default is the business database's name, which an existing install already has;
+     * the other database passes its own ([markerFor]).
+     */
+    const val BUSINESS_MARKER = "swap.pending"
+    fun markerFor(active: String, businessDb: String = "qayyid.db") = if (active == businessDb) BUSINESS_MARKER else "swap.pending.$active"
 
     /**
      * One grace marker per undo copy: previous-<db>.grace holds the restore time in epoch milliseconds. It governs the
@@ -68,7 +75,7 @@ object DatabaseSwap {
     }
 
     /** Undo a [swap]: drop the active files and put the previous ones back. Throws if a file could not be put back. */
-    fun rollback(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null) {
+    fun rollback(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         suffixes.forEach { File(dir, active + it).delete() }
         val failed = suffixes.filter { s ->
             val p = File(dir, previous + s)
@@ -80,17 +87,17 @@ object DatabaseSwap {
             val o = File(dir, "older-$previous" + s)
             o.exists() && !move(o, File(dir, previous + s))
         }
-        val keyOk = rollbackKey(companion, markerFlag(dir))
+        val keyOk = rollbackKey(companion, markerFlag(dir, marker))
         val ok = failed.isEmpty() && olderFailed.isEmpty() && keyOk
         // Nothing is pending once the undo is complete, so the marker goes with it. A marker left here would be inherited by the
         // next swap in this process (an existing marker is not rewritten), and a stale "key-new" would then move the working key aside.
-        if (ok) File(dir, MARKER).delete()
+        if (ok) File(dir, marker).delete()
         syncDir(dir)
         check(ok) { "rollback could not restore: $failed $olderFailed key=$keyOk" }
     }
 
     /** The swap marker's value ("", "key" or "key-new"), or null when it cannot be read. Read before the marker is deleted. */
-    private fun markerFlag(dir: File): String? = try { File(dir, MARKER).readText().trim() } catch (_: Exception) { null }
+    private fun markerFlag(dir: File, marker: String): String? = try { File(dir, marker).readText().trim() } catch (_: Exception) { null }
 
     /**
      * Key part of a rollback, decided by what the marker says the interrupted swap was doing.
@@ -118,19 +125,20 @@ object DatabaseSwap {
      * Call once the restored database was opened and checked. Removes the "swap pending" marker so the next start does not
      * treat a finished restore as an interrupted one and roll it back. The previous-* files stay for the grace period.
      */
-    fun finish(dir: File, companion: Companion? = null) {
-        File(dir, MARKER).delete()
+    fun finish(dir: File, companion: Companion? = null, marker: String = BUSINESS_MARKER, olderPrefix: String = "older-previous-") {
+        File(dir, marker).delete()
         companion?.older?.delete()
         // The new restore is verified, so the undo copy of the restore before it can go; the newest undo copy (previous-*) stays.
-        dir.listFiles { f -> f.name.startsWith("older-previous-") }?.forEach { it.delete() }
+        // [olderPrefix] is "older-previous-" plus the database name for a second database, so another database's undo copy is never swept.
+        dir.listFiles { f -> f.name.startsWith(olderPrefix) }?.forEach { it.delete() }
         syncDir(dir)
     }
 
     /** Drop the replaced files now, without waiting for the grace period. */
-    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null) {
+    fun deletePrevious(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         companion?.let { it.previous.delete(); it.older.delete() }
         (suffixes + GRACE).forEach { File(dir, previous + it).delete(); File(dir, "older-$previous" + it).delete() }
-        File(dir, MARKER).delete()
+        File(dir, marker).delete()
         syncDir(dir)
     }
 
@@ -169,24 +177,24 @@ object DatabaseSwap {
      */
     fun recover(
         dir: File, active: String, staged: String, previous: String = "previous-$active",
-        now: Long = System.currentTimeMillis(), companion: Companion? = null,
+        now: Long = System.currentTimeMillis(), companion: Companion? = null, marker: String = BUSINESS_MARKER,
     ): Boolean {
         var rolledBack = false
-        if (File(dir, MARKER).exists()) {
-            val marker = markerFlag(dir)
-            if (File(dir, previous).exists()) { rollback(dir, active, previous, companion); rolledBack = true }
+        if (File(dir, marker).exists()) {
+            val flag = markerFlag(dir, marker)
+            if (File(dir, previous).exists()) { rollback(dir, active, previous, companion, marker); rolledBack = true }
             else {
                 (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
                     val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
                 }
                 if (companion != null) {
-                    rollbackKey(companion, marker)
-                    rolledBack = rolledBack || marker == KEY_FLAG || marker == KEY_FLAG_NEW
+                    rollbackKey(companion, flag)
+                    rolledBack = rolledBack || flag == KEY_FLAG || flag == KEY_FLAG_NEW
                 }
             }
-            File(dir, MARKER).delete()
+            File(dir, marker).delete()
         } else if (!File(dir, active).exists() && File(dir, previous).exists()) {
-            rollback(dir, active, previous); rolledBack = true
+            rollback(dir, active, previous, marker = marker); rolledBack = true
         }
         suffixes.forEach { File(dir, staged + it).delete() }
         companion?.staged?.delete()
@@ -194,14 +202,14 @@ object DatabaseSwap {
         return rolledBack
     }
 
-    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active", companion: Companion? = null) {
+    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         check(File(dir, staged).exists()) { "staged database missing" }
         val withKey = companion != null && companion.staged.exists()
         val older = "older-$previous"
         (suffixes + GRACE).forEach { File(dir, older + it).delete() }
         // Written empty rather than merely created: a marker left by a swap that never finished must not be inherited by this one,
         // or its "key-new" would apply to a rollback that never touched the key.
-        try { java.io.FileOutputStream(File(dir, MARKER)).use { it.fd.sync() } } catch (e: Exception) { throw IllegalStateException("cannot write swap marker", e) }
+        try { java.io.FileOutputStream(File(dir, marker)).use { it.fd.sync() } } catch (e: Exception) { throw IllegalStateException("cannot write swap marker", e) }
         syncDir(dir)
         val moved = mutableListOf<Pair<File, File>>()
         val restoredAt = System.currentTimeMillis()
@@ -216,7 +224,7 @@ object DatabaseSwap {
             }
             // The marker says "key" only now, after any earlier undo key is aside: from here on previous-key can only be the one this swap makes.
             // "key" when the database had a key to put aside, "key-new" when it had none (lost-key recovery): the rollback differs.
-            if (withKey) java.io.FileOutputStream(File(dir, MARKER)).use { it.write((if (companion!!.active.exists()) KEY_FLAG else KEY_FLAG_NEW).toByteArray()); it.fd.sync() }
+            if (withKey) java.io.FileOutputStream(File(dir, marker)).use { it.write((if (companion!!.active.exists()) KEY_FLAG else KEY_FLAG_NEW).toByteArray()); it.fd.sync() }
             suffixes.forEach { s ->
                 val a = File(dir, active + s)
                 if (a.exists()) {
@@ -239,7 +247,7 @@ object DatabaseSwap {
         } catch (e: Throwable) {
             // Put every moved file back, newest first, and say so loudly if one cannot be put back.
             val stuck = moved.asReversed().filter { (from, to) -> from.exists() && !move(from, to) }
-            if (stuck.isEmpty()) File(dir, MARKER).delete()
+            if (stuck.isEmpty()) File(dir, marker).delete()
             throw if (stuck.isEmpty()) e else IllegalStateException("swap failed and ${stuck.size} files could not be put back; recovery runs at next start", e)
         }
     }

@@ -108,7 +108,7 @@ class AndroidKeyWrapper(private val alias: String) : KeyWrapper {
  */
 class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private val databaseExists: () -> Boolean) {
     /** The staged key for a recovery restore, next to the key file. It becomes the key file only through the restore swap. */
-    val stagedFile: File get() = File(file.parentFile, "db_key.new")
+    val stagedFile: File get() = File(file.parentFile, file.name.removeSuffix(".bin") + ".new") // from the key file's own name: db_key.bin gives db_key.new, db_key.personal.bin gives db_key.personal.new
 
     private fun store(target: File, key: ByteArray) {
         val tmp = File(file.parentFile, target.name + ".tmp")
@@ -131,8 +131,17 @@ class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private v
     fun stageNew(): ByteArray = random().also { store(stagedFile, it) }
 }
 
-class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_wrap", dbName: String = "qayyid.db") {
-    private val keys = DatabaseKeyFile(File(context.noBackupFilesDir, "db_key.bin"), AndroidKeyWrapper(alias)) {
+/**
+ * [dbName] and [keyFileName] have no default on purpose: the database-exists rule and the key file belong to one database, and a store that
+ * fell back to the business names would answer for the wrong one (a personal store would see business's database, find no personal key and
+ * throw "missing" on its first run). Business: [BUSINESS_DB] / [BUSINESS_KEY_FILE].
+ */
+class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_wrap", dbName: String, keyFileName: String) {
+    companion object {
+        const val BUSINESS_DB = "qayyid.db"
+        const val BUSINESS_KEY_FILE = "db_key.bin"
+    }
+    private val keys = DatabaseKeyFile(File(context.noBackupFilesDir, keyFileName), AndroidKeyWrapper(alias)) {
         context.getDatabasePath(dbName).let { it.exists() && it.length() > 0L }
     }
     val keyFile: File get() = keys.file

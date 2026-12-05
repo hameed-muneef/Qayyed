@@ -30,7 +30,7 @@ class KeyRecoveryInstrumentedTest {
     private val name = "kr-active.db"; private val staged = "kr-staged.db"
     private val dbDir get() = ctx.getDatabasePath(name).parentFile!!
     private val keyDir get() = ctx.noBackupFilesDir
-    private fun store() = DatabaseKeyStore(ctx, alias, name)
+    private fun store() = DatabaseKeyStore(ctx, alias, name, DatabaseKeyStore.BUSINESS_KEY_FILE)
     private fun companion() = DatabaseSwap.Companion(File(keyDir, "db_key.bin"), File(keyDir, "db_key.new"), File(keyDir, "previous-db_key.bin"))
 
     private fun clean() {
