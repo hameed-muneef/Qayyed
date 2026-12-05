@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.qayyid.data.Mode
 import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.database.DatabaseSwap
@@ -37,7 +38,9 @@ private enum class KMode { HOME, RESTORE, START_OVER }
  * [attempts] counts the retries so far; for a temporary fault, restore and start over appear only after retrying did not help.
  */
 @Composable
-fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDone: () -> Unit) {
+fun KeyRecoveryScreen(app: QayyidApp, bookMode: Mode, problem: DbKeyProblem, attempts: Int, onDone: () -> Unit) {
+    // [bookMode] is captured by the caller WHEN THE PROBLEM WAS DETECTED, not read here at the tap: a switch between detection and the tap
+    // must never set aside or restore the other book.
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(KMode.HOME) }
@@ -77,7 +80,7 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             try {
-                                val m = app.mode()
+                                val m = bookMode
                                 app.closeForSwap(m)
                                 val dir = app.getDatabasePath(m.slot.db).parentFile!!
                                 m.slot.setAside(dir, app.noBackupFilesDir) // this mode's database and key only, moved aside, never deleted

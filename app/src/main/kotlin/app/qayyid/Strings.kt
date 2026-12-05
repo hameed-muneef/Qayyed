@@ -717,7 +717,6 @@ object S {
      */
     const val boxImportPlacementClash = "لم يُستورد شيء: توزيع الدفعة في الملف يخالف توزيعًا قائمًا على نفس الدفعة. لم يتغير شيء في دفترك. ألغِ توزيعك من «توزيع الدفعة على الديون»، أو ألغِ توزيعه من الجهاز الآخر، ثم أعد الاستيراد. بعد الاستيراد وزّع الدفعة بنفسك."
     const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
-    /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
     // PROVISIONAL WORDING, awaiting Hameed: a box file that arrives while the personal mode is active is refused with this line,
     // because the box is the business book's and "no box yet" would be false.
     const val boxImportBusinessOnly = "صندوق المشاركة يخص الوضع التجاري. لم يُستورد الملف."

@@ -74,7 +74,13 @@ class ModeKeysTest {
         assertTrue("the source tree was not found from the test's working directory", files.size > 20)
         val call = Regex("""\b(?:get|put|remove)[A-Za-z]*\("([A-Za-z0-9_]+)"""")
         val names = files.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.toList() }.toSet()
-        assertTrue("the scan found no pref names at all, so it is not reading the code", names.size > 5)
+        // What this scan CANNOT see, and does not claim to: keys passed through k() or pk(), keys built by concatenation or interpolation,
+        // anything in core:database or core:backup, and literals outside [A-Za-z0-9_]. It is a guard against a new hardcoded "p_" key, not
+        // proof that every per-mode key goes through k().
+        // "mode" is the one genuine direct literal a per-mode read uses (the mode pointer, read by QayyidApp.rawPrefs and by Prefs).
+        assertTrue("the mode pointer must be visible to the scan", "mode" in names)
+        // A canary, not a per-mode key: theme is install-level. It only proves the scan is reading real source and not an empty set.
+        assertTrue("the scan is not reading the code (canary key missing)", "theme" in names)
         val clashing = names.filter { it.startsWith(Mode.PERSONAL.prefPrefix) }
         assertTrue("these pref names in the source start with the personal prefix: $clashing", clashing.isEmpty())
     }

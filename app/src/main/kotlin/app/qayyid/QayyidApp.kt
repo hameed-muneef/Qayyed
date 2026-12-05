@@ -24,8 +24,9 @@ class QayyidApp : Application() {
         app.qayyid.data.StatementBranding.attach(this)
         // A validate that the system killed leaves a full encrypted scratch copy behind (qayyid-validate-<mode>-<id>.db, plus its
         // -wal/-shm/-journal). Every one of them is a whole book on disk, so they are swept at process start, in both modes' directory.
-        // This lists the directory once at start, so it can also catch a scratch file of a validate that has just begun: that file is only
-        // ever opened by the validate that made it, which is this process, and a validate does not survive its own process.
+        // This lists the directory once at start, so it can also catch a scratch file of a validate that has just begun. That is safe for a
+        // reason that is not "it belongs to another process": the validate that created it holds the file open, so unlinking the name leaves
+        // the open file descriptor and its inode alive until that validate closes it, and the validate's own work is unaffected.
         // Off the main thread: this process may have been started by the alarm or the boot receiver, which must cost nothing on the main
         // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
         Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()

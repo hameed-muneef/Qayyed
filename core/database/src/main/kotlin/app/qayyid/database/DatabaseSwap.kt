@@ -186,7 +186,12 @@ object DatabaseSwap {
         // database just put in place: a restored book no key can open. In this order a failure leaves the key where it was, the marker in
         // place, and the next start simply tries again (a key already moved is skipped).
         if (companion != null && companion.staged.exists()) check(move(companion.staged, companion.active)) { "cannot complete the swap: the staged key" }
-        suffixes.forEach { s -> val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" } }
+        // Sidecars first, the MAIN file LAST: if a sidecar move failed after the main file was in place, the next start would see the marker
+        // with an active file and no undo copy, take the rollback branch, and leave a restored book without its staged -wal. With the main
+        // file last, "the active file exists" means the completion finished.
+        (suffixes.filter { it.isNotEmpty() } + "").forEach { s ->
+            val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" }
+        }
         syncDir(dir)
     }
 

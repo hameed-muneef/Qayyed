@@ -293,6 +293,9 @@ fun QayyidRoot(
     var currencyRefusal by remember { mutableStateOf<app.qayyid.domain.LedgerError?>(null) }
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
+    // The mode the key problem belongs to, captured at detection. The recovery screen acts on THIS mode, so a switch in between cannot
+    // set aside the other book.
+    var keyProblemMode by remember { mutableStateOf(Mode.BUSINESS) }
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
@@ -368,7 +371,7 @@ fun QayyidRoot(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            onMain("startupLoadFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+            onMain("startupLoadFailed") { keyProblemMode = app.mode(); keyProblem = DbKeyProblem.classify(e); failed = true }
         }
     }
 
@@ -376,7 +379,7 @@ fun QayyidRoot(
     val sn = snap
     val kp = keyProblem
     if (failed && kp != null) {
-        KeyRecoveryScreen(app, kp, attempt) { failed = false; keyProblem = null; attempt++ }
+        KeyRecoveryScreen(app, keyProblemMode, kp, attempt) { failed = false; keyProblem = null; attempt++ }
         return
     }
     if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.errDbOpen) }; return }
@@ -584,7 +587,7 @@ fun QayyidRoot(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    onMain("restoreFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+                    onMain("restoreFailed") { keyProblemMode = app.mode(); keyProblem = DbKeyProblem.classify(e); failed = true }
                 }
             }
         }
