@@ -180,7 +180,7 @@ object DatabaseSwap {
      * there is one) is moved into place. This is NOT a rollback: when the active file and the undo copy are both absent, the staged
      * files ARE the data the restore put there, and deleting them (as a plain recovery would) loses it.
      */
-    fun complete(dir: File, active: String, staged: String, companion: Companion? = null) {
+    fun complete(dir: File, active: String, staged: String, companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         // The KEY moves first, deliberately. If the database were moved first and the key move then failed, the next start would see the
         // marker with an active file and no undo copy, take the rollback branch, and delete the staged key, which is the only key for the
         // database just put in place: a restored book no key can open. In this order a failure leaves the key where it was, the marker in
@@ -193,6 +193,9 @@ object DatabaseSwap {
             val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" }
         }
         syncDir(dir)
+        // The marker goes HERE, inside the completion: a process death after the main file moved but before recover() deleted the marker would
+        // leave marker + active + no undo copy, and the next start's rollback branch would delete the active key and put the previous one back,
+        // leaving the restored book with a key that cannot open it and no other copy.
     }
 
     /**
@@ -213,7 +216,7 @@ object DatabaseSwap {
             else if (!File(dir, active).exists() && File(dir, staged).exists()) {
                 // The swap died before it moved the old files aside (there was nothing to move) and before it moved the staged copy
                 // in. The staged copy is the only copy of the restored data, so the swap is FINISHED, never discarded.
-                complete(dir, active, staged, companion); rolledBack = true
+                complete(dir, active, staged, companion, marker); rolledBack = true
             }
             else {
                 (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back

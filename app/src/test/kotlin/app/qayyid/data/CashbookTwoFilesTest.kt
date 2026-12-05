@@ -20,7 +20,7 @@ class CashbookTwoFilesTest {
 
     private fun store(d: File, base: String? = null): CashbookStore {
         val w = W()
-        return CashbookStore(if (base == null) CashbookFiles(d, w) else CashbookFiles(d, w, null, base = base), w)
+        return CashbookStore(if (base == null) CashbookFiles(d, w, base = "cashbook") else CashbookFiles(d, w, null, base = base), w)
     }
 
     @Test fun theDefaultNameIsTheFileAnExistingInstallHas() {

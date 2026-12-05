@@ -84,7 +84,8 @@ fun KeyRecoveryScreen(app: QayyidApp, bookMode: Mode, problem: DbKeyProblem, att
                                 app.closeForSwap(m)
                                 val dir = app.getDatabasePath(m.slot.db).parentFile!!
                                 m.slot.setAside(dir, app.noBackupFilesDir) // this mode's database and key only, moved aside, never deleted
-                                runCatching { app.prefs.clearReminderStates() }
+                                // [bookMode]'s states, not the active mode's: a switch between detection and the tap must not wipe the other book's.
+                                runCatching { app.prefsOf(bookMode).clearReminderStates() }
                                 true
                             } catch (e: Exception) { false }
                         }

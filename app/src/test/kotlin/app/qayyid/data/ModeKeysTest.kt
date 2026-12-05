@@ -80,7 +80,7 @@ class ModeKeysTest {
         // "mode" is the one genuine direct literal a per-mode read uses (the mode pointer, read by QayyidApp.rawPrefs and by Prefs).
         assertTrue("the mode pointer must be visible to the scan", "mode" in names)
         // A canary, not a per-mode key: theme is install-level. It only proves the scan is reading real source and not an empty set.
-        assertTrue("the scan is not reading the code (canary key missing)", "theme" in names)
+        assertTrue("the canary literal 'theme' was not found; if it was renamed, pick another direct literal here (this proves the scan reads source, not an empty set)", "theme" in names)
         val clashing = names.filter { it.startsWith(Mode.PERSONAL.prefPrefix) }
         assertTrue("these pref names in the source start with the personal prefix: $clashing", clashing.isEmpty())
     }

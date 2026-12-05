@@ -371,7 +371,8 @@ fun QayyidRoot(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            onMain("startupLoadFailed") { keyProblemMode = app.mode(); keyProblem = DbKeyProblem.classify(e); failed = true }
+            val detectedMode = app.mode() // read where the throw happened, not a main-thread turn later
+            onMain("startupLoadFailed") { keyProblemMode = detectedMode; keyProblem = DbKeyProblem.classify(e); failed = true }
         }
     }
 
@@ -587,7 +588,8 @@ fun QayyidRoot(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    onMain("restoreFailed") { keyProblemMode = app.mode(); keyProblem = DbKeyProblem.classify(e); failed = true }
+                    val detectedMode = app.mode()
+                    onMain("restoreFailed") { keyProblemMode = detectedMode; keyProblem = DbKeyProblem.classify(e); failed = true }
                 }
             }
         }

@@ -232,7 +232,8 @@ class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
  * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
- * A legacy plain file ([legacy], qayyid_cashbook.json) is migrated once, verified, then overwritten and deleted.
+ * A legacy plain file ([legacy]) is migrated once, verified, then overwritten and deleted. Only the business book has one
+ * (qayyid_cashbook.json); a personal store is built with legacy = null, so it can never adopt or destroy the business plain file.
  */
 class CashbookFiles(
     private val dir: File,
@@ -240,8 +241,11 @@ class CashbookFiles(
     private val legacy: File? = null,
     /** The rename the writer uses. A parameter only so a test can make one step fail; production always uses File.renameTo. */
     private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
-    /** The file name stem. The business book keeps "cashbook" (so its files are exactly the ones an existing install has); another book uses its own stem. */
-    private val base: String = "cashbook",
+    /**
+     * The file name stem. The business book keeps "cashbook" (so its files are exactly the ones an existing install has); another book uses
+     * its own stem. NO DEFAULT on purpose: a store built without it would silently write the business files.
+     */
+    private val base: String,
     /** Whose book these files hold: it picks the default category lists a missing or empty list falls back to. */
     val mode: Mode = Mode.BUSINESS,
 ) {

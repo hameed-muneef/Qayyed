@@ -60,6 +60,25 @@ class DatabaseSwapCompleteTest {
         assertTrue("the marker stays, so the next start tries the completion again", File(dir, marker).exists())
     }
 
+    @Test fun aSidecarFailureLeavesTheMainFileUnmovedAndTheNextAttemptCompletes() {
+        val dir = tmp.newFolder()
+        put(File(dir, staging), "restored")
+        put(File(dir, "$staging-wal"), "restored-wal")
+        put(File(dir, marker), "")
+        File(dir, "$db-wal").mkdirs() // the destination sidecar cannot be written: the completion fails after moving the key (none here)
+        val threw = try { DatabaseSwap.recover(dir, db, staging, marker = marker); false } catch (_: Exception) { true }
+        assertTrue("the completion is reported as a failure", threw)
+        assertFalse("the main file did not move, so 'active exists' still means 'not finished'", File(dir, db).exists())
+        assertTrue(File(dir, staging).exists())
+        assertTrue(File(dir, "$staging-wal").exists())
+        assertTrue("the marker stays for the next attempt", File(dir, marker).exists())
+        File(dir, "$db-wal").delete()
+        assertTrue(DatabaseSwap.recover(dir, db, staging, marker = marker))
+        assertEquals("restored", read(File(dir, db)))
+        assertEquals("restored-wal", read(File(dir, "$db-wal")))
+        assertFalse(File(dir, marker).exists())
+    }
+
     @Test fun aSwapKilledAfterTheOldFilesWereSetAsideIsRolledBackAndTheStagedCopyIsNotKept() {
         val dir = tmp.newFolder()
         put(File(dir, "previous-$db"), "old")
