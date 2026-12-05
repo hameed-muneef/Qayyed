@@ -121,7 +121,7 @@ class BackupServiceTest {
         val sum = BackupService(src).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)))
         assertEquals(1L, sum.counts["cashbook"])
         // The file declares the version this build writes, so an older app says "update the app" instead of misreading it.
-        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"])
+        assertEquals(Qyb.BUSINESS_FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(out.toByteArray()))["format_version"])
         assertTrue(app.qayyid.backup.BackupCheck.verify(out.toByteArray(), pw, rkBytes, sum.counts))
         val dst = staging()
         val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
@@ -133,7 +133,7 @@ class BackupServiceTest {
         val got = BackupService.restoreInto(staging(), export(), Secret.Password(pw))
         assertNull(got.cashbook)
         // Version 4 carries the rates and the two currency columns; the assertion follows the constant, not a literal.
-        assertEquals(Qyb.FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
+        assertEquals(Qyb.BUSINESS_FORMAT_VERSION.toLong(), Qyb.readHeader(java.io.ByteArrayInputStream(export()))["format_version"])
         assertNull(got.counts["cashbook"])
     }
 
@@ -361,9 +361,9 @@ class BackupServiceTest {
         assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
 
         val text = String(export(), Charsets.ISO_8859_1)
-        val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":6").toByteArray(Charsets.ISO_8859_1)
+        val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":7").toByteArray(Charsets.ISO_8859_1)
         try { BackupService.restoreInto(staging(), newer, Secret.Password(pw)); fail("a newer file was read") }
-        catch (e: NewerFormatException) { assertEquals(6, e.found) }
+        catch (e: NewerFormatException) { assertEquals(7, e.found) }
     }
 
     /**

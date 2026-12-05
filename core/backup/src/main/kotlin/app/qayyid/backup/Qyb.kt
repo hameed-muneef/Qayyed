@@ -46,7 +46,21 @@ object Qyb {
      * with this exception ("update the app"): without the bump it reaches the record loop in BackupService, meets a type
      * it does not know and fails the WHOLE restore with the generic "check failed" message.
      */
-    const val FORMAT_VERSION = 5
+    const val FORMAT_VERSION = 6
+
+    /**
+     * What a business backup is written with. It stays 5 on purpose: a business file from this build must keep opening in a build
+     * that stops at 5 (an existing install that has not updated yet), so nothing about it changes.
+     */
+    const val BUSINESS_FORMAT_VERSION = 5
+
+    /**
+     * Version 6 = the file carries a `mode` in its header. Only personal backups are written with it, so an older build refuses a
+     * personal file ("update the app") instead of restoring a personal ledger over a business one. The header is part of the
+     * AAD of every chunk, so the mode cannot be edited without breaking decryption: it is trustworthy from this version on, and a
+     * file without it (any version below 6) is a business file and can only be restored as one.
+     */
+    const val MODE_FROM_VERSION = 6
 
     /** First version whose files carry exchange rates. The restore screen warns about missing rates below this one only. */
     const val RATES_FROM_VERSION = 4
