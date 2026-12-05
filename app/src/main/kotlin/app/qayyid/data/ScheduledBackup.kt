@@ -84,9 +84,11 @@ object ScheduledBackup {
             if (out.destination == AutoBackup.Destination.NONE) return
             prefs.autoBackupLastAt = now
             ctl.markBackedUp(now)
-        } catch (e: Throwable) {
-            // Every Throwable, not only Exception: an Error (a broken SQLCipher load, an OOM) in one mode must not abort the loop and
-            // cost the other mode its run. The mode that failed says so in its own status and its own failure log.
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Exception, not Throwable (OnMain.kt:39-40 sets the same rule): an Error is not turned into a status line, and the catch body
+            // itself concatenates and writes, which could throw again and abort the loop and cost the other mode its run.
             prefs.autoBackupLastStatus = STATUS_FAILED
             prefs.recordStartupFailure("scheduled backup " + mode.key + " failed: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
         }

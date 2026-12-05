@@ -326,7 +326,8 @@ fun QayyidRoot(
             // the cashbook open that follows. The mode that threw is recorded in its own failure log.
             Mode.values().filter { app.modeExists(it) }.map { m ->
                 try { BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
-                catch (e: Throwable) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
             }.any { it }
         }
         onMain("startupCashbook") {
@@ -452,7 +453,9 @@ fun QayyidRoot(
             withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
         } else null
         onMain("boxImport") {
-            boxImport = importOutcomeText(hasBox, outcome)
+            // A box file that arrives while the personal mode is active is not imported, and the owner is told why: this phone IS in a box,
+            // so "not in a box yet" would be false.
+            boxImport = if (identity.boxId != null && app.mode() != Mode.BUSINESS) S.boxImportBusinessOnly to true else importOutcomeText(hasBox, outcome)
             if (fresh != null) snap = fresh
             // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
             onBoxHandled(file)
@@ -616,7 +619,7 @@ fun QayyidRoot(
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
             onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
-            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
+            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { if (app.mode() == Mode.BUSINESS) push(Route.SharedBox) }) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

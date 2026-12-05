@@ -48,6 +48,7 @@ import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
 import app.qayyid.data.BackupController
+import app.qayyid.data.Mode
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreSummary
 import kotlinx.coroutines.Dispatchers
@@ -340,7 +341,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.prefs.boxId != null, onCommit = {
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.mode() == Mode.BUSINESS && app.prefs.boxId != null, onCommit = {
                     step = RStep.WORKING
                     scope.launch {
                         val createdAt = summary!!.createdAt

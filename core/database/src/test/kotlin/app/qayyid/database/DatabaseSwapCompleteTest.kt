@@ -1,0 +1,83 @@
+package app.qayyid.database
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * The file states an interrupted restore can leave behind, with no encryption involved: these are the cases that decide whether a
+ * restore's data is finished, rolled back, or (before this test) deleted. The encrypted end-to-end case stays instrumented.
+ */
+class DatabaseSwapCompleteTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val db = "qayyid-personal.db"
+    private val staging = "qayyid-personal-staging.db"
+    private val marker = DatabaseSwap.markerFor(db)
+
+    private fun put(f: File, text: String): File = f.also { it.writeText(text) }
+    private fun read(f: File) = f.readText()
+
+    @Test fun aSwapKilledAfterTheMarkerAndBeforeAnyRenameFinishesInsteadOfDeletingTheOnlyCopy() {
+        val dir = tmp.newFolder()
+        put(File(dir, staging), "restored")
+        put(File(dir, "$staging-wal"), "restored-wal")
+        put(File(dir, marker), "") // written, nothing moved: no active file (the mode was new), no undo copy
+        assertTrue("the recovery reports that it put files in order", DatabaseSwap.recover(dir, db, staging, marker = marker))
+        assertEquals("the restored data is in place", "restored", read(File(dir, db)))
+        assertEquals("and its -wal came with it", "restored-wal", read(File(dir, "$db-wal")))
+        assertFalse("the scratch copy is gone because it was moved, not because it was deleted", File(dir, staging).exists())
+        assertFalse(File(dir, marker).exists())
+    }
+
+    @Test fun aStagedKeyMovesInWithTheDatabaseItBelongsTo() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "restored")
+        put(companion.staged, "new-key")
+        put(File(dir, marker), "")
+        assertTrue(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("restored", read(File(dir, db)))
+        assertEquals("the staged key is the key of the restored book", "new-key", read(companion.active))
+        assertFalse(companion.staged.exists())
+    }
+
+    @Test fun aSwapKilledAfterTheOldFilesWereSetAsideIsRolledBackAndTheStagedCopyIsNotKept() {
+        val dir = tmp.newFolder()
+        put(File(dir, "previous-$db"), "old")
+        put(File(dir, staging), "restored")
+        put(File(dir, marker), "")
+        assertTrue(DatabaseSwap.recover(dir, db, staging, marker = marker))
+        assertEquals("the book the owner had is back", "old", read(File(dir, db)))
+        assertFalse(File(dir, staging).exists())
+        assertFalse(File(dir, marker).exists())
+    }
+
+    @Test fun anUndoCopyAloneIsRolledBackOnlyWhenTheActiveFileIsGone() {
+        val dir = tmp.newFolder()
+        put(File(dir, "previous-$db"), "old")
+        assertTrue(DatabaseSwap.recover(dir, db, staging, marker = marker))
+        assertEquals("old", read(File(dir, db)))
+        // with the active file in place, an undo copy alone is left for its grace period and nothing is touched
+        val dir2 = tmp.newFolder()
+        put(File(dir2, db), "current"); put(File(dir2, "previous-$db"), "old")
+        assertFalse(DatabaseSwap.recover(dir2, db, staging, marker = marker))
+        assertEquals("current", read(File(dir2, db)))
+        assertEquals("old", read(File(dir2, "previous-$db")))
+    }
+
+    @Test fun startOverDropsThisSlotsUndoCopySoItCannotComeBack() {
+        val dir = tmp.newFolder()
+        put(File(dir, db), "unreadable")
+        put(File(dir, "previous-$db"), "older book")
+        put(File(dir, "older-previous-$db"), "even older")
+        DatabaseSwap.setAside(dir, db, key = null)
+        assertFalse("the undo copy is gone, so a later start cannot restore the book the owner set aside", File(dir, "previous-$db").exists())
+        assertFalse(File(dir, "older-previous-$db").exists())
+        assertTrue("the old files themselves are kept aside, never deleted", dir.listFiles()!!.any { it.name.startsWith("unreadable-") })
+    }
+}

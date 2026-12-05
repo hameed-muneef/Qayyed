@@ -20,7 +20,8 @@ object DatabaseSwap {
      * One marker name per database. The safety of [finish]'s sweep rests on the character right after the prefix in a database name:
      * "qayyid.db" for business and "qayyid-personal.db" for personal, so "older-previous-qayyid.db" can never be a prefix of the
      * personal copy "older-previous-qayyid-personal.db" and a sweep of one mode can never delete the other mode's undo copy.
-     * Any future database name must keep that property (a "." or "-" after the shared stem), or the sweep becomes unsafe.
+     * Any future database name must keep that property, and more strictly: NO database name may extend "qayyid.db", because a name like
+     * "qayyid.db-personal" would still have the business name as its prefix and the sweep would become unsafe.
      */
     fun markerFor(active: String, businessDb: String = "qayyid.db") = if (active == businessDb) BUSINESS_MARKER else "swap.pending.$active"
 
@@ -175,6 +176,17 @@ object DatabaseSwap {
     }
 
     /**
+     * Finishes a swap that was interrupted with the staged copy still the only copy: the restored database (and its staged key, when
+     * there is one) is moved into place. This is NOT a rollback: when the active file and the undo copy are both absent, the staged
+     * files ARE the data the restore put there, and deleting them (as a plain recovery would) loses it.
+     */
+    fun complete(dir: File, active: String, staged: String, companion: Companion? = null) {
+        suffixes.forEach { s -> val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" } }
+        if (companion != null && companion.staged.exists()) check(move(companion.staged, companion.active)) { "cannot complete the swap: the staged key" }
+        syncDir(dir)
+    }
+
+    /**
      * Startup recovery for an interrupted restore. A marker file is written before the swap and removed only when
      * the swap was checked. If it is still there the restore did not finish, so the previous data is put back
      * (nothing is lost: the old data was kept until then). Also removes an abandoned staging copy and, once the
@@ -189,6 +201,11 @@ object DatabaseSwap {
         if (File(dir, marker).exists()) {
             val flag = markerFlag(dir, marker)
             if (File(dir, previous).exists()) { rollback(dir, active, previous, companion, marker); rolledBack = true }
+            else if (!File(dir, active).exists() && File(dir, staged).exists()) {
+                // The swap died before it moved the old files aside (there was nothing to move) and before it moved the staged copy
+                // in. The staged copy is the only copy of the restored data, so the swap is FINISHED, never discarded.
+                complete(dir, active, staged, companion); rolledBack = true
+            }
             else {
                 (suffixes + GRACE).forEach { s -> // died right after the old undo copy was set aside: put it back
                     val o = File(dir, "older-$previous" + s); if (o.exists()) move(o, File(dir, previous + s))
@@ -272,6 +289,9 @@ object DatabaseSwap {
                 if (a.exists()) { val to = File(dir, prefix + active + s); check(move(a, to)) { "cannot move $a" }; moved += to to a }
             }
             if (key != null && key.exists()) { val to = File(key.parentFile, prefix + key.name); check(move(key, to)) { "cannot move $key" }; moved += to to key }
+            // "Start over" must actually take effect: this slot's undo copy is dropped, or a later start would treat it as an
+            // interrupted restore and put the old book back inside its grace window.
+            (suffixes + GRACE).forEach { s -> File(dir, "previous-$active" + s).delete(); File(dir, "older-previous-$active" + s).delete() }
         } catch (e: Throwable) {
             moved.asReversed().forEach { (from, to) -> if (from.exists()) move(from, to) }
             throw e

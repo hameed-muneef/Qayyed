@@ -55,6 +55,40 @@ class ModeCreationTest {
         assertFalse(app.modeExists(Mode.PERSONAL))
     }
 
+    @Test fun anUndoCopyAloneDoesNotMakeTheModeExist() {
+        // After "start over", previous-<db> is the old book waiting out its grace period. Counting it as existing would undo the
+        // start over and strand the phone on the key screen.
+        val dir = app.getDatabasePath(Mode.PERSONAL.slot.db).parentFile!!
+        dir.mkdirs()
+        java.io.File(dir, "previous-" + Mode.PERSONAL.slot.db).writeText("old")
+        try { assertFalse(app.modeExists(Mode.PERSONAL)) } finally { java.io.File(dir, "previous-" + Mode.PERSONAL.slot.db).delete() }
+    }
+
+    @Test fun aSwapMarkerMakesTheModeExistBecauseTheNextOpenFinishesThatRestore() {
+        val dir = app.getDatabasePath(Mode.PERSONAL.slot.db).parentFile!!
+        dir.mkdirs()
+        val marker = java.io.File(dir, Mode.PERSONAL.slot.marker)
+        marker.writeText("")
+        try { assertTrue(app.modeExists(Mode.PERSONAL)) } finally { marker.delete() }
+    }
+
+    @Test fun anAbandonedStagedRestoreIsDiscardedWithARecordInsteadOfLookingLikeAMode() {
+        val dir = app.getDatabasePath(Mode.PERSONAL.slot.db).parentFile!!
+        dir.mkdirs()
+        val staged = java.io.File(dir, Mode.PERSONAL.slot.staging)
+        val stagedKey = Mode.PERSONAL.slot.companion(app.noBackupFilesDir).staged
+        staged.writeText("staged")
+        stagedKey.writeText("key")
+        try {
+            try { app.store(Mode.PERSONAL); fail("an abandoned staged restore must not open as a mode") }
+            catch (e: QayyidApp.ModeMissingException) { }
+            assertFalse("the abandoned staged database is gone", staged.exists())
+            assertFalse("and its staged key", stagedKey.exists())
+            assertTrue("and it is recorded, not silent", app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("abandoned staged restore") })
+            assertFalse(app.modeExists(Mode.PERSONAL))
+        } finally { staged.delete(); stagedKey.delete() }
+    }
+
     @Test fun thePersonalModeStartsWithAutomaticBackupOffAndNoFolder() {
         // nothing is inherited: the business switch and folder are not copied, and the personal ones read as off and none
         app.prefsOf(Mode.BUSINESS).autoBackupOn = true

@@ -102,7 +102,11 @@ object Reminders {
         // failure log: a mode that keeps failing must tell someone instead of failing silently every morning.
         for (m in modes(app)) named += try {
             runMode(ctx, m, at)
-        } catch (e: Throwable) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Exception, not Throwable: an Error (OOM, a broken native load) is not turned into a log line, and the catch body itself
+            // could throw again while concatenating and writing, which would abort the loop and cost the other mode its run.
             app.prefsOf(m).recordStartupFailure("reminders " + m.key + " skipped: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
             0
         }

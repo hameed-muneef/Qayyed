@@ -31,6 +31,32 @@ class AppModeAccessTest {
         assertEquals(Mode.BUSINESS, app.mode())
     }
 
+    @Test fun theFallbackWritesThePointerSoTheNextLaunchIsQuiet() {
+        raw().edit().putString("mode", "personal").commit()
+        assertEquals(Mode.BUSINESS, app.mode())
+        assertEquals("the pointer is corrected, not just returned around", "business", raw().getString("mode", null))
+        val recorded = app.prefsOf(Mode.BUSINESS).startupFailures.size
+        assertEquals("the fallback is recorded once", 1, recorded)
+        assertEquals(Mode.BUSINESS, app.mode())
+        assertEquals("a second launch records nothing new", recorded, app.prefsOf(Mode.BUSINESS).startupFailures.size)
+    }
+
+    @Test fun aPersonalModeThatExistsOpensAsPersonal() {
+        // One byte at the personal database path is enough for the pointer question this test asks; the encrypted book itself is
+        // covered by the instrumented tests.
+        val f = app.getDatabasePath(Mode.PERSONAL.slot.db)
+        f.parentFile?.mkdirs()
+        f.writeBytes(byteArrayOf(1))
+        try {
+            raw().edit().putString("mode", "personal").commit()
+            assertEquals(Mode.PERSONAL, app.mode())
+        } finally {
+            f.delete()
+        }
+    }
+
+    private fun raw() = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
+
     @Test fun appPrefsReturnsTheActiveModesSettingsWithoutRecursing() {
         assertEquals("system", app.prefs.theme)
         app.prefs.theme = "dark"

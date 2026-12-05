@@ -44,15 +44,15 @@ class ModeKeysTest {
          * has. Kept here by hand from Prefs.kt and BackupController.kt so the prefix proof is a test, not a promise.
          */
         val BUSINESS_KEYS = listOf(
-            // install level: one PIN, one theme, one box identity, one set of rates, one reminder switch
-            "mode", "theme", "secure_screen", "auto_lock", "biometric_on",
+            // install level: one PIN, one theme, one box identity, one set of rates, and the ONE reminder alarm's failure flag
+            "mode", "theme", "secure_screen", "auto_lock", "biometric_on", "reminders_schedule_failed",
             "pin_hash", "pin_salt", "pin_len", "pin_fails", "pin_locked_until", "pin_wait_boot", "pin_wait_ms", "pin_wait_start",
             "box_id", "box_name", "box_device_id", "box_device_name", "box_seen_",
             "fx_base", "fx_rates_base", "fx_imported_v1", "fx_",
             "write_failures", "startup_failures", "cashbook_enabled",
             // per mode, written under the mode's prefix
             "rem_", "rem_time_", "wa_last_", "col_presets",
-            "reminders_on", "reminders_schedule_failed", "remind_after_days", "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
+            "reminders_on", "remind_after_days", "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
             "last_backup_at", "cashbook_staged_own", "cashbook_staged_kept", "cashbook_handoff_open",
             "cashbook_pending_unreadable", "cashbook_unreadable_told", "cashbook_pending_applied",
         )
@@ -101,11 +101,11 @@ class ModeKeysTest {
         assertEquals("dark", business.theme)
         business.secureScreen = false
         assertFalse(personal.secureScreen)
-        // the reminder switch is per mode now: turning personal off leaves business on
-        business.remindersOn = true
-        personal.remindersOn = false
-        assertTrue(business.remindersOn)
-        assertFalse(personal.remindersOn)
+        // the reminder switch is per mode now. A non-default pair both ways, so a setter that wrote nothing would fail this.
+        business.remindersOn = false
+        personal.remindersOn = true
+        assertFalse(business.remindersOn)
+        assertTrue(personal.remindersOn)
         personal.setFx("SAR", 2_000_000L, "2026-12-01", "YER")
         assertEquals(2_000_000L, business.fxRate("SAR", "YER"))
     }

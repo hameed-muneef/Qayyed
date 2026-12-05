@@ -24,7 +24,9 @@ class QayyidApp : Application() {
         app.qayyid.data.StatementBranding.attach(this)
         // A validate that the system killed leaves a full encrypted scratch copy behind (qayyid-validate-<mode>-<id>.db, plus its
         // -wal/-shm/-journal). Every one of them is a whole book on disk, so they are swept at process start, in both modes' directory.
-        runCatching { sweepValidateScratch() }
+        // Off the main thread: this process may have been started by the alarm or the boot receiver, which must cost nothing on the main
+        // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
+        Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
     }
 
@@ -50,7 +52,8 @@ class QayyidApp : Application() {
         // The saved mode says personal but its database is not there (a createMode that failed, data cleared under it). Open in business
         // and say so, rather than throwing ModeMissingException on the screens' path; the pointer is corrected so the next launch is quiet.
         runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure("mode " + m.key + " missing, opened " + Mode.BUSINESS.key + " " + System.currentTimeMillis()) }
-        rawPrefs().edit().putString("mode", Mode.BUSINESS.key).apply()
+        // commit(), not apply(): this is a correctness pointer, and the process dying right after it would repeat the fallback next launch.
+        rawPrefs().edit().putString("mode", Mode.BUSINESS.key).commit()
         return Mode.BUSINESS
     }
 
@@ -63,7 +66,10 @@ class QayyidApp : Application() {
     fun modeExists(m: Mode): Boolean {
         if (dbPresent(m)) return true
         val dir = getDatabasePath(m.slot.db).parentFile ?: return false
-        return java.io.File(dir, m.slot.marker).exists() || java.io.File(dir, "previous-" + m.slot.db).exists()
+        // A swap marker means a restore of this mode was interrupted and store() will finish it (complete it or roll it back).
+        // An undo copy ALONE does not make the mode exist: after "start over" the previous-<db> copy is the old book waiting out its
+        // grace period, and counting it would undo the start over and strand the phone on the key screen.
+        return java.io.File(dir, m.slot.marker).exists()
     }
 
     private fun dbPresent(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
@@ -85,10 +91,18 @@ class QayyidApp : Application() {
         // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that
         // was just made, background runs would skip it, and the launch fallback could send the app back to business. One trivial query
         // forces the file open and the schema created before this returns.
-        runCatching {
+        var opened = true
+        try {
             states.getValue(m).db?.openHelper?.writableDatabase
                 ?.query("SELECT count(*) FROM sqlite_master")?.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            opened = false
+            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " could not open: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()) }
         }
+        // The file must be there now: if it is not, the mode reads as absent and the fallback M exists to prevent still happens, so it is
+        // recorded too. The half-open instance stays in the state map, so a later store(m) hands it back; the next process start reopens
+        // from disk. createMode has no caller yet: it is wired with K (the fresh-install personal restore).
+        if (!modeExists(m)) runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " left no database file (opened=" + opened + ") " + System.currentTimeMillis()) }
         return st
     }
 
@@ -104,8 +118,23 @@ class QayyidApp : Application() {
         // previous-<db> copy is there and creates nothing, and a restore killed between the two renames leaves the active file
         // missing with the data in previous-<db>. Checking existence first would throw ModeMissingException and leave that data
         // unreachable: the mode would look absent, background runs would skip it, and the launch fallback could hide it.
+        // A restore staged but never committed (stage() ran, commit() never did) leaves a staged database and its staged key and nothing
+        // else. recover() deletes those as scratch, which is right for the bytes but would be silent, so the abandonment is recorded here
+        // BEFORE recover runs. It is not a mode: the owner can restore again from the screen, and the backup file is untouched.
+        val abandonedStaged = run {
+            val dir = getDatabasePath(m.slot.db).parentFile
+            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() &&
+                java.io.File(dir, m.slot.staging).exists() && keyCompanion(m).staged.exists()
+        }
+        if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
         if (!st0.recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker); st0.recovered = true }
-        if (!create && !modeExists(m)) throw ModeMissingException(m)
+        if (!create && !modeExists(m)) {
+            // A restore staged but never committed (stage() ran, commit() never did) leaves a staged database and its staged key and
+            // nothing else. It is not a mode: it is an abandoned restore, and it is discarded here deliberately, with a record, rather
+            // than opened as an empty book or left looking like a mode that exists. The backup file itself is untouched, so the owner
+            // can restore again from the screen.
+            throw ModeMissingException(m)
+        }
         val key = DatabaseKeyStore(this, dbName = m.slot.db, keyFileName = m.slot.keyFile).getOrCreate()
         val d = QayyidDatabaseFactory.openEncrypted(this, m.slot.db, key)
         st0.db = d

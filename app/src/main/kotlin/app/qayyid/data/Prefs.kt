@@ -96,7 +96,9 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     // because a personal book that starts sending reminders the owner never asked for is worse than one that starts quiet.
     var remindersOn: Boolean get() = sp.getBoolean(k("reminders_on"), scope != Mode.PERSONAL); set(v) { sp.edit().putBoolean(k("reminders_on"), v).apply() }
     /** True when the last startup attempt to schedule the reminders failed; the next successful attempt clears it. */
-    var remindersScheduleFailed: Boolean get() = sp.getBoolean(k("reminders_schedule_failed"), false); set(v) { sp.edit().putBoolean(k("reminders_schedule_failed"), v).apply() }
+    // INSTALL-LEVEL on purpose: Reminders.schedule arms ONE alarm for both modes, so failing to arm it is a property of that one alarm,
+    // not of a book. The screen shows the warning in a mode only when that mode's reminders are on. Do not make this per mode again.
+    var remindersScheduleFailed: Boolean get() = sp.getBoolean("reminders_schedule_failed", false); set(v) { sp.edit().putBoolean("reminders_schedule_failed", v).apply() }
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString(k("rem_last_$key"), null), snoozedUntil = sp.getString(k("rem_snooze_$key"), null),
         dismissed = sp.getBoolean(k("rem_dismiss_$key"), false), intervalDays = sp.getInt(k("rem_interval_$key"), 0).takeIf { it > 0 },
