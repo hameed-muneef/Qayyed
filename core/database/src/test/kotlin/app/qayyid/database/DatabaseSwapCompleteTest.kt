@@ -46,6 +46,20 @@ class DatabaseSwapCompleteTest {
         assertFalse(companion.staged.exists())
     }
 
+    @Test fun aFailedCompletionDeletesNothingAndLeavesTheMarkerSoTheNextStartRetries() {
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, staging), "restored")
+        put(companion.staged, "new-key")
+        put(File(dir, marker), "")
+        companion.active.mkdirs() // the key cannot be moved onto a directory: the completion fails part way
+        val threw = try { DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
+        assertTrue("the completion is reported as a failure", threw)
+        assertTrue("the staged key survives: it is the only key for the restored book", companion.staged.exists())
+        assertTrue("the staged database survives", File(dir, staging).exists())
+        assertTrue("the marker stays, so the next start tries the completion again", File(dir, marker).exists())
+    }
+
     @Test fun aSwapKilledAfterTheOldFilesWereSetAsideIsRolledBackAndTheStagedCopyIsNotKept() {
         val dir = tmp.newFolder()
         put(File(dir, "previous-$db"), "old")

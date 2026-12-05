@@ -181,8 +181,12 @@ object DatabaseSwap {
      * files ARE the data the restore put there, and deleting them (as a plain recovery would) loses it.
      */
     fun complete(dir: File, active: String, staged: String, companion: Companion? = null) {
-        suffixes.forEach { s -> val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" } }
+        // The KEY moves first, deliberately. If the database were moved first and the key move then failed, the next start would see the
+        // marker with an active file and no undo copy, take the rollback branch, and delete the staged key, which is the only key for the
+        // database just put in place: a restored book no key can open. In this order a failure leaves the key where it was, the marker in
+        // place, and the next start simply tries again (a key already moved is skipped).
         if (companion != null && companion.staged.exists()) check(move(companion.staged, companion.active)) { "cannot complete the swap: the staged key" }
+        suffixes.forEach { s -> val st = File(dir, staged + s); if (st.exists()) check(move(st, File(dir, active + s))) { "cannot complete the swap: $st" } }
         syncDir(dir)
     }
 
@@ -277,7 +281,9 @@ object DatabaseSwap {
 
     /**
      * "Start over" when the key is lost: moves the database files and the key file aside as unreadable-<time>-*, so the app starts
-     * with a new key and an empty book. NOTHING is deleted, and no clean-up here or in [expirePrevious] ever matches these names.
+     * with a new key and an empty book. The moved files themselves are never deleted, and no clean-up here or in [expirePrevious] ever
+     * matches those names. The one thing this DOES delete is this slot's own undo copy (previous-<db> and older-previous-<db>): start over
+     * must take effect, and an undo copy left behind would be rolled back over the new empty book at the next start.
      * If a move fails, the files already moved are put back and the error is thrown. Returns the prefix used.
      */
     fun setAside(dir: File, active: String, key: File?, now: Long = System.currentTimeMillis()): String {

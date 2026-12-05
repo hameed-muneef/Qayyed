@@ -619,7 +619,9 @@ fun QayyidRoot(
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
             onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
-            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { if (app.mode() == Mode.BUSINESS) push(Route.SharedBox) }) { pop() }
+            onCashbookToggle = { cashbookEnabled = it },
+            // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
+            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

@@ -65,6 +65,20 @@ class ModeKeysTest {
         assertEquals("personal", Mode.PERSONAL.key)
     }
 
+    /**
+     * The clash guard reads the SOURCE, not a hand-written list: every string literal the app passes to a SharedPreferences
+     * get/put/remove is checked, so a key added tomorrow cannot slip past a list nobody updated.
+     */
+    @Test fun noPrefNameInTheSourceStartsWithThePersonalPrefix() {
+        val files = java.io.File("src/main/kotlin").walkTopDown().filter { it.name.endsWith(".kt") }.toList()
+        assertTrue("the source tree was not found from the test's working directory", files.size > 20)
+        val call = Regex("""\b(?:get|put|remove)[A-Za-z]*\("([A-Za-z0-9_]+)"""")
+        val names = files.flatMap { f -> call.findAll(f.readText()).map { it.groupValues[1] }.toList() }.toSet()
+        assertTrue("the scan found no pref names at all, so it is not reading the code", names.size > 5)
+        val clashing = names.filter { it.startsWith(Mode.PERSONAL.prefPrefix) }
+        assertTrue("these pref names in the source start with the personal prefix: $clashing", clashing.isEmpty())
+    }
+
     @Test fun thePersonalPrefixIsNotAPrefixOfAnyKeyTheAppWrites() {
         val clashing = BUSINESS_KEYS.filter { it.startsWith(Mode.PERSONAL.prefPrefix) }
         assertTrue("these business keys start with the personal prefix: $clashing", clashing.isEmpty())

@@ -718,8 +718,10 @@ object S {
     const val boxImportPlacementClash = "لم يُستورد شيء: توزيع الدفعة في الملف يخالف توزيعًا قائمًا على نفس الدفعة. لم يتغير شيء في دفترك. ألغِ توزيعك من «توزيع الدفعة على الديون»، أو ألغِ توزيعه من الجهاز الآخر، ثم أعد الاستيراد. بعد الاستيراد وزّع الدفعة بنفسك."
     const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
     /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
-    /** A box file that arrives while the personal mode is active: the box is the business book's, so this is not "no box yet". */
+    // PROVISIONAL WORDING, awaiting Hameed: a box file that arrives while the personal mode is active is refused with this line,
+    // because the box is the business book's and "no box yet" would be false.
     const val boxImportBusinessOnly = "صندوق المشاركة يخص الوضع التجاري. لم يُستورد الملف."
+    /** A phone that is in no box must not take anyone's file. */
     const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."
     const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
@@ -733,7 +735,7 @@ object S {
     const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
 
-    // PROVISIONAL WORDING, awaiting Hameed (approved provisionally by Main at 22:52 so the strings could be wired).
+    // PROVISIONAL WORDING - PENDING HAMEED'S APPROVAL. Main's provisional go-ahead at 22:52 only let the strings be built; it is not the owner's approval.
     // The personal mode's first entry only: one prompt, skippable for good, asking for a folder and offering the switch.
     // A new personal mode starts with automatic backup off and no folder; nothing is inherited from the business mode.
     const val personalBackupPromptTitle = "النسخ الاحتياطي التلقائي للوضع الشخصي"

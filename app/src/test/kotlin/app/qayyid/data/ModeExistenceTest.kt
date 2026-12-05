@@ -14,13 +14,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A background run (a reminder, a scheduled backup) must never make a mode. The only creator is [QayyidApp.createMode], on the
- * owner's own action. These check the two guards a background caller meets: [QayyidApp.store] and [QayyidApp.db] of a mode that
- * is not on the phone throw and leave nothing behind, and the first-entry prompt is offered once and only on first entry.
+ * A background run (a reminder, a scheduled backup) must never make a mode, and a mode must never look absent while it is really there.
+ * What is pinned here: [QayyidApp.store] and [QayyidApp.db] of a mode that is not on the phone throw and leave nothing behind; a swap
+ * marker counts as the mode existing (the next open finishes that restore) while an undo copy alone does not; an abandoned staged
+ * restore is discarded with a record; a key file with no database is harmless; and a new personal mode inherits nothing.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
-class ModeCreationTest {
+class ModeExistenceTest {
     private lateinit var app: QayyidApp
 
     @Before fun setUp() {
@@ -87,6 +88,35 @@ class ModeCreationTest {
             assertTrue("and it is recorded, not silent", app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("abandoned staged restore") })
             assertFalse(app.modeExists(Mode.PERSONAL))
         } finally { staged.delete(); stagedKey.delete() }
+    }
+
+    @Test fun aKeyFileWithoutADatabaseIsHarmless() {
+        // stage() of a personal restore makes the key before any database exists. If that restore is abandoned, the key file is left
+        // alone: it is not a mode, it opens nothing, and the missing-key rule only fires when a database exists.
+        val key = Mode.PERSONAL.slot.companion(app.noBackupFilesDir).active
+        key.parentFile?.mkdirs()
+        key.writeText("key-with-no-book")
+        try {
+            assertFalse(app.modeExists(Mode.PERSONAL))
+            try { app.store(Mode.PERSONAL); fail("a key file alone must not open a mode") } catch (e: QayyidApp.ModeMissingException) { }
+            assertTrue("the key file is left where it was, not deleted behind the owner's back", key.exists())
+            assertFalse(app.getDatabasePath(Mode.PERSONAL.slot.db).exists())
+        } finally { key.delete() }
+    }
+
+    @Test fun anOrdinaryAbandonedStagedRestoreIsRecordedEvenThoughItStagesNoKey() {
+        // Only a lost-key recovery stages a key. An ordinary restore that never committed stages the database alone, and it must be
+        // recorded just the same, not deleted silently.
+        val dir = app.getDatabasePath(Mode.PERSONAL.slot.db).parentFile!!
+        dir.mkdirs()
+        val staged = java.io.File(dir, Mode.PERSONAL.slot.staging)
+        staged.writeText("staged")
+        try {
+            try { app.store(Mode.PERSONAL); fail("an abandoned staged restore must not open as a mode") }
+            catch (e: QayyidApp.ModeMissingException) { }
+            assertTrue("the ordinary abandonment is recorded too", app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("abandoned staged restore") })
+            assertFalse(staged.exists())
+        } finally { staged.delete() }
     }
 
     @Test fun thePersonalModeStartsWithAutomaticBackupOffAndNoFolder() {

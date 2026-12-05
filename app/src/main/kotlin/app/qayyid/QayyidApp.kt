@@ -24,6 +24,8 @@ class QayyidApp : Application() {
         app.qayyid.data.StatementBranding.attach(this)
         // A validate that the system killed leaves a full encrypted scratch copy behind (qayyid-validate-<mode>-<id>.db, plus its
         // -wal/-shm/-journal). Every one of them is a whole book on disk, so they are swept at process start, in both modes' directory.
+        // This lists the directory once at start, so it can also catch a scratch file of a validate that has just begun: that file is only
+        // ever opened by the validate that made it, which is this process, and a validate does not survive its own process.
         // Off the main thread: this process may have been started by the alarm or the boot receiver, which must cost nothing on the main
         // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
         Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
@@ -123,8 +125,9 @@ class QayyidApp : Application() {
         // BEFORE recover runs. It is not a mode: the owner can restore again from the screen, and the backup file is untouched.
         val abandonedStaged = run {
             val dir = getDatabasePath(m.slot.db).parentFile
-            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() &&
-                java.io.File(dir, m.slot.staging).exists() && keyCompanion(m).staged.exists()
+            // The staged key is NOT required: an ordinary restore stages no key (only a lost-key recovery does), and its abandoned staged
+            // book must be recorded just the same.
+            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
         }
         if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
         if (!st0.recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker); st0.recovered = true }
