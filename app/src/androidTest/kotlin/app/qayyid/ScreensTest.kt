@@ -1,6 +1,7 @@
 package app.qayyid
 
 import app.qayyid.data.StatementExport
+import app.qayyid.ui.PadLog
 import androidx.compose.ui.test.onFirst
 import android.content.Context
 import android.graphics.Bitmap
@@ -603,40 +604,60 @@ class ScreensTest {
         check(got == text) { "the field " + tag + " does not hold the typed text: got '" + got + "' wanted '" + text + "'" }
     }
     /**
-     * The pad's own trace for the pad that is on screen: everything it logged after its last "pad entered composition", or null when the
-     * command came back with nothing (which is a read failure, not an empty pad, and must not read as "0 digits").
+     * The pad's own trace for the pad that is on screen, or the reason it could not be had.
+     *
+     * The read is "logcat -d -s QAYYID_PIN:W", and "-t 200" is gone: it was tried in the command and came back empty on the emulator,
+     * which failed every case that types a PIN, so the window is bounded below (the last 200 lines) instead of in the command. If the
+     * warning-level read comes back empty the read is retried once at :V, so one odd answer from logcat cannot fail a test on its own.
+     * When neither answers, the message says what each attempt returned and that the failure is the test's own read, not the app's.
      */
-    private fun padTrace(): String? {
-        val text = shOut("logcat -d -t 200 -s QAYYID_PIN:W")
-        if (text.isBlank()) return null
-        val sincePad = text.substringAfterLast("pad entered composition", "")
-        return if (sincePad.isEmpty()) null else sincePad
+    private class PadTrace(
+        val first: PadLog.Attempt,
+        val second: PadLog.Attempt,
+        val text: String?,
+        val problem: String?
+    )
+
+    private fun padTrace(): PadTrace {
+        val warning = PadLog.Attempt("logcat -d -s QAYYID_PIN:W", shOut("logcat -d -s QAYYID_PIN:W"))
+        val verbose = if (warning.isEmpty) PadLog.Attempt("logcat -d -s QAYYID_PIN:V", shOut("logcat -d -s QAYYID_PIN:V"))
+        else PadLog.Attempt("logcat -d -s QAYYID_PIN:V", null)
+        val chosen = PadLog.choose(warning, verbose)
+            ?: return PadTrace(
+                warning, verbose, null,
+                "neither logcat read answered (" + PadLog.attempts(warning, verbose) + "), so this failure is the test's own read, not the app"
+            )
+        val sincePad = chosen.text!!.lines().takeLast(200).joinToString("\n").substringAfterLast("pad entered composition", "")
+        if (sincePad.isEmpty()) return PadTrace(
+            warning, verbose, null,
+            "the read that answered was " + chosen.describe() + " but its last 200 lines hold no pad composition line, " +
+                "so this failure is the test's own read, not the app"
+        )
+        return PadTrace(warning, verbose, sincePad, null)
     }
 
     /**
-     * Waits until the pad has ACCEPTED the [expected]-th digit, judged by the pad's own line "key accepted: digits held=N of L" appearing
-     * after [before] (the trace as it stood just before this tap).
+     * Waits until the pad has ACCEPTED the [expected]-th digit, judged by [PadLog.read] on the pad's trace: the acceptance line for that
+     * count must be new since [before] (the trace as it stood just before this tap).
      *
      * Not the pad's last count: the pad clears its digits the moment the last one arrives ("entry complete: digits cleared"), so a last-line
-     * read reports 0 on a run that worked. And not any line in the window: a wrong PIN clears the digits and the pad stays, so its earlier
-     * held=1..4 lines are still there and would answer for the retry's taps.
+     * read reports 0 on a run that worked. And not just any line: a wrong PIN clears the digits and the pad stays, so its earlier held=1..4
+     * lines are still in the window and would otherwise answer for the retry's taps.
      */
     private fun waitDigits(expected: Int, before: String, ms: Long = 5_000) {
-        val accepted = Regex("key accepted: digits held=" + expected + " of \\d+")
         val deadline = System.currentTimeMillis() + ms
-        var trace: String? = null
+        var trace = padTrace()
         while (System.currentTimeMillis() < deadline) {
             trace = padTrace()
-            if (trace != null) {
-                val fresh = if (trace.startsWith(before)) trace.substring(before.length) else trace
-                if (accepted.containsMatchIn(fresh)) return
-            }
+            if (trace.text != null && PadLog.read(trace.first, trace.second, expected, before).accepted) return
             Thread.sleep(100)
         }
-        if (trace == null) throw AssertionError("the pad's trace could not be read (logcat returned nothing), so digit " + expected + " cannot be confirmed")
-        val fresh = if (trace.startsWith(before)) trace.substring(before.length) else trace
-        val highest = Regex("digits held=(\\d+)").findAll(fresh).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
-        throw AssertionError("the pad did not accept digit " + expected + " (highest count after the tap: " + highest + "): the tap on the key was not taken")
+        if (trace.text == null) throw AssertionError("digit " + expected + " cannot be confirmed: " + trace.problem)
+        val read = PadLog.read(trace.first, trace.second, expected, before)
+        throw AssertionError(
+            "the pad did not accept digit " + expected + " (highest count after the tap: " + read.highestHeld + ", read from " +
+                (read.used?.describe() ?: PadLog.attempts(trace.first, trace.second)) + "): the tap on the key was not taken"
+        )
     }
 
     /**
@@ -669,7 +690,7 @@ class ScreensTest {
             waitPadSettled()
             // Each digit is confirmed before the next tap, so a tap the pad did not take is the failure, not the screen that never came.
             digits.forEachIndexed { i, c ->
-                val before = padTrace() ?: ""
+                val before = padTrace().text ?: ""
                 click("key_$c")
                 waitDigits(i + 1, before)
             }
