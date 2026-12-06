@@ -300,9 +300,11 @@ object DatabaseSwap {
             rollback(dir, active, previous, marker = marker); rolledBack = true
         }
         suffixes.forEach { File(dir, staged + it).delete() }
-        // The staged key goes only when there is an active key to open the book with. With no active key the staged key is the only copy:
-        // deleting it is the loss this whole ordering exists to prevent, so the state is left for a human instead of cleaned up.
-        if (companion != null && companion.active.exists()) companion.staged.delete()
+        // The staged key is KEPT in exactly one state: the active database is present and its key is not, so the staged key is the only key that
+        // opens the restored book. Everywhere else it is an abandoned staging copy and goes with the staged database (an abandoned staged
+        // restore has no active database either, and its key is orphaned, not precious).
+        val onlyKeyLeft = File(dir, active).exists() && companion != null && !companion.active.exists() && companion.staged.exists()
+        if (companion != null && !onlyKeyLeft) companion.staged.delete()
         expirePrevious(dir, active, previous, now, companion = companion)
         return rolledBack
     }

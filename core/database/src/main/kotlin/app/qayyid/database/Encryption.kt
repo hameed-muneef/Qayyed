@@ -134,8 +134,12 @@ class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private v
         return random().also { store(file, it) }
     }
 
-    /** A new key written to [stagedFile] only; the current key file is not touched. For a recovery restore. */
-    fun stageNew(): ByteArray = random().also { store(stagedFile, it) }
+    /**
+     * A new key written to [stagedFile] only; the current key file is not touched. For a recovery restore.
+     * A leftover staged key from an earlier restore is cleared first: swap() decides to move a key by that file merely existing, so a stale
+     * one would be moved over the active key by a later ordinary restore.
+     */
+    fun stageNew(): ByteArray = random().also { stagedFile.delete(); store(stagedFile, it) }
 }
 
 /**

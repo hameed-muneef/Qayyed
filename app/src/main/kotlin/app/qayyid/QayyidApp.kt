@@ -19,6 +19,8 @@ class QayyidApp : Application() {
     private val unopenableThisLaunch = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
     /** The failure that put each unopenable mode there, so a later store() rethrows the same exception instead of running recover() again. */
     private val unopenableCause = java.util.Collections.synchronizedMap(mutableMapOf<Mode, Exception>())
+    /** Modes whose kept staged key was already recorded this launch: one line per mode per process. */
+    private val keptKeyRecorded = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
 
 
     /** One open database and store per mode. A mode's state is only ever touched through its own entry. */
@@ -172,6 +174,16 @@ class QayyidApp : Application() {
             try {
                 app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
                 st0.recovered = true
+                // recover() keeps a staged key in one state only: the active database is present and its key is not, so that key is the only one
+                // that opens the book and is left on disk for a human instead of deleted. Invisible otherwise (the owner gets the key screen, support
+                // sees nothing), so it is recorded once per mode per process.
+                run {
+                    val dir = getDatabasePath(m.slot.db).parentFile
+                    val c = keyCompanion(m)
+                    if (dir != null && java.io.File(dir, m.slot.db).exists() && !c.active.exists() && c.staged.exists() && keptKeyRecorded.add(m)) {
+                        runCatching { prefsOf(m).recordStartupFailure("mode " + m.key + " kept the staged key " + c.staged.name + " because the database is present and the active key is not " + System.currentTimeMillis()) }
+                    }
+                }
             } catch (e: Exception) {
                 // The completion failed. Nothing was deleted (complete() deletes nothing on a failure path), so the marker, the staged database
                 // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app

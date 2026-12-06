@@ -134,6 +134,19 @@ class DatabaseSwapCompleteTest {
         assertFalse("the marker is cleared", File(dir, marker).exists())
     }
 
+    @Test fun aStagedKeyIsKeptOnlyWhenTheDatabaseIsThereAndItsKeyIsNot() {
+        // No marker, active database present, active key absent, staged key present: the staged key is the only key that opens the restored book,
+        // so the clean-up keeps it for a human instead of deleting it. The abandoned staged restore (no active database) is the other side of the
+        // guard: there the key is orphaned and still goes.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored"); put(companion.staged, "new-key")
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the only key that opens the book is still there", "new-key", read(companion.staged))
+        assertFalse("no active key was invented", companion.active.exists())
+        assertEquals("restored", read(File(dir, db)))
+    }
+
     @Test fun aDeathBetweenTheKeyMoveAndTheDatabaseMoveIsFinished() {
         // The key is in place, the staged database is the only copy, and nothing was set aside: the swap must be finished, not undone.
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
@@ -149,11 +162,12 @@ class DatabaseSwapCompleteTest {
     }
 
     @Test fun aDatabaseMoveThatFailsInsideSwapIsUndoneAndLeavesTheOldBook() {
-        // The failure has to land AFTER a database file has moved, or the catch's undo of a database file never runs. What can be made to fail
-        // with the filesystem alone is the move-aside of an EARLIER undo copy: swap() first sets previous-* aside to older-*, and a non-empty
-        // directory at both the previous- and the older- name cannot be renamed (a directory alone would just be moved out of the way). So the
-        // main file and -wal of the undo copy move aside, -journal fails, and the undo has to put both back. The active book's own move-aside
-        // cannot be failed this way: that loop's destinations were cleared by the first loop.
+        // The failure has to land AFTER a database file has moved, or the catch's undo of a database file never runs. swap() runs in this order:
+        // marker, earlier previous-* to older-*, earlier undo key to older-, marker flag, the active files set aside, grace stamp, the keys, the
+        // staged sidecars, the staged main file. What can be made to fail with the filesystem alone is the move-aside of an EARLIER undo copy: a
+        // non-empty directory at both the previous- and the older- name cannot be renamed (a directory alone would just be moved out of the way).
+        // So the undo copy's main file and -wal move aside, its -journal fails, and the catch has to put both back. The active book's own
+        // move-aside cannot be failed this way: its destinations were cleared by the first loop.
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
         put(File(dir, db), "old"); put(File(dir, staging), "new")
