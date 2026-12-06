@@ -80,6 +80,14 @@ object DatabaseSwap {
     private fun graceStart(dir: File, previous: String): Long? =
         readGrace(dir, previous) ?: suffixes.map { File(dir, previous + it) }.filter { it.exists() }.maxOfOrNull { it.lastModified() }?.takeIf { it > 0L }
 
+    /**
+     * The ONE state in which a staged key is the only key that opens the book: the active database is present and its key is not. Used by
+     * recover()'s clean-up and by the launch record, so the two can never drift apart. A test cannot reach it by accident: it needs a lost key
+     * rename or a restore that wrote its staged key and died before its staged database existed.
+     */
+    fun keptStagedKey(dir: File, active: String, companion: Companion?): Boolean =
+        companion != null && File(dir, active).exists() && !companion.active.exists() && companion.staged.exists()
+
     /** Moves a file; false if it was not moved (the caller decides what that means). */
     private fun move(from: File, to: File): Boolean = from.renameTo(to)
 
@@ -303,8 +311,7 @@ object DatabaseSwap {
         // The staged key is KEPT in exactly one state: the active database is present and its key is not, so the staged key is the only key that
         // opens the restored book. Everywhere else it is an abandoned staging copy and goes with the staged database (an abandoned staged
         // restore has no active database either, and its key is orphaned, not precious).
-        val onlyKeyLeft = File(dir, active).exists() && companion != null && !companion.active.exists() && companion.staged.exists()
-        if (companion != null && !onlyKeyLeft) companion.staged.delete()
+        if (companion != null && !keptStagedKey(dir, active, companion)) companion.staged.delete()
         expirePrevious(dir, active, previous, now, companion = companion)
         return rolledBack
     }

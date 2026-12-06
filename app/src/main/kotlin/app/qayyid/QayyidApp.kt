@@ -180,8 +180,12 @@ class QayyidApp : Application() {
                 run {
                     val dir = getDatabasePath(m.slot.db).parentFile
                     val c = keyCompanion(m)
-                    if (dir != null && java.io.File(dir, m.slot.db).exists() && !c.active.exists() && c.staged.exists() && keptKeyRecorded.add(m)) {
-                        runCatching { prefsOf(m).recordStartupFailure("mode " + m.key + " kept the staged key " + c.staged.name + " because the database is present and the active key is not " + System.currentTimeMillis()) }
+                    if (dir != null && app.qayyid.database.DatabaseSwap.keptStagedKey(dir, m.slot.db, c) && keptKeyRecorded.add(m)) {
+                        // One line per LAUNCH while the state persists, not one ever: keptKeyRecorded gives that (once per process per mode). The ring
+                        // is ten lines shared by both modes, so a launch writes at most this one.
+                        runCatching {
+                            prefsOf(m).recordStartupFailure("mode " + m.key + " KEPT the only key of its book: " + c.staged.name + " was not deleted because the database " + m.slot.db + " is present and its active key " + c.active.name + " is not, so this staged key is the only key that opens it. The next restore from the key screen deletes it and gives the restored book a fresh key; the previous key copy is stale, the data is not lost " + System.currentTimeMillis())
+                        }
                     }
                 }
             } catch (e: Exception) {

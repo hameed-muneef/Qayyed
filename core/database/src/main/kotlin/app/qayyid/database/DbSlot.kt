@@ -26,8 +26,14 @@ class DbSlot(val db: String, val keyFile: String, val staging: String) {
     fun recover(dbDir: File, keyDir: File): Boolean = DatabaseSwap.recover(dbDir, db, staging, companion = companion(keyDir), marker = marker)
     fun expirePrevious(dbDir: File, keyDir: File): Boolean = DatabaseSwap.expirePrevious(dbDir, db, companion = companion(keyDir))
     fun deletePrevious(dbDir: File, keyDir: File) = DatabaseSwap.deletePrevious(dbDir, db, companion = companion(keyDir), marker = marker)
-    /** "Start over": sets aside this database and this database's key file only. */
-    fun setAside(dbDir: File, keyDir: File): String = DatabaseSwap.setAside(dbDir, db, File(keyDir, keyFile))
+    /** "Start over": sets aside this database and this database's key file only, and drops the staged key: start over abandons the staged copy. */
+    fun setAside(dbDir: File, keyDir: File): String {
+        val prefix = DatabaseSwap.setAside(dbDir, db, File(keyDir, keyFile))
+        // The staged copy is abandoned by start over, so its key goes with it. A leftover would otherwise be moved over the fresh active key by a
+        // later ordinary restore, which reads a key move from that file merely existing.
+        companion(keyDir).staged.delete()
+        return prefix
+    }
     /** Removes only this database's staged key and staging copy. */
     fun discardStaged(dbDir: File, keyDir: File) {
         companion(keyDir).staged.delete()

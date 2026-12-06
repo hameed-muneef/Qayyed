@@ -64,6 +64,17 @@ class DbSlotTest {
         assertFalse("the recovery did not stage into business's companion", k("db_key.new").exists())
     }
 
+    @Test fun startOverDropsTheStagedKeySoALaterRestoreCannotMoveItOverTheFreshOne() {
+        // Fateh's route: a leftover staged key plus an ordinary restore later = the leftover moved over the fresh active key. Start over abandons
+        // the staged copy, so its key goes with it.
+        install(b, "biz"); keys(b).stageNew()
+        assertTrue("the staged key is there before start over", k("db_key.new").exists())
+        b.setAside(dbDir, keyDir)
+        assertFalse("start over dropped the staged key", k("db_key.new").exists())
+        assertTrue("the book itself was set aside, never deleted", dbDir.listFiles()!!.any { it.name.startsWith("unreadable-") })
+        assertFalse("and the mode no longer exists", d(b.db).exists())
+    }
+
     @Test fun aPersonalRecoveryRestoreWhileABusinessRecoveryIsHalfStagedKeepsBusinessDbKeyNew() {
         install(b, "biz"); install(p, "per")
         // business recovery half staged: a staged key and a staging copy exist, nothing swapped yet

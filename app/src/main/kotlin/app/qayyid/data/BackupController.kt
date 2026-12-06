@@ -178,6 +178,10 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         if (!discardWaiting) stagedHandoff.refuseIfWaiting()
         validate(bytes, secret, mode.backup)
         app.deleteDatabase(mode.slot.staging)
+        // An ordinary restore stages NO key of its own (only a recovery restore does), so any staged key here is a leftover from an earlier one.
+        // Cleared before anything stages, because swap() reads "a key to move" from that file merely existing: a stale key would be moved over
+        // this mode's active key and the real one would go to previous-key until expirePrevious deleted it.
+        mode.slot.companion(app.noBackupFilesDir).staged.delete()
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         val key = if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew() else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, mode.slot.staging, key)
