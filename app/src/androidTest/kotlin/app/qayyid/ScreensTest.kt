@@ -304,10 +304,28 @@ class ScreensTest {
         return (if (ascii.isEmpty()) "tag" else ascii) + "_" + Integer.toHexString(tag.hashCode())
     }
 
+    /**
+     * Runs one shell command and logs its output. The read is bounded: a call that never returned used to cost the whole 900 s
+     * test timeout (run 47527173603, API 30, repeat 7, `input keyevent KEYCODE_HOME`), with nothing in the failure naming it.
+     * 30 s: every command used here (settings put, input, wm size/density, mkdir, am start) returned in under 2 s in the logs of
+     * 20 API 30 repeats, so 30 s is more than ten times the slowest seen and still seconds against 900.
+     */
     private fun sh(cmd: String) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand(cmd)).use { android.util.Log.i("qscreens", "$cmd -> ${String(it.readBytes())}") }
+        val pfd = ua.executeShellCommand(cmd)
+        val reader = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "sh-read").apply { isDaemon = true } }
+        try {
+            val out = reader.submit<String> { android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { String(it.readBytes()) } }
+                .get(SH_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            android.util.Log.i("qscreens", "$cmd -> $out")
+        } catch (e: java.util.concurrent.TimeoutException) {
+            runCatching { pfd.close() }
+            throw AssertionError("shell command did not return within " + SH_TIMEOUT_SECONDS + " s: " + cmd, e)
+        } finally {
+            reader.shutdownNow()
+        }
     }
+    private val SH_TIMEOUT_SECONDS = 30L
 
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
@@ -2567,7 +2585,7 @@ class ScreensTest {
     /** Same code the screens call: back up, change data, restore on top, and compare. */
     private fun backupAndRestoreRoundTrip() {
         val qApp = ctx as QayyidApp
-        val ctl = BackupController(qApp)
+        val ctl = BackupController(qApp, app.qayyid.data.Mode.BUSINESS)
         val store = qApp.store()
         val before = store.snapshot()
         val pw = "كلمة-سر-قوية-1".toCharArray()
@@ -2597,7 +2615,7 @@ class ScreensTest {
             sdb.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
             sdb.ledgerDao().insertAllocation(AllocationEntity("A2", spay.id, sd.id, 300, 9_999L, null))
             val bad = java.io.ByteArrayOutputStream()
-            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000)
+            BackupService(sdb).export(bad, pw, rk, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
             sdb.close(); ctx.deleteDatabase(srcName)
             val liveBefore = qApp.store().snapshot().entries.size
             try { ctl.stage(bad.toByteArray(), Secret.Password(pw)); error("accepted a malformed backup") } catch (_: RestoreFailedException) {}
@@ -2606,8 +2624,10 @@ class ScreensTest {
         }
         // restore with the recovery key
         val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
-        check(s.counts["ledger_entry"] == before.entries.size.toLong())
-        ctl.commit()
+        // stage() used to return this RestoreSummary directly; it now returns StagedRestore, whose summary field is the same object it
+        // always returned. The count read here is the same data, not a neighbouring field.
+        check(s.summary.counts["ledger_entry"] == before.entries.size.toLong())
+        ctl.commit(s)
         val after = qApp.store().snapshot()
         check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
         check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))

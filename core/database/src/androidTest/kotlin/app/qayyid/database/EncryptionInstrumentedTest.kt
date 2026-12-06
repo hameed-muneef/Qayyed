@@ -20,9 +20,9 @@ class EncryptionInstrumentedTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
     @Test fun keyIsStableAcrossCallsAndWrapped() {
-        val ks = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap")
+        val ks = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap", dbName = DatabaseKeyStore.BUSINESS_DB, keyFileName = DatabaseKeyStore.BUSINESS_KEY_FILE)
         val k1 = ks.getOrCreate()
-        val k2 = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap").getOrCreate()
+        val k2 = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap", dbName = DatabaseKeyStore.BUSINESS_DB, keyFileName = DatabaseKeyStore.BUSINESS_KEY_FILE).getOrCreate()
         assertEquals(32, k1.size)
         assertArrayEquals(k1, k2)
         // the stored file must not contain the raw key
@@ -33,7 +33,7 @@ class EncryptionInstrumentedTest {
     @Test fun databaseFileIsEncryptedAndReopensWithKeyOnly() {
         val name = "enc-test.db"
         ctx.deleteDatabase(name)
-        val key = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap").getOrCreate()
+        val key = DatabaseKeyStore(ctx, alias = "qayyid_test_wrap", dbName = DatabaseKeyStore.BUSINESS_DB, keyFileName = DatabaseKeyStore.BUSINESS_KEY_FILE).getOrCreate()
         var db = QayyidDatabaseFactory.openEncrypted(ctx, name, key)
         var repo = LedgerRepository(db)
         repo.setupBusiness("Shop", "YE", listOf("YER"))

@@ -64,17 +64,26 @@ object Reminders {
     const val CHANNEL = "collection"
     const val NOTIF_ID = 4101
 
+    /** One notification slot per mode, so one mode's reminder never replaces the other's. Business keeps the id it always had. */
+    fun notifId(mode: Mode): Int = if (mode == Mode.BUSINESS) NOTIF_ID else NOTIF_ID + 1
+
+    /** The modes a background run may act on: they exist on disk. A run never makes a mode. */
+    fun modes(app: QayyidApp): List<Mode> = Mode.values().filter { app.modeExists(it) }
+
     /** Sets the next 09:00 alarm. Inexact on purpose: no exact-alarm permission needed, a few minutes of drift is fine. */
     fun schedule(ctx: Context) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val prefs = (ctx.applicationContext as QayyidApp).prefs
-        // One alarm per time of day any account is set to: the default 09:00 plus each customer's own time, so a
+        val app = ctx.applicationContext as QayyidApp
+        val modes = modes(app)
+        // One alarm per time of day any account of any mode is set to: the default 09:00 plus each customer's own time, so a
         // customer set to 17:30 hears from the app at 17:30 and not at 09:00. Times come from prefs, no database read.
-        for (t in prefs.reminderTimes()) {
+        val times = modes.flatMap { app.prefsOf(it).reminderTimes() }.ifEmpty { app.prefsOf(Mode.BUSINESS).reminderTimes() }.distinct().sorted()
+        val anyOn = modes.any { app.prefsOf(it).remindersOn }
+        for (t in times) {
             val at = runCatching { LocalTime.parse(t) }.getOrNull() ?: continue
             val pi = PendingIntent.getBroadcast(ctx, requestCode(at), Intent(ctx, ReminderReceiver::class.java).putExtra(EXTRA_AT, t), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             am.cancel(pi)
-            if (prefs.remindersOn) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, LocalClock.nextFireAt(at), pi)
+            if (anyOn) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, LocalClock.nextFireAt(at), pi)
         }
     }
 
@@ -87,13 +96,34 @@ object Reminders {
     /** Looks at the books and posts one notification if any customer is due. Returns how many customers it named. Blocking. */
     fun runNow(ctx: Context, at: LocalTime = LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)): Int {
         val app = ctx.applicationContext as QayyidApp
-        if (!app.prefs.remindersOn) return 0
-        val snap = app.store().snapshot()
+        // Each existing mode on its own switch, state and notification. One mode failing does not stop the other.
+        var named = 0
+        // A mode that cannot run (its database is missing, or its book will not open) is skipped AND recorded in that mode's own
+        // failure log: a mode that keeps failing must tell someone instead of failing silently every morning.
+        for (m in modes(app)) named += try {
+            runMode(ctx, m, at)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Exception, not Throwable: an Error (OOM, a broken native load) is not turned into a log line, and the catch body itself
+            // could throw again while concatenating and writing, which would abort the loop and cost the other mode its run.
+            app.prefsOf(m).recordStartupFailure("reminders " + m.key + " skipped: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
+            0
+        }
+        return named
+    }
+
+    /** One mode's run. [mode] is the caller's: the prefs, the store and the notification id all come from it, never from the active mode. */
+    fun runMode(ctx: Context, mode: Mode, at: LocalTime): Int {
+        val app = ctx.applicationContext as QayyidApp
+        val prefs = app.prefsOf(mode)
+        if (!prefs.remindersOn) return 0
+        val snap = app.store(mode, create = false).snapshot()
         val today = LocalClock.today().toString()
         // The settings holder (master switch + per-account state) is what decides; the rules inside are still CollectionReminders'.
-        var settings = app.prefs.reminderSettings(ReminderPlanner.accountKeys(snap))
+        var settings = prefs.reminderSettings(ReminderPlanner.accountKeys(snap))
         if (!settings.enabled) return 0
-        val due = ReminderPlanner.due(snap, settings::state, today, app.prefs.remindAfterDays, at).filter { settings.active(it.key) }
+        val due = ReminderPlanner.due(snap, settings::state, today, prefs.remindAfterDays, at).filter { settings.active(it.key) }
         if (due.isEmpty()) return 0
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CHANNEL, S.collection, NotificationManager.IMPORTANCE_DEFAULT))
@@ -103,9 +133,12 @@ object Reminders {
         val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Names stay off the lock screen: the public version shows only the title (OD-23: private by default).
         val text = S.remainingWord(true) + ": " + names.joinToString("، ")
-        val publicVersion = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(S.collection).build()
+        // The title names the mode in the public version too: the body names customers and stays private, but the owner must be able to
+        // tell a personal reminder from a business one on a lock screen.
+        val title = S.reminderTitle(if (mode == Mode.PERSONAL) S.modePersonal else S.modeBusiness)
+        val publicVersion = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).build()
         val n = Notification.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setContentTitle(S.collection).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(publicVersion)
             .setContentIntent(open).setAutoCancel(true).build()
         // The state for every account this run names is built complete before anything is written, and written in one
@@ -116,8 +149,8 @@ object Reminders {
         // next run that day. All-or-none was chosen over marking each account as it is named, so this must not later be
         // "fixed" with a partial mark.
         val nextStates = settings.firedAll(due.map { it.key }, today)
-        try { nm.notify(NOTIF_ID, n) } catch (_: SecurityException) { return 0 } // no notification permission on Android 13+: nothing is marked as sent
-        app.prefs.saveReminderStates(nextStates)
+        try { nm.notify(notifId(mode), n) } catch (_: SecurityException) { return 0 } // no notification permission on Android 13+: nothing is marked as sent
+        prefs.saveReminderStates(nextStates)
         return names.size
     }
 }
@@ -141,8 +174,8 @@ class BootReceiver : BroadcastReceiver() {
                 // The phone was off at a reminder time: catch up once for each time already passed today. runNow stays
                 // quiet for anyone already reminded today, so running more than one time cannot remind twice.
                 val now = LocalDateTime.now(LocalClock.zone).toLocalTime()
-                val prefs = (ctx.applicationContext as QayyidApp).prefs
-                for (t in prefs.reminderTimes()) {
+                val capp = ctx.applicationContext as QayyidApp
+                for (t in Reminders.modes(capp).flatMap { capp.prefsOf(it).reminderTimes() }.distinct().sorted()) {
                     val at = runCatching { LocalTime.parse(t) }.getOrNull() ?: continue
                     if (!now.isBefore(at)) runCatching { Reminders.runNow(ctx, at) }
                 }

@@ -58,7 +58,7 @@ class StatementDateShapeTest {
     }
 
     @Test fun theCashbookCsvCarriesTheYearToo() {
-        val cash = CashbookSnapshot(listOf(CashEntry("c1", CashKind.INCOME, "مبيعات", "YER", 1_000L, "2026-03-04")))
+        val cash = CashbookSnapshot(listOf(CashEntry("c1", CashKind.INCOME, "مبيعات", "YER", 1_000L, "2026-03-04")), mode = Mode.BUSINESS)
         val body = text(CashbookExport.csv(snap, cash, "YER", "", null, null, today))
         assertTrue("the cashbook row must carry its year: $body", body.contains("4/3/2026"))
         assertFalse("no ISO date may reach the cashbook csv", body.contains("2026-03-04"))

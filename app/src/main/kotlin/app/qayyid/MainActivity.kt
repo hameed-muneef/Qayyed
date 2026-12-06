@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.qayyid.data.CashKind
 import app.qayyid.data.LocalClock
+import app.qayyid.data.Mode
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
@@ -71,6 +72,8 @@ import app.qayyid.ui.TopBar
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
+import app.qayyid.ui.PersonalBackupPrompt
+import app.qayyid.ui.shouldShowPersonalBackupPrompt
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
@@ -91,6 +94,13 @@ import app.qayyid.ui.WelcomeScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** A restore staged or in flight in EITHER mode refuses a mode switch: the staged result belongs to the mode that staged it. */
+private fun restoreInFlightRefusal(app: QayyidApp): String? =
+    Mode.values().firstOrNull { m ->
+        val dir = app.getDatabasePath(m.slot.db).parentFile
+        dir != null && m.slot.restoreStagedOrInFlight(dir)
+    }?.let { S.modeSwitchRefusedRestore }
 
 sealed interface Route {
     data object Welcome : Route
@@ -239,7 +249,8 @@ fun QayyidRoot(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
-    var cashSnap by remember { mutableStateOf(CashbookSnapshot.EMPTY) }
+    // The active book's empty state, not the business one: a personal screen must never offer the business category lists.
+    var cashSnap by remember { mutableStateOf(CashbookSnapshot.emptyFor(app.mode())) }
     // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
     var boxImport by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     // The first outcome of each incoming box file that applied, by BoxFile.seq: see the box-import effect below. Declared above the
@@ -279,7 +290,7 @@ fun QayyidRoot(
     }
     // How the cashbook is opened: at start, and again after a restore, so the screen never keeps the snapshot of the book that was replaced.
     val openCashbook: () -> CashbookSnapshot = {
-        if (!BackupController(app).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
+        if (!BackupController(app, app.mode()).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
         val opened = app.cashbook.snapshot()
         // The file was missing and the last saved copy was opened: say so once, in one plain line.
         if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -292,6 +303,11 @@ fun QayyidRoot(
     var currencyRefusal by remember { mutableStateOf<app.qayyid.domain.LedgerError?>(null) }
     var failed by remember { mutableStateOf(false) }
     var keyProblem by remember { mutableStateOf<DbKeyProblem?>(null) }
+    // The mode the key problem belongs to, captured at detection. The recovery screen acts on THIS mode, so a switch in between cannot
+    // set aside the other book.
+    var keyProblemMode by remember { mutableStateOf(Mode.BUSINESS) }
+    // The one sentence that refuses a switch while a restore is staged or in flight; null means the switch is allowed.
+    var switchRefusal by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
@@ -301,6 +317,62 @@ fun QayyidRoot(
     var stackRestored by remember { mutableStateOf(false) }
     LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
+    /**
+     * The mode switch. The order is the ruling: the target mode is OPENED first, so a missing database or key refuses the switch with a
+     * key problem that names that mode and leaves the current book exactly as it is; then the in-memory state and the pref move in ONE
+     * block on the main thread, the pref written last, so no frame can draw one book's numbers under the other book's categories; the
+     * old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
+     * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
+     */
+    fun switchMode(target: Mode) {
+        if (target == app.mode()) return
+        val refusal = restoreInFlightRefusal(app)
+        if (refusal != null) { switchRefusal = refusal; return }
+        switchRefusal = null
+        val old = app.mode()
+        scope.launch {
+            val opened = runCatching {
+                withContext(Dispatchers.IO) {
+                    // create = false, stated: the one-argument overload makes the BUSINESS mode on first use, which would create a book
+                    // and switch into it silently while the same call for personal refuses. A missing target is refused for both modes.
+                    val fresh = app.store(target, create = false)
+                    Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
+                }
+            }
+            val opened3 = opened.getOrNull()
+            if (opened3 == null) {
+                // Nothing has moved and the current book keeps working. The owner is in Settings, so the sentence is shown there and they
+                // stay where they are: sending them to a recovery screen for a book they merely tried to open would invite acting on the
+                // wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace for support.
+                val e = opened.exceptionOrNull()
+                withContext(Dispatchers.Main.immediate) {
+                    switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
+                    if (e != null) app.prefsOf(target).recordStartupFailure(
+                        "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
+                    )
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main.immediate) {
+                // ONE block: store, snap and cashSnap together, then the pref last. Nothing suspends between these writes.
+                store = opened3.first
+                snap = opened3.second
+                cashSnap = opened3.third.getOrNull() ?: CashbookSnapshot.emptyFor(target)
+                cashError = opened3.third.exceptionOrNull()?.let { e -> e as? CashbookUnreadableException ?: CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+                cashbookEnabled = app.prefsOf(target).cashbookEnabled
+                stack.clear(); stack.add(Route.Main); tab = 0
+                app.writeModePref(target)
+                // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
+                // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
+                // the automatic re-lock after the idle timeout is unchanged.
+            }
+            app.closeForSwap(old)
+            // The alarm is one install-level alarm, and both modes now default to reminders ON, so a book that was just opened must get its
+            // schedule now instead of at the next launch: otherwise the owner's switch says on with nothing behind it until they reopen the
+            // app. A failure here cannot undo a switch that already succeeded, so it is recorded the way the startup one is.
+            app.prefsOf(target).remindersScheduleFailed = !StartupTasks.attempt("reminders after switch", { line -> app.prefsOf(target).recordStartupFailure(line) }) { Reminders.schedule(app) }
+        }
+    }
     // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the
     // composition never ran (the frame clock), and a line here with lockRequested true after an unlock is a real re-lock.
     PinTrace.log("lock decision: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
@@ -319,7 +391,16 @@ fun QayyidRoot(
     LaunchedEffect(attempt) {
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
-        val unreadable = withContext(Dispatchers.IO) { BackupController(app).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+        // Every mode that exists, not only the active one: a pending cashbook of the other mode is finished too. A mode with no database is skipped, never created.
+        val unreadable = withContext(Dispatchers.IO) {
+            // Each mode on its own try: one mode whose cashbook will not open must not skip the other mode, and must not skip
+            // the cashbook open that follows. The mode that threw is recorded in its own failure log.
+            Mode.values().filter { app.modeExists(it) }.map { m ->
+                try { BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
+            }.any { it }
+        }
         onMain("startupCashbook") {
             if (unreadable) android.widget.Toast.makeText(app, S.cashPendingUnreadable, android.widget.Toast.LENGTH_LONG).show()
             cashRun(openCashbook)
@@ -358,7 +439,10 @@ fun QayyidRoot(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            onMain("startupLoadFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+            // The failed book comes from the exception itself: by now mode() has fallen back, so asking it would name the wrong book.
+            val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
+            val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+            onMain("startupLoadFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
         }
     }
 
@@ -366,7 +450,7 @@ fun QayyidRoot(
     val sn = snap
     val kp = keyProblem
     if (failed && kp != null) {
-        KeyRecoveryScreen(app, kp, attempt) { failed = false; keyProblem = null; attempt++ }
+        KeyRecoveryScreen(app, keyProblemMode, kp, attempt) { failed = false; keyProblem = null; attempt++ }
         return
     }
     if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.errDbOpen) }; return }
@@ -418,7 +502,9 @@ fun QayyidRoot(
         // "No box" is decided here, from the box itself, so it cannot stand in for every way an import can fail: a
         // refused or damaged file, and an import that threw, each say what they are.
         val identity = PrefsBoxIdentity(app.prefs)
-        val hasBox = identity.boxId != null
+        // The shared box belongs to the business mode only: a box file that arrives while the personal mode is active is not
+        // imported anywhere (not into personal, and not queued for later behind the owner's back).
+        val hasBox = identity.boxId != null && app.mode() == Mode.BUSINESS
         // The import runs once per incoming file. A re-lock cancels this effect (the lock screen replaces everything below it)
         // before it clears the request, and it runs again on unlock. The outcome of an import that applied is stored in
         // firstBoxRun, by BoxFile.seq, INSIDE the hop: withContext hands its result back to the caller's dispatcher with a
@@ -428,7 +514,7 @@ fun QayyidRoot(
         // row). Only an import that applied (ok) is stored: a refused or failed file may be tried again.
         val earlier = firstBoxRun[file.seq]
         val outcome = earlier ?: if (hasBox) withContext(Dispatchers.IO) {
-            val r = runCatching { SharedBoxController(app, s, identity).importFile(file.uri) }.getOrNull()
+            val r = runCatching { SharedBoxController(app, s, identity, app.mode()).importFile(file.uri) }.getOrNull()
             if (r != null && r.ok) firstBoxRun[file.seq] = r
             r
         } else null
@@ -441,7 +527,9 @@ fun QayyidRoot(
             withContext(Dispatchers.IO) { runCatching { s.snapshot() }.getOrNull() }
         } else null
         onMain("boxImport") {
-            boxImport = importOutcomeText(hasBox, outcome)
+            // A box file that arrives while the personal mode is active is not imported, and the owner is told why: this phone IS in a box,
+            // so "not in a box yet" would be false.
+            boxImport = if (identity.boxId != null && app.mode() != Mode.BUSINESS) S.boxImportBusinessOnly to true else importOutcomeText(hasBox, outcome)
             if (fresh != null) snap = fresh
             // Handled once and cleared, so a re-lock and unlock (or any other return to this screen) cannot apply it again.
             onBoxHandled(file)
@@ -465,6 +553,14 @@ fun QayyidRoot(
     CompositionLocalProvider(
         LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null)
     ) {
+    // The one skippable prompt on the first entry into the personal mode (per mode through backup_prompt_seen). It offers a folder and the
+    // switch; "لاحقًا" dismisses it for good, and Settings keeps both controls.
+    if (currentRoute is Route.Main && shouldShowPersonalBackupPrompt(app.mode(), app.prefs.backupPromptSeen)) {
+        PersonalBackupPrompt(
+            onPickFolder = { app.prefs.backupPromptSeen = true; push(Route.Backup) },
+            onLater = { app.prefs.backupPromptSeen = true },
+        )
+    }
     when (val r = currentRoute) {
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(
@@ -473,7 +569,7 @@ fun QayyidRoot(
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
-            tab, { tab = it }, sn,
+            tab, { tab = it }, sn, cashMode = app.mode(),
             onNewDebt = { push(Route.NewTx) },
             onNewPayment = { push(Route.NewTx) },
             onNewTx = { push(Route.NewTx) },
@@ -556,7 +652,7 @@ fun QayyidRoot(
                         store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
                         // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
                         // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
-                        cashSnap = CashbookSnapshot.EMPTY; cashError = null
+                        cashSnap = CashbookSnapshot.emptyFor(app.mode()); cashError = null
                     }
                     cashLock.withLock {
                         try {
@@ -570,7 +666,9 @@ fun QayyidRoot(
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    onMain("restoreFailed") { keyProblem = DbKeyProblem.classify(e); failed = true }
+                    val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
+                    val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+                    onMain("restoreFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
                 }
             }
         }
@@ -605,7 +703,10 @@ fun QayyidRoot(
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
             onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
-            onCashbookToggle = { cashbookEnabled = it }, onSharedBox = { push(Route.SharedBox) }) { pop() }
+            onCashbookToggle = { cashbookEnabled = it },
+            // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
+            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null,
+            activeMode = app.mode(), onSwitchMode = { switchMode(it) }, switchRefusal = switchRefusal) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

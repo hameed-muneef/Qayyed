@@ -39,7 +39,7 @@ class ReinstallRestoreInstrumentedTest {
 
     private val dbDir get() = ctx.getDatabasePath(name).parentFile!!
     private val keyDir get() = ctx.noBackupFilesDir
-    private fun store() = DatabaseKeyStore(ctx, alias, name)
+    private fun store() = DatabaseKeyStore(ctx, alias, name, DatabaseKeyStore.BUSINESS_KEY_FILE)
     private fun companion() = DatabaseSwap.Companion(File(keyDir, "db_key.bin"), File(keyDir, "db_key.new"), File(keyDir, "previous-db_key.bin"))
 
     /** Everything an install leaves behind: the book, the wrapped key, the staged and previous files, and the wrap key. */
@@ -64,7 +64,7 @@ class ReinstallRestoreInstrumentedTest {
         val written = RecoveryKey.generate()
         val out = ByteArrayOutputStream()
         // No password: this is the unattended file the nightly run writes, opened by the recovery key alone.
-        BackupService(db).export(out, password = null, recoveryKey = written, appVersion = "test", iterations = 1000)
+        BackupService(db).export(out, password = null, recoveryKey = written, appVersion = "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         db.close()
         return Triple(out.toByteArray(), RecoveryKey.format(written), party)
     }
@@ -80,11 +80,11 @@ class ReinstallRestoreInstrumentedTest {
 
         val freshKey = store().getOrCreate() // a fresh install makes a new device key, unrelated to the old one
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, freshKey)
-        val summary = BackupService.restoreInto(st, file, Secret.Recovery(writtenText))
+        val summary = BackupService.restoreInto(st, file, Secret.Recovery(writtenText), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, summary.counts["ledger_entry"])
         assertEquals(1L, summary.counts["party"])
         st.close()
-        DatabaseSwap.swap(dbDir, name, staged, companion = companion())
+        DatabaseSwap.swap(dbDir, name, staged, companion = companion(), keyStagedHere = false)
 
         val db = QayyidDatabaseFactory.openEncrypted(ctx, name, freshKey)
         try {
@@ -101,7 +101,7 @@ class ReinstallRestoreInstrumentedTest {
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, freshKey)
         val wrong = RecoveryKey.format(RecoveryKey.generate())
         try {
-            BackupService.restoreInto(st, file, Secret.Recovery(wrong))
+            BackupService.restoreInto(st, file, Secret.Recovery(wrong), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
             fail("a wrong recovery key opened the file")
         } catch (_: WrongSecretException) { /* the expected answer */ } finally { st.close() }
         // Nothing was installed: the phone still has no book, so the merchant can try again with the right key.

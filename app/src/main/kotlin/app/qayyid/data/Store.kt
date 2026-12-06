@@ -380,8 +380,13 @@ class Snapshot(
     fun reversalOf(id: String) = entries.firstOrNull { it.reversesEntryId == id }
 }
 
-/** Blocking data access for the UI. Call from Dispatchers.IO. */
-class Store(private val db: QayyidDatabase) {
+/**
+ * Blocking data access for the UI. Call from Dispatchers.IO.
+ *
+ * [mode] is the book this store reads and writes, and it is carried HERE, not passed alongside: the shared box's guard checks it, so a store
+ * built for the personal book cannot be handed to a business-only path and write box rows into the wrong book.
+ */
+class Store(private val db: QayyidDatabase, val mode: Mode) {
     private val repo = LedgerRepository(db)
     private val dao = db.ledgerDao()
 

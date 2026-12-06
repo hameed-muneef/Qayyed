@@ -1,6 +1,9 @@
 package app.qayyid
 
 import android.app.Application
+import android.content.Context
+import app.qayyid.data.BackupController
+import app.qayyid.data.Mode
 import app.qayyid.data.Store
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.QayyidDatabase
@@ -8,9 +11,22 @@ import app.qayyid.database.QayyidDatabaseFactory
 
 /** Opens the encrypted database once per process. Blocking: call from a background dispatcher. */
 class QayyidApp : Application() {
-    @Volatile private var store: Store? = null
-    @Volatile private var db: QayyidDatabase? = null
-    private var recovered = false
+    /**
+     * Modes whose restore completion threw in THIS process. A completion that keeps failing (an unmovable staged database) would otherwise
+     * leave a marker forever: modeExists stays true, mode() returns that mode, and every store() throws, so the app crashes at launch
+     * instead of opening. mode() treats such a mode as not openable for this launch and falls back, while the marker, the staged database
+     * and the staged key stay exactly as they are for the next launch to retry. Nothing is deleted and nothing is claimed repaired.
+     */
+    private val unopenableThisLaunch = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
+    /** The failure that put each unopenable mode there, so a later store() rethrows the same exception instead of running recover() again. */
+    private val unopenableCause = java.util.Collections.synchronizedMap(mutableMapOf<Mode, Exception>())
+    /** Modes whose kept staged key was already recorded this launch: one line per mode per process. */
+    private val keptKeyRecorded = java.util.Collections.synchronizedSet(mutableSetOf<Mode>())
+
+
+    /** One open database and store per mode. A mode's state is only ever touched through its own entry. */
+    private class ModeState { @Volatile var store: Store? = null; @Volatile var db: QayyidDatabase? = null; var recovered = false }
+    private val states = Mode.values().associateWith { ModeState() }
 
     override fun onCreate() {
         super.onCreate()
@@ -20,53 +36,246 @@ class QayyidApp : Application() {
         // must cost nothing while the phone is idle: the statement logo and fonts now load on first use (StatementBranding),
         // and the shared-file sweep runs off the main thread instead of inside onCreate.
         app.qayyid.data.StatementBranding.attach(this)
+        // A validate that the system killed leaves a full encrypted scratch copy behind (qayyid-validate-<mode>-<id>.db, plus its
+        // -wal/-shm/-journal). Every one of them is a whole book on disk, so they are swept at process start, in both modes' directory.
+        // This lists the directory once at start, so it can also catch a scratch file of a validate that has just begun. That is safe for a
+        // reason that is not "it belongs to another process": the validate that created it holds the file open, so unlinking the name leaves
+        // the open file descriptor and its inode alive until that validate closes it, and the validate's own work is unaffected.
+        // Off the main thread: this process may have been started by the alarm or the boot receiver, which must cost nothing on the main
+        // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
+        Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
     }
 
-    @Synchronized fun store(): Store {
-        store?.let { return it }
-        // An interrupted restore is undone before the database opens (BACKUP_AND_RESTORE_DESIGN section 6). The flag is set only
-        // after a successful recovery, so a recovery that throws is retried on the next call in this process.
-        if (!recovered) { app.qayyid.database.DatabaseSwap.recover(getDatabasePath(DB_NAME).parentFile!!, DB_NAME, STAGING_NAME, companion = keyCompanion()); recovered = true }
-        val key = DatabaseKeyStore(this).getOrCreate()
-        val d = QayyidDatabaseFactory.openEncrypted(this, DB_NAME, key)
-        db = d
-        // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
-        // a catch: one line per refusal, the same shape as every other failed write.
-        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefs.recordWriteFailure(t) }
-        val st = Store(d)
-        // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
-        // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
-        runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() } // flag first, then the prefs; a crash between them only retires them next time
-        return st.also { store = it }
-    }
+    /** The app's one settings file, read without going through [prefs] (which needs [mode]). */
+    private fun rawPrefs() = getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
-    /** The manual-allocation app path, over the same open database as [store]. */
-    @Synchronized fun allocations(): app.qayyid.data.PaymentAllocations {
-        store() // opens the database if this is the first call in the process
-        return app.qayyid.data.PaymentAllocations(db!!)
-    }
-
-    /** The database key file and its restore companions, all in no-backup storage. */
-    fun keyCompanion() = app.qayyid.database.DatabaseSwap.Companion(
-        java.io.File(noBackupFilesDir, "db_key.bin"), java.io.File(noBackupFilesDir, "db_key.new"), java.io.File(noBackupFilesDir, "previous-db_key.bin"))
-
-    val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
-    val prefs: app.qayyid.data.Prefs by lazy { app.qayyid.data.Prefs(this) }
-    val cashbook: app.qayyid.data.CashbookStore by lazy {
-        app.qayyid.data.CashbookStore(this).also { c ->
-            // The write path asks the picker's own question (CashbookAggregator.currencies), so a caller that is not the chip cannot
-            // write an entry in a currency the book does not offer. A book that cannot be read skips the check instead of
-            // blocking the cashbook: the cashbook has to stay usable when the ledger does not open.
-            c.acceptedCurrencies = { runCatching { app.qayyid.data.CashbookAggregator.currencies(store().snapshot(), c.snapshot()) }.getOrNull() }
+    /** Removes any scratch database a killed validate left behind. They are ours by name, and nothing else ever opens one. */
+    private fun sweepValidateScratch() {
+        val dir = getDatabasePath(DB_NAME).parentFile ?: return
+        val stale = dir.listFiles()?.filter { it.name.startsWith("qayyid-validate-") }.orEmpty()
+        stale.forEach { f ->
+            f.delete()
+            listOf("", "-wal", "-shm", "-journal").forEach { java.io.File(f.path + it).delete() }
         }
     }
+
+    /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
+    fun mode(): Mode {
+        // Read the saved mode STRAIGHT from SharedPreferences, never through [prefs]: prefs is the active mode's settings
+        // (prefsOf(mode())), so going through it here would be mode() -> prefs -> mode() with no base case.
+        val m = Mode.fromKey(rawPrefs().getString("mode", null))
+        if (m == Mode.BUSINESS) return m
+        if (modeExists(m) && m !in unopenableThisLaunch) return m
+        if (m in unopenableThisLaunch) {
+            // Its restore completion threw earlier in this process. The app opens in business for this launch, and the saved pointer is left
+            // ALONE: the next launch must read this mode again, so that its recover() runs and the retry this record promises actually
+            // happens. Writing business here would strand the book (the next launch would never look at the mode, so nothing would retry it).
+            return Mode.BUSINESS
+        }
+        // Its database is not there at all (a createMode that failed, data cleared under it). That is not a retry: open in business and
+        // write the pointer, so the next launch does not repeat the fallback.
+        // commit(), not apply(): this is a correctness pointer, and the process dying right after it would repeat the fallback next launch.
+        rawPrefs().edit().putString("mode", Mode.BUSINESS.key).commit()
+        return Mode.BUSINESS
+    }
+
+    /**
+     * True when the mode has a database on disk. A background run (reminders, scheduled backup) asks this first and never creates a mode.
+     * A restore interrupted between the two renames of the swap leaves no active file yet, and the data is sitting in previous-<db>:
+     * the marker, or that undo copy, says the mode is there, so the mode must not look absent (store() finishes the restore before
+     * it opens anything, and recover() creates nothing).
+     */
+    fun modeExists(m: Mode): Boolean {
+        if (dbPresent(m)) return true
+        val dir = getDatabasePath(m.slot.db).parentFile ?: return false
+        // A swap marker means a restore of this mode was interrupted and store() will finish it (complete it or roll it back).
+        // An undo copy ALONE does not make the mode exist: after "start over" the previous-<db> copy is the old book waiting out its
+        // grace period, and counting it would undo the start over and strand the phone on the key screen.
+        return java.io.File(dir, m.slot.marker).exists()
+    }
+
+    private fun dbPresent(m: Mode): Boolean = getDatabasePath(m.slot.db).let { it.exists() && it.length() > 0L }
+
+    /**
+     * The owner's retry from the recovery screen: forget this launch's give-up for [m], so the next store(m) runs the completion again.
+     * Nothing is deleted and nothing is claimed repaired; if the same obstacle is still there, the same failure comes back.
+     */
+    @Synchronized fun retryUnopenable(m: Mode) {
+        unopenableCause.remove(m)
+        unopenableThisLaunch.remove(m)
+    }
+
+    /**
+     * Thrown by [store] when [mode]'s store could not be opened this launch: its restore completion failed, or the database could not be
+     * opened. It carries the mode, so the screen names the book that actually failed instead of asking app.mode() (which has already
+     * fallen back to business by then) and [cause] keeps the original exception for DbKeyProblem.classify.
+     */
+    class ModeOpenFailedException(val mode: Mode, cause: Throwable) :
+        Exception(cause.message ?: cause.javaClass.simpleName, cause)
+
+    /** Thrown by [store] with create = false when the mode has no database: a background caller must not make one. */
+    class ModeMissingException(val mode: Mode) : Exception("mode " + mode.key + " has no database")
+
+    @Synchronized fun store(): Store = store(mode())
+
+    /**
+     * The store of [m] for the screens and the first run: only the BUSINESS mode is made on first use (an install always had one). The personal
+     * mode is never made by this call; it is made by [createMode] on an explicit user action, so a background run cannot make it.
+     */
+    @Synchronized fun store(m: Mode): Store = store(m, create = m == Mode.BUSINESS)
+
+    /** The one place a mode is made: the personal mode on the owner's choice, or a restore of a personal file. Auto backup starts OFF with no folder (nothing is inherited). */
+    /** True when ANY mode exists (a database file or a swap marker): a fresh install has none, and only a fresh install may make one unasked. */
+    fun hasAnyMode(): Boolean = Mode.values().any { modeExists(it) }
+
+    /**
+     * Writes the active mode straight to the install prefs. Two callers, and both are deliberate: the fresh-install restore, where there is
+     * nothing to switch away from, and the mode switch, which calls it as the LAST statement of the block that moves the in-memory state
+     * (the target is opened first, so nothing is written for a book that would not open).
+     */
+    fun writeModePref(m: Mode) { rawPrefs().edit().putString("mode", m.key).commit() }
+
+    @Synchronized fun createMode(m: Mode): Store {
+        val st = store(m, create = true)
+        // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that
+        // was just made, background runs would skip it, and the launch fallback could send the app back to business. One trivial query
+        // forces the file open and the schema created before this returns.
+        var opened = true
+        try {
+            states.getValue(m).db?.openHelper?.writableDatabase
+                ?.query("SELECT count(*) FROM sqlite_master")?.use { it.moveToFirst() }
+        } catch (e: Exception) {
+            opened = false
+            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " could not open: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()) }
+        }
+        // The file must be there now: if it is not, the mode reads as absent and the fallback M exists to prevent still happens, so it is
+        // recorded too. The half-open instance stays in the state map, so a later store(m) hands it back; the next process start reopens
+        // from disk. createMode has no caller yet: it is wired with K (the fresh-install personal restore).
+        if (!modeExists(m)) runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " left no database file (opened=" + opened + ") " + System.currentTimeMillis()) }
+        return st
+    }
+
+    /**
+     * The store of [m]. With [create] false it throws [ModeMissingException] instead of making an empty database and key.
+     * An interrupted restore of THIS mode is undone first, once per mode in this process (the flag is per mode: opening one mode
+     * never marks the other's recovery check done). The flag is set only after a successful recovery.
+     */
+    @Synchronized fun store(m: Mode, create: Boolean): Store {
+        // A mode whose completion already failed this launch: throw the SAME failure again. Running recover() again would fail again,
+        // append another record, and leave the caller with a different exception than the one the launch classified.
+        unopenableCause[m]?.let { throw ModeOpenFailedException(m, it) }
+        val st0 = states.getValue(m)
+        st0.store?.let { return it }
+        // An interrupted restore of THIS mode is finished FIRST, before the existence check: recover() acts only when a marker or a
+        // previous-<db> copy is there and creates nothing, and a restore killed between the two renames leaves the active file
+        // missing with the data in previous-<db>. Checking existence first would throw ModeMissingException and leave that data
+        // unreachable: the mode would look absent, background runs would skip it, and the launch fallback could hide it.
+        // A restore staged but never committed (stage() ran, commit() never did) leaves a staged database and its staged key and nothing
+        // else. recover() deletes those as scratch, which is right for the bytes but would be silent, so the abandonment is recorded here
+        // BEFORE recover runs. It is not a mode: the owner can restore again from the screen, and the backup file is untouched.
+        val abandonedStaged = run {
+            val dir = getDatabasePath(m.slot.db).parentFile
+            // The staged key is NOT required: an ordinary restore stages no key (only a lost-key recovery does), and its abandoned staged
+            // book must be recorded just the same.
+            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
+        }
+        if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
+        if (!st0.recovered) {
+            try {
+                val rolledBack = app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
+                st0.recovered = true
+                // The book this mode has now is the OLD one, so a cashbook a half-finished restore staged or marked is owed to a ledger that
+                // is not there: applying it would put one restore's cashbook on the other book's ledger. Dropped with its flags.
+                if (rolledBack) runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
+                // recover() keeps a staged key in one state only: the active database is present and its key is not, so that key is the only one
+                // that opens the book and is left on disk for a human instead of deleted. Invisible otherwise (the owner gets the key screen, support
+                // sees nothing), so it is recorded once per mode per process.
+                run {
+                    val dir = getDatabasePath(m.slot.db).parentFile
+                    val c = keyCompanion(m)
+                    if (dir != null && app.qayyid.database.DatabaseSwap.keptStagedKey(dir, m.slot.db, c) && keptKeyRecorded.add(m)) {
+                        // One line per LAUNCH while the state persists, not one ever: keptKeyRecorded gives that (once per process per mode). The ring
+                        // is ten lines shared by both modes, so a launch writes at most this one.
+                        runCatching {
+                            prefsOf(m).recordStartupFailure("mode " + m.key + " KEPT the staged key " + c.staged.name + ": the database " + m.slot.db + " is present and its active key " + c.active.name + " is not. The key is kept because the active key is absent, NOT because it opens this book: on its own it opens nothing, and the book cannot be opened until a restore from the backup file gives it a key. The next restore from the key screen deletes it and gives the restored book a fresh key; the previous key copy is stale. Only the backup file can bring this book back " + System.currentTimeMillis())
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                // The completion failed. Nothing was deleted (complete() deletes nothing on a failure path), so the marker, the staged database
+                // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
+                // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
+                unopenableThisLaunch.add(m)
+                // Recorded ONCE per mode per process. startupFailures is ONE install-level ten-line ring, shared by both modes (Prefs stores it
+                // under the plain key "startup_failures", not through k()), so "against the failing mode" is only about which Prefs instance
+                // writes: the line itself names the mode. Without the guard a launch would fill the ten lines with one failure repeated.
+                if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
+                    prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
+                }
+                // Wrapped, not rethrown raw: this is the FIRST failure and the only one the launch ever sees, so the mode has to travel with it
+                // (MainActivity falls back to app.mode(), which has already fallen back to business, and would name the wrong book).
+                throw ModeOpenFailedException(m, e)
+            }
+        }
+        if (!create && !modeExists(m)) {
+            // A restore staged but never committed (stage() ran, commit() never did) leaves a staged database and its staged key and
+            // nothing else. It is not a mode: it is an abandoned restore, and it is discarded here deliberately, with a record, rather
+            // than opened as an empty book or left looking like a mode that exists. The backup file itself is untouched, so the owner
+            // can restore again from the screen.
+            throw ModeMissingException(m)
+        }
+        val key = DatabaseKeyStore(this, dbName = m.slot.db, keyFileName = m.slot.keyFile).getOrCreate()
+        val d = QayyidDatabaseFactory.openEncrypted(this, m.slot.db, key)
+        st0.db = d
+        // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
+        // a catch: one line per refusal, the same shape as every other failed write.
+        // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is
+        // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
+        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
+        val st = Store(d, m)
+        // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
+        // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
+        // Prefs rates belong to the business book (they pre-date modes).
+        if (m == Mode.BUSINESS) runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() } // flag first, then the prefs; a crash between them only retires them next time
+        return st.also { st0.store = it }
+    }
+
+    /** The manual-allocation app path, over the same open database as [store] (the active mode's). */
+    @Synchronized fun allocations(): app.qayyid.data.PaymentAllocations {
+        store() // opens the database if this is the first call in the process
+        return app.qayyid.data.PaymentAllocations(states.getValue(mode()).db!!)
+    }
+
+    /** The database key file and its restore companions of [m], all in no-backup storage. */
+    fun keyCompanion(m: Mode) = m.slot.companion(noBackupFilesDir) // no default: a key path belongs to a named mode, never to whatever is active
+
+    val license: app.qayyid.data.LicenseManager by lazy { app.qayyid.data.LicenseManager(this) }
+    private val modePrefs: Map<Mode, app.qayyid.data.Prefs> by lazy { Mode.values().associateWith { app.qayyid.data.Prefs(this, it) } }
+    /** The settings of one mode. Background work (reminders, scheduled backup, a restore) takes its mode from the caller and uses this, never [prefs]. */
+    fun prefsOf(m: Mode): app.qayyid.data.Prefs = modePrefs.getValue(m)
+    /** The active mode's settings, for the screens. The install-level ones (PIN, theme, language, license) are the same in both. */
+    val prefs: app.qayyid.data.Prefs get() = prefsOf(mode())
+    private val cashbooks: Map<Mode, app.qayyid.data.CashbookStore> by lazy {
+        Mode.values().associateWith { m ->
+            app.qayyid.data.CashbookStore(this, m).also { c ->
+                // The write path asks the picker's own question (CashbookAggregator.currencies) against THIS mode's own ledger, passed by
+                // mode, never "whatever store is current". A book that cannot be read skips the check instead of blocking the cashbook.
+                c.acceptedCurrencies = { runCatching { app.qayyid.data.CashbookAggregator.currencies(store(m, create = false).snapshot(), c.snapshot()) }.getOrNull() }
+            }
+        }
+    }
+    fun cashbookOf(m: Mode): app.qayyid.data.CashbookStore = cashbooks.getValue(m)
+    /** The active mode's cashbook. Callers that act for a captured mode use [cashbookOf] with it. */
+    val cashbook: app.qayyid.data.CashbookStore get() = cashbookOf(mode())
     val pin: app.qayyid.data.PinManager by lazy { app.qayyid.data.PinManager(prefs, bootId = { android.provider.Settings.Global.getInt(contentResolver, "boot_count", -1).toLong() }) }
 
-    @Synchronized fun db(): QayyidDatabase { store(); return db!! }
+    @Synchronized fun db(): QayyidDatabase = db(mode())
+    @Synchronized fun db(m: Mode): QayyidDatabase { store(m); return states.getValue(m).db!! }
 
-    /** Closes the database so its files can be replaced. The next [store] call reopens whatever is on disk. */
-    @Synchronized fun closeForSwap() { db?.close(); db = null; store = null }
+    /** Closes the active mode's database so its files can be replaced. The next [store] call reopens whatever is on disk. */
+    @Synchronized fun closeForSwap() = closeForSwap(mode())
+    @Synchronized fun closeForSwap(m: Mode) { val s = states.getValue(m); s.db?.close(); s.db = null; s.store = null }
 
     companion object { const val DB_NAME = "qayyid.db"; const val STAGING_NAME = "qayyid-staging.db" }
 }

@@ -32,12 +32,19 @@ class DatabaseKeyMissingException : Exception("database exists but its key file 
 
 /** Which kind of key trouble an error is, for the screen that explains it. Anything else (for example a database that will not open with a good key) is not a key problem. */
 enum class DbKeyProblem {
-    TEMPORARY, UNREADABLE, MISSING;
+    TEMPORARY, UNREADABLE, MISSING,
+    /**
+     * The key is fine; a restore that was being finished could not be finished. Nothing was changed and nothing was deleted, and reopening
+     * the app (or the retry on the screen) runs the same completion again. The screen must not offer restore or start over for this: start
+     * over would move the files aside while the marker stays, and the next launch would run the same failing completion again.
+     */
+    UNFINISHED_RESTORE;
     companion object {
         fun classify(t: Throwable?): DbKeyProblem? {
             var e = t; var depth = 0
             while (e != null && depth++ < 6) {
                 when (e) {
+                    is SwapIncompleteException -> return UNFINISHED_RESTORE
                     is DatabaseKeyMissingException -> return MISSING
                     is DatabaseKeyUnreadableException -> return if (e.temporary) TEMPORARY else UNREADABLE
                 }
@@ -108,7 +115,7 @@ class AndroidKeyWrapper(private val alias: String) : KeyWrapper {
  */
 class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private val databaseExists: () -> Boolean) {
     /** The staged key for a recovery restore, next to the key file. It becomes the key file only through the restore swap. */
-    val stagedFile: File get() = File(file.parentFile, "db_key.new")
+    val stagedFile: File get() = File(file.parentFile, file.name.removeSuffix(".bin") + ".new") // from the key file's own name: db_key.bin gives db_key.new, db_key.personal.bin gives db_key.personal.new
 
     private fun store(target: File, key: ByteArray) {
         val tmp = File(file.parentFile, target.name + ".tmp")
@@ -127,18 +134,48 @@ class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private v
         return random().also { store(file, it) }
     }
 
-    /** A new key written to [stagedFile] only; the current key file is not touched. For a recovery restore. */
-    fun stageNew(): ByteArray = random().also { store(stagedFile, it) }
+    /**
+     * A new key written to [stagedFile] only; the current key file is not touched. For a recovery restore.
+     * A leftover staged key from an earlier restore is cleared first: swap() decides to move a key by that file merely existing, so a stale
+     * one would be moved over the active key by a later ordinary restore.
+     */
+    fun stageNew(): ByteArray = random().also { stagedFile.delete(); store(stagedFile, it) }
 }
 
-class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_wrap", dbName: String = "qayyid.db") {
-    private val keys = DatabaseKeyFile(File(context.noBackupFilesDir, "db_key.bin"), AndroidKeyWrapper(alias)) {
+/** A key problem that belongs to ONE mode. The mode key travels with it, so a screen or a log line can name the book whose key is the trouble. */
+class KeyProblem(val modeKey: String, val kind: DbKeyProblem, cause: Throwable? = null) :
+    Exception("key problem in mode " + modeKey + ": " + kind, cause)
+
+/**
+ * The key an ORDINARY restore of this mode may use. The kept state (database present, active key absent) is exactly where this throws: no key
+ * exists that opens the book, so the caller is told which mode's key is the problem instead of being handed a raw throw. A recovery restore does
+ * not come here: it stages a new key with [DatabaseKeyFile.stageNew].
+ */
+fun ordinaryRestoreKey(modeKey: String, keys: DatabaseKeyFile): ByteArray =
+    try { keys.getOrCreate() } catch (e: Exception) {
+        throw DbKeyProblem.classify(e)?.let { KeyProblem(modeKey, it, e) } ?: e
+    }
+
+/**
+ * [dbName] and [keyFileName] have no default on purpose: the database-exists rule and the key file belong to one database, and a store that
+ * fell back to the business names would answer for the wrong one (a personal store would see business's database, find no personal key and
+ * throw "missing" on its first run). Business: [BUSINESS_DB] / [BUSINESS_KEY_FILE].
+ */
+class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_wrap", dbName: String, keyFileName: String) {
+    companion object {
+        const val BUSINESS_DB = "qayyid.db"
+        const val BUSINESS_KEY_FILE = "db_key.bin"
+    }
+    private val keys = DatabaseKeyFile(File(context.noBackupFilesDir, keyFileName), AndroidKeyWrapper(alias)) {
         context.getDatabasePath(dbName).let { it.exists() && it.length() > 0L }
     }
     val keyFile: File get() = keys.file
     val stagedKeyFile: File get() = keys.stagedFile
     fun getOrCreate(): ByteArray = keys.getOrCreate()
     fun stageNew(): ByteArray = keys.stageNew()
+
+    /** For an ordinary restore: the mode's own key, or a [KeyProblem] naming [modeKey]. The app layer only maps it to its launch exception. */
+    fun getOrCreateForRestore(modeKey: String): ByteArray = ordinaryRestoreKey(modeKey, keys)
 }
 
 object QayyidDatabaseFactory {

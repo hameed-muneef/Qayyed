@@ -14,7 +14,7 @@ class CashbookExportNetTest {
     private val deficitMonth = CashbookSnapshot(listOf(
         CashEntry("c1", CashKind.INCOME, "x", "YER", 30_000L, "2026-11-10"),
         CashEntry("c2", CashKind.EXPENSE, "x", "YER", 80_000L, "2026-11-11"),
-    ))
+    ), mode = Mode.BUSINESS)
 
     private fun csvLines(): List<List<String>> =
         String(CashbookExport.csv(ledger, deficitMonth, "YER", "", null, null, "2026-11-30").bytes, Charsets.UTF_8)

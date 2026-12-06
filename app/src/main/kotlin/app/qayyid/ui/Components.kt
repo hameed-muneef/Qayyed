@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -60,6 +61,40 @@ fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, enabled
 }
 
 val LocalOnOpenSettings = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Asks before a form's typing is thrown away. [dirty] is true only when something was actually typed, so an untouched form closes
+ * as it always did. The returned function runs [proceed] at once on a clean form, and after a confirm on a dirty one. One guard per
+ * form covers every exit it has: the back arrow, the system back gesture, and the gear in the bar.
+ */
+@Composable
+fun rememberLeaveGuard(dirty: Boolean): (proceed: () -> Unit) -> Unit {
+    var ask by remember { androidx.compose.runtime.mutableStateOf(false) }
+    var pending by remember { androidx.compose.runtime.mutableStateOf<(() -> Unit)?>(null) }
+    if (ask) QayyidDialog(
+        onDismiss = { ask = false; pending = null }, title = app.qayyid.S.unsavedTitle,
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { ask = false; val p = pending; pending = null; p?.invoke() }, modifier = Modifier.testTag("leave_unsaved")) { Text(app.qayyid.S.leaveUnsaved) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = { ask = false; pending = null }, modifier = Modifier.testTag("keep_editing")) { Text(app.qayyid.S.keepEditing) }
+        },
+        content = { Text(app.qayyid.S.unsavedBody, modifier = Modifier.testTag("unsaved_body")) },
+    )
+    return { proceed -> if (dirty) { pending = proceed; ask = true } else proceed() }
+}
+
+/**
+ * Wraps a form so the gear in its bar goes through the same guard as its back arrow: the gear pushes Settings, which disposes the
+ * form, and that is one of the exits that used to throw typing away without asking.
+ */
+@Composable
+fun GuardedSettingsExit(guard: (proceed: () -> Unit) -> Unit, content: @Composable () -> Unit) {
+    val open = LocalOnOpenSettings.current
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalOnOpenSettings provides open?.let { o -> { guard(o) } },
+    ) { content() }
+}
 
 @Composable
 fun TopBar(title: String, onBack: (() -> Unit)?) {

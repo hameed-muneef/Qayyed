@@ -81,7 +81,7 @@ class ScheduledBackupTest {
     }
 
     @Test fun autoBackupNames() {
-        assertEquals("qayyid-auto-2026-12-03.qyb", AutoBackup.fileName("2026-12-03"))
+        assertEquals("qayyid-auto-2026-12-03.qyb", AutoBackup.fileName("2026-12-03", BackupMode.BUSINESS))
         assertTrue(AutoBackup.isOurs("qayyid-auto-2026-12-03.qyb"))
         assertTrue(AutoBackup.isOurs("qayyid-auto-2026-12-03 (1).qyb")) // the storage framework renamed a duplicate
         assertFalse(AutoBackup.isOurs("qayyid-2026-12-03.qyb")) // a manual backup
@@ -96,8 +96,8 @@ class ScheduledBackupTest {
      * can never take a good backup's place.
      */
     @Test fun aRunWritesUnderAPartNameAndOnlyAFinishedFileCounts() {
-        val final = AutoBackup.fileName("2026-12-03")
-        val part = AutoBackup.partName("2026-12-03")
+        val final = AutoBackup.fileName("2026-12-03", BackupMode.BUSINESS)
+        val part = AutoBackup.partName("2026-12-03", BackupMode.BUSINESS)
         assertEquals("qayyid-auto-2026-12-03.part", part)
         assertEquals(part, AutoBackup.partOf(final)) // the writer and the renamer cannot disagree
         assertFalse(AutoBackup.isOurs(part)) // an unfinished file never counts as one of our backups
@@ -105,8 +105,8 @@ class ScheduledBackupTest {
         fun e(id: Int, name: String, t: Long) = AutoBackup.Entry(id, name, t)
         // a folder where a killed run left its part file, plus eight finished ones: rotation keeps the newest seven of
         // OURS and never returns the part file, whatever its timestamp says
-        val files = listOf(e(99, part, 9_999)) + (1..8).map { e(it, AutoBackup.fileName("2026-11-%02d".format(it)), it.toLong()) }
-        val gone = AutoBackup.toDelete(files)
+        val files = listOf(e(99, part, 9_999)) + (1..8).map { e(it, AutoBackup.fileName("2026-11-%02d".format(it), BackupMode.BUSINESS), it.toLong()) }
+        val gone = AutoBackup.toDelete(files, BackupMode.BUSINESS)
         assertFalse(gone.contains(99))
         assertEquals(1, gone.size) // the oldest finished file, and only it
         assertEquals(1, gone.first())
@@ -125,14 +125,14 @@ class ScheduledBackupTest {
             e(8, "qayyid-auto-2026-12-02.qyb", 800),
             e(9, "qayyid-manual.qyb", 1), // older than everything but not ours: stays
         )
-        val del = AutoBackup.toDelete(files)
+        val del = AutoBackup.toDelete(files, BackupMode.BUSINESS)
         assertEquals(listOf(1), del) // 8 of ours - 7 kept = the single oldest of ours (id 9 is not ours)
         assertEquals(8, files.map { it.id }.count { it !in del }) // the 7 newest of ours + the foreign file
     }
 
     @Test fun rotationDoesNothingAtTheKeepBoundary() {
         val files = (1..AutoBackup.KEEP).map { AutoBackup.Entry(it, "qayyid-auto-2026-11-2$it.qyb", it * 100L) }
-        assertEquals(emptyList(), AutoBackup.toDelete(files))
+        assertEquals(emptyList(), AutoBackup.toDelete(files, BackupMode.BUSINESS))
     }
 
     @Test fun sharedFailureMarkerIsSetOnceAndKeepsTheFirstTime() {

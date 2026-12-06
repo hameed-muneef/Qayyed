@@ -23,7 +23,7 @@ class CashbookReplaceTest {
     }
 
     private fun store(d: File, rename: (File, File) -> Boolean = { a, b -> a.renameTo(b) }) =
-        CashbookStore(CashbookFiles(d, FakeWrapper(), null, rename), FakeWrapper())
+        CashbookStore(CashbookFiles(d, FakeWrapper(), null, rename, base = "cashbook", mode = Mode.BUSINESS), FakeWrapper())
 
     private fun two(d: File): CashbookStore {
         val s = store(d)
@@ -94,7 +94,7 @@ class CashbookReplaceTest {
         val s = store(d); s.snapshot()
         val rec = s.backupRecord()
         assertTrue("the backup has a cashbook", rec != null)
-        assertEquals(2, CashbookCodec.fromMap(rec!!).entries.size)
+        assertEquals(2, CashbookCodec.fromMap(rec!!, mode = Mode.BUSINESS).entries.size)
     }
 
     @Test fun theFirstSaveAfterARecoveryKeepsABackupCopy() {

@@ -41,9 +41,18 @@ class SharedBoxController(
     private val ctx: Context,
     private val store: Store,
     private val id: BoxIdentity,
+    /** The mode this controller may act for. The shared box belongs to the business book only (Hameed's rule), so a personal
+     *  controller cannot even be built: the check is in the constructor, not in a caller, so no screen or receiver can forget it. */
+    private val mode: Mode,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val random: Random = Random.Default,
 ) {
+    init {
+        require(mode == Mode.BUSINESS) { "the shared box belongs to the business mode only" }
+        // Checked on the STORE, not on the argument: a caller that passes the personal store with Mode.BUSINESS passes the line above and
+        // would write box rows into the personal book.
+        require(store.mode == Mode.BUSINESS) { "the shared box cannot be built on the " + store.mode.key + " book's store" }
+    }
     companion object {
         /** No 0, 1, I or O: the characters a person misreads or mistypes. */
         const val ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"

@@ -76,7 +76,7 @@ class MigrationV1ToV2Test {
             assertEquals(0L, dao.allocatedToDebt("d1"))
 
             // and the book now reads the payment as automatic: the whole 2,000,000 spreads over the debt at read time
-            val store = Store(db)
+            val store = Store(db, Mode.BUSINESS)
             val open = store.snapshot().openDebts("p1", app.qayyid.domain.Side.RECEIVABLE, "YER")
             // openDebts pairs the entry DATE with what is still open
             assertEquals(listOf("2026-11-25" to 6_000_000L), open)

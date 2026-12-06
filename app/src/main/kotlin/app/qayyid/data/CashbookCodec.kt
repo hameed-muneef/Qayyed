@@ -42,7 +42,9 @@ object CashbookCodec {
     }
 
     /** [legacy]: the pre-encryption file has no format number and may lack the category lists; entries are still checked strictly. */
-    fun fromMap(m: Map<String, Any?>, legacy: Boolean = false): CashbookSnapshot {
+    // [mode] has NO default, like CashbookSnapshot.mode and CashbookFiles: a record decoded under the wrong mode's rules is a silently wrong
+    // book, so every caller names it. The default that used to sit here was never intended.
+    fun fromMap(m: Map<String, Any?>, legacy: Boolean = false, mode: Mode): CashbookSnapshot {
         if (!legacy) {
             val f = m["format"] as? Long ?: fail("no format number")
             if (f > FORMAT) fail("format $f is newer than this app supports")
@@ -70,11 +72,11 @@ object CashbookCodec {
             CashEntry(id, kind, str("category"), currency, amount, date, note)
         }
         val inc = strList(m, "incomeCats").takeUnless { it.isNullOrEmpty() }
-            ?: (CashbookSnapshot.DEFAULT_INCOME_CATS + (if (legacy) strList(m, "customIncomeCats") ?: emptyList() else emptyList())).distinct()
+            ?: (CashbookSnapshot.defaults(mode, CashKind.INCOME) + (if (legacy) strList(m, "customIncomeCats") ?: emptyList() else emptyList())).distinct()
         val exp = strList(m, "expenseCats").takeUnless { it.isNullOrEmpty() }
-            ?: (CashbookSnapshot.DEFAULT_EXPENSE_CATS + (if (legacy) strList(m, "customExpenseCats") ?: emptyList() else emptyList())).distinct()
+            ?: (CashbookSnapshot.defaults(mode, CashKind.EXPENSE) + (if (legacy) strList(m, "customExpenseCats") ?: emptyList() else emptyList())).distinct()
         val nonCash = (strList(m, "nonCashPaymentIds") ?: emptyList()).toSet()
-        return CashbookSnapshot(entries, inc, exp, nonCash)
+        return CashbookSnapshot(entries, inc, exp, nonCash, mode)
     }
 
     /** Encrypted file bytes: 4-byte magic and version, then the key-wrapped (AES-GCM) JSON. */

@@ -71,4 +71,28 @@ class FormatTest {
         assertEquals(12_345_678_901_200L, parseAmount("123456789012"))
         assertNull(parseAmount("1234567890123456")) // sixteen whole digits is past what the field keeps
     }
+
+    @Test fun aRawAmountFromAnUnsantitisedFieldIsRefusedInsteadOfThrowing() {
+        // The wallet deposit field took its text raw, so a grouping separator, Arabic-Indic digits or a space reached parseAmount from a
+        // button handler with nothing catching it. It now refuses them; the field sanitises, so they never get here from a pad-less field.
+        assertNull(parseAmount("1,000"))
+        assertNull(parseAmount("1 000"))
+        // Arabic-Indic digits are NOT a refusal: Kotlin's toLongOrNull reads any Unicode decimal digit, so a keyboard that types them
+        // already parsed before this change and still does. Asserted so nobody "fixes" that into a refusal by accident.
+        assertEquals(100_000L, parseAmount("\u0661\u0660\u0660\u0660"))
+        assertNull(parseAmount("1.2.3"))
+        assertEquals("and a third decimal is still cut, not rounded", 1234L, parseAmount("12.345"))
+    }
+
+    @Test fun anArabicDecimalMarkAndThousandsSeparatorAreReadAsOneNumber() {
+        // An Arabic keyboard does not type "." for a decimal: it types U+066B (٫), and for thousands U+066C (٬). "١٢٫٥٠" has no dot in it at
+        // all, so the split saw one part and the whole text went to toLongOrNull, which refuses U+066B: the amount read as "not a number".
+        assertEquals(1250L, parseAmount("\u0661\u0662\u066B\u0665\u0660"))          // ١٢٫٥٠
+        assertEquals(1250L, parseAmount("12\u066B50"))                                  // 12٫50, Latin digits with the Arabic mark
+        // The thousands separator is dropped the way the amount field drops it, so it never reaches the number; the ASCII comma stays a
+        // refusal (the test above), because that is the mark a field nobody sanitised carries.
+        assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664"))       // ١٬٢٣٤
+        assertEquals(123_400L, parseAmount("1\u066C234"))                               // 1٬234
+        assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667")) // ١٢٣٤٬٥٦٧ = 1,234,567
+    }
 }

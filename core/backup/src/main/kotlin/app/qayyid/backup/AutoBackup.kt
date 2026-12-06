@@ -15,14 +15,17 @@ object AutoBackup {
     const val KEEP = 7
 
     /** The file name one run writes, e.g. qayyid-auto-2026-12-03.qyb. Only a file that read back clean gets it. */
-    fun fileName(isoDate: String): String = "$PREFIX$isoDate$EXT"
+    fun fileName(isoDate: String, mode: BackupMode): String = "$PREFIX$isoDate${tagOf(mode)}$EXT"
+
+    /** What follows the date in a file name: nothing for business (every name an install already has stays valid), "-personal" for personal. After the date, never before the prefix, so [isOurs] and the listing rules keep working. */
+    private fun tagOf(mode: BackupMode): String = if (mode == BackupMode.PERSONAL) "-personal" else ""
 
     /**
      * The name a run writes under FIRST, e.g. qayyid-auto-2026-12-03.part. The bytes are written and read back under
      * this name, and only then is the file renamed to [fileName]. So a run the system kills mid-write leaves a file
      * [isOurs] refuses: it is never counted as one of our backups and never takes part in rotation.
      */
-    fun partName(isoDate: String): String = "$PREFIX$isoDate$PART_EXT"
+    fun partName(isoDate: String, mode: BackupMode): String = "$PREFIX$isoDate${tagOf(mode)}$PART_EXT"
 
     /** The temporary name that belongs to one final name, so the writer and the renamer cannot disagree about it. */
     fun partOf(finalName: String): String = finalName.removeSuffix(EXT) + PART_EXT
@@ -34,8 +37,18 @@ object AutoBackup {
      */
     fun isOurs(name: String): Boolean {
         if (!name.startsWith(PREFIX) || !name.endsWith(EXT)) return false
+        return modeOf(name) != null
+    }
+
+    /** The mode a file of ours was written for (the part after the date), or null when the name is not one of ours. */
+    fun modeOf(name: String): BackupMode? {
+        if (!name.startsWith(PREFIX) || !name.endsWith(EXT)) return null
         val middle = name.removePrefix(PREFIX).removeSuffix(EXT).substringBefore(' ')
-        return middle.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+        return when {
+            middle.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) -> BackupMode.BUSINESS
+            middle.matches(Regex("\\d{4}-\\d{2}-\\d{2}-personal")) -> BackupMode.PERSONAL
+            else -> null
+        }
     }
 
     /** One file in the destination: an opaque [id] for the delete call, its display [name], and last-modified millis. */
@@ -46,19 +59,19 @@ object AutoBackup {
      * duplicate): a provider that returns nothing for it (every file reads as 0) or a phone clock set backwards must not
      * change which file is the newest. A file that is not ours is never in the list.
      */
-    fun <T> newestFirst(files: List<Entry<T>>): List<Entry<T>> =
-        files.filter { isOurs(it.name) }
+    fun <T> newestFirst(files: List<Entry<T>>, mode: BackupMode): List<Entry<T>> =
+        files.filter { modeOf(it.name) == mode }
             .sortedWith(compareByDescending<Entry<T>> { dateOf(it.name) }.thenByDescending { it.lastModified }.thenByDescending { it.name })
 
     /** The yyyy-mm-dd inside one of our file names. Only call it for a name [isOurs] accepted. */
-    private fun dateOf(name: String): String = name.removePrefix(PREFIX).removeSuffix(EXT).substringBefore(' ')
+    private fun dateOf(name: String): String = name.removePrefix(PREFIX).removeSuffix(EXT).substringBefore(' ').take(10)
 
     /**
      * The ids to delete so the newest [keep] of OUR files stay. Files that are not ours are never returned, and neither is
      * the file named [justWritten]: the run that just wrote and verified it must never delete it, whatever the order says.
      */
-    fun <T> toDelete(files: List<Entry<T>>, keep: Int = KEEP, justWritten: String? = null): List<T> =
-        newestFirst(files).drop(keep).filter { it.name != justWritten }.map { it.id }
+    fun <T> toDelete(files: List<Entry<T>>, mode: BackupMode, keep: Int = KEEP, justWritten: String? = null): List<T> =
+        newestFirst(files, mode).drop(keep).filter { it.name != justWritten }.map { it.id }
 
     /**
      * How many nights in a row may be missed before the screen says the backups stopped. One is a phone that was off

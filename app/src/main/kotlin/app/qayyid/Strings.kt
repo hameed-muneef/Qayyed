@@ -23,9 +23,17 @@ object S {
     const val customers = "العملاء"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
+    /**
+     * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
+     * say which book it is about. PROVISIONAL WORDING: the two mode names are not among the strings the owner approved on 2026-12-06, so
+     * they stay marked until he answers. The personalBackupPrompt* and remindAgain* strings in this file are approved.
+     */
+    const val modeBusiness = "الوضع التجاري"
+    const val modePersonal = "الوضع الشخصي"
+    fun reminderTitle(modeName: String) = collection + " - " + modeName
     const val more = "المزيد"
     const val collectionEmpty = "لا يوجد عميل عليه دين الآن"
-    // "Who do I remind today". Wording approved by Main (owner Hameed, 36212983), except the three remindAgain* strings, which are new and need approval.
+    // "Who do I remind today". Wording approved by the owner, the three remindAgain* strings included (2026-12-06).
     const val remindTodayTitle = "من أذكّره اليوم"
     const val remindTodayNote = "الأقدم دينًا أولًا. اضغط الزر لفتح واتساب، ولا يُرسل شيء حتى تضغط إرسال."
     const val remindTodayEmpty = "لا أحد يحتاج تذكيرًا اليوم"
@@ -276,6 +284,14 @@ object S {
     const val cashHomeUnreadable = "تعذّر قراءة الصندوق"
     const val cashbookSettingTitle = "الصندوق (المدخولات والمصروفات)"
     const val cashbookSettingNote = "متابعة المدخولات والمصروفات مع احتساب دفعات العملاء والموردين تلقائيًا"
+    // The mode switch (d). Wording approved by the owner (2026-12-06); the book names above are already his wording.
+    const val modeSwitchTitle = "الدفتر المفتوح"
+    const val modeSwitchConfirmTitle = "تبديل الدفتر؟"
+    const val modeSwitchConfirmBody = "سيُفتح الدفتر الآخر، ويبقى هذا الدفتر كما هو. لا يُحذف ولا يُنقل شيء."
+    const val modeSwitchConfirm = "تبديل"
+    const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
+    /** A switch whose target would not open: the sentence is shown in Settings and the current book is untouched. [book] is the target's name. */
+    fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"
     const val cashTotalExpense = "المصروفات"
@@ -444,6 +460,12 @@ object S {
     const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
     const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
+    // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
+    fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
+    const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
+    const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
+    // A restore that is IN PLACE and only failed its last step. Wording approved by the owner on 2026-12-06.
+    const val restoreFinishedCloseReopen = "تمت الاستعادة، وبقيت خطوة أخيرة لم تكتمل. أغلق التطبيق وافتحه مرة أخرى لتكتمل."
     const val restoreSummary = "وجدنا في النسخة"
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
@@ -477,6 +499,10 @@ object S {
     const val keyProblemTitle = "تعذر فتح بياناتك"
     const val keyProblemBody = "المفتاح الذي يفتح قاعدة البيانات في هذا الهاتف غير صالح أو مفقود. البيانات مشفرة ولا يمكن قراءتها بدونه. إن كانت لديك نسخة احتياطية يمكنك الاسترجاع منها بكلمة المرور أو مفتاح الاسترداد."
     const val keyProblemTemp = "قد تكون مشكلة مؤقتة في الهاتف. جرّب مرة أخرى."
+    // PROVISIONAL WORDING (unfinished restore): a draft until the owner approves it. Says what is true: the book could not be finished
+    // opening, nothing was changed or deleted, and reopening (or the retry) tries the same completion again.
+    const val keyUnfinishedTitle = "لم يكتمل فتح بياناتك"
+    const val keyUnfinishedBody = "بدأ فتح بياناتك ولم يكتمل. لم يتغيّر شيء ولم يُحذف شيء. إعادة المحاولة أو إعادة فتح التطبيق تحاول مرة أخرى."
     const val keyRetry = "حاول مرة أخرى"
     const val keyRestore = "الاسترجاع من نسخة احتياطية"
     const val keyStartOver = "ابدأ من جديد"
@@ -709,7 +735,10 @@ object S {
      */
     const val boxImportPlacementClash = "لم يُستورد شيء: توزيع الدفعة في الملف يخالف توزيعًا قائمًا على نفس الدفعة. لم يتغير شيء في دفترك. ألغِ توزيعك من «توزيع الدفعة على الديون»، أو ألغِ توزيعه من الجهاز الآخر، ثم أعد الاستيراد. بعد الاستيراد وزّع الدفعة بنفسك."
     const val boxImportForeign = "هذا الملف لصندوق آخر. لم يتغير شيء."
-    /** A phone that is in no box must not take anyone's file: the box id being absent is not a wrong box. */
+    // PROVISIONAL WORDING, awaiting Hameed: a box file that arrives while the personal mode is active is refused with this line,
+    // because the box is the business book's and "no box yet" would be false.
+    const val boxImportBusinessOnly = "صندوق المشاركة يخص الوضع التجاري. لم يُستورد الملف."
+    /** A phone that is in no box must not take anyone's file. */
     const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."
     const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
@@ -722,4 +751,13 @@ object S {
     const val boxImportPartyHasBalance = "تعذّر الاستيراد: العميل لا يزال عليه دين، ولا يمكن أرشفته قبل السداد. لم يتغيّر شيء."
     const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
+
+    // Wording approved by the owner (2026-12-06).
+    // The personal mode's first entry only: one prompt, skippable for good, asking for a folder and offering the switch.
+    // A new personal mode starts with automatic backup off and no folder; nothing is inherited from the business mode.
+    const val personalBackupPromptTitle = "النسخ الاحتياطي التلقائي للوضع الشخصي"
+    const val personalBackupPromptLine1 = "الوضع الشخصي يبدأ بدون نسخ احتياطي تلقائي وبدون مجلد محدد."
+    const val personalBackupPromptLine2 = "يمكنك اختيار مجلد لحفظ النسخ، ثم تشغيل النسخ التلقائي الآن أو لاحقًا من الإعدادات."
+    const val personalBackupPromptPickFolder = "اختيار مجلد"
+    const val personalBackupPromptLater = "لاحقًا"
 }

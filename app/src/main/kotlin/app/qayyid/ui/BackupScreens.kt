@@ -48,6 +48,8 @@ import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
 import app.qayyid.data.BackupController
+import app.qayyid.data.FreshInstallRestore
+import app.qayyid.data.Mode
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreSummary
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +73,7 @@ private enum class Step { HOME, PASSWORD, KEY, WORKING, DONE, FAILED }
 @Composable
 fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
-    val ctl = remember { BackupController(app) }
+    val ctl = remember { BackupController(app, app.mode()) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(Step.HOME) }
@@ -245,11 +247,47 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
 
 private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 
+/**
+ * What a failed restore says. It is a function of the exception alone so it can be tested without a screen, and because the sentence is the
+ * whole point: a file that belongs to the other book and a book with no key are both REFUSALS that changed nothing, and telling the merchant
+ * "the copy did not pass the check" sends him to retype a password for a file that is intact.
+ */
+internal fun restoreFailureMessage(e: Throwable): String = when (e) {
+    is WrongSecretException -> S.errWrongSecret
+    is NewerFormatException -> S.errNewer
+    is CorruptBackupException -> S.errCorrupt
+    is DiskFullException -> S.errNoSpace
+    is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
+    // The file's own book is named: "this file is the other book's" is a fact the merchant can act on, not a damaged file.
+    is app.qayyid.database.WrongModeException -> S.errWrongModeBook(if (e.found == app.qayyid.backup.BackupMode.PERSONAL) S.modePersonal else S.modeBusiness)
+    // The lost-key case: this book cannot be opened at all until the key screen is used, so the password step is not where it ends.
+    is app.qayyid.QayyidApp.ModeOpenFailedException -> S.errRestoreNoKey
+    is RestoreFailedException -> S.errCheckFailed
+    else -> S.errCheckFailed
+}
+
+/**
+ * What a failed COMMIT says. A restore that put the files in place and then could not clear its own marker is not a failed restore: the book on
+ * the phone is the restored one and the next start finishes the last step, so "the copy did not pass the check" would send the merchant to
+ * restore a file that is already in place. A fresh-install restore that made the book is a third case: the book exists and can be restored into.
+ */
+internal fun restoreCommitFailureMessage(e: Throwable, bookCreatedHere: Boolean): String = when {
+    e is app.qayyid.database.SwapIncompleteException && e.restoreFinished -> S.restoreFinishedCloseReopen
+    bookCreatedHere -> S.errRestoreBookCreated
+    else -> S.errCheckFailed
+}
+
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
     val t = LocalTokens.current
-    val ctl = remember { BackupController(app) }
+    // Captured once, before anything is made: a fresh-install restore creates the personal mode in prepare() and only makes it ACTIVE after
+    // commit() succeeded, and the failure sentence has to know whether this restore was the one that made the book.
+    val hadAnyModeAtStart = remember { app.hasAnyMode() }
+    // Rebuilt when a fresh-install restore makes the personal mode: a controller acts on one mode's files, so it follows the mode this restore
+    // goes into. Every other path keeps the active mode, and the ordinary mode check decides.
+    var ctlMode by remember { mutableStateOf(app.mode()) }
+    val ctl = remember(ctlMode) { BackupController(app, ctlMode) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(RStep.PICK) }
@@ -258,6 +296,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var secret by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }
+    // The staged result travels with the flag that says whether THIS restore staged a key, so the confirm step never reads a flag from a controller
+    // instance that may not be the one that staged.
+    var staged by remember { mutableStateOf<BackupController.StagedRestore?>(null) }
     var cashApplied by remember { mutableStateOf(true) }
     var askDiscard by remember { mutableStateOf(false) }
 
@@ -271,28 +312,32 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         }
     }
 
-    fun run(discardWaiting: Boolean = false) {
+    fun run(discardWaiting: Boolean = false, controller: BackupController = ctl) {
         step = RStep.WORKING
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
         val bytesLocal = bytes
         scope.launch {
-            val outcome = attempt { withContext(Dispatchers.IO) { ctl.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
+            // A fresh install (no mode at all) restoring a personal file: prove the file with no side effects, then make the personal mode and
+            // make it active, and only then stage. Any other install is returned unchanged and the ordinary mode check decides. When the mode
+            // changed, run() starts again with a controller for it; the second pass finds a mode and goes straight to the ordinary path.
+            val prepared: Result<Mode> = runCatching { withContext(Dispatchers.IO) { FreshInstallRestore.prepare(app, bytesLocal!!, sec) } }
+            prepared.exceptionOrNull()?.let { e ->
+                onMain("restorePrepare") { err = if (e is WrongSecretException) S.errWrongSecret else S.errCheckFailed; step = RStep.SECRET }
+                return@launch
+            }
+            // The controller is passed EXPLICITLY, never read back from the remembered state: `ctl` above is the value captured when this lambda was
+            // created, so recursing after setting ctlMode would stage with the OLD mode's controller and fail a personal file as a wrong mode.
+            val target = prepared.getOrThrow()
+            if (target != ctlMode) { ctlMode = target; run(discardWaiting, BackupController(app, target)); return@launch }
+            val outcome = attempt { withContext(Dispatchers.IO) { controller.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
             onMain("restoreStage") {
-                outcome.onSuccess { summary = it; step = RStep.CONFIRM }
+                outcome.onSuccess { staged = it; summary = it.summary; step = RStep.CONFIRM }
                     .onFailure { e ->
                         if (e is app.qayyid.data.CashbookStillWaitingException) {
                             // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
                             err = null; askDiscard = true; step = RStep.SECRET
                         } else {
-                            err = when (e) {
-                                is WrongSecretException -> S.errWrongSecret
-                                is NewerFormatException -> S.errNewer
-                                is CorruptBackupException -> S.errCorrupt
-                                is DiskFullException -> S.errNoSpace
-                                is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
-                                is RestoreFailedException -> S.errCheckFailed
-                                else -> S.errCheckFailed
-                            }
+                            err = restoreFailureMessage(e)
                             step = RStep.SECRET
                         }
                     }
@@ -340,16 +385,27 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                     BigButton(S.restoreNow, "rs_go", enabled = secret.isNotEmpty()) { run() }
                 }
                 RStep.WORKING -> Box(Modifier.fillMaxWidth().padding(32.dp), Alignment.Center) { Text(S.working, color = t.text, fontSize = 18.sp) }
-                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.prefs.boxId != null, onCommit = {
+                RStep.CONFIRM -> RestoreConfirmBody(summary!!, hasData, hasBox = app.mode() == Mode.BUSINESS && app.prefs.boxId != null, onCommit = {
                     step = RStep.WORKING
                     scope.launch {
                         val createdAt = summary!!.createdAt
                         // An Error from commit is not turned into a message: commit closes the database and swaps files, so a
                         // crash there is recovered by DatabaseSwap on the next start, and a message would hide it.
-                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(createdAt) } }
+                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(staged!!, createdAt) } }
                         onMain("restoreCommit") {
-                            outcome.onSuccess { cashOk -> cashApplied = cashOk; step = RStep.DONE }
-                                .onFailure { err = S.errCheckFailed; step = RStep.PICK }
+                            outcome.onSuccess { cashOk ->
+                                // A fresh-install restore made the personal mode in prepare(); it becomes the ACTIVE mode only now, after
+                                // the restore that fills it succeeded.
+                                if (!hadAnyModeAtStart) app.writeModePref(ctlMode)
+                                cashApplied = cashOk; step = RStep.DONE
+                            }
+                                .onFailure { e ->
+                                    err = restoreCommitFailureMessage(e, !hadAnyModeAtStart)
+                                    // The ring is the mode this restore went into, not whatever is active: a fresh-install restore fills the
+                                    // personal book, and its failure is not the business book's.
+                                    app.prefsOf(ctlMode).recordWriteFailure(e)
+                                    step = RStep.PICK
+                                }
                         }
                     }
                 })

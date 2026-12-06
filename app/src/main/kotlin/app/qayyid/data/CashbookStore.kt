@@ -41,10 +41,17 @@ data class CashbookSnapshot(
     val expenseCats: List<String> = DEFAULT_EXPENSE_CATS,
     /** Ledger payment ids the owner marked as NOT paid in cash. Every other payment counts as cash (see [CashPolicy]). */
     val nonCashPaymentIds: Set<String> = emptySet(),
+    /**
+     * Whose book this is. Not written to the file (the file's name says it); it only picks the default category lists. NO DEFAULT: a
+     * hand-built snapshot would silently become the business book and show its categories to a personal book.
+     */
+    val mode: Mode,
 ) {
+    fun defaultsFor(kind: CashKind): List<String> = defaults(mode, kind)
+
     fun categoriesFor(kind: CashKind): List<String> {
         val list = if (kind == CashKind.INCOME) incomeCats else expenseCats
-        val base = if (list.isNotEmpty()) list else if (kind == CashKind.INCOME) DEFAULT_INCOME_CATS else DEFAULT_EXPENSE_CATS
+        val base = if (list.isNotEmpty()) list else defaultsFor(kind)
         // Existing cashbooks keep a saved list without the opening-balance category: it is always offered, never stored twice.
         return if (kind == CashKind.INCOME && OPENING_BALANCE_CAT !in base) base + OPENING_BALANCE_CAT else base
     }
@@ -69,7 +76,18 @@ data class CashbookSnapshot(
             "سحب شخصي",
             "مصروف آخر",
         )
-        val EMPTY = CashbookSnapshot(emptyList(), DEFAULT_INCOME_CATS, DEFAULT_EXPENSE_CATS)
+        /** The personal book's own lists (decided by the owner): income راتب، مدخول آخر، رصيد افتتاحي; expense طعام، إيجار، مواصلات، فواتير، صحة، تعليم، مصروف آخر. */
+        val PERSONAL_INCOME_CATS = listOf("راتب", "مدخول آخر", OPENING_BALANCE_CAT)
+        val PERSONAL_EXPENSE_CATS = listOf("طعام", "إيجار", "مواصلات", "فواتير", "صحة", "تعليم", "مصروف آخر")
+        fun defaults(mode: Mode, kind: CashKind): List<String> = when {
+            mode == Mode.PERSONAL && kind == CashKind.INCOME -> PERSONAL_INCOME_CATS
+            mode == Mode.PERSONAL -> PERSONAL_EXPENSE_CATS
+            kind == CashKind.INCOME -> DEFAULT_INCOME_CATS
+            else -> DEFAULT_EXPENSE_CATS
+        }
+        /** The empty BUSINESS book. Not a placeholder for a personal book: its category lists are the business ones, so a personal screen must use [emptyFor]. */
+        val EMPTY = CashbookSnapshot(emptyList(), DEFAULT_INCOME_CATS, DEFAULT_EXPENSE_CATS, emptySet(), Mode.BUSINESS)
+        fun emptyFor(mode: Mode) = CashbookSnapshot(emptyList(), defaults(mode, CashKind.INCOME), defaults(mode, CashKind.EXPENSE), emptySet(), mode)
     }
 }
 
@@ -217,8 +235,10 @@ class CashbookUnreadableException(val reason: String, val hasBackupCopy: Boolean
 
 /**
  * Encrypted persistence of the cashbook. Android-free (the key wrapper is injected) so it runs in JVM tests.
- * Files in [dir]: cashbook.enc (current), cashbook.enc.bak (last good copy, refreshed on every save), cashbook.enc.tmp (write in progress).
- * A legacy plain file ([legacy], qayyid_cashbook.json) is migrated once, verified, then overwritten and deleted.
+ * Files in [dir], named after [base]: <base>.enc (current), <base>.enc.bak (last good copy, refreshed on every save), <base>.enc.tmp (write in
+ * progress). The business book's stem is "cashbook", so its files are exactly the ones an install already has.
+ * A legacy plain file ([legacy]) is migrated once, verified, then overwritten and deleted. Only the business book has one
+ * (qayyid_cashbook.json); a personal store is built with legacy = null, so it can never adopt or destroy the business plain file.
  */
 class CashbookFiles(
     private val dir: File,
@@ -226,8 +246,23 @@ class CashbookFiles(
     private val legacy: File? = null,
     /** The rename the writer uses. A parameter only so a test can make one step fail; production always uses File.renameTo. */
     private val rename: (File, File) -> Boolean = { from, to -> from.renameTo(to) },
+    /**
+     * The file name stem. The business book keeps "cashbook" (so its files are exactly the ones an existing install has); another book uses
+     * its own stem. NO DEFAULT on purpose: a store built without it would silently write the business files.
+     */
+    private val base: String,
+    /**
+     * Whose book these files hold: it picks the default category lists a missing or empty list falls back to. NO DEFAULT on purpose, for the
+     * same reason as [base]: a personal store built without it would take the business book's categories.
+     */
+    val mode: Mode,
 ) {
-    private val aside = File(dir, "cashbook.enc.old")
+    init {
+        // The legacy plain file is the business book's only. A personal store that carried one would adopt it, verify it, then overwrite and
+        // delete it: the business plain file, destroyed by the other book.
+        require(mode == Mode.BUSINESS || legacy == null) { "a personal cashbook store must not be built with a legacy plain file" }
+    }
+    private val aside = File(dir, "$base.enc.old")
     @Volatile private var recovered = false
     private var repairTried = false
     private var recoveryNoticed = false
@@ -235,14 +270,14 @@ class CashbookFiles(
     /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
     fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
 
-    private val main = File(dir, "cashbook.enc")
-    private val bak = File(dir, "cashbook.enc.bak")
-    private val tmp = File(dir, "cashbook.enc.tmp")
+    private val main = File(dir, "$base.enc")
+    private val bak = File(dir, "$base.enc.bak")
+    private val tmp = File(dir, "$base.enc.tmp")
     /** A copy of a tmp that was the only readable file, made before a write truncates it. Tried after the backup and before the tmp. */
-    private val keep = File(dir, "cashbook.enc.keep")
+    private val keep = File(dir, "$base.enc.keep")
 
     private fun readFile(f: File): CashbookSnapshot = CashbookCodec.fromMap(
-        CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)),
+        CashbookCodec.parse(CashbookCodec.unseal(f.readBytes(), wrapper)), mode = mode,
     )
 
     /**
@@ -273,18 +308,18 @@ class CashbookFiles(
             // nothing is deleted first), and a failure never throws: the merchant has his cashbook either way.
             if (!repairTried) {
                 repairTried = true
-                val rec = File(dir, "cashbook.enc.rec")
+                val rec = File(dir, "$base.enc.rec")
                 val repaired = try { f.copyTo(rec, overwrite = true); rename(rec, main) } catch (_: Exception) { false }
                 if (!repaired) runCatching { rec.delete() }
             }
             if (!recoveryNoticed) { recovered = true; recoveryNoticed = true }
             return snap
         }
-        return CashbookSnapshot.EMPTY
+        return CashbookSnapshot.emptyFor(mode)
     }
 
     private fun migrateLegacy(f: File): CashbookSnapshot {
-        val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true) }
+        val snap = try { CashbookCodec.fromMap(CashbookCodec.parse(f.readText(Charsets.UTF_8)), legacy = true, mode = mode) }
         catch (e: Exception) { throw CashbookUnreadableException("old cashbook file: " + (e.message ?: e.javaClass.simpleName), false, e) }
         write(snap, keepBackup = false)
         // Only after the encrypted copy reads back equal is the plain file removed.
@@ -307,7 +342,7 @@ class CashbookFiles(
         if (!main.exists() && canRead(tmp)) tmp.copyTo(keep, overwrite = true)
         java.io.FileOutputStream(tmp).use { it.write(sealed); it.fd.sync() }
         if (keepBackup && main.exists()) {
-            val b = File(dir, "cashbook.enc.bak.tmp")
+            val b = File(dir, "$base.enc.bak.tmp")
             main.copyTo(b, overwrite = true)
             check(rename(b, bak) || (bak.delete() && rename(b, bak))) { "could not keep the backup copy" }
         }
@@ -318,7 +353,7 @@ class CashbookFiles(
      * Puts the finished tmp file in place of the current one without ever deleting the current one first. The rename onto an
      * existing file is atomic where the platform allows it. Where it does not, the current file is renamed aside, the new one
      * renamed in, and the old one deleted only after that; if the second rename fails the old file is put back. A process that
-     * dies between the two renames leaves cashbook.enc.old, which [load] finds and opens.
+     * dies between the two renames leaves <stem>.enc.old, which [load] finds and opens.
      */
     private fun replaceMain() {
         // A leftover aside from an earlier fallback is stale once a replace has gone through: delete it, so it can never be
@@ -329,7 +364,7 @@ class CashbookFiles(
         if (main.exists()) check(rename(main, aside)) { "could not replace the cashbook file (the current file is untouched)" }
         if (!rename(tmp, main)) {
             val back = !aside.exists() || rename(aside, main)
-            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as cashbook.enc.old")
+            error(if (back) "could not replace the cashbook file (the current file was put back)" else "could not replace the cashbook file and could not put the old one back; it is kept as " + aside.name)
         }
         aside.delete(); keep.delete()
     }
@@ -347,14 +382,14 @@ class CashbookFiles(
     fun saveLoaded(snap: CashbookSnapshot, keepBackup: Boolean) { write(snap, keepBackup = keepBackup) }
 
     /**
-     * Puts the last good copy back. The damaged file is kept as cashbook.enc.corrupt, and a copy that is already there is
+     * Puts the last good copy back. The damaged file is kept as <stem>.enc.corrupt, and a copy that is already there is
      * never overwritten: every restore attempt used to write over it, so a second attempt destroyed the only evidence of
      * what the damage looked like. The first damage kept is the one worth keeping; later attempts are the same damage.
      */
     fun restoreBackupCopy(): CashbookSnapshot {
         val src = recoverySource() ?: throw CashbookUnreadableException("no readable backup copy", false)
         val snap = try { readFile(src) } catch (e: Exception) { throw CashbookUnreadableException("no readable backup copy", false, e) }
-        val kept = File(dir, "cashbook.enc.corrupt")
+        val kept = File(dir, "$base.enc.corrupt")
         if (main.exists() && !kept.exists()) main.copyTo(kept, overwrite = false)
         write0(snap)
         return snap
@@ -374,7 +409,7 @@ class CashbookFiles(
      *
      * This is the one caller that has not read the current file: a restore replaces a book it never opened, and the book it
      * replaces is often the damaged one the merchant is restoring away from. So the readable check stays here. Handing the
-     * caller's optimism to [write] instead copied a damaged cashbook.enc over cashbook.enc.bak, which was the last readable
+     * caller's optimism to [write] instead copied a damaged <stem>.enc over <stem>.enc.bak, which was the last readable
      * copy and the only way back from the damage.
      * The check is a read, not a lock; a file that goes bad between the check and the copy is not covered.
      */
@@ -383,9 +418,21 @@ class CashbookFiles(
 
 /** Local private encrypted persistence for manual Cashbook entries, categories and payment methods. */
 class CashbookStore(private val files: CashbookFiles, private val wrapper: app.qayyid.database.KeyWrapper) {
-    constructor(app: QayyidApp, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
-        CashbookFiles(app.noBackupFilesDir, w, java.io.File(app.filesDir, "qayyid_cashbook.json")), w,
+    /** The legacy plain file is only the business book's: personal never had one. One wrapper alias for both modes, deliberately (see the design). */
+    constructor(app: QayyidApp, mode: Mode, w: app.qayyid.database.KeyWrapper = AndroidKeyWrapper("qayyid_cashbook_wrap")) : this(
+        CashbookFiles(app.noBackupFilesDir, w, legacyPlainFile(app.filesDir, mode), base = mode.cashStem, mode = mode), w,
     )
+
+    companion object {
+        /** The plain file an install that predates the encrypted book has. Only the business book ever had one. */
+        internal const val LEGACY_PLAIN_NAME = "qayyid_cashbook.json"
+
+        /** The legacy plain file this mode's store may adopt, or null. Personal is always null: it never had a plain file, and it must never adopt or delete the business one. */
+        internal fun legacyPlainFile(filesDir: java.io.File, mode: Mode): java.io.File? =
+            if (mode == Mode.BUSINESS) java.io.File(filesDir, LEGACY_PLAIN_NAME) else null
+    }
+
+    val mode: Mode get() = files.mode
 
     @Synchronized fun snapshot(): CashbookSnapshot = files.load()
 
@@ -417,7 +464,7 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     @Synchronized fun backupRecord(): Map<String, Any?>? = if (files.exists()) CashbookCodec.toMap(files.load()) else null
 
     /** Applies a record read from a backup. Throws if the record does not pass the strict reader. */
-    @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record)) }
+    @Synchronized fun applyBackupRecord(record: Map<String, Any?>) { files.replaceWith(CashbookCodec.fromMap(record, mode = files.mode)) }
 
     fun addEntry(kind: CashKind, category: String, currency: String, amountMinor: Long, dateIso: String, note: String?): CashbookSnapshot {
         // The screen checks these already; the store refuses bad input too, so no caller can write an entry that reports a wrong balance.
@@ -478,6 +525,6 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     }
 
     fun resetCategories(kind: CashKind): CashbookSnapshot = mutate { cur ->
-        if (kind == CashKind.INCOME) cur.copy(incomeCats = CashbookSnapshot.DEFAULT_INCOME_CATS) else cur.copy(expenseCats = CashbookSnapshot.DEFAULT_EXPENSE_CATS)
+        if (kind == CashKind.INCOME) cur.copy(incomeCats = cur.defaultsFor(kind)) else cur.copy(expenseCats = cur.defaultsFor(kind))
     }
 }

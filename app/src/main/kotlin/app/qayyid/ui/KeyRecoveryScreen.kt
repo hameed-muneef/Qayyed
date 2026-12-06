@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.qayyid.data.Mode
 import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.database.DatabaseSwap
@@ -37,7 +38,9 @@ private enum class KMode { HOME, RESTORE, START_OVER }
  * [attempts] counts the retries so far; for a temporary fault, restore and start over appear only after retrying did not help.
  */
 @Composable
-fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDone: () -> Unit) {
+fun KeyRecoveryScreen(app: QayyidApp, bookMode: Mode, problem: DbKeyProblem, attempts: Int, onDone: () -> Unit) {
+    // [bookMode] is captured by the caller WHEN THE PROBLEM WAS DETECTED, not read here at the tap: a switch between detection and the tap
+    // must never set aside or restore the other book.
     val t = LocalTokens.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableStateOf(KMode.HOME) }
@@ -45,6 +48,10 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
     var err by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val temporary = problem == DbKeyProblem.TEMPORARY
+    // A restore that could not be finished: the key is fine and nothing was changed. Retry is the only action; restore and start over are
+    // not offered, because start over would move the files aside while the marker stays and the next launch would run the same failing
+    // completion again - a loop with no exit.
+    val unfinished = problem == DbKeyProblem.UNFINISHED_RESTORE
     val offerOthers = !temporary || attempts >= 2
 
     if (mode == KMode.RESTORE) {
@@ -56,9 +63,15 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
         if (!busy) { mode = KMode.HOME; typed = ""; err = null }
     }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.keyProblemTitle, if (mode == KMode.START_OVER && !busy) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
+        TopBar(if (unfinished) S.keyUnfinishedTitle else S.keyProblemTitle, if (mode == KMode.START_OVER && !busy) ({ mode = KMode.HOME; typed = ""; err = null }) else null)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (mode == KMode.HOME) {
+            if (mode == KMode.HOME && unfinished) {
+                Text(S.keyUnfinishedBody, color = t.text, modifier = Modifier.testTag("key_body"))
+                BigButton(S.keyRetry, "key_retry") {
+                    app.retryUnopenable(bookMode)
+                    onDone()
+                }
+            } else if (mode == KMode.HOME) {
                 Text(S.keyProblemBody, color = t.text, modifier = Modifier.testTag("key_body"))
                 if (temporary) Text(S.keyProblemTemp, color = t.textSecondary)
                 if (temporary) BigButton(S.keyRetry, "key_retry") { onDone() }
@@ -77,10 +90,12 @@ fun KeyRecoveryScreen(app: QayyidApp, problem: DbKeyProblem, attempts: Int, onDo
                     scope.launch {
                         val ok = withContext(Dispatchers.IO) {
                             try {
-                                app.closeForSwap()
-                                val dir = app.getDatabasePath(QayyidApp.DB_NAME).parentFile!!
-                                DatabaseSwap.setAside(dir, QayyidApp.DB_NAME, app.keyCompanion().active) // moved aside, never deleted
-                                runCatching { app.prefs.clearReminderStates() }
+                                val m = bookMode
+                                app.closeForSwap(m)
+                                val dir = app.getDatabasePath(m.slot.db).parentFile!!
+                                m.slot.setAside(dir, app.noBackupFilesDir) // this mode's database and key only, moved aside, never deleted
+                                // [bookMode]'s states, not the active mode's: a switch between detection and the tap must not wipe the other book's.
+                                runCatching { app.prefsOf(bookMode).clearReminderStates() }
                                 true
                             } catch (e: Exception) { false }
                         }

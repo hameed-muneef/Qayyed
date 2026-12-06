@@ -26,9 +26,9 @@ class FxImportRetryTest {
     @Before fun setUp() {
         val app = ApplicationProvider.getApplicationContext<QayyidApp>()
         db = QayyidDatabaseFactory.inMemoryForTests(app)
-        store = Store(db)
+        store = Store(db, Mode.BUSINESS)
         store.setup("Shop", "YE", listOf("YER"))
-        prefs = Prefs(app)
+        prefs = Prefs(app, Mode.BUSINESS)
         prefs.fxImported = false
         prefs.setFx("SAR", 1_000_000L, "2026-01-01", "YER")
     }

@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class FxEstimateTest {
     /**
@@ -58,5 +59,12 @@ class FxEstimateTest {
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to cap), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
         assertEquals(100L, r.totalMinor)
         assertEquals(listOf("USD"), r.missing)
+    }
+
+    @Test fun aGroupingSeparatorInARateIsRefusedNotTranslated() {
+        // "500,000" was translated to "500.000" by the rate field and saved as rate 500, making every equivalent wrong by 1000x with a
+        // stored rate that looked valid. The field no longer translates it, and the parser refuses it outright.
+        assertTrue(FxEstimate.parseRateChecked("500,000") is FxEstimate.Parsed.Invalid)
+        assertEquals(500_000_000L, FxEstimate.parseRate("500.0")) // and a plain decimal still parses
     }
 }

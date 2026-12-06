@@ -1,5 +1,6 @@
 package app.qayyid.ui
 
+import app.qayyid.data.Mode
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -186,10 +187,13 @@ fun SharedBoxView(
 fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     val app = ctx.applicationContext as QayyidApp
+    // The shared box is the business book's. In any other mode this screen has nothing to show and leaves at once, so a route
+    // that still points here after a switch cannot reach the box.
+    if (app.mode() != Mode.BUSINESS) { onBack(); return }
     val prefs = app.prefs
     val scope = rememberCoroutineScope()
     val identity = remember { PrefsBoxIdentity(prefs) }
-    val ctl = remember(store) { SharedBoxController(ctx, store, identity) }
+    val ctl = remember(store, app.mode()) { SharedBoxController(ctx, store, identity, app.mode()) }
     val today = remember { LocalDate.now() }
 
     var boxId by remember { mutableStateOf(prefs.boxId) }

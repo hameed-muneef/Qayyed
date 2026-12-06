@@ -99,7 +99,7 @@ class CashbookAggregatorTest {
 
     @Test fun sameDayOrderIsStableAndManualSortsAboveAuto() {
         val snap = app.qayyid.data.Snapshot(null, listOf("YER"), parties, listOf(payment("p1", "c1", "RECEIVABLE", "YER", 500, "2026-11-10")))
-        val items = CashbookAggregator.unifiedItems(snap, CashbookSnapshot(listOf(manual("c_1_a", CashKind.INCOME, "YER", 1, "2026-11-10"))))
+        val items = CashbookAggregator.unifiedItems(snap, CashbookSnapshot(listOf(manual("c_1_a", CashKind.INCOME, "YER", 1, "2026-11-10")), mode = Mode.BUSINESS))
         assertEquals(listOf("c_1_a", "auto_p1"), items.map { it.id })
         assertFalse(items.isEmpty())
     }

@@ -25,7 +25,7 @@ class CashbookCorruptCopyTest {
     @Test fun theFirstDamagedCopyIsKeptAndASecondAttemptDoesNotOverwriteIt() {
         val d = tmp.newFolder()
         val w = FakeWrapper()
-        val store = CashbookStore(CashbookFiles(d, w), w)
+        val store = CashbookStore(CashbookFiles(d, w, base = "cashbook", mode = Mode.BUSINESS), w)
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 10_000, "2026-03-04", null)
         // A backup copy exists only once there is a previous file to keep, so the second save is what makes one.
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 5_000, "2026-03-05", null)
@@ -50,7 +50,7 @@ class CashbookCorruptCopyTest {
     @Test fun aRestoreDoesNotCopyADamagedCurrentFileOverTheBackupCopy() {
         val d = tmp.newFolder()
         val w = FakeWrapper()
-        val store = CashbookStore(CashbookFiles(d, w), w)
+        val store = CashbookStore(CashbookFiles(d, w, base = "cashbook", mode = Mode.BUSINESS), w)
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 10_000, "2026-03-04", null)
         // The second save is what makes a backup copy: the first had nothing to keep.
         store.addEntry(CashKind.INCOME, "مبيعات", "YER", 5_000, "2026-03-05", null)

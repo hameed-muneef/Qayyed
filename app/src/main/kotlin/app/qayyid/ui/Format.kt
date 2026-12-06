@@ -147,11 +147,20 @@ fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefau
 
 /** Digits typed on the pad ("12.5") to minor units, or null when empty or not a number. */
 fun parseAmount(text: String): Long? {
-    if (text.isEmpty() || text == ".") return null
-    val parts = text.split('.')
+    // An Arabic keyboard types U+066B (٫) for the decimal mark, not ".", and U+066C (٬) between thousands. Without this the whole text
+    // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. The thousands separator is dropped here exactly as the
+    // amount field drops it; the ASCII comma is still a refusal below, because that is the mark of a field nobody sanitised.
+    val normalised = app.qayyid.domain.Digits.toAscii(text).replace("\u066C", "")
+    if (normalised.isEmpty() || normalised == ".") return null
+    val parts = normalised.split('.')
     if (parts.size > 2) return null
     val whole = parts[0].ifEmpty { "0" }
     if (whole.length > 15) return null
     val frac = (parts.getOrElse(1) { "" } + "00").take(2)
-    return whole.toLong() * 100 + frac.toLong()
+    // toLongOrNull, not toLong: a caller that has not sanitised its field can hand this "1,000" or "1 000", and a throw there reaches the
+    // UI thread from a button handler. The length cap above is not enough on its own: a separator or a letter passes it. Arabic-Indic
+    // digits are not in that set: toLongOrNull reads any Unicode decimal digit, so they were never a throw.
+    val w = whole.toLongOrNull() ?: return null
+    val f = frac.toLongOrNull() ?: return null
+    return w * 100 + f
 }

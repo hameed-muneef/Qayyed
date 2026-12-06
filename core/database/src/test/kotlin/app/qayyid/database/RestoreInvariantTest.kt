@@ -57,17 +57,17 @@ class RestoreInvariantTest {
      */
     private fun refused(reasonContains: String) {
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000)
+        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = QayyidDatabaseFactory.inMemoryStagingForTests(ctx).also { dbs += it }
-        try { BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw)); org.junit.Assert.fail("malformed backup was restored") }
+        try { BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); org.junit.Assert.fail("malformed backup was restored") }
         catch (e: RestoreFailedException) { assertTrue("reason was: " + e.reason, e.reason.contains(reasonContains)) }
     }
 
     private fun restore(): Pair<QayyidDatabase, LedgerRepository> {
         val out = ByteArrayOutputStream()
-        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000)
+        BackupService(src).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = QayyidDatabaseFactory.inMemoryStagingForTests(ctx).also { dbs += it }
-        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw))
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         return dst to LedgerRepository(dst)
     }
 
