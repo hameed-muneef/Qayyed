@@ -24,7 +24,7 @@ class DbSlot(val db: String, val keyFile: String, val staging: String) {
     fun swap(dbDir: File, keyDir: File, keyStagedHere: Boolean) =
         DatabaseSwap.swap(dbDir, db, staging, companion = companion(keyDir), marker = marker, keyStagedHere = keyStagedHere)
     fun rollback(dbDir: File, keyDir: File) = DatabaseSwap.rollback(dbDir, db, companion = companion(keyDir), marker = marker)
-    fun finish(dbDir: File, keyDir: File) = DatabaseSwap.finish(dbDir, companion(keyDir), marker, olderPrefix)
+    fun finish(dbDir: File, keyDir: File) = DatabaseSwap.finish(dbDir, companion(keyDir), marker, olderPrefix, db)
     fun recover(dbDir: File, keyDir: File): Boolean = DatabaseSwap.recover(dbDir, db, staging, companion = companion(keyDir), marker = marker)
     fun expirePrevious(dbDir: File, keyDir: File): Boolean = DatabaseSwap.expirePrevious(dbDir, db, companion = companion(keyDir))
     fun deletePrevious(dbDir: File, keyDir: File) = DatabaseSwap.deletePrevious(dbDir, db, companion = companion(keyDir), marker = marker)

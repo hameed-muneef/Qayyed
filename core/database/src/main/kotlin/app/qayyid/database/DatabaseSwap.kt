@@ -158,13 +158,25 @@ object DatabaseSwap {
      * Call once the restored database was opened and checked. Removes the "swap pending" marker so the next start does not
      * treat a finished restore as an interrupted one and roll it back. The previous-* files stay for the grace period.
      */
-    fun finish(dir: File, companion: Companion? = null, marker: String = BUSINESS_MARKER, olderPrefix: String = "older-previous-") {
+    fun finish(dir: File, companion: Companion? = null, marker: String = BUSINESS_MARKER, olderPrefix: String = "older-previous-", active: String? = null) {
         File(dir, marker).delete()
         companion?.older?.delete()
         // The new restore is verified, so the undo copy of the restore before it can go; the newest undo copy (previous-*) stays.
         // [olderPrefix] is "older-previous-" plus the database name for a second database, so another database's undo copy is never swept.
         dir.listFiles { f -> f.name.startsWith(olderPrefix) }?.forEach { it.delete() }
         syncDir(dir)
+        // CHECKED, not assumed, like complete()'s delete and for a sharper reason: finish() is the ONLY place the marker is cleared on the
+        // ordinary restore path (complete() is reached only from recover()). A delete that fails leaves marker + active + previous, and the
+        // next start reads that as an interrupted swap, takes the rollback branch, and deletes the book the restore just put in place. So a
+        // failed delete drops the undo copy and its key first, which leaves marker + active + NO previous: the finished shape the next start
+        // clears without touching the restored book. Then it fails, so this launch reports the restore as unfinished.
+        if (File(dir, marker).exists()) {
+            // previous-* is "previous-" plus the database name and [olderPrefix] is "older-" plus that same name, so the undo copy can be
+            // named even by a caller that did not pass [active]: no caller keeps the rollback shape by forgetting an argument.
+            val previous = if (active != null) "previous-$active" else olderPrefix.removePrefix("older-")
+            deletePrevious(dir, active ?: "", previous = previous, companion = companion, marker = marker)
+            throw SwapIncompleteException("the restore finished but its marker could not be cleared: " + marker)
+        }
     }
 
     /** Drop the replaced files now, without waiting for the grace period. */
@@ -264,8 +276,10 @@ object DatabaseSwap {
             val stagedPresent = File(dir, staged).exists()
             if (activePresent && !stagedPresent && !File(dir, previous).exists()) {
                 // Previous main ABSENT, active present, staged absent: the swap FINISHED and only its marker was left behind. This is the state a
-                // death between swap() returning and finish() leaves (fresh-mode restore, lost-key recovery) and the state a failed marker delete
-                // leaves. The previous-main branch below is NOT this case: there the old files were set aside and rolling back is right.
+                // death between swap() returning and finish() leaves (fresh-mode restore, lost-key recovery). A failed marker delete in finish()
+                // leaves it too, because finish() drops the undo copy before it reports the failure; with the undo copy still there the same
+                // failed delete is NOT this case and must never be read as it. The previous-main branch below is the other case: there the old
+                // files were set aside and rolling back is right.
                 // The active file is the restored book and its key is the one already in place: rolling back here would delete that key and put
                 // the previous one under a book it cannot open, which is the same loss one launch later. Clear the marker and nothing else. If it
                 // still cannot be cleared, say so, so the caller treats the completion as unfinished and the next launch tries again.

@@ -104,6 +104,27 @@ class DatabaseSwapCompleteTest {
         assertFalse("no undo copy was invented", File(dir, "previous-$db").exists())
     }
 
+    @Test fun aFinishWhoseMarkerCannotBeClearedDropsTheUndoCopySoTheNextStartCannotRollBack() {
+        // finish() is the only place the marker is cleared on the ordinary restore path. If that delete fails while the undo copy is still
+        // there, the next start sees marker + active + previous and takes the ROLLBACK branch, which deletes the book the restore just put in
+        // place. So a failed delete must drop the undo copy and report the failure, leaving the finished shape the next start can clear.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored")
+        put(File(dir, "previous-$db"), "old")
+        put(companion.active, "new-key"); put(companion.previous, "old-key")
+        File(dir, marker).mkdirs(); File(File(dir, marker), "x").writeText("") // delete() cannot remove a non-empty directory
+        val threw = try { DatabaseSwap.finish(dir, companion, marker, "older-previous-$db"); false } catch (_: Exception) { true }
+        assertTrue("finish() reports that it could not clear the marker", threw)
+        assertFalse("the undo copy is dropped, so the next start has nothing to roll back to", File(dir, "previous-$db").exists())
+        assertFalse("and its key goes with it", companion.previous.exists())
+        assertEquals("the restored book is untouched", "restored", read(File(dir, db)))
+        File(File(dir, marker), "x").delete(); File(dir, marker).delete() // the blocker is gone: the marker can be cleared again
+        assertFalse("the next start does not roll back", DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("the restored book is still the active one", "restored", read(File(dir, db)))
+        assertEquals("its key is still the active key", "new-key", read(companion.active))
+    }
+
     @Test fun aFinishedSwapWhoseMarkerCannotBeClearedFailsAndStillDoesNotRollBack() {
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
