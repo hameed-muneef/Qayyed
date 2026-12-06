@@ -236,17 +236,24 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * data came from a restore and which backup it was.
      */
     fun commit(staged: StagedRestore, backupCreatedAt: Long = 0L): Boolean {
-        app.closeForSwap(mode)
         val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
-        // Only a restore that staged its own key may move one (the recovery path). A leftover staged key of an earlier restore is never read as this
-        // restore's, and swap() takes that as an argument, not as a file that happens to exist.
-        mode.slot.swap(dir, app.noBackupFilesDir, staged.keyStagedHere)
-        try {
-            app.store(mode).snapshot()
-        } catch (e: Throwable) {
-            app.closeForSwap(mode); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
+        // The whole window — close, rename, reopen, finish — runs under the app's own monitor, which is the monitor store() and closeForSwap()
+        // are synchronized on. A reminder or backup alarm lands in THIS process (ReminderReceiver and ScheduledBackupReceiver have no
+        // android:process), and an alarm that reopened the old book between the close and the rename would leave the live store writing into the
+        // file the swap renames to previous-<db>, which expirePrevious deletes once the grace period ends: the merchant's post-restore entries
+        // would never reach the restored book and would then vanish. The monitor is reentrant, so the store() call inside this block still runs.
+        synchronized(app) {
+            app.closeForSwap(mode)
+            // Only a restore that staged its own key may move one (the recovery path). A leftover staged key of an earlier restore is never read as this
+            // restore's, and swap() takes that as an argument, not as a file that happens to exist.
+            mode.slot.swap(dir, app.noBackupFilesDir, staged.keyStagedHere)
+            try {
+                app.store(mode).snapshot()
+            } catch (e: Throwable) {
+                app.closeForSwap(mode); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
+            }
+            mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         }
-        mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
         // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
         stagedHandoff.markHandoffOpen(prefs.getBoolean(pk("cashbook_staged_own"), false))
