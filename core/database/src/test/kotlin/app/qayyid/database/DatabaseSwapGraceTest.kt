@@ -19,7 +19,7 @@ class DatabaseSwapGraceTest {
     private fun all(prefix: String) = listOf("", "-wal", "-shm", "-journal").map { prefix + "a.db" + it }
     private fun restoreWithSidecars() {
         f("a.db", "old"); f("a.db-wal", "oldwal"); f("a.db-shm", "oldshm"); f("a.db-journal", "oldjournal"); f("s.db", "new")
-        DatabaseSwap.swap(dir, "a.db", "s.db"); DatabaseSwap.finish(dir)
+        DatabaseSwap.swap(dir, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.finish(dir)
     }
     private fun stamp() = File(dir, "previous-a.db.grace").readText().trim().toLong()
 
@@ -101,7 +101,7 @@ class DatabaseSwapGraceTest {
         val first = stamp()
         Thread.sleep(5)
         f("s.db", "new2")
-        DatabaseSwap.swap(dir, "a.db", "s.db")
+        DatabaseSwap.swap(dir, "a.db", "s.db", keyStagedHere = false)
         assertTrue(has("older-previous-a.db.grace"))
         assertEquals(first, File(dir, "older-previous-a.db.grace").readText().trim().toLong())
         assertTrue(stamp() > first) // the newest undo copy counts from the second restore
@@ -114,7 +114,7 @@ class DatabaseSwapGraceTest {
         val first = stamp()
         Thread.sleep(5)
         f("s.db", "new2")
-        DatabaseSwap.swap(dir, "a.db", "s.db")
+        DatabaseSwap.swap(dir, "a.db", "s.db", keyStagedHere = false)
         DatabaseSwap.rollback(dir, "a.db") // the new database would not open
         assertEquals(first, stamp())
         assertFalse(has("older-previous-a.db.grace")); assertFalse(has("a.db.grace"))
@@ -123,7 +123,7 @@ class DatabaseSwapGraceTest {
 
     @Test fun rollbackOfTheOnlyRestoreRemovesItsMarker() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(dir, "a.db", "s.db")
+        DatabaseSwap.swap(dir, "a.db", "s.db", keyStagedHere = false)
         DatabaseSwap.rollback(dir, "a.db")
         assertEquals("old", File(dir, "a.db").readText())
         assertFalse(has("previous-a.db.grace")); assertFalse(has("a.db.grace"))
@@ -134,7 +134,7 @@ class DatabaseSwapGraceTest {
         val first = stamp()
         Thread.sleep(5)
         f("s.db", "new2")
-        DatabaseSwap.swap(dir, "a.db", "s.db") // process dies here
+        DatabaseSwap.swap(dir, "a.db", "s.db", keyStagedHere = false) // process dies here
         assertTrue(DatabaseSwap.recover(dir, "a.db", "s.db"))
         assertEquals(first, stamp())
         assertEquals("new", File(dir, "a.db").readText())

@@ -16,7 +16,7 @@ class DatabaseSwapTest {
 
     @Test fun swapReplacesAndKeepsPreviousUntilDeleted() {
         f("a.db", "old"); f("a.db-wal", "oldwal"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false)
         assertEquals("new", read("a.db")); assertEquals("old", read("previous-a.db")); assertFalse(File(tmp.root, "a.db-wal").exists())
         DatabaseSwap.deletePrevious(tmp.root, "a.db")
         assertFalse(File(tmp.root, "previous-a.db").exists()); assertFalse(File(tmp.root, "swap.pending").exists())
@@ -24,13 +24,13 @@ class DatabaseSwapTest {
 
     @Test fun missingStagedFileChangesNothing() {
         f("a.db", "old")
-        try { DatabaseSwap.swap(tmp.root, "a.db", "s.db"); org.junit.Assert.fail() } catch (_: IllegalStateException) { }
+        try { DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); org.junit.Assert.fail() } catch (_: IllegalStateException) { }
         assertEquals("old", read("a.db")); assertFalse(File(tmp.root, "swap.pending").exists())
     }
 
     @Test fun interruptedSwapIsRolledBackAtStartup() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db") // process "dies" here: marker and previous-* exist, nothing deleted
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false) // process "dies" here: marker and previous-* exist, nothing deleted
         assertTrue(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
         assertEquals("old", read("a.db")); assertFalse(File(tmp.root, "swap.pending").exists())
         assertFalse(File(tmp.root, "previous-a.db").exists())
@@ -38,7 +38,7 @@ class DatabaseSwapTest {
 
     @Test fun finishedSwapIsLeftAloneAtStartup() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.deletePrevious(tmp.root, "a.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.deletePrevious(tmp.root, "a.db")
         assertFalse(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
         assertEquals("new", read("a.db"))
     }
@@ -57,7 +57,7 @@ class DatabaseSwapTest {
 
     @Test fun previousFilesAreKeptForTheGracePeriod() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false)
         val prev = File(tmp.root, "previous-a.db")
         assertTrue(prev.exists())
         // A restore that just succeeded keeps the old files: the next check must not delete them yet.
@@ -81,7 +81,7 @@ class DatabaseSwapTest {
 
     @Test fun finishedRestoreIsNotRolledBackAtNextStart() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false)
         DatabaseSwap.finish(tmp.root)
         DatabaseSwap.expirePrevious(tmp.root, "a.db")
         assertTrue(File(tmp.root, "previous-a.db").exists())
@@ -91,7 +91,7 @@ class DatabaseSwapTest {
 
     @Test fun unfinishedRestoreIsStillRolledBackAtNextStart() {
         f("a.db", "old"); f("s.db", "new")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false)
         assertTrue(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
         assertEquals("old", read("a.db"))
     }
@@ -99,16 +99,16 @@ class DatabaseSwapTest {
     @Test fun graceCountsFromTheRestoreNotFromTheOldFilesAge() {
         f("a.db", "old"); f("s.db", "new")
         File(tmp.root, "a.db").setLastModified(System.currentTimeMillis() - 90L * 24 * 3600 * 1000)
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.finish(tmp.root)
         assertFalse(DatabaseSwap.expirePrevious(tmp.root, "a.db"))
         assertTrue(File(tmp.root, "previous-a.db").exists())
     }
 
     @Test fun secondRestoreKeepsTheFirstUndoCopyUntilItIsVerified() {
         f("a.db", "v1"); f("s.db", "v2")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root) // first restore done: previous = v1
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.finish(tmp.root) // first restore done: previous = v1
         f("s.db", "v3")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db") // second restore, not verified yet
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false) // second restore, not verified yet
         assertEquals("v3", read("a.db")); assertEquals("v2", read("previous-a.db")); assertEquals("v1", read("older-previous-a.db"))
         DatabaseSwap.finish(tmp.root) // verified: the first undo copy goes, the newest stays
         assertFalse(File(tmp.root, "older-previous-a.db").exists()); assertEquals("v2", read("previous-a.db"))
@@ -116,18 +116,18 @@ class DatabaseSwapTest {
 
     @Test fun failedSecondRestoreBringsTheFirstUndoCopyBack() {
         f("a.db", "v1"); f("s.db", "v2")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.finish(tmp.root)
         f("s.db", "v3")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db")
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false)
         DatabaseSwap.rollback(tmp.root, "a.db") // the new database would not open
         assertEquals("v2", read("a.db")); assertEquals("v1", read("previous-a.db")); assertFalse(File(tmp.root, "older-previous-a.db").exists())
     }
 
     @Test fun interruptedSecondRestoreIsRolledBackAtStartupWithTheOldUndoCopy() {
         f("a.db", "v1"); f("s.db", "v2")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db"); DatabaseSwap.finish(tmp.root)
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false); DatabaseSwap.finish(tmp.root)
         f("s.db", "v3")
-        DatabaseSwap.swap(tmp.root, "a.db", "s.db") // process dies here
+        DatabaseSwap.swap(tmp.root, "a.db", "s.db", keyStagedHere = false) // process dies here
         assertTrue(DatabaseSwap.recover(tmp.root, "a.db", "s.db"))
         assertEquals("v2", read("a.db")); assertEquals("v1", read("previous-a.db"))
     }

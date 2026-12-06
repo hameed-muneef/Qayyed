@@ -174,6 +174,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * locked to this mode, so a personal file can never restore over a business database that lost its key, nor the other way round.
      */
     fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
+        // Reset first: a recovery restore that completed leaves the field true, and a later commit() on this same instance without a fresh stage()
+        // would then move a leftover staged key.
+        keyStagedHere = false
         val info = BackupService.peek(bytes)
         if (info.mode != mode.backup) throw WrongModeException(info.mode, mode.backup)
         // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
@@ -186,7 +189,14 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // only a restore that staged its own key (the recovery path) may move one, and recover()'s clean-up drops a leftover once the active key is
         // in place.
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
-        val key = if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew() else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
+        // An ordinary restore in the kept state (the database is there, its active key is not) has no key to use: getOrCreate throws. That is a key
+        // problem of THIS mode, so it is reported as one, naming the mode, instead of leaving an uncaught throw at the restore screen.
+        val key = try {
+            if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew()
+            else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
+        } catch (e: app.qayyid.database.DatabaseKeyMissingException) {
+            throw QayyidApp.ModeOpenFailedException(mode, e)
+        }
         // What swap() must be told: whether THIS restore staged a key. Only the recovery path does, so only it may move one; a leftover staged key
         // from an earlier restore must never be read as this restore's. A field is enough because commit() runs on the same controller; a process
         // death between stage() and commit() leaves no marker and is cleaned up as an abandoned staging copy.
