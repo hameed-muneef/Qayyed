@@ -25,15 +25,15 @@ object S {
     const val collection = "التحصيل"
     /**
      * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
-     * say which book it is about. PROVISIONAL WORDING: Arabic user-facing wording is Hameed's to approve, so these two and the five
-     * personalBackupPrompt* strings below stay marked until he answers (the same rule as the remindAgain* strings).
+     * say which book it is about. Arabic user-facing wording here, and in the personalBackupPrompt* and remindAgain* strings, is the
+     * owner's, approved on 2026-12-06.
      */
     const val modeBusiness = "الوضع التجاري"
     const val modePersonal = "الوضع الشخصي"
     fun reminderTitle(modeName: String) = collection + " - " + modeName
     const val more = "المزيد"
     const val collectionEmpty = "لا يوجد عميل عليه دين الآن"
-    // "Who do I remind today". Wording approved by Main (owner Hameed, 36212983), except the three remindAgain* strings, which are new and need approval.
+    // "Who do I remind today". Wording approved by the owner, the three remindAgain* strings included (2026-12-06).
     const val remindTodayTitle = "من أذكّره اليوم"
     const val remindTodayNote = "الأقدم دينًا أولًا. اضغط الزر لفتح واتساب، ولا يُرسل شيء حتى تضغط إرسال."
     const val remindTodayEmpty = "لا أحد يحتاج تذكيرًا اليوم"
@@ -284,7 +284,7 @@ object S {
     const val cashHomeUnreadable = "تعذّر قراءة الصندوق"
     const val cashbookSettingTitle = "الصندوق (المدخولات والمصروفات)"
     const val cashbookSettingNote = "متابعة المدخولات والمصروفات مع احتساب دفعات العملاء والموردين تلقائيًا"
-    // PROVISIONAL WORDING: the mode switch (d). A draft until Hameed approves it; the book names above are already his wording.
+    // The mode switch (d). Wording approved by the owner (2026-12-06); the book names above are already his wording.
     const val modeSwitchTitle = "الدفتر المفتوح"
     const val modeSwitchConfirmTitle = "تبديل الدفتر؟"
     const val modeSwitchConfirmBody = "سيُفتح الدفتر الآخر، ويبقى هذا الدفتر كما هو. لا يُحذف ولا يُنقل شيء."
@@ -746,7 +746,7 @@ object S {
     const val boxImportPartiesOnly = "تم استيراد تغييرات العملاء. لم تُضف قيود."
     const val boxImportFailed = "تعذّر الحفظ. لم يتغير شيء في دفترك."
 
-    // PROVISIONAL WORDING - PENDING HAMEED'S APPROVAL. Main's provisional go-ahead at 22:52 only let the strings be built; it is not the owner's approval.
+    // Wording approved by the owner (2026-12-06).
     // The personal mode's first entry only: one prompt, skippable for good, asking for a folder and offering the switch.
     // A new personal mode starts with automatic backup off and no folder; nothing is inherited from the business mode.
     const val personalBackupPromptTitle = "النسخ الاحتياطي التلقائي للوضع الشخصي"
