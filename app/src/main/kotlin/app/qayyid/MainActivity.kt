@@ -333,18 +333,23 @@ fun QayyidRoot(
         scope.launch {
             val opened = runCatching {
                 withContext(Dispatchers.IO) {
-                    val fresh = app.store(target)
+                    // create = false, stated: the one-argument overload makes the BUSINESS mode on first use, which would create a book
+                    // and switch into it silently while the same call for personal refuses. A missing target is refused for both modes.
+                    val fresh = app.store(target, create = false)
                     Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
                 }
             }
             val opened3 = opened.getOrNull()
             if (opened3 == null) {
-                // Nothing has moved: the current book keeps working and the recovery screen names the mode that would not open.
-                val e = opened.exceptionOrNull() ?: return@launch
+                // Nothing has moved and the current book keeps working. The owner is in Settings, so the sentence is shown there and they
+                // stay where they are: sending them to a recovery screen for a book they merely tried to open would invite acting on the
+                // wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace for support.
+                val e = opened.exceptionOrNull()
                 withContext(Dispatchers.Main.immediate) {
-                    val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: target
-                    val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
-                    keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true
+                    switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
+                    if (e != null) app.prefsOf(target).recordStartupFailure(
+                        "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
+                    )
                 }
                 return@launch
             }

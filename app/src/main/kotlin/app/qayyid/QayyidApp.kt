@@ -129,8 +129,9 @@ class QayyidApp : Application() {
     fun hasAnyMode(): Boolean = Mode.values().any { modeExists(it) }
 
     /**
-     * Writes the active mode straight to the install prefs. Only for the fresh-install restore, where there is nothing to switch away from:
-     * every later change goes through the switch order (open the target first, write the pref last).
+     * Writes the active mode straight to the install prefs. Two callers, and both are deliberate: the fresh-install restore, where there is
+     * nothing to switch away from, and the mode switch, which calls it as the LAST statement of the block that moves the in-memory state
+     * (the target is opened first, so nothing is written for a book that would not open).
      */
     fun writeModePref(m: Mode) { rawPrefs().edit().putString("mode", m.key).commit() }
 

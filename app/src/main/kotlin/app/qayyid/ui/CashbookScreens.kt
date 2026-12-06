@@ -1923,9 +1923,15 @@ fun AddCashEntryScreen(
     var renamingCat by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     var catHint by remember { mutableStateOf<String?>(null) }
-    // Back first closes the category editor (rename box, add box, edit mode), then leaves the screen.
-    androidx.activity.compose.BackHandler(enabled = renamingCat != null || addingCat || editingCats) {
-        if (renamingCat != null) renamingCat = null else if (addingCat) { addingCat = false; newCatName = "" } else editingCats = false
+    // The form's own typing: the amount and the note. Nothing else on this screen survives being thrown away, so nothing else asks.
+    val cashDirty = text.isNotBlank() || note.isNotBlank()
+    val leaveCash = rememberLeaveGuard(cashDirty)
+    // Back first closes the category editor (rename box, add box, edit mode), then asks about the typing, then leaves the screen.
+    androidx.activity.compose.BackHandler(enabled = renamingCat != null || addingCat || editingCats || cashDirty) {
+        if (renamingCat != null) renamingCat = null
+        else if (addingCat) { addingCat = false; newCatName = "" }
+        else if (editingCats) editingCats = false
+        else leaveCash(onBack)
         catHint = null
     }
     var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
@@ -1933,8 +1939,9 @@ fun AddCashEntryScreen(
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
-        TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, onBack)
+    GuardedSettingsExit(guard = { proceed -> if (cashDirty) leaveCash(proceed) else proceed() }) {
+        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
+        TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, { leaveCash(onBack) })
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -2299,7 +2306,8 @@ fun AddCashEntryScreen(
                 }
             }
         }
-    }
+        }
+}
     if (openingAgain) {
         QayyidDialog(
             onDismiss = { openingAgain = false },

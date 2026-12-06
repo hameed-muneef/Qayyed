@@ -290,6 +290,8 @@ object S {
     const val modeSwitchConfirmBody = "سيُفتح الدفتر الآخر، ويبقى هذا الدفتر كما هو. لا يُحذف ولا يُنقل شيء."
     const val modeSwitchConfirm = "تبديل"
     const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
+    /** A switch whose target would not open: the sentence is shown in Settings and the current book is untouched. [book] is the target's name. */
+    fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"
     const val cashTotalExpense = "المصروفات"

@@ -303,7 +303,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, activeMode: app.qayyid.data.Mode = app.qayyid.data.Mode.BUSINESS, onSwitchMode: ((app.qayyid.data.Mode) -> Unit)? = null, switchRefusal: String? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, activeMode: app.qayyid.data.Mode, onSwitchMode: ((app.qayyid.data.Mode) -> Unit)? = null, switchRefusal: String? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }

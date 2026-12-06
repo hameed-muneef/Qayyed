@@ -1252,8 +1252,13 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
     var both by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    // A name or a phone number typed here is the only thing this screen holds; a prefilled phone that was not touched does not count.
+    val partyDirty = name.isNotBlank() || phone != (prefillPhone ?: "")
+    val leaveParty = rememberLeaveGuard(partyDirty)
+    androidx.activity.compose.BackHandler(enabled = partyDirty) { leaveParty(onBack) }
+    GuardedSettingsExit(guard = { proceed -> if (partyDirty) leaveParty(proceed) else proceed() }) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), onBack)
+        TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
                 supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
@@ -1272,6 +1277,7 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
                 }
             }
         }
+    }
     }
 }
 
@@ -2098,25 +2104,32 @@ fun AddEntryScreen(
     val amount = parseAmount(text)
     // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
     val hasUnsaved = entryFormIsDirty(text, note, partyId, presetParty, currency, defaultCur, entryDate, initialDate)
-    var askLeave by remember { mutableStateOf(false) }
+    // One guard for every exit this form has: the arrow, the system back gesture and the gear. It asks only when something was typed.
+    val leave = rememberLeaveGuard(hasUnsaved)
     // Stays enabled while a save runs and does nothing: a disabled handler would let MainActivity's own Back pop the screen.
     androidx.activity.compose.BackHandler(enabled = hasUnsaved || busy) {
-        if (entryBackAction(hasUnsaved, busy) == EntryBack.ASK_LEAVE) askLeave = true
+        when (entryBackAction(hasUnsaved, busy)) {
+            EntryBack.NOTHING -> {}
+            EntryBack.ASK_LEAVE -> leave(onClose)
+            EntryBack.CLOSE -> onClose()
+        }
     }
+    GuardedSettingsExit(guard = { proceed ->
+        // A save in flight swallows the gear as it swallows back; otherwise a dirty form asks first and a clean one just goes.
+        when (entryBackAction(hasUnsaved, busy)) {
+            EntryBack.NOTHING -> {}
+            EntryBack.ASK_LEAVE -> leave(proceed)
+            EntryBack.CLOSE -> proceed()
+        }
+    }) {
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), {
             when (entryBackAction(hasUnsaved, busy)) {
                 EntryBack.NOTHING -> {}
-                EntryBack.ASK_LEAVE -> askLeave = true
+                EntryBack.ASK_LEAVE -> leave(onClose)
                 EntryBack.CLOSE -> onClose()
             }
         })
-        if (askLeave) QayyidDialog(
-            onDismiss = { askLeave = false }, title = S.unsavedTitle,
-            confirmButton = { TextButton({ askLeave = false; onClose() }, modifier = Modifier.testTag("leave_unsaved")) { Text(S.leaveUnsaved) } },
-            dismissButton = { TextButton({ askLeave = false }, modifier = Modifier.testTag("keep_editing")) { Text(S.keepEditing) } },
-            content = { Text(S.unsavedBody, modifier = Modifier.testTag("unsaved_body")) },
-        )
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (presetParty == null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2245,6 +2258,7 @@ fun AddEntryScreen(
                 }
             }
         }
+    }
     }
 }
 
