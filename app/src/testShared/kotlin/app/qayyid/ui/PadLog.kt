@@ -41,17 +41,29 @@ object PadLog {
     fun attempts(first: Attempt, second: Attempt): String = first.describe() + "; " + second.describe()
 
     /**
+     * The window that belongs to the pad on screen: the last 200 lines of [text], and of those the part after the last
+     * "pad entered composition". Empty when the text holds no composition line, so a caller can tell "nothing about a pad here".
+     *
+     * Both sides of a comparison go through this, which is the point: the logcat read hands over the whole buffer (over a thousand
+     * lines, with every earlier PIN still in it) while the starting point can be a slice of it. Counting each side over a different
+     * window let an earlier composition's "held=1" line answer for a tap that had not happened yet.
+     */
+    fun sincePad(text: String): String =
+        text.lines().takeLast(200).joinToString("\n").substringAfterLast("pad entered composition", "")
+
+    /**
      * @param expected the count the pad holds once it takes the digit just tapped (1 for the first digit).
-     * @param from the trace as it stood just before that tap. An acceptance line already in it does not count: a wrong PIN clears the
-     *   digits and the pad stays, so the earlier attempt's held=1..4 lines are still in the window and would otherwise answer for the
-     *   retry's taps.
+     * @param from the trace as it stood just before that tap, in whatever shape the caller has it (whole buffer or a slice of it).
+     *   An acceptance line already in it does not count: a wrong PIN clears the digits and the pad stays, so the earlier attempt's
+     *   held=1..4 lines are still in the buffer and would otherwise answer for the retry's taps.
      */
     fun read(first: Attempt, second: Attempt, expected: Int, from: String): Read {
         val used = choose(first, second) ?: return Read(false, null, null)
-        val trace = used.text!!
-        val highest = anyHeld.findAll(trace).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
+        val now = sincePad(used.text!!)
+        val base = sincePad(from)
+        val highest = anyHeld.findAll(now).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
         fun acceptedFor(text: String) =
             acceptedLine.findAll(text).count { it.groupValues[1].toIntOrNull() == expected }
-        return Read(acceptedFor(trace) > acceptedFor(from), highest, used)
+        return Read(acceptedFor(now) > acceptedFor(base), highest, used)
     }
 }

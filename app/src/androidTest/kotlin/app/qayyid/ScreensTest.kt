@@ -627,13 +627,14 @@ class ScreensTest {
                 warning, verbose, null,
                 "neither logcat read answered (" + PadLog.attempts(warning, verbose) + "), so this failure is the test's own read, not the app"
             )
-        val sincePad = chosen.text!!.lines().takeLast(200).joinToString("\n").substringAfterLast("pad entered composition", "")
-        if (sincePad.isEmpty()) return PadTrace(
+        if (PadLog.sincePad(chosen.text!!).isEmpty()) return PadTrace(
             warning, verbose, null,
             "the read that answered was " + chosen.describe() + " but its last 200 lines hold no pad composition line, " +
                 "so this failure is the test's own read, not the app"
         )
-        return PadTrace(warning, verbose, sincePad, null)
+        // The whole read, not a slice: PadLog slices both sides of its comparison, so the starting point and the trace are judged on
+        // the same window. A slice here and the raw buffer there is what let an old held=1 line confirm a tap that never landed.
+        return PadTrace(warning, verbose, chosen.text, null)
     }
 
     /**

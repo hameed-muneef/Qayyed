@@ -79,4 +79,36 @@ class PadLogTest {
         val sized = PadLog.attempts(PadLog.Attempt(atWarning, "abc"), PadLog.Attempt(atVerbose, null))
         assertEquals(atWarning + ": 3 bytes; " + atVerbose + ": not run", sized)
     }
+
+    @Test fun anEarlierCompositionInTheBufferDoesNotAnswerForThisOne() {
+        // The whole buffer as one logcat read returns it: an earlier PIN that was entered and cleared, then the pad on screen now.
+        val earlier = composition() + accepted(1) + accepted(2) + accepted(3) + accepted(4) +
+            line("entry complete: digits cleared") + line("pad left composition or was reset: digits held=0")
+        val bufferBeforeTap = earlier + composition()
+        assertFalse(
+            "an earlier composition's held=1 line is not this tap's acceptance",
+            read(bufferBeforeTap, 1, bufferBeforeTap).accepted
+        )
+        val afterTap = bufferBeforeTap + accepted(1)
+        assertTrue("this tap's own acceptance line", read(afterTap, 1, bufferBeforeTap).accepted)
+        assertEquals(
+            "the highest count must come from the composition on screen, not from the earlier one",
+            1, read(afterTap, 2, bufferBeforeTap).highestHeld
+        )
+    }
+
+    @Test fun aBufferAndASliceOfItAreJudgedOnTheSameWindow() {
+        // What the instrumented test handed over: the whole buffer as the trace, and the window after the last composition as the
+        // starting point. Counting each side over a different window made an old held=1 line answer for the tap that had not happened.
+        val earlier = composition() + accepted(1) + line("entry complete: digits cleared")
+        val current = composition()
+        val bufferBeforeTap = earlier + current
+        val sliceBeforeTap = bufferBeforeTap.substringAfterLast("pad entered composition", "")
+        assertFalse(read(bufferBeforeTap, 1, sliceBeforeTap).accepted)
+        assertEquals(
+            "no count from the earlier composition may reach the failure message",
+            null, read(bufferBeforeTap, 1, sliceBeforeTap).highestHeld
+        )
+        assertTrue(read(bufferBeforeTap + accepted(1), 1, sliceBeforeTap).accepted)
+    }
 }
