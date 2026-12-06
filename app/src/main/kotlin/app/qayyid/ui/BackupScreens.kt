@@ -276,7 +276,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         }
     }
 
-    fun run(discardWaiting: Boolean = false) {
+    fun run(discardWaiting: Boolean = false, controller: BackupController = ctl) {
         step = RStep.WORKING
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
         val bytesLocal = bytes
@@ -289,8 +289,11 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                 onMain("restorePrepare") { err = if (e is WrongSecretException) S.errWrongSecret else S.errCheckFailed; step = RStep.SECRET }
                 return@launch
             }
-            if (prepared.getOrThrow() != ctlMode) { ctlMode = prepared.getOrThrow(); run(discardWaiting); return@launch }
-            val outcome = attempt { withContext(Dispatchers.IO) { ctl.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
+            // The controller is passed EXPLICITLY, never read back from the remembered state: `ctl` above is the value captured when this lambda was
+            // created, so recursing after setting ctlMode would stage with the OLD mode's controller and fail a personal file as a wrong mode.
+            val target = prepared.getOrThrow()
+            if (target != ctlMode) { ctlMode = target; run(discardWaiting, BackupController(app, target)); return@launch }
+            val outcome = attempt { withContext(Dispatchers.IO) { controller.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
             onMain("restoreStage") {
                 outcome.onSuccess { summary = it; step = RStep.CONFIRM }
                     .onFailure { e ->

@@ -10,6 +10,7 @@ import app.qayyid.backup.RecoveryKey
 import app.qayyid.backup.Secret
 import app.qayyid.database.AndroidKeyWrapper
 import app.qayyid.database.BackupService
+import app.qayyid.database.DbKeyProblem
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.ExtraRecord
 import app.qayyid.database.DatabaseSwap
@@ -194,7 +195,10 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         val key = try {
             if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew()
             else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
-        } catch (e: app.qayyid.database.DatabaseKeyMissingException) {
+        } catch (e: Exception) {
+            // ANY key trouble, not only the missing key: an unreadable or temporarily unreadable key is a key problem of THIS mode too, and it must
+            // not escape the restore screen as a raw throw. Anything that is not a key problem is rethrown untouched.
+            if (DbKeyProblem.classify(e) == null) throw e
             throw QayyidApp.ModeOpenFailedException(mode, e)
         }
         // What swap() must be told: whether THIS restore staged a key. Only the recovery path does, so only it may move one; a leftover staged key
