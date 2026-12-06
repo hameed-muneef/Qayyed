@@ -2,6 +2,7 @@ package app.qayyid
 
 import android.app.Application
 import android.content.Context
+import app.qayyid.data.BackupController
 import app.qayyid.data.Mode
 import app.qayyid.data.Store
 import app.qayyid.database.DatabaseKeyStore
@@ -182,8 +183,11 @@ class QayyidApp : Application() {
         if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
         if (!st0.recovered) {
             try {
-                app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
+                val rolledBack = app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
                 st0.recovered = true
+                // The book this mode has now is the OLD one, so a cashbook a half-finished restore staged or marked is owed to a ledger that
+                // is not there: applying it would put one restore's cashbook on the other book's ledger. Dropped with its flags.
+                if (rolledBack) runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
                 // recover() keeps a staged key in one state only: the active database is present and its key is not, so that key is the only one
                 // that opens the book and is left on disk for a human instead of deleted. Invisible otherwise (the owner gets the key screen, support
                 // sees nothing), so it is recorded once per mode per process.

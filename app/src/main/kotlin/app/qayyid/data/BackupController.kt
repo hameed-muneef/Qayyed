@@ -252,11 +252,13 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             } catch (e: Throwable) {
                 app.closeForSwap(mode); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
             }
+            // The hand-off marker goes up BEFORE finish(), not after: finish() is what makes the restore final, so a kill between the two
+            // lines used to leave the ledger restored and the cashbook silently not applied (StagedCashbook.waiting read false and the staged
+            // file was never applied or deleted). Written with commit(), not apply(), so the marker is on disk before the restore is.
+            stagedHandoff.markHandoffOpen(prefs.getBoolean(pk("cashbook_staged_own"), false))
             mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         }
-        // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone. Raised before anything else can
-        // be killed, and written with commit(), not apply(): a kill before the rename used to leave no trace at all.
-        stagedHandoff.markHandoffOpen(prefs.getBoolean(pk("cashbook_staged_own"), false))
+        // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone: the marker raised above says so.
         runCatching { app.prefsOf(mode).clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
@@ -276,6 +278,16 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         prefs.edit().putBoolean(pk("cashbook_staged_own"), false).apply()
         // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
         return stagedHandoff.handOff { applyPending(fromHandOff = true) }
+    }
+
+    /**
+     * A restore of this mode was ROLLED BACK at start (recover() put the old book back), so the cashbook a half-finished restore staged or
+     * marked belongs to a ledger that is not there: applying it would put one restore's cashbook on the other book's ledger. The staged
+     * file, the pending one and every flag go with it.
+     */
+    fun forgetCashbookAfterRollback() {
+        stagedHandoff.discardWaiting()
+        prefs.edit().putBoolean(pk("cashbook_staged_own"), false).commit()
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
