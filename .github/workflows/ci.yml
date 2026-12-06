@@ -52,7 +52,7 @@ jobs:
       # twice and goes green on the second try hides a flaky test, so the first failure fails the job and is read as it is.
       - name: Unit tests (domain, backup format, database; JVM)
         run: |
-          ./gradlew :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
+          ./gradlew -Dorg.gradle.caching=false :core:domain:test :core:backup:test :core:export:test :core:database:testDebugUnitTest --stacktrace
       - name: App unit tests (JVM)
         run: ./gradlew :app:testDebugUnitTest --stacktrace
       # The instrumented job is the only place the androidTest sources compile today, so a missing import there costs a
