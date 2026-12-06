@@ -362,11 +362,15 @@ fun QayyidRoot(
                 cashbookEnabled = app.prefsOf(target).cashbookEnabled
                 stack.clear(); stack.add(Route.Main); tab = 0
                 app.writeModePref(target)
-                // The PIN is install-level (one pin_hash for the install), so this is the same secret in both books: re-locking is about
-                // not carrying an unlocked session across a book change, not about a different PIN.
-                lockedAtStart = app.pin.hasPin
+                // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
+                // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
+                // the automatic re-lock after the idle timeout is unchanged.
             }
             app.closeForSwap(old)
+            // The alarm is one install-level alarm, and both modes now default to reminders ON, so a book that was just opened must get its
+            // schedule now instead of at the next launch: otherwise the owner's switch says on with nothing behind it until they reopen the
+            // app. A failure here cannot undo a switch that already succeeded, so it is recorded the way the startup one is.
+            app.prefsOf(target).remindersScheduleFailed = !StartupTasks.attempt("reminders after switch", { line -> app.prefsOf(target).recordStartupFailure(line) }) { Reminders.schedule(app) }
         }
     }
     // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the

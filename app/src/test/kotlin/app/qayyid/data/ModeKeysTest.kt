@@ -3,6 +3,7 @@ package app.qayyid.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.qayyid.QayyidApp
+import app.qayyid.domain.RemindToday
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -111,9 +112,19 @@ class ModeKeysTest {
         assertNull(personal.lastWhatsappReminder("party-1"))
     }
 
-    @Test fun aNewPersonalModeHasRemindersOffAndBusinessKeepsItsOldDefaultOn() {
+    // Changed by the owner's decision (Hameed, Telegram 66779515, "خليها شغالة"): both modes default to reminders on. This test used to
+    // assert the opposite for personal, on Fateh's and main's recommendation that a personal book starts quiet.
+    @Test fun bothModesDefaultToRemindersOnAfterTheOwnersDecision() {
         assertEquals("business defaults to reminders on, as it always did", true, business.remindersOn)
-        assertEquals("a personal book starts quiet", false, personal.remindersOn)
+        assertEquals("a personal book defaults to reminders on too, by the owner's decision", true, personal.remindersOn)
+    }
+
+    @Test fun aPersonalBookHasASaneReminderDayCountBeforeAnyoneSetsOne() {
+        // The day count was unreachable while personal reminders were off; with them on it applies from the first personal reminder.
+        assertEquals(RemindToday.DEFAULT_DAYS, personal.remindAfterDays)
+        assertEquals(RemindToday.DEFAULT_DAYS, business.remindAfterDays)
+        personal.remindAfterDays = -5
+        assertEquals("a value below the clamp floor reads as the floor, not as a negative window", RemindToday.clampDays(-5), personal.remindAfterDays)
     }
 
     @Test fun installLevelSettingsAreOneValueForBothModes() {

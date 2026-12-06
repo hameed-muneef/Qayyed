@@ -94,7 +94,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     // The reminder switch, the days and the schedule failure are PER MODE (Fateh's ruling): the two books are independent, and an owner
     // who wants no personal reminders must not have to turn off business ones. Business keeps its old names; personal defaults to OFF,
     // because a personal book that starts sending reminders the owner never asked for is worse than one that starts quiet.
-    var remindersOn: Boolean get() = sp.getBoolean(k("reminders_on"), scope != Mode.PERSONAL); set(v) { sp.edit().putBoolean(k("reminders_on"), v).apply() }
+    /**
+     * ON in both modes. The owner's decision (Hameed, Telegram 66779515, "خليها شغالة"), which overrides the recommendation that a personal
+     * book starts quiet: a personal book that exists gets the same daily reminder the business book has, under its own switch and its own
+     * notification, and the owner can turn it off in Settings like any other switch.
+     */
+    var remindersOn: Boolean get() = sp.getBoolean(k("reminders_on"), true); set(v) { sp.edit().putBoolean(k("reminders_on"), v).apply() }
     /** True when the last startup attempt to schedule the reminders failed; the next successful attempt clears it. */
     // INSTALL-LEVEL on purpose: Reminders.schedule arms ONE alarm for both modes, so failing to arm it is a property of that one alarm,
     // not of a book. The screen shows the warning in a mode only when that mode's reminders are on. Do not make this per mode again.
