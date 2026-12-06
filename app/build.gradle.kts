@@ -63,6 +63,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     testOptions { unitTests { isIncludeAndroidResources = true } }
+    sourceSets {
+        // One copy of the pad-trace reading (app.qayyid.ui.PadLog) for both the JVM test that pins its cases and the instrumented test
+        // that reads the pad. It is not production code: nothing in the app uses it, and it stays out of src/main.
+        getByName("test").java.srcDir("src/testShared/kotlin")
+        getByName("androidTest").java.srcDir("src/testShared/kotlin")
+    }
     defaultConfig {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A hard limit per instrumented test. The emulator has wedged inside a single test before and cost the

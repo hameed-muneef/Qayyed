@@ -1,6 +1,7 @@
 package app.qayyid
 
 import app.qayyid.data.StatementExport
+import app.qayyid.ui.PadLog
 import androidx.compose.ui.test.onFirst
 import android.content.Context
 import android.graphics.Bitmap
@@ -602,11 +603,98 @@ class ScreensTest {
         }
         check(got == text) { "the field " + tag + " does not hold the typed text: got '" + got + "' wanted '" + text + "'" }
     }
+    /**
+     * The pad's own trace for the pad that is on screen, or the reason it could not be had.
+     *
+     * The read is "logcat -d -s QAYYID_PIN:W", and "-t 200" is gone: it was tried in the command and came back empty on the emulator,
+     * which failed every case that types a PIN, so the window is bounded below (the last 200 lines) instead of in the command. If the
+     * warning-level read comes back empty the read is retried once at :V, so one odd answer from logcat cannot fail a test on its own.
+     * When neither answers, the message says what each attempt returned and that the failure is the test's own read, not the app's.
+     */
+    private class PadTrace(
+        val first: PadLog.Attempt,
+        val second: PadLog.Attempt,
+        val text: String?,
+        val problem: String?
+    )
+
+    private fun padTrace(): PadTrace {
+        val warning = PadLog.Attempt("logcat -d -s QAYYID_PIN:W", shOut("logcat -d -s QAYYID_PIN:W"))
+        val verbose = if (warning.isEmpty) PadLog.Attempt("logcat -d -s QAYYID_PIN:V", shOut("logcat -d -s QAYYID_PIN:V"))
+        else PadLog.Attempt("logcat -d -s QAYYID_PIN:V", null)
+        val chosen = PadLog.choose(warning, verbose)
+            ?: return PadTrace(
+                warning, verbose, null,
+                "neither logcat read answered (" + PadLog.attempts(warning, verbose) + "), so this failure is the test's own read, not the app"
+            )
+        if (PadLog.sincePad(chosen.text!!).isEmpty()) return PadTrace(
+            warning, verbose, null,
+            "the read that answered was " + chosen.describe() + " but its last 200 lines hold no pad composition line, " +
+                "so this failure is the test's own read, not the app"
+        )
+        // The whole read, not a slice: PadLog slices both sides of its comparison, so the starting point and the trace are judged on
+        // the same window. A slice here and the raw buffer there is what let an old held=1 line confirm a tap that never landed.
+        return PadTrace(warning, verbose, chosen.text, null)
+    }
+
+    /**
+     * Waits until the pad has ACCEPTED the [expected]-th digit, judged by [PadLog.read] on the pad's trace: the acceptance line for that
+     * count must be new since [before] (the trace as it stood just before this tap).
+     *
+     * Not the pad's last count: the pad clears its digits the moment the last one arrives ("entry complete: digits cleared"), so a last-line
+     * read reports 0 on a run that worked. And not just any line: a wrong PIN clears the digits and the pad stays, so its earlier held=1..4
+     * lines are still in the window and would otherwise answer for the retry's taps.
+     */
+    private fun waitDigits(expected: Int, before: String, ms: Long = 5_000) {
+        val deadline = System.currentTimeMillis() + ms
+        var trace = padTrace()
+        while (System.currentTimeMillis() < deadline) {
+            trace = padTrace()
+            if (trace.text != null && PadLog.read(trace.first, trace.second, expected, before).accepted) return
+            Thread.sleep(100)
+        }
+        if (trace.text == null) throw AssertionError("digit " + expected + " cannot be confirmed: " + trace.problem)
+        val read = PadLog.read(trace.first, trace.second, expected, before)
+        throw AssertionError(
+            "the pad did not accept digit " + expected + " (highest count after the tap: " + read.highestHeld + ", read from " +
+                (read.used?.describe() ?: PadLog.attempts(trace.first, trace.second)) + "): the tap on the key was not taken"
+        )
+    }
+
+    /**
+     * The pad is ready to be tapped: its first key is laid out and the layout has stopped moving. A resize (wm size / wm density) or a
+     * relaunch lays the screen out again a frame or two after the nodes first appear, and a tap aimed at bounds read before that lands
+     * somewhere else: that is how a PIN lost its first digit and the screen then sat on the pad for the whole 30 s wait.
+     */
+    private fun waitPadSettled(ms: Long = 10_000) {
+        val deadline = System.currentTimeMillis() + ms
+        var previous: android.graphics.Rect? = null
+        var appeared = false
+        while (System.currentTimeMillis() < deadline) {
+            val now = runCatching {
+                rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.let { r ->
+                    android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
+                }
+            }.getOrNull()
+            if (now != null) appeared = true
+            if (now != null && now == previous) return
+            previous = now
+            Thread.sleep(120)
+        }
+        throw AssertionError(if (!appeared) "the PIN pad's first key never appeared within " + ms + " ms" else "the PIN pad was still moving when " + ms + " ms ran out")
+    }
+
     /** The amount is now a text field (no on-screen keypad): type the digits into it. */
     private fun pad(digits: String) {
         // PIN screens still have a keypad (key_N); amount screens have the text field.
         if (rule.onAllNodesWithTag("amount_text").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().isNotEmpty()) {
-            digits.forEach { click("key_$it") }
+            waitPadSettled()
+            // Each digit is confirmed before the next tap, so a tap the pad did not take is the failure, not the screen that never came.
+            digits.forEachIndexed { i, c ->
+                val before = padTrace().text ?: ""
+                click("key_$c")
+                waitDigits(i + 1, before)
+            }
         } else { type("amount_text", digits); settle() }
         // The PIN is verified or set off the main thread now, so the pad shows a spinner while PBKDF2 runs and ignores taps.
         // Wait for it to finish before the caller reads the screen (a no-op on the amount screens: no spinner there).
