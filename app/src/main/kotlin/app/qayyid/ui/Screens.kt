@@ -301,6 +301,13 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
+        // Which book this is, in one line under the bar. A switch changes the categories, so the header names the book instead of
+        // leaving the owner to infer it from them.
+        Text(
+            if (cashMode == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
+            color = t.textSecondary, fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 16.dp).testTag("mode_line"),
+        )
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
             return@Column

@@ -95,6 +95,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** A restore staged or in flight in EITHER mode refuses a mode switch: the staged result belongs to the mode that staged it. */
+private fun restoreInFlightRefusal(app: QayyidApp): String? =
+    Mode.values().firstOrNull { m ->
+        val dir = app.getDatabasePath(m.slot.db).parentFile
+        dir != null && m.slot.restoreStagedOrInFlight(dir)
+    }?.let { S.modeSwitchRefusedRestore }
+
 sealed interface Route {
     data object Welcome : Route
     data object Profile : Route
@@ -299,6 +306,8 @@ fun QayyidRoot(
     // The mode the key problem belongs to, captured at detection. The recovery screen acts on THIS mode, so a switch in between cannot
     // set aside the other book.
     var keyProblemMode by remember { mutableStateOf(Mode.BUSINESS) }
+    // The one sentence that refuses a switch while a restore is staged or in flight; null means the switch is allowed.
+    var switchRefusal by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
@@ -308,6 +317,53 @@ fun QayyidRoot(
     var stackRestored by remember { mutableStateOf(false) }
     LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
+    /**
+     * The mode switch. The order is the ruling: the target mode is OPENED first, so a missing database or key refuses the switch with a
+     * key problem that names that mode and leaves the current book exactly as it is; then the in-memory state and the pref move in ONE
+     * block on the main thread, the pref written last, so no frame can draw one book's numbers under the other book's categories; the
+     * old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
+     * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
+     */
+    fun switchMode(target: Mode) {
+        if (target == app.mode()) return
+        val refusal = restoreInFlightRefusal(app)
+        if (refusal != null) { switchRefusal = refusal; return }
+        switchRefusal = null
+        val old = app.mode()
+        scope.launch {
+            val opened = runCatching {
+                withContext(Dispatchers.IO) {
+                    val fresh = app.store(target)
+                    Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
+                }
+            }
+            val opened3 = opened.getOrNull()
+            if (opened3 == null) {
+                // Nothing has moved: the current book keeps working and the recovery screen names the mode that would not open.
+                val e = opened.exceptionOrNull() ?: return@launch
+                withContext(Dispatchers.Main.immediate) {
+                    val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: target
+                    val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+                    keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main.immediate) {
+                // ONE block: store, snap and cashSnap together, then the pref last. Nothing suspends between these writes.
+                store = opened3.first
+                snap = opened3.second
+                cashSnap = opened3.third.getOrNull() ?: CashbookSnapshot.emptyFor(target)
+                cashError = opened3.third.exceptionOrNull()?.let { e -> e as? CashbookUnreadableException ?: CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+                cashbookEnabled = app.prefsOf(target).cashbookEnabled
+                stack.clear(); stack.add(Route.Main); tab = 0
+                app.writeModePref(target)
+                // The PIN is install-level (one pin_hash for the install), so this is the same secret in both books: re-locking is about
+                // not carrying an unlocked session across a book change, not about a different PIN.
+                lockedAtStart = app.pin.hasPin
+            }
+            app.closeForSwap(old)
+        }
+    }
     // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the
     // composition never ran (the frame clock), and a line here with lockRequested true after an unlock is a real re-lock.
     PinTrace.log("lock decision: lockedAtStart=" + lockedAtStart + " lockRequested=" + lockRequested.value)
@@ -640,7 +696,8 @@ fun QayyidRoot(
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it },
             // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
-            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null) { pop() }
+            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null,
+            activeMode = app.mode(), onSwitchMode = { switchMode(it) }, switchRefusal = switchRefusal) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

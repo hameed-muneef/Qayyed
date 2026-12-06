@@ -284,6 +284,12 @@ object S {
     const val cashHomeUnreadable = "تعذّر قراءة الصندوق"
     const val cashbookSettingTitle = "الصندوق (المدخولات والمصروفات)"
     const val cashbookSettingNote = "متابعة المدخولات والمصروفات مع احتساب دفعات العملاء والموردين تلقائيًا"
+    // PROVISIONAL WORDING: the mode switch (d). A draft until Hameed approves it; the book names above are already his wording.
+    const val modeSwitchTitle = "الدفتر المفتوح"
+    const val modeSwitchConfirmTitle = "تبديل الدفتر؟"
+    const val modeSwitchConfirmBody = "سيُفتح الدفتر الآخر، ويبقى هذا الدفتر كما هو. لا يُحذف ولا يُنقل شيء."
+    const val modeSwitchConfirm = "تبديل"
+    const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"
     const val cashTotalExpense = "المصروفات"

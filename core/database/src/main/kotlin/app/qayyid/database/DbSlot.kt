@@ -36,6 +36,12 @@ class DbSlot(val db: String, val keyFile: String, val staging: String) {
         companion(keyDir).staged.delete()
         return prefix
     }
+    /**
+     * A restore of THIS database is staged or in flight: its staging copy or its swap marker is on disk. A mode switch is refused while
+     * this is true for either mode, because a restore finishes in the mode that started it and the staged result is bound to that mode.
+     * A staged KEY on its own does not count: that is the kept state, not a restore that is still going.
+     */
+    fun restoreStagedOrInFlight(dbDir: File): Boolean = File(dbDir, staging).exists() || File(dbDir, marker).exists()
     /** Removes only this database's staged key and staging copy. */
     fun discardStaged(dbDir: File, keyDir: File) {
         companion(keyDir).staged.delete()
