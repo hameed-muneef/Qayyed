@@ -198,7 +198,7 @@ class QayyidApp : Application() {
                         // One line per LAUNCH while the state persists, not one ever: keptKeyRecorded gives that (once per process per mode). The ring
                         // is ten lines shared by both modes, so a launch writes at most this one.
                         runCatching {
-                            prefsOf(m).recordStartupFailure("mode " + m.key + " KEPT the only key of its book: " + c.staged.name + " was not deleted because the database " + m.slot.db + " is present and its active key " + c.active.name + " is not, so this staged key is the only key that opens it. The next restore from the key screen deletes it and gives the restored book a fresh key; the previous key copy is stale, the data is not lost " + System.currentTimeMillis())
+                            prefsOf(m).recordStartupFailure("mode " + m.key + " KEPT the staged key " + c.staged.name + ": the database " + m.slot.db + " is present and its active key " + c.active.name + " is not. The key is kept because the active key is absent, NOT because it opens this book: on its own it opens nothing, and the book cannot be opened until a restore from the backup file gives it a key. The next restore from the key screen deletes it and gives the restored book a fresh key; the previous key copy is stale. Only the backup file can bring this book back " + System.currentTimeMillis())
                         }
                     }
                 }
@@ -230,7 +230,9 @@ class QayyidApp : Application() {
         st0.db = d
         // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
         // a catch: one line per refusal, the same shape as every other failed write.
-        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefs.recordWriteFailure(t) }
+        // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is
+        // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
+        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
         val st = Store(d)
         // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
         // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
@@ -259,8 +261,6 @@ class QayyidApp : Application() {
             app.qayyid.data.CashbookStore(this, m).also { c ->
                 // The write path asks the picker's own question (CashbookAggregator.currencies) against THIS mode's own ledger, passed by
                 // mode, never "whatever store is current". A book that cannot be read skips the check instead of blocking the cashbook.
-                // create = false: this list is asked on every cash entry write, and it only reads. The business book always exists by then; if it ever did
-                // not, a refusal to answer is right and an empty business book made by a diagnostic question is not.
                 c.acceptedCurrencies = { runCatching { app.qayyid.data.CashbookAggregator.currencies(store(m, create = false).snapshot(), c.snapshot()) }.getOrNull() }
             }
         }
