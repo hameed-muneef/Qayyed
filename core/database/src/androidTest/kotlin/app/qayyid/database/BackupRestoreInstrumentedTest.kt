@@ -43,7 +43,7 @@ class BackupRestoreInstrumentedTest {
         assertEquals(1L, summary.counts["ledger_entry"])
         st.close()
         ctx.deleteDatabase(active) // simulate the fresh install having no data; swap handles the general case too
-        DatabaseSwap.swap(ctx.getDatabasePath(active).parentFile!!, active, staged)
+        DatabaseSwap.swap(ctx.getDatabasePath(active).parentFile!!, active, staged, keyStagedHere = false)
 
         db = QayyidDatabaseFactory.openEncrypted(ctx, active, keyB)
         assertEquals(12_345, LedgerRepository(db).balance(p, Side.RECEIVABLE, "YER"))

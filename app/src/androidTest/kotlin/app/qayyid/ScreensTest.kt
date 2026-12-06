@@ -2624,8 +2624,10 @@ class ScreensTest {
         }
         // restore with the recovery key
         val s = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
-        check(s.counts["ledger_entry"] == before.entries.size.toLong())
-        ctl.commit()
+        // stage() used to return this RestoreSummary directly; it now returns StagedRestore, whose summary field is the same object it
+        // always returned. The count read here is the same data, not a neighbouring field.
+        check(s.summary.counts["ledger_entry"] == before.entries.size.toLong())
+        ctl.commit(s)
         val after = qApp.store().snapshot()
         check(after.entries.size == before.entries.size) { "restore did not bring the old state back" }
         check(after.balance(p.id, Side.RECEIVABLE, "YER") == before.balance(p.id, Side.RECEIVABLE, "YER"))

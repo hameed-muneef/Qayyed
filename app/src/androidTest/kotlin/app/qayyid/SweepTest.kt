@@ -301,8 +301,8 @@ class SweepTest {
             check(st.addDebt(pid, Side.RECEIVABLE, "YER", 99_900, null, daysAgo(0)) is DomainResult.Ok)
             cb.addEntry(CashKind.EXPENSE, "نقل", "YER", 10_000, daysAgo(0), "after backup")
             check(cb.snapshot().entries.size == 2)
-            ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
-            ctl.commit()
+            val staged = ctl.stage(buf.toByteArray(), Secret.Recovery(RecoveryKey.format(rk)))
+            ctl.commit(staged)
             // No second applyPendingCashbook here: whatever commit left is what is asserted. The marker state is read as it is.
             val cash = qApp.cashbook.snapshot().entries
             val after = qApp.store().snapshot()

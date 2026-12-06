@@ -84,7 +84,7 @@ class ReinstallRestoreInstrumentedTest {
         assertEquals(1L, summary.counts["ledger_entry"])
         assertEquals(1L, summary.counts["party"])
         st.close()
-        DatabaseSwap.swap(dbDir, name, staged, companion = companion())
+        DatabaseSwap.swap(dbDir, name, staged, companion = companion(), keyStagedHere = false)
 
         val db = QayyidDatabaseFactory.openEncrypted(ctx, name, freshKey)
         try {

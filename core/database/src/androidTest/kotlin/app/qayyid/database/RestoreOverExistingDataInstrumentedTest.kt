@@ -65,7 +65,7 @@ class RestoreOverExistingDataInstrumentedTest {
         val a = seed(active, 100); val b = seed(source, 999)
         stageBackupOfSource()
 
-        DatabaseSwap.swap(dir, active, staged)
+        DatabaseSwap.swap(dir, active, staged, keyStagedHere = false)
         assertTrue("old data must be kept as previous-*", File(dir, previous).exists())
         assertFalse(File(dir, staged).exists())
         assertTrue("marker stays until finish()", File(dir, "swap.pending").exists())
@@ -80,7 +80,7 @@ class RestoreOverExistingDataInstrumentedTest {
     @Test fun interruptedRestoreIsRolledBackAtNextStart() {
         val a = seed(active, 100); seed(source, 999)
         stageBackupOfSource()
-        DatabaseSwap.swap(dir, active, staged) // never finished: marker still present
+        DatabaseSwap.swap(dir, active, staged, keyStagedHere = false) // never finished: marker still present
         assertTrue(DatabaseSwap.recover(dir, active, staged))
         assertEquals(100, balanceOf(active, a))
         assertFalse(File(dir, "swap.pending").exists())
@@ -89,7 +89,7 @@ class RestoreOverExistingDataInstrumentedTest {
     @Test fun finishCommitsAndGraceExpiryDeletesOnlyAfterTheGracePeriod() {
         val a = seed(active, 100); val b = seed(source, 999)
         stageBackupOfSource()
-        DatabaseSwap.swap(dir, active, staged)
+        DatabaseSwap.swap(dir, active, staged, keyStagedHere = false)
         DatabaseSwap.finish(dir)
         assertFalse(File(dir, "swap.pending").exists())
 
@@ -110,7 +110,7 @@ class RestoreOverExistingDataInstrumentedTest {
     @Test fun secondRestoreKeepsTheNewestUndoCopyAndFinishDropsTheOlderOne() {
         val a = seed(active, 100); val b = seed(source, 999)
         stageBackupOfSource()
-        DatabaseSwap.swap(dir, active, staged); DatabaseSwap.finish(dir)
+        DatabaseSwap.swap(dir, active, staged, keyStagedHere = false); DatabaseSwap.finish(dir)
         // restore again over the restored data: previous-* is now the first restore's data, older-* is the original
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
         val src = QayyidDatabaseFactory.openEncrypted(ctx, active, key)
@@ -118,7 +118,7 @@ class RestoreOverExistingDataInstrumentedTest {
         BackupService(src).export(out, "pw".toCharArray(), ByteArray(32) { 5 }, "test", iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         src.close()
         BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS); st.close()
-        DatabaseSwap.swap(dir, active, staged)
+        DatabaseSwap.swap(dir, active, staged, keyStagedHere = false)
         assertTrue(File(dir, "older-$previous").exists())
         DatabaseSwap.finish(dir)
         assertFalse(File(dir, "older-$previous").exists())

@@ -96,7 +96,7 @@ class KeyRecoveryInstrumentedTest {
         val summary = BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(1L, summary.counts["ledger_entry"])
         st.close()
-        DatabaseSwap.swap(dbDir, name, staged, companion = companion())
+        DatabaseSwap.swap(dbDir, name, staged, companion = companion(), keyStagedHere = true) // this restore staged its own key
 
         val key = store().getOrCreate()
         assertArrayEquals(k2, key)
@@ -118,7 +118,7 @@ class KeyRecoveryInstrumentedTest {
         val k2 = store().stageNew()
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, k2)
         BackupService.restoreInto(st, file, Secret.Password("pw-1".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS); st.close()
-        DatabaseSwap.swap(dbDir, name, staged, companion = companion()) // finish() never runs: the app "died"
+        DatabaseSwap.swap(dbDir, name, staged, companion = companion(), keyStagedHere = true) // finish() never runs: the app "died"
         assertTrue(DatabaseSwap.recover(dbDir, name, staged, companion = companion()))
         assertArrayEquals(oldBlob, File(keyDir, "db_key.bin").readBytes())
         assertArrayEquals(oldDb, ctx.getDatabasePath(name).readBytes())
