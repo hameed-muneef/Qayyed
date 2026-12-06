@@ -161,7 +161,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
             val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode)
             summary.cashbook?.let { rec ->
-                try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
+                try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
             }
             return summary
         } catch (e: Throwable) {
@@ -218,7 +218,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             summary.cashbook?.let { rec ->
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
                 // sees the normal "this file cannot be used" step and nothing is replaced.
-                val snap = try { CashbookCodec.fromMap(rec) } catch (e: CashbookCodec.FormatException) {
+                val snap = try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) {
                     throw RestoreFailedException("cashbook record: " + e.message)
                 }
                 stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbookOf(mode).wrapperForStaging())) } }
@@ -300,7 +300,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         { prefs.getBoolean(pk("cashbook_pending_applied"), false) }, { prefs.edit().putBoolean(pk("cashbook_pending_applied"), it).commit() })
 
     private fun applyPending(fromHandOff: Boolean = false): Boolean = stagedHandoff.applyPending(
-        read = { CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbookOf(mode).wrapperForStaging()))) },
+        read = { CashbookCodec.fromMap(mode = mode, m = CashbookCodec.parse(CashbookCodec.unseal(pendingCashbook.readBytes(), app.cashbookOf(mode).wrapperForStaging()))) },
         apply = { snap -> app.cashbookOf(mode).applyBackupRecord(CashbookCodec.toMap(snap)) },
         unreadableIsOk = !fromHandOff)
 

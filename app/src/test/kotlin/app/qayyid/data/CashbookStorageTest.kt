@@ -99,7 +99,7 @@ class CashbookStorageTest {
     }
 
     @Test fun strictReaderRefusesMissingOrWrongFieldsAndNewerFormat() {
-        fun bad(entry: String) = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}""")); false } catch (_: CashbookCodec.FormatException) { true }
+        fun bad(entry: String) = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}"""), mode = Mode.BUSINESS); false } catch (_: CashbookCodec.FormatException) { true }
         val ok = """"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-01-01""""
         assertFalse(bad("{$ok}"))
         assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","amountMinor":5,"dateIso":"2026-01-01"}""")) // no currency
@@ -108,8 +108,8 @@ class CashbookStorageTest {
         assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-13-45"}"""))
         assertTrue(bad("""{"id":"c","kind":"OTHER","category":"x","currency":"YER","amountMinor":5,"dateIso":"2026-01-01"}"""))
         assertTrue(bad("""{"id":"c","kind":"INCOME","category":"x","currency":"YER","amountMinor":"5","dateIso":"2026-01-01"}"""))
-        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":2,"entries":[]}""")); fail() } catch (_: CashbookCodec.FormatException) { }
-        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"entries":[]}""")); fail() } catch (_: CashbookCodec.FormatException) { }
+        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":2,"entries":[]}"""), mode = Mode.BUSINESS); fail() } catch (_: CashbookCodec.FormatException) { }
+        try { CashbookCodec.fromMap(CashbookCodec.parse("""{"entries":[]}"""), mode = Mode.BUSINESS); fail() } catch (_: CashbookCodec.FormatException) { }
     }
 
     /**
@@ -120,12 +120,12 @@ class CashbookStorageTest {
     @Test fun theAmountCeilingIsABookRuleNotAScreenRule() {
         val over = app.qayyid.domain.Ledger.MAX_UNITS + 1L
         val entry = """{"id":"cash-7","kind":"INCOME","category":"x","currency":"YER","amountMinor":$over,"dateIso":"2026-01-01"}"""
-        val e = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}""")); null } catch (x: CashbookCodec.FormatException) { x }
+        val e = try { CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$entry]}"""), mode = Mode.BUSINESS); null } catch (x: CashbookCodec.FormatException) { x }
         assertNotNull("an amount above the ceiling must be refused", e)
         assertTrue("the refusal must name the entry: " + e!!.message, e.message!!.contains("cash-7"))
         // at the ceiling it is accepted, so the bound is the same one the sheet uses and not a tighter one
         val atCap = """{"id":"cash-8","kind":"INCOME","category":"x","currency":"YER","amountMinor":${app.qayyid.domain.Ledger.MAX_UNITS},"dateIso":"2026-01-01"}"""
-        assertEquals(1, CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$atCap]}""")).entries.size)
+        assertEquals(1, CashbookCodec.fromMap(CashbookCodec.parse("""{"format":1,"entries":[$atCap]}"""), mode = Mode.BUSINESS).entries.size)
         // and the store refuses to write one, so nothing this app writes can be refused by its own reader
         val d = dir(); val st = store(d)
         try { st.addEntry(CashKind.INCOME, "x", "YER", over, "2026-01-01", null); fail("the store accepted an amount above the ceiling") } catch (_: IllegalArgumentException) { }
@@ -133,7 +133,7 @@ class CashbookStorageTest {
 
     @Test fun codecRoundTripKeepsEverything() {
         val s = CashbookSnapshot(listOf(CashEntry("c1", CashKind.EXPENSE, "إيجار \"x\"", "SAR", 99, "2026-05-06", "سطر\nثان")), listOf("a"), listOf("b", "c"), setOf("p2", "p1"), mode = Mode.BUSINESS)
-        assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s))))
+        assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s)), mode = Mode.BUSINESS))
     }
 
     @Test fun backupRecordRoundTrip() {

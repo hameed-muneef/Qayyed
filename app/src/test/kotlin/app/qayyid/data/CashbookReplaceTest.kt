@@ -94,7 +94,7 @@ class CashbookReplaceTest {
         val s = store(d); s.snapshot()
         val rec = s.backupRecord()
         assertTrue("the backup has a cashbook", rec != null)
-        assertEquals(2, CashbookCodec.fromMap(rec!!).entries.size)
+        assertEquals(2, CashbookCodec.fromMap(rec!!, mode = Mode.BUSINESS).entries.size)
     }
 
     @Test fun theFirstSaveAfterARecoveryKeepsABackupCopy() {

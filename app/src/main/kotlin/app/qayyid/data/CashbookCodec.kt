@@ -42,7 +42,9 @@ object CashbookCodec {
     }
 
     /** [legacy]: the pre-encryption file has no format number and may lack the category lists; entries are still checked strictly. */
-    fun fromMap(m: Map<String, Any?>, legacy: Boolean = false, mode: Mode = Mode.BUSINESS): CashbookSnapshot {
+    // [mode] has NO default, like CashbookSnapshot.mode and CashbookFiles: a record decoded under the wrong mode's rules is a silently wrong
+    // book, so every caller names it. The default that used to sit here was never intended.
+    fun fromMap(m: Map<String, Any?>, legacy: Boolean = false, mode: Mode): CashbookSnapshot {
         if (!legacy) {
             val f = m["format"] as? Long ?: fail("no format number")
             if (f > FORMAT) fail("format $f is newer than this app supports")
