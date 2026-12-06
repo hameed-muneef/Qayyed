@@ -253,6 +253,9 @@ private fun RateRow(
     Column(Modifier.fillMaxWidth().softCard(t).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(S.rateLabel(cur, base), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         OutlinedTextField(text, { text = it; err = null }, singleLine = true, isError = err != null, shape = RoundedCornerShape(14.dp),
+            // A decimal keyboard: a rate has a decimal point, so the pad offers one. A comma can still be pasted in, which is what the
+            // refusal above is for.
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
             supportingText = { err?.let { Text(it) } }, modifier = Modifier.fillMaxWidth().testTag("rate_$cur"))
         // The date gets its own line: sharing one row with two buttons left it ~60dp wide and it came out as "تاريخ ال…",
         // which is no use to a merchant who wants to know when the rate was set. The buttons keep a row of their own.
@@ -264,7 +267,10 @@ private fun RateRow(
                 if (saved != null) SoftButton(S.clearDate, "rate_clear_$cur") { onRemoveRate(cur); savedDate = null }
                 SoftButton(S.rateSave, "rate_save_$cur") {
                     // Three outcomes, three messages: over the ceiling is not the same as unreadable, and neither is silent.
-                    when (val p = FxEstimate.parseRateChecked(text.replace('٫', '.').replace(',', '.'))) {
+                    // The comma is REFUSED, not translated: "500,000" used to become "500.000" and save as rate 500, which then made every
+                    // equivalent in the app wrong by 1000x with a stored rate that looked valid. A grouping separator in a rate is a typo,
+                    // and refusing it is the only reading that cannot be silently wrong. The Arabic decimal separator is a decimal point.
+                    when (val p = FxEstimate.parseRateChecked(text.replace('٫', '.'))) {
                         is FxEstimate.Parsed.Ok -> {
                             val d = LocalClock.today().toString()
                             onSetRate(cur, p.scaled, d)

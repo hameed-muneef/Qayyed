@@ -247,6 +247,25 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
 
 private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 
+/**
+ * What a failed restore says. It is a function of the exception alone so it can be tested without a screen, and because the sentence is the
+ * whole point: a file that belongs to the other book and a book with no key are both REFUSALS that changed nothing, and telling the merchant
+ * "the copy did not pass the check" sends him to retype a password for a file that is intact.
+ */
+internal fun restoreFailureMessage(e: Throwable): String = when (e) {
+    is WrongSecretException -> S.errWrongSecret
+    is NewerFormatException -> S.errNewer
+    is CorruptBackupException -> S.errCorrupt
+    is DiskFullException -> S.errNoSpace
+    is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
+    // The file's own book is named: "this file is the other book's" is a fact the merchant can act on, not a damaged file.
+    is app.qayyid.database.WrongModeException -> S.errWrongModeBook(if (e.found == app.qayyid.backup.BackupMode.PERSONAL) S.modePersonal else S.modeBusiness)
+    // The lost-key case: this book cannot be opened at all until the key screen is used, so the password step is not where it ends.
+    is app.qayyid.QayyidApp.ModeOpenFailedException -> S.errRestoreNoKey
+    is RestoreFailedException -> S.errCheckFailed
+    else -> S.errCheckFailed
+}
+
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
@@ -307,15 +326,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
                             err = null; askDiscard = true; step = RStep.SECRET
                         } else {
-                            err = when (e) {
-                                is WrongSecretException -> S.errWrongSecret
-                                is NewerFormatException -> S.errNewer
-                                is CorruptBackupException -> S.errCorrupt
-                                is DiskFullException -> S.errNoSpace
-                                is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
-                                is RestoreFailedException -> S.errCheckFailed
-                                else -> S.errCheckFailed
-                            }
+                            err = restoreFailureMessage(e)
                             step = RStep.SECRET
                         }
                     }

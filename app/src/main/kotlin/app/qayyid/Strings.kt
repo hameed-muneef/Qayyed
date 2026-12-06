@@ -460,6 +460,10 @@ object S {
     const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
     const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
+    // PROVISIONAL WORDING: a restore refused because the file belongs to the other book, or because this book has no key. A draft until the owner approves it.
+    fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
+    const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
+    const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
     const val restoreSummary = "وجدنا في النسخة"
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
