@@ -248,7 +248,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // restore's, and swap() takes that as an argument, not as a file that happens to exist.
             mode.slot.swap(dir, app.noBackupFilesDir, staged.keyStagedHere)
             try {
-                app.store(mode).snapshot()
+                // create = false: this opens the book the swap just put in place to prove it opens. If it is not there the restore failed and
+                // the rollback below runs; making an empty business book here would turn a failed restore into a silent one.
+                app.store(mode, create = false).snapshot()
             } catch (e: Throwable) {
                 app.closeForSwap(mode); mode.slot.rollback(dir, app.noBackupFilesDir); throw e
             }

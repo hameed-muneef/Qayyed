@@ -259,7 +259,9 @@ class QayyidApp : Application() {
             app.qayyid.data.CashbookStore(this, m).also { c ->
                 // The write path asks the picker's own question (CashbookAggregator.currencies) against THIS mode's own ledger, passed by
                 // mode, never "whatever store is current". A book that cannot be read skips the check instead of blocking the cashbook.
-                c.acceptedCurrencies = { runCatching { app.qayyid.data.CashbookAggregator.currencies(store(m).snapshot(), c.snapshot()) }.getOrNull() }
+                // create = false: this list is asked on every cash entry write, and it only reads. The business book always exists by then; if it ever did
+                // not, a refusal to answer is right and an empty business book made by a diagnostic question is not.
+                c.acceptedCurrencies = { runCatching { app.qayyid.data.CashbookAggregator.currencies(store(m, create = false).snapshot(), c.snapshot()) }.getOrNull() }
             }
         }
     }
