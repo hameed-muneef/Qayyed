@@ -20,7 +20,9 @@ class DbSlot(val db: String, val keyFile: String, val staging: String) {
         File(keyDir, "previous-$keyFile"),
     )
 
-    fun swap(dbDir: File, keyDir: File) = DatabaseSwap.swap(dbDir, db, staging, companion = companion(keyDir), marker = marker)
+    /** [keyStagedHere] says THIS restore staged a key (the recovery path). A leftover staged key of an earlier restore is never moved by it. */
+    fun swap(dbDir: File, keyDir: File, keyStagedHere: Boolean) =
+        DatabaseSwap.swap(dbDir, db, staging, companion = companion(keyDir), marker = marker, keyStagedHere = keyStagedHere)
     fun rollback(dbDir: File, keyDir: File) = DatabaseSwap.rollback(dbDir, db, companion = companion(keyDir), marker = marker)
     fun finish(dbDir: File, keyDir: File) = DatabaseSwap.finish(dbDir, companion(keyDir), marker, olderPrefix)
     fun recover(dbDir: File, keyDir: File): Boolean = DatabaseSwap.recover(dbDir, db, staging, companion = companion(keyDir), marker = marker)

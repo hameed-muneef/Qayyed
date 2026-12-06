@@ -124,7 +124,7 @@ class DatabaseSwapCompleteTest {
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
         put(File(dir, staging), "new")
         put(companion.staged, "new-key")
-        DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker)
+        DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker, keyStagedHere = true)
         assertEquals("new", read(File(dir, db)))
         assertEquals("the key moved in with the database", "new-key", read(companion.active))
         assertTrue("the process died before finish(): the marker is still there", File(dir, marker).exists())
@@ -132,6 +132,44 @@ class DatabaseSwapCompleteTest {
         assertEquals("the restored book is still the active one", "new", read(File(dir, db)))
         assertEquals("and its key is untouched", "new-key", read(companion.active))
         assertFalse("the marker is cleared", File(dir, marker).exists())
+    }
+
+    @Test fun anOrdinaryRestoreNeverMovesALeftoverStagedKeyAndAFailedOneLeavesIt() {
+        // A leftover staged key is not this restore's, so swap() must not move it: intent is false on the ordinary path. The failure lands after
+        // staging started (the -journal move aside cannot land), and the leftover must still be there afterwards: it is the only key that opens
+        // the book already on disk, so nothing may destroy it before a restore has succeeded.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "old"); put(File(dir, staging), "new")
+        put(companion.active, "old-key"); put(companion.staged, "leftover-key") // left by an earlier restore, not this one
+        put(File(dir, "previous-$db"), "undo-main"); put(File(dir, "previous-$db-wal"), "undo-wal")
+        File(dir, "previous-$db-journal").mkdirs(); File(File(dir, "previous-$db-journal"), "blocker").writeText("x")
+        File(dir, "older-previous-$db-journal").mkdirs(); File(File(dir, "older-previous-$db-journal"), "blocker").writeText("x")
+        val threw = try { DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker, keyStagedHere = false); false } catch (_: Exception) { true }
+        assertTrue("swap() reports the failure", threw)
+        assertEquals("the leftover staged key is untouched", "leftover-key", read(companion.staged))
+        assertEquals("the active key is untouched", "old-key", read(companion.active))
+        assertFalse("and it was never moved aside", companion.previous.exists())
+        assertEquals("the old book is back", "old", read(File(dir, db)))
+    }
+
+    @Test fun anOrdinaryRestoreThatSucceedsLeavesTheLeftoverGoneAndTheFreshKeyInPlace() {
+        // The same leftover, with a restore that finishes: the fresh active key is what the app wrote, and the leftover is dropped by the clean-up
+        // that runs after the active key is in place (keptStagedKey reads false then).
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "old"); put(File(dir, staging), "new")
+        put(companion.active, "fresh-key"); put(companion.staged, "leftover-key")
+        DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker, keyStagedHere = false)
+        assertEquals("the restored book is in place", "new", read(File(dir, db)))
+        assertEquals("the app's own key never moved", "fresh-key", read(companion.active))
+        assertFalse("the leftover was never moved over it", companion.previous.exists())
+        // The app opens the restored book and calls finish(), which clears the marker; the next launch's recover() is then clean-up only.
+        DatabaseSwap.finish(dir, companion, marker)
+        assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
+        assertEquals("new", read(File(dir, db)))
+        assertEquals("fresh-key", read(companion.active))
+        assertFalse("the leftover is gone once the active key is in place", companion.staged.exists())
     }
 
     @Test fun aStagedKeyIsKeptOnlyWhenTheDatabaseIsThereAndItsKeyIsNot() {
@@ -175,7 +213,7 @@ class DatabaseSwapCompleteTest {
         File(dir, "previous-$db-journal").mkdirs(); File(File(dir, "previous-$db-journal"), "blocker").writeText("x")
         File(dir, "older-previous-$db-journal").mkdirs(); File(File(dir, "older-previous-$db-journal"), "blocker").writeText("x")
         put(companion.active, "old-key"); put(companion.staged, "new-key")
-        val threw = try { DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
+        val threw = try { DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker, keyStagedHere = true); false } catch (_: Exception) { true }
         assertTrue("swap() reports the failure", threw)
         assertEquals("the undo copy's main file is back, with its contents", "undo-main", read(File(dir, "previous-$db")))
         assertEquals("the undo copy's -wal is back, with its contents", "undo-wal", read(File(dir, "previous-$db-wal")))

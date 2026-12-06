@@ -75,7 +75,7 @@ class DatabaseKeyRecoveryTest {
 
     @Test fun recoverySwapMovesDatabaseAndKeyTogether() {
         set(true)
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("new", d("a.db").readText()); assertEquals("old", d("previous-a.db").readText())
         assertEquals("K2", k("db_key.bin").readText()); assertEquals("K1", k("previous-db_key.bin").readText())
         assertFalse(k("db_key.new").exists())
@@ -83,7 +83,7 @@ class DatabaseKeyRecoveryTest {
     }
     @Test fun normalRestoreNeverTouchesTheActiveKey() {
         set(false)
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("K1", k("db_key.bin").readText()); assertFalse(k("previous-db_key.bin").exists())
         assertEquals("", d("swap.pending").readText())
         DatabaseSwap.rollback(db, "a.db", companion = comp())
@@ -91,14 +91,14 @@ class DatabaseKeyRecoveryTest {
     }
     @Test fun rollbackAfterRecoverySwapRestoresBoth() {
         set(true)
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         DatabaseSwap.rollback(db, "a.db", companion = comp())
         assertEquals("old", d("a.db").readText()); assertEquals("K1", k("db_key.bin").readText())
         assertFalse(k("previous-db_key.bin").exists())
     }
     @Test fun interruptedRecoverySwapIsUndoneByRecover() {
         set(true)
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp()) // marker stays: finish() was never called
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true) // marker stays: finish() was never called
         assertTrue(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp()))
         assertEquals("old", d("a.db").readText()); assertEquals("K1", k("db_key.bin").readText())
         assertFalse(d("swap.pending").exists()); assertFalse(k("db_key.new").exists())
@@ -125,7 +125,7 @@ class DatabaseKeyRecoveryTest {
     }
     @Test fun finishDropsTheOlderKeyAndKeepsThePreviousOne() {
         set(true); put(k("previous-db_key.bin"), "K0"); put(d("previous-a.db"), "older db")
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("K0", k("older-previous-db_key.bin").readText())
         DatabaseSwap.finish(db, comp())
         assertFalse(k("older-previous-db_key.bin").exists()); assertEquals("K1", k("previous-db_key.bin").readText())
@@ -133,7 +133,7 @@ class DatabaseKeyRecoveryTest {
     }
     @Test fun graceExpiryDropsThePreviousKeyWithTheOldData() {
         set(true)
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp()); DatabaseSwap.finish(db, comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true); DatabaseSwap.finish(db, comp())
         val soon = System.currentTimeMillis() + 1000
         assertFalse(DatabaseSwap.expirePrevious(db, "a.db", now = soon, companion = comp()))
         assertTrue(k("previous-db_key.bin").exists())
@@ -143,7 +143,7 @@ class DatabaseKeyRecoveryTest {
         assertEquals("K2", k("db_key.bin").readText()); assertEquals("new", d("a.db").readText())
     }
     @Test fun deletePreviousDropsKeysToo() {
-        set(true); DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        set(true); DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         DatabaseSwap.deletePrevious(db, "a.db", companion = comp())
         assertFalse(k("previous-db_key.bin").exists()); assertEquals("K2", k("db_key.bin").readText())
     }
@@ -154,7 +154,7 @@ class DatabaseKeyRecoveryTest {
 
     @Test fun lostKeySwapMarksTheMarkerAndPutsTheStagedKeyInPlace() {
         setLostKey()
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("key-new", d("swap.pending").readText())
         assertEquals("new", d("a.db").readText()); assertEquals("old", d("previous-a.db").readText())
         assertEquals("K2", k("db_key.bin").readText()); assertFalse(k("db_key.new").exists())
@@ -200,7 +200,7 @@ class DatabaseKeyRecoveryTest {
 
     @Test fun lostKeySwapThatWasVerifiedKeepsTheNewKey() {
         setLostKey()
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp()); DatabaseSwap.finish(db, comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true); DatabaseSwap.finish(db, comp())
         assertEquals("new", d("a.db").readText()); assertEquals("K2", k("db_key.bin").readText())
         assertFalse(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp())) // nothing to undo: the restore was checked
         assertEquals("new", d("a.db").readText()); assertEquals("K2", k("db_key.bin").readText())
@@ -212,7 +212,7 @@ class DatabaseKeyRecoveryTest {
      */
     @Test fun rollbackAfterALostKeySwapRemovesTheMarkerAndKeepsTheKeyStaged() {
         setLostKey()
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         DatabaseSwap.rollback(db, "a.db", companion = comp())
         assertEquals("old", d("a.db").readText())
         assertEquals("K2", k("db_key.new").readText()) // the only copy of that key goes back to staging, never deleted
@@ -228,7 +228,7 @@ class DatabaseKeyRecoveryTest {
     @Test fun aNormalRestoreNeverInheritsAStaleKeyMarker() {
         set(false) // a keyed database and no staged key: a normal restore
         put(d("swap.pending"), "key-new") // what a failed lost-key restore left behind
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("", d("swap.pending").readText()) // this swap's own marker, not the old one
         assertTrue(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp())) // the process died before the restore was verified
         assertEquals("old", d("a.db").readText())
@@ -239,14 +239,14 @@ class DatabaseKeyRecoveryTest {
     /** The whole chain in one process: a lost-key restore fails and is rolled back, a key is made again, then a normal restore is interrupted. */
     @Test fun aNormalRestoreAfterAFailedLostKeyRestoreKeepsTheWorkingKey() {
         setLostKey()
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         DatabaseSwap.rollback(db, "a.db", companion = comp()) // its database would not open
         assertEquals("K2", k("db_key.new").readText())
         assertFalse(d("swap.pending").exists())
         // back on "no key": a key is made and the book starts empty, then the person restores a normal backup
         k("db_key.new").delete()
         put(k("db_key.bin"), "K1"); put(d("a.db"), "old"); put(d("s.db"), "new")
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp()) // killed before it was verified
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true) // killed before it was verified
         assertTrue(DatabaseSwap.recover(db, "a.db", "s.db", companion = comp()))
         assertEquals("old", d("a.db").readText())
         assertEquals("K1", k("db_key.bin").readText())
@@ -254,7 +254,7 @@ class DatabaseKeyRecoveryTest {
 
     @Test fun normalRestoreRollbackIsUnchangedByTheNewMarker() {
         set(true) // a database that has a key
-        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp())
+        DatabaseSwap.swap(db, "a.db", "s.db", companion = comp(), keyStagedHere = true)
         assertEquals("key", d("swap.pending").readText())
         DatabaseSwap.rollback(db, "a.db", companion = comp())
         assertEquals("old", d("a.db").readText()); assertEquals("K1", k("db_key.bin").readText())

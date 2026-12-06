@@ -316,9 +316,12 @@ object DatabaseSwap {
         return rolledBack
     }
 
-    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
+    fun swap(dir: File, active: String, staged: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER, keyStagedHere: Boolean = false) {
         check(File(dir, staged).exists()) { "staged database missing" }
-        val withKey = companion != null && companion.staged.exists()
+        // INTENT, not existence: only a restore that staged its own key (the recovery path) may move one. A leftover staged key from an earlier
+        // restore would otherwise be moved over this mode's active key, and the real key would go to previous-key until expirePrevious deleted it.
+        // A leftover is harmless now: swap never moves it, and recover()'s clean-up drops it once the active key is in place.
+        val withKey = companion != null && keyStagedHere && companion.staged.exists()
         val older = "older-$previous"
         (suffixes + GRACE).forEach { File(dir, older + it).delete() }
         // Written empty rather than merely created: a marker left by a swap that never finished must not be inherited by this one,

@@ -55,7 +55,7 @@ class DbSlotTest {
         // personal's key is lost: the recovery stages a new key and a restored database, then swaps
         k(p.keyFile).delete()
         val newKey = keys(p).stageNew(); put(d(p.staging), "per-restored")
-        p.swap(dbDir, keyDir); p.finish(dbDir, keyDir)
+        p.swap(dbDir, keyDir, keyStagedHere = true); p.finish(dbDir, keyDir)
         assertEquals("per-restored", read(d(p.db)))
         assertArrayEquals("personal now opens with the new key", newKey, keys(p).getOrCreate())
         assertEquals("business database untouched", "biz-old", read(d(b.db)))
@@ -80,7 +80,7 @@ class DbSlotTest {
         // business recovery half staged: a staged key and a staging copy exist, nothing swapped yet
         k(b.keyFile).delete(); val bizStaged = keys(b).stageNew(); put(d(b.staging), "biz-restored")
         k(p.keyFile).delete(); keys(p).stageNew(); put(d(p.staging), "per-restored")
-        p.swap(dbDir, keyDir); p.finish(dbDir, keyDir)
+        p.swap(dbDir, keyDir, keyStagedHere = true); p.finish(dbDir, keyDir)
         assertTrue("business staged key still there", k("db_key.new").exists())
         assertArrayEquals(bizStaged, Fake().unwrap(k("db_key.new").readBytes()))
         assertEquals("business staging copy still there", "biz-restored", read(d(b.staging)))
@@ -93,8 +93,8 @@ class DbSlotTest {
 
     @Test fun interruptedRestoreOfOneModeDoesNotRollBackTheOthersFinishedRestore() {
         install(b, "biz-old"); install(p, "per-old")
-        put(d(b.staging), "biz-new"); b.swap(dbDir, keyDir)              // business restore dies after the swap: marker and undo copy stay
-        put(d(p.staging), "per-new"); p.swap(dbDir, keyDir); p.finish(dbDir, keyDir) // personal restore finishes
+        put(d(b.staging), "biz-new"); b.swap(dbDir, keyDir, keyStagedHere = true)              // business restore dies after the swap: marker and undo copy stay
+        put(d(p.staging), "per-new"); p.swap(dbDir, keyDir, keyStagedHere = true); p.finish(dbDir, keyDir) // personal restore finishes
         assertTrue("personal's finish did not delete business's marker", d("swap.pending").exists())
         assertFalse(d("swap.pending.qayyid-personal.db").exists())
         // restart: each mode runs its own recovery
@@ -108,9 +108,9 @@ class DbSlotTest {
     @Test fun finishOfOneModeKeepsTheOthersUndoCopy() {
         install(b, "biz-1"); install(p, "per-1")
         // two restores each, so each has an older-previous copy at its second finish
-        put(d(b.staging), "biz-2"); b.swap(dbDir, keyDir); b.finish(dbDir, keyDir)
-        put(d(p.staging), "per-2"); p.swap(dbDir, keyDir)
-        put(d(b.staging), "biz-3"); b.swap(dbDir, keyDir)                 // business's older-previous now exists, its finish has not run
+        put(d(b.staging), "biz-2"); b.swap(dbDir, keyDir, keyStagedHere = true); b.finish(dbDir, keyDir)
+        put(d(p.staging), "per-2"); p.swap(dbDir, keyDir, keyStagedHere = true)
+        put(d(b.staging), "biz-3"); b.swap(dbDir, keyDir, keyStagedHere = true)                 // business's older-previous now exists, its finish has not run
         assertTrue(d("older-previous-qayyid.db").exists())
         p.finish(dbDir, keyDir)                                           // personal finishes: must not sweep business's older copy
         assertTrue("business's undo copy of the earlier restore survives personal's finish", d("older-previous-qayyid.db").exists())
@@ -122,7 +122,7 @@ class DbSlotTest {
     @Test fun twoInterleavedSwapsUnderTheirOwnMarkersEndConsistent() {
         install(b, "biz-old"); install(p, "per-old")
         put(d(b.staging), "biz-new"); put(d(p.staging), "per-new")
-        b.swap(dbDir, keyDir); p.swap(dbDir, keyDir)
+        b.swap(dbDir, keyDir, keyStagedHere = true); p.swap(dbDir, keyDir, keyStagedHere = true)
         assertTrue(d("swap.pending").exists() && d("swap.pending.qayyid-personal.db").exists())
         b.finish(dbDir, keyDir)
         assertFalse(d("swap.pending").exists()); assertTrue("personal still pending", d("swap.pending.qayyid-personal.db").exists())
