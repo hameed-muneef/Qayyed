@@ -266,6 +266,17 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     else -> S.errCheckFailed
 }
 
+/**
+ * What a failed COMMIT says. A restore that put the files in place and then could not clear its own marker is not a failed restore: the book on
+ * the phone is the restored one and the next start finishes the last step, so "the copy did not pass the check" would send the merchant to
+ * restore a file that is already in place. A fresh-install restore that made the book is a third case: the book exists and can be restored into.
+ */
+internal fun restoreCommitFailureMessage(e: Throwable, bookCreatedHere: Boolean): String = when {
+    e is app.qayyid.database.SwapIncompleteException && e.restoreFinished -> S.restoreFinishedCloseReopen
+    bookCreatedHere -> S.errRestoreBookCreated
+    else -> S.errCheckFailed
+}
+
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
@@ -388,9 +399,11 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                                 if (!hadAnyModeAtStart) app.writeModePref(ctlMode)
                                 cashApplied = cashOk; step = RStep.DONE
                             }
-                                .onFailure {
-                                    // The mode was made before staging, so say so: the book exists, and the file can be restored into it.
-                                    err = if (!hadAnyModeAtStart) S.errRestoreBookCreated else S.errCheckFailed
+                                .onFailure { e ->
+                                    err = restoreCommitFailureMessage(e, !hadAnyModeAtStart)
+                                    // The ring is the mode this restore went into, not whatever is active: a fresh-install restore fills the
+                                    // personal book, and its failure is not the business book's.
+                                    app.prefsOf(ctlMode).recordWriteFailure(e)
                                     step = RStep.PICK
                                 }
                         }

@@ -125,6 +125,19 @@ class DatabaseSwapCompleteTest {
         assertEquals("its key is still the active key", "new-key", read(companion.active))
     }
 
+    @Test fun aFinishThatCouldNotClearItsMarkerSaysTheRestoreItselfFinished() {
+        // The screen has to tell a restore that IS in place from one that failed: the type is the same either way, so the flag carries it.
+        val dir = tmp.newFolder(); val keys = tmp.newFolder()
+        val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
+        put(File(dir, db), "restored")
+        File(dir, marker).mkdirs(); File(File(dir, marker), "x").writeText("") // delete() cannot remove a non-empty directory
+        val e: SwapIncompleteException? = try { DatabaseSwap.finish(dir, companion, marker, "older-previous-$db"); null } catch (x: SwapIncompleteException) { x }
+        assertTrue("finish() failed as expected", e != null)
+        assertTrue("the restored files are in place, so the restore itself finished", e!!.restoreFinished)
+        assertFalse("and the flag is off when nothing was finished", SwapIncompleteException("cannot complete the swap: $db").restoreFinished)
+        File(File(dir, marker), "x").delete(); File(dir, marker).delete()
+    }
+
     @Test fun aFinishedSwapWhoseMarkerCannotBeClearedFailsAndStillDoesNotRollBack() {
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))

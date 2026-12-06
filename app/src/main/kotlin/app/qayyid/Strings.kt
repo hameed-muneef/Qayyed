@@ -464,6 +464,8 @@ object S {
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
     const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
     const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
+    // A restore that is IN PLACE and only failed its last step. Wording approved by the owner on 2026-12-06.
+    const val restoreFinishedCloseReopen = "تمت الاستعادة، وبقيت خطوة أخيرة لم تكتمل. أغلق التطبيق وافتحه مرة أخرى لتكتمل."
     const val restoreSummary = "وجدنا في النسخة"
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"

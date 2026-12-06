@@ -7,7 +7,16 @@ import java.io.File
  * IllegalStateException so every existing caller that catches that keeps working, and DbKeyProblem.classify turns it into
  * UNFINISHED_RESTORE, the screen that says the book could not be finished opening.
  */
-class SwapIncompleteException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+class SwapIncompleteException(
+    message: String,
+    cause: Throwable? = null,
+    /**
+     * True only when the swap ITSELF finished and a step after it did not: the files on disk are the restored ones, and the next start clears
+     * the leftover marker. The screen says "the restore is done, one last step did not complete" for that shape and "the restore failed" for
+     * every other, so the two cannot be told apart by the exception type alone.
+     */
+    val restoreFinished: Boolean = false,
+) : IllegalStateException(message, cause)
 
 /**
  * Replaces the active database files with a verified staged copy. The old files are kept as previous-*
@@ -175,7 +184,7 @@ object DatabaseSwap {
             // named even by a caller that did not pass [active]: no caller keeps the rollback shape by forgetting an argument.
             val previous = if (active != null) "previous-$active" else olderPrefix.removePrefix("older-")
             deletePrevious(dir, active ?: "", previous = previous, companion = companion, marker = marker)
-            throw SwapIncompleteException("the restore finished but its marker could not be cleared: " + marker)
+            throw SwapIncompleteException("the restore finished but its marker could not be cleared: " + marker, restoreFinished = true)
         }
     }
 
@@ -293,7 +302,7 @@ object DatabaseSwap {
                     syncKey(companion) // on disk before the marker goes: a lost move plus a durable marker delete would leave the book with no key
                 }
                 File(dir, marker).delete()
-                if (File(dir, marker).exists()) throw SwapIncompleteException("the swap finished but its marker could not be cleared: " + marker)
+                if (File(dir, marker).exists()) throw SwapIncompleteException("the swap finished but its marker could not be cleared: " + marker, restoreFinished = true)
             }
             else if (File(dir, previous).exists()) { rollback(dir, active, previous, companion, marker); rolledBack = true }
             else if (!activePresent && stagedPresent) {
