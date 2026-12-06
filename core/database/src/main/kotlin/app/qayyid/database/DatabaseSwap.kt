@@ -88,6 +88,16 @@ object DatabaseSwap {
         try { java.io.FileInputStream(dir).use { it.fd.sync() } } catch (_: Exception) { }
     }
 
+    /**
+     * Syncs the directory that holds the key file. The key lives in a different directory from the database (no-backup storage), so a
+     * syncDir(dir) after a key rename covers nothing: the key rename has to be on disk before the marker that says "the swap is done"
+     * is deleted, or the next start sees no marker and no key and deletes the staged key in clean-up.
+     */
+    private fun syncKey(c: Companion?) {
+        val parent = c?.active?.parentFile ?: return
+        syncDir(parent)
+    }
+
     /** Undo a [swap]: drop the active files and put the previous ones back. Throws if a file could not be put back. */
     fun rollback(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         suffixes.forEach { File(dir, active + it).delete() }
@@ -102,6 +112,7 @@ object DatabaseSwap {
             o.exists() && !move(o, File(dir, previous + s))
         }
         val keyOk = rollbackKey(companion, markerFlag(dir, marker))
+        syncKey(companion) // the key renames above must be on disk before the marker that ends the pending swap is deleted
         val ok = failed.isEmpty() && olderFailed.isEmpty() && keyOk
         // Nothing is pending once the undo is complete, so the marker goes with it. A marker left here would be inherited by the
         // next swap in this process (an existing marker is not rewritten), and a stale "key-new" would then move the working key aside.
@@ -151,6 +162,7 @@ object DatabaseSwap {
     /** Drop the replaced files now, without waiting for the grace period. */
     fun deletePrevious(dir: File, active: String, previous: String = "previous-$active", companion: Companion? = null, marker: String = BUSINESS_MARKER) {
         companion?.let { it.previous.delete(); it.older.delete() }
+        syncKey(companion) // the undo key is gone on disk before the marker says there is nothing to undo
         (suffixes + GRACE).forEach { File(dir, previous + it).delete(); File(dir, "older-$previous" + it).delete() }
         File(dir, marker).delete()
         syncDir(dir)
@@ -176,9 +188,12 @@ object DatabaseSwap {
             val f = File(dir, previous + s)
             if (f.exists()) deleted = f.delete() || deleted
         }
-        if (companion?.previous?.exists() == true) deleted = companion.previous.delete() || deleted // the old key goes with the old data, before the marker
+        var keyDeleted = false
+        if (companion?.previous?.exists() == true) keyDeleted = companion.previous.delete() // the old key goes with the old data, before the marker
+        deleted = keyDeleted || deleted
         File(dir, previous + GRACE).delete()
         if (deleted) syncDir(dir)
+        if (keyDeleted) syncKey(companion)
         return deleted
     }
 
@@ -199,6 +214,10 @@ object DatabaseSwap {
         if (companion != null && companion.staged.exists() && !move(companion.staged, companion.active)) {
             throw SwapIncompleteException("cannot complete the swap: the staged key")
         }
+        // The key is in another directory, so syncDir(dir) below does not cover it. Synced HERE, before the database files move and long
+        // before the marker goes: otherwise a lost key rename plus a durable marker delete leaves no marker, no active key and a staged key,
+        // and the next start's clean-up deletes the only key for the restored book.
+        syncKey(companion)
         // Sidecars first, the MAIN file LAST: if a sidecar move failed after the main file was in place, the next start would see the marker
         // with an active file and no undo copy, take the rollback branch, and leave a restored book without its staged -wal. With the main
         // file last, "the active file exists" means the completion finished.
@@ -249,6 +268,7 @@ object DatabaseSwap {
                     if (!move(companion.staged, companion.active)) {
                         throw SwapIncompleteException("the swap finished but its staged key could not be moved in: " + companion.staged)
                     }
+                    syncKey(companion) // on disk before the marker goes: a lost move plus a durable marker delete would leave the book with no key
                 }
                 File(dir, marker).delete()
                 if (File(dir, marker).exists()) throw SwapIncompleteException("the swap finished but its marker could not be cleared: " + marker)
@@ -267,6 +287,7 @@ object DatabaseSwap {
                 // previous key back under, so the key stays where it is.
                 if (companion != null && stagedPresent) {
                     rollbackKey(companion, flag)
+                    syncKey(companion) // the key is back on disk before the marker that says nothing is pending is deleted
                     rolledBack = rolledBack || flag == KEY_FLAG || flag == KEY_FLAG_NEW
                 }
             }
@@ -279,7 +300,9 @@ object DatabaseSwap {
             rollback(dir, active, previous, marker = marker); rolledBack = true
         }
         suffixes.forEach { File(dir, staged + it).delete() }
-        companion?.staged?.delete()
+        // The staged key goes only when there is an active key to open the book with. With no active key the staged key is the only copy:
+        // deleting it is the loss this whole ordering exists to prevent, so the state is left for a human instead of cleaned up.
+        if (companion != null && companion.active.exists()) companion.staged.delete()
         expirePrevious(dir, active, previous, now, companion = companion)
         return rolledBack
     }
@@ -324,6 +347,7 @@ object DatabaseSwap {
             if (withKey) {
                 if (companion!!.active.exists()) { check(move(companion.active, companion.previous)) { "cannot move key" }; moved += companion.previous to companion.active }
                 check(move(companion.staged, companion.active)) { "cannot move staged key" }; moved += companion.active to companion.staged
+                syncKey(companion) // the key dir is not the database dir: this rename is not covered by syncDir(dir) at the end of the try
             }
             // Sidecars first, the MAIN file last, exactly as complete() does: "the active file exists and the staged one does not" must mean the
             // restore is in, so a death in this loop can never leave a finished-looking main file without its -wal.
@@ -335,6 +359,7 @@ object DatabaseSwap {
         } catch (e: Throwable) {
             // Put every moved file back, newest first, and say so loudly if one cannot be put back.
             val stuck = moved.asReversed().filter { (from, to) -> from.exists() && !move(from, to) }
+            syncKey(companion) // an undone key rename has to be on disk before the marker that ends the pending swap is deleted
             if (stuck.isEmpty()) File(dir, marker).delete()
             throw if (stuck.isEmpty()) e else IllegalStateException("swap failed and ${stuck.size} files could not be put back; recovery runs at next start", e)
         }
@@ -355,7 +380,7 @@ object DatabaseSwap {
                 val a = File(dir, active + s)
                 if (a.exists()) { val to = File(dir, prefix + active + s); check(move(a, to)) { "cannot move $a" }; moved += to to a }
             }
-            if (key != null && key.exists()) { val to = File(key.parentFile, prefix + key.name); check(move(key, to)) { "cannot move $key" }; moved += to to key }
+            if (key != null && key.exists()) { val to = File(key.parentFile, prefix + key.name); check(move(key, to)) { "cannot move $key" }; moved += to to key; syncDir(key.parentFile) } // "start over" must be on disk before the new key is written
             // "Start over" must actually take effect: this slot's undo copy is dropped, or a later start would treat it as an
             // interrupted restore and put the old book back inside its grace window.
             (suffixes + GRACE).forEach { s -> File(dir, "previous-$active" + s).delete(); File(dir, "older-previous-$active" + s).delete() }

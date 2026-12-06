@@ -148,29 +148,40 @@ class DatabaseSwapCompleteTest {
         assertFalse(File(dir, marker).exists())
     }
 
-    @Test fun aKeyMoveThatFailsInsideSwapIsUndoneAndRecoverLeavesTheOldBook() {
+    @Test fun aDatabaseMoveThatFailsInsideSwapIsUndoneAndLeavesTheOldBook() {
+        // The failure has to land AFTER a database file has moved, or the catch's undo of a database file never runs. What can be made to fail
+        // with the filesystem alone is the move-aside of an EARLIER undo copy: swap() first sets previous-* aside to older-*, and a non-empty
+        // directory at both the previous- and the older- name cannot be renamed (a directory alone would just be moved out of the way). So the
+        // main file and -wal of the undo copy move aside, -journal fails, and the undo has to put both back. The active book's own move-aside
+        // cannot be failed this way: that loop's destinations were cleared by the first loop.
         val dir = tmp.newFolder(); val keys = tmp.newFolder()
         val companion = DatabaseSwap.Companion(File(keys, "db_key.personal.bin"), File(keys, "db_key.personal.new"), File(keys, "previous-db_key.personal.bin"))
         put(File(dir, db), "old"); put(File(dir, staging), "new")
+        put(File(dir, "previous-$db"), "undo-main"); put(File(dir, "previous-$db-wal"), "undo-wal")
+        File(dir, "previous-$db-journal").mkdirs(); File(File(dir, "previous-$db-journal"), "blocker").writeText("x")
+        File(dir, "older-previous-$db-journal").mkdirs(); File(File(dir, "older-previous-$db-journal"), "blocker").writeText("x")
         put(companion.active, "old-key"); put(companion.staged, "new-key")
-        // The key renames cannot land: swap() first moves previous-key aside to older-key, and that destination is a non-empty directory.
-        companion.previous.mkdirs(); File(companion.previous, "child").writeText("x")
-        companion.older.mkdirs(); File(companion.older, "blocker").writeText("x")
         val threw = try { DatabaseSwap.swap(dir, db, staging, companion = companion, marker = marker); false } catch (_: Exception) { true }
         assertTrue("swap() reports the failure", threw)
-        assertEquals("the old book is untouched", "old", read(File(dir, db)))
-        assertFalse(File(dir, "previous-$db").exists())
-        assertEquals("the staged copy is still the only new data", "new", read(File(dir, staging)))
-        assertEquals("old-key", read(companion.active)); assertEquals("new-key", read(companion.staged))
+        assertEquals("the undo copy's main file is back, with its contents", "undo-main", read(File(dir, "previous-$db")))
+        assertEquals("the undo copy's -wal is back, with its contents", "undo-wal", read(File(dir, "previous-$db-wal")))
+        assertFalse("nothing was left at the older names", File(dir, "older-previous-$db").exists())
+        assertTrue("the blocked destination is still the directory this test made", File(File(dir, "previous-$db-journal"), "blocker").exists())
+        assertEquals("the active book was never touched", "old", read(File(dir, db)))
+        assertEquals("the staged database is still the only new data", "new", read(File(dir, staging)))
+        assertEquals("the old key is where it started", "old-key", read(companion.active))
+        assertEquals("the staged key is where it started", "new-key", read(companion.staged))
         assertFalse("swap() cleared its marker on a clean undo", File(dir, marker).exists())
-        assertTrue(File(companion.previous, "child").exists())
-        // The next launch: nothing to finish, the scratch copy goes, the old book and its key stay.
+        // The undo runs newest-first, so -wal is put back before the main file. Both end at the same names with the same contents either way,
+        // so this test does NOT observe the order and it is recorded as unobserved rather than implied: observing it needs a seam in production
+        // code, which this project does not allow.
+        // The next launch: nothing is pending, so the scratch copy and its key go and both the old book and its undo copy stay.
         assertFalse(DatabaseSwap.recover(dir, db, staging, companion = companion, marker = marker))
         assertFalse(File(dir, staging).exists())
         assertFalse(companion.staged.exists())
         assertEquals("old", read(File(dir, db)))
         assertEquals("old-key", read(companion.active))
-        assertFalse(File(dir, marker).exists())
+        assertEquals("undo-main", read(File(dir, "previous-$db")))
     }
 
     @Test fun anUpgradeFromTheOldOrderingFinishesWithTheStagedKeyMovedIn() {
