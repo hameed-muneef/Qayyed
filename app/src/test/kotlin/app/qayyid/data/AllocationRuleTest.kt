@@ -48,7 +48,7 @@ class AllocationRuleTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        store = Store(db)
+        store = Store(db, Mode.BUSINESS)
         repo = LedgerRepository(db)
         store.setup("Shop", "YE", listOf("YER", "SAR", "USD"))
     }
@@ -225,7 +225,7 @@ class AllocationRuleTest {
         try {
             app.qayyid.database.BackupService.restoreInto(restored, out.toByteArray(), app.qayyid.backup.Secret.Password("pw 123".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
             assertEquals("the old rows must not survive the restore", 0, restored.ledgerDao().allocationCount())
-            val r = Store(restored).snapshot()
+            val r = Store(restored, Mode.BUSINESS).snapshot()
             // the same numbers entered fresh: 900,000 settles the 120-day debt first, the rest stays on the 6-day one
             assertEquals(listOf(day(6) to 6_900_000L), r.openDebts(c, Side.RECEIVABLE, cur))
             assertEquals(6L, oldestDays(r, c))

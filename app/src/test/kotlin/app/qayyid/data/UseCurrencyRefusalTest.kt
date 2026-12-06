@@ -32,7 +32,7 @@ class UseCurrencyRefusalTest {
 
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
-        store = Store(db)
+        store = Store(db, Mode.BUSINESS)
         allocations = PaymentAllocations(db)
         store.setup("Shop", "YE", listOf("YER"))
         cust = (store.addParty("Ali", null, true, false) as Result.Ok).value

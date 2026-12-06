@@ -40,7 +40,7 @@ class WalletMovementTest {
     private var idSeq = 0
     private lateinit var cust: String
     /** The save path the screens use: writing a debt there is what a merchant actually does. */
-    private val store by lazy { Store(db) }
+    private val store by lazy { Store(db, Mode.BUSINESS) }
 
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
@@ -189,13 +189,13 @@ class WalletMovementTest {
         tick = at("2026-01-07")
         val small = debt(1_000, "2026-01-02")
         manualCredit(leftover = 6_000, placedOn = small.id)
-        val snapBefore = Store(db).snapshot()
+        val snapBefore = Store(db, Mode.BUSINESS).snapshot()
         assertEquals(6_000L, snapBefore.wallet(cust, "YER", "2026-01-31").total)
 
         tick = at("2026-02-10")
         repo.voidAllocation(db.ledgerDao().allAllocations().single().id).ok()
 
-        val after = Store(db).snapshot()
+        val after = Store(db, Mode.BUSINESS).snapshot()
         assertEquals("the January statement changed after the fact", 6_000L, after.wallet(cust, "YER", "2026-01-31").total)
         // After the void the payment has no live rows, so today it is automatic pool money; in January it was still
         // a manual placement. The total is the same either way, so the kind of credit is what proves the date rule.
@@ -394,7 +394,7 @@ class WalletMovementTest {
         val feb = debt(50, "2026-02-05")
         tick = at("2026-01-20")
         repo.allocate(pay.id, feb.id, Minor(40)).ok()
-        val w = Store(db).snapshot().wallet(cust, "YER", "2026-01-31")
+        val w = Store(db, Mode.BUSINESS).snapshot().wallet(cust, "YER", "2026-01-31")
         assertEquals("what the January statement prints as the wallet", 40L, w.total)
         assertEquals("nothing of it is a hand placement", 0L, w.manualCredit)
         assertEquals("and nothing is owed in January", 0L, w.openDebts.sumOf { it.second })
@@ -413,11 +413,11 @@ class WalletMovementTest {
         val pay = db.ledgerDao().allAllocations().first { it.origin == AllocationEntity.ORIGIN_WALLET }.paymentEntryId
         val same = db.ledgerDao().activeAllocationsOfPayment(pay).associate { it.debtEntryId to Minor(it.amountMinor) }
         repo.replaceAllocations(pay, same).ok()
-        assertEquals(6_000L, Store(db).walletPlacedOn(big.id))
+        assertEquals(6_000L, Store(db, Mode.BUSINESS).walletPlacedOn(big.id))
         assertEquals(1, db.ledgerDao().activeAllocationsOfPayment(pay).count { it.origin == AllocationEntity.ORIGIN_WALLET })
         // Changing the amount is the merchant's own placement.
         repo.replaceAllocations(pay, same + (big.id to Minor(5_000))).ok()
-        assertEquals(0L, Store(db).walletPlacedOn(big.id))
+        assertEquals(0L, Store(db, Mode.BUSINESS).walletPlacedOn(big.id))
     }
 
     /**
@@ -431,7 +431,7 @@ class WalletMovementTest {
         val pay = repo.recordPayment(cust, R, "YER", Minor(7_000), "2026-01-01").ok()
         repo.allocate(pay.id, d.id, Minor(1_000)).ok()
         assertEquals(2_000L, repo.collectFromWallet(cust, "YER", Minor(2_000)).ok())
-        assertEquals(2_000L, Store(db).walletPlacedOn(d.id))
+        assertEquals(2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(d.id))
         val before = repo.walletState(cust, "YER")
         val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).groupBy { it.debtEntryId }.mapValues { (_, v) -> Minor(v.sumOf { it.amountMinor }) }
         assertEquals(mapOf(d.id to Minor(3_000)), same)
@@ -442,7 +442,7 @@ class WalletMovementTest {
         assertEquals(before.openDebts.sumOf { it.second }, after.openDebts.sumOf { it.second })
         assertEquals(3_000L, db.ledgerDao().activeAllocationsOfPayment(pay.id).sumOf { it.amountMinor })
         assertEquals("the two rows became one hand row", 1, db.ledgerDao().activeAllocationsOfPayment(pay.id).size)
-        assertEquals("the wallet label is lost on a mixed debt", 0L, Store(db).walletPlacedOn(d.id))
+        assertEquals("the wallet label is lost on a mixed debt", 0L, Store(db, Mode.BUSINESS).walletPlacedOn(d.id))
     }
 
     /** A two-debt wallet payment where the merchant changes only one amount: only that debt becomes a hand placement. */
@@ -454,10 +454,10 @@ class WalletMovementTest {
         repo.allocate(pay.id, small.id, Minor(1_000)).ok()
         assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
         val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).associate { it.debtEntryId to Minor(it.amountMinor) }
-        assertEquals(2_000L, Store(db).walletPlacedOn(b1.id)); assertEquals(4_000L, Store(db).walletPlacedOn(b2.id))
+        assertEquals(2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(b1.id)); assertEquals(4_000L, Store(db, Mode.BUSINESS).walletPlacedOn(b2.id))
         repo.replaceAllocations(pay.id, same + (b2.id to Minor(3_000))).ok()
-        assertEquals("unchanged debt keeps the wallet label", 2_000L, Store(db).walletPlacedOn(b1.id))
-        assertEquals("the changed debt is the merchant's own", 0L, Store(db).walletPlacedOn(b2.id))
+        assertEquals("unchanged debt keeps the wallet label", 2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(b1.id))
+        assertEquals("the changed debt is the merchant's own", 0L, Store(db, Mode.BUSINESS).walletPlacedOn(b2.id))
         val rows = db.ledgerDao().activeAllocationsOfPayment(pay.id)
         assertEquals(AllocationEntity.ORIGIN_MANUAL, rows.first { it.debtEntryId == b2.id }.origin)
         assertEquals(3_000L, rows.first { it.debtEntryId == b2.id }.amountMinor)

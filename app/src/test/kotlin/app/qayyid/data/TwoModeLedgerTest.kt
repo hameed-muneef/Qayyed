@@ -32,8 +32,8 @@ class TwoModeLedgerTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         biz = QayyidDatabaseFactory.inMemoryForTests(ctx)
         per = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        bizStore = Store(biz).also { it.setup("Shop", "YE", listOf("YER")) }
-        perStore = Store(per).also { it.setup("Me", "YE", listOf("YER")) }
+        bizStore = Store(biz, Mode.BUSINESS).also { it.setup("Shop", "YE", listOf("YER")) }
+        perStore = Store(per, Mode.PERSONAL).also { it.setup("Me", "YE", listOf("YER")) }
     }
 
     @After fun tearDown() { biz.close(); per.close() }

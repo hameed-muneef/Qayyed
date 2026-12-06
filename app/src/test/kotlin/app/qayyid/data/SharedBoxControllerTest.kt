@@ -48,8 +48,8 @@ class SharedBoxControllerTest {
     @Before fun setUp() {
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        storeA = Store(dbA)
-        storeB = Store(dbB)
+        storeA = Store(dbA, Mode.BUSINESS)
+        storeB = Store(dbB, Mode.BUSINESS)
         for (s in listOf(storeA, storeB)) s.setup("Shop", "YE", listOf("YER"))
         idA = FakeIdentity("dev-a", "هاتف أ")
         idB = FakeIdentity("dev-b", "هاتف ب")
@@ -63,6 +63,16 @@ class SharedBoxControllerTest {
     }
 
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+
+    @Test fun aControllerOnThePersonalBooksStoreIsRefusedEvenWithTheBusinessMode() {
+        // The guard used to read the mode ARGUMENT, so the personal store with Mode.BUSINESS passed it and wrote box rows into the personal
+        // book. The store carries its own mode now, and that is what is checked.
+        val dbP = QayyidDatabaseFactory.inMemoryForTests(ctx)
+        val personal = Store(dbP, Mode.PERSONAL)
+        val refused = try { SharedBoxController(ctx, personal, idA, Mode.BUSINESS); false } catch (_: IllegalArgumentException) { true }
+        assertTrue("the guard reads the store's own mode, not the argument", refused)
+        dbP.close()
+    }
 
     @Test fun theCodeIsReadableOutLoudAndHasNoCharactersPeopleConfuse() {
         val code = a.newCode()
@@ -171,7 +181,7 @@ class SharedBoxFailureTest {
 
     private fun make(): Triple<QayyidDatabase, SharedBoxController, Id> {
         val db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        val store = Store(db); store.setup("Shop", "YE", listOf("YER"))
+        val store = Store(db, Mode.BUSINESS); store.setup("Shop", "YE", listOf("YER"))
         val id = Id()
         return Triple(db, SharedBoxController(ctx, store, id, Mode.BUSINESS), id)
     }

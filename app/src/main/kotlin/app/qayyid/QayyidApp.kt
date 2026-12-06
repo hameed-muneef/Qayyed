@@ -233,7 +233,7 @@ class QayyidApp : Application() {
         // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is
         // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
         app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
-        val st = Store(d)
+        val st = Store(d, m)
         // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
         // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
         // Prefs rates belong to the business book (they pre-date modes).
