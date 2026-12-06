@@ -1628,7 +1628,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         modifier = mod,
                     ) {
                         Text(S.walletBalance + ": " + formatMinor(ws.total) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
-                        OutlinedTextField(amount, { amount = it; walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
+                        OutlinedTextField(amount, { amount = sanitizeAmountInput(it); walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"))
                         walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
                         BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
