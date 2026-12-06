@@ -602,32 +602,41 @@ class ScreensTest {
         }
         check(got == text) { "the field " + tag + " does not hold the typed text: got '" + got + "' wanted '" + text + "'" }
     }
-    /** The amount is now a text field (no on-screen keypad): type the digits into it. */
     /**
-     * How many digits the PIN pad is holding right now, read from the pad's own trace: it logs "digits held=N" on every accepted key,
-     * every backspace and every ignored tap, and its composition line starts a new count. The dots carry no semantics, so the tree cannot
-     * answer this; the log is the app's own statement of the state.
+     * The pad's own trace for the pad that is on screen: everything it logged after its last "pad entered composition", or null when the
+     * command came back with nothing (which is a read failure, not an empty pad, and must not read as "0 digits").
      */
-    private fun digitsHeld(): Int? {
-        val text = shOut("logcat -d -s QAYYID_PIN:W")
+    private fun padTrace(): String? {
+        val text = shOut("logcat -d -t 200 -s QAYYID_PIN:W")
+        if (text.isBlank()) return null
         val sincePad = text.substringAfterLast("pad entered composition", "")
-        if (sincePad.isEmpty()) return null
-        return Regex("digits held=(\\d+)").findAll(sincePad).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+        return if (sincePad.isEmpty()) null else sincePad
     }
 
     /**
-     * Waits until the pad holds exactly [expected] digits. A tap the pad never took (a relayout or an IME animation swallows it) used to
-     * surface thirty seconds later as "the next screen never appeared"; here it fails at the tap that was lost, with the count in the message.
+     * Waits until the pad has ACCEPTED the [expected]-th digit, judged by the pad's own line "key accepted: digits held=N of L" appearing
+     * after [before] (the trace as it stood just before this tap).
+     *
+     * Not the pad's last count: the pad clears its digits the moment the last one arrives ("entry complete: digits cleared"), so a last-line
+     * read reports 0 on a run that worked. And not any line in the window: a wrong PIN clears the digits and the pad stays, so its earlier
+     * held=1..4 lines are still there and would answer for the retry's taps.
      */
-    private fun waitDigits(expected: Int, ms: Long = 5_000) {
+    private fun waitDigits(expected: Int, before: String, ms: Long = 5_000) {
+        val accepted = Regex("key accepted: digits held=" + expected + " of \\d+")
         val deadline = System.currentTimeMillis() + ms
-        var seen: Int? = null
+        var trace: String? = null
         while (System.currentTimeMillis() < deadline) {
-            seen = digitsHeld()
-            if (seen == expected) return
+            trace = padTrace()
+            if (trace != null) {
+                val fresh = if (trace.startsWith(before)) trace.substring(before.length) else trace
+                if (accepted.containsMatchIn(fresh)) return
+            }
             Thread.sleep(100)
         }
-        throw AssertionError("the pad holds " + seen + " digits, expected " + expected + ": the tap on the key was not taken")
+        if (trace == null) throw AssertionError("the pad's trace could not be read (logcat returned nothing), so digit " + expected + " cannot be confirmed")
+        val fresh = if (trace.startsWith(before)) trace.substring(before.length) else trace
+        val highest = Regex("digits held=(\\d+)").findAll(fresh).mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
+        throw AssertionError("the pad did not accept digit " + expected + " (highest count after the tap: " + highest + "): the tap on the key was not taken")
     }
 
     /**
@@ -638,25 +647,32 @@ class ScreensTest {
     private fun waitPadSettled(ms: Long = 10_000) {
         val deadline = System.currentTimeMillis() + ms
         var previous: android.graphics.Rect? = null
+        var appeared = false
         while (System.currentTimeMillis() < deadline) {
             val now = runCatching {
                 rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.let { r ->
                     android.graphics.Rect(r.left.toInt(), r.top.toInt(), r.right.toInt(), r.bottom.toInt())
                 }
             }.getOrNull()
+            if (now != null) appeared = true
             if (now != null && now == previous) return
             previous = now
             Thread.sleep(120)
         }
-        throw AssertionError("the PIN pad never stopped moving within " + ms + " ms")
+        throw AssertionError(if (!appeared) "the PIN pad's first key never appeared within " + ms + " ms" else "the PIN pad was still moving when " + ms + " ms ran out")
     }
 
+    /** The amount is now a text field (no on-screen keypad): type the digits into it. */
     private fun pad(digits: String) {
         // PIN screens still have a keypad (key_N); amount screens have the text field.
         if (rule.onAllNodesWithTag("amount_text").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("key_1").fetchSemanticsNodes().isNotEmpty()) {
             waitPadSettled()
             // Each digit is confirmed before the next tap, so a tap the pad did not take is the failure, not the screen that never came.
-            digits.forEachIndexed { i, c -> click("key_$c"); waitDigits(i + 1) }
+            digits.forEachIndexed { i, c ->
+                val before = padTrace() ?: ""
+                click("key_$c")
+                waitDigits(i + 1, before)
+            }
         } else { type("amount_text", digits); settle() }
         // The PIN is verified or set off the main thread now, so the pad shows a spinner while PBKDF2 runs and ignores taps.
         // Wait for it to finish before the caller reads the screen (a no-op on the amount screens: no spinner there).
