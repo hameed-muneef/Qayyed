@@ -25,8 +25,8 @@ object S {
     const val collection = "التحصيل"
     /**
      * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
-     * say which book it is about. Arabic user-facing wording here, and in the personalBackupPrompt* and remindAgain* strings, is the
-     * owner's, approved on 2026-12-06.
+     * say which book it is about. PROVISIONAL WORDING: the two mode names are not among the strings the owner approved on 2026-12-06, so
+     * they stay marked until he answers. The personalBackupPrompt* and remindAgain* strings in this file are approved.
      */
     const val modeBusiness = "الوضع التجاري"
     const val modePersonal = "الوضع الشخصي"
@@ -460,7 +460,7 @@ object S {
     const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
     const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
-    // PROVISIONAL WORDING: a restore refused because the file belongs to the other book, or because this book has no key. A draft until the owner approves it.
+    // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
     const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
     const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
