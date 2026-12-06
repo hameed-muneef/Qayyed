@@ -72,6 +72,8 @@ import app.qayyid.ui.TopBar
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
+import app.qayyid.ui.PersonalBackupPrompt
+import app.qayyid.ui.shouldShowPersonalBackupPrompt
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
@@ -486,6 +488,14 @@ fun QayyidRoot(
     CompositionLocalProvider(
         LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null)
     ) {
+    // The one skippable prompt on the first entry into the personal mode (per mode through backup_prompt_seen). It offers a folder and the
+    // switch; "لاحقًا" dismisses it for good, and Settings keeps both controls.
+    if (currentRoute is Route.Main && shouldShowPersonalBackupPrompt(app.mode(), app.prefs.backupPromptSeen)) {
+        PersonalBackupPrompt(
+            onPickFolder = { app.prefs.backupPromptSeen = true; push(Route.Backup) },
+            onLater = { app.prefs.backupPromptSeen = true },
+        )
+    }
     when (val r = currentRoute) {
         Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
         Route.Profile -> ProfileScreen(

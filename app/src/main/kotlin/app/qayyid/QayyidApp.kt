@@ -125,6 +125,15 @@ class QayyidApp : Application() {
     @Synchronized fun store(m: Mode): Store = store(m, create = m == Mode.BUSINESS)
 
     /** The one place a mode is made: the personal mode on the owner's choice, or a restore of a personal file. Auto backup starts OFF with no folder (nothing is inherited). */
+    /** True when ANY mode exists (a database file or a swap marker): a fresh install has none, and only a fresh install may make one unasked. */
+    fun hasAnyMode(): Boolean = Mode.values().any { modeExists(it) }
+
+    /**
+     * Writes the active mode straight to the install prefs. Only for the fresh-install restore, where there is nothing to switch away from:
+     * every later change goes through the switch order (open the target first, write the pref last).
+     */
+    fun writeModePref(m: Mode) { rawPrefs().edit().putString("mode", m.key).commit() }
+
     @Synchronized fun createMode(m: Mode): Store {
         val st = store(m, create = true)
         // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that

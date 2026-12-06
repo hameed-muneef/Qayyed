@@ -48,6 +48,7 @@ import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import app.qayyid.backup.WrongSecretException
 import app.qayyid.data.BackupController
+import app.qayyid.data.FreshInstallRestore
 import app.qayyid.data.Mode
 import app.qayyid.database.RestoreFailedException
 import app.qayyid.database.RestoreSummary
@@ -250,7 +251,10 @@ private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
     val t = LocalTokens.current
-    val ctl = remember { BackupController(app, app.mode()) }
+    // Rebuilt when a fresh-install restore makes the personal mode: a controller acts on one mode's files, so it follows the mode this restore
+    // goes into. Every other path keeps the active mode, and the ordinary mode check decides.
+    var ctlMode by remember { mutableStateOf(app.mode()) }
+    val ctl = remember(ctlMode) { BackupController(app, ctlMode) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var step by remember { mutableStateOf(RStep.PICK) }
@@ -277,6 +281,15 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
         val sec = if (useKey) Secret.Recovery(secret) else Secret.Password(secret.toCharArray())
         val bytesLocal = bytes
         scope.launch {
+            // A fresh install (no mode at all) restoring a personal file: prove the file with no side effects, then make the personal mode and
+            // make it active, and only then stage. Any other install is returned unchanged and the ordinary mode check decides. When the mode
+            // changed, run() starts again with a controller for it; the second pass finds a mode and goes straight to the ordinary path.
+            val prepared: Result<Mode> = runCatching { withContext(Dispatchers.IO) { FreshInstallRestore.prepare(app, bytesLocal!!, sec) } }
+            prepared.exceptionOrNull()?.let { e ->
+                onMain("restorePrepare") { err = if (e is WrongSecretException) S.errWrongSecret else S.errCheckFailed; step = RStep.SECRET }
+                return@launch
+            }
+            if (prepared.getOrThrow() != ctlMode) { ctlMode = prepared.getOrThrow(); run(discardWaiting); return@launch }
             val outcome = attempt { withContext(Dispatchers.IO) { ctl.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
             onMain("restoreStage") {
                 outcome.onSuccess { summary = it; step = RStep.CONFIRM }
