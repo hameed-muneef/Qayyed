@@ -192,8 +192,6 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // only a restore that staged its own key (the recovery path) may move one, and recover()'s clean-up drops a leftover once the active key is
         // in place.
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
-        // An ordinary restore in the kept state (the database is there, its active key is not) has no key to use: getOrCreate throws. That is a key
-        // problem of THIS mode, so it is reported as one, naming the mode, instead of leaving an uncaught throw at the restore screen.
         // An ordinary restore in the kept state (the database is there, its active key is not) has no key to use. The key path decides that in
         // core, where a JVM test can reach it: ordinaryRestoreKey returns the key or throws KeyProblem carrying the mode. This layer only maps it.
         val key = try {
