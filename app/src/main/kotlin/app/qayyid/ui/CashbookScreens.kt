@@ -1940,390 +1940,390 @@ fun AddCashEntryScreen(
     val focusManager = LocalFocusManager.current
 
     GuardedSettingsExit(guard = { proceed -> if (cashDirty) leaveCash(proceed) else proceed() }) {
-        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
-        TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, { leaveCash(onBack) })
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            CashSegmentedTrack(
-                c = c,
-                options = listOf(CashKind.INCOME to S.cashAddIncomeAction, CashKind.EXPENSE to S.cashAddExpenseAction),
-                selected = kind,
-                onSelect = { k ->
-                    if (kind != k) {
-                        kind = k
-                        error = null
-                        addingCat = false
-                        editingCats = false
-                        renamingCat = null
-                        catHint = null
-                    }
-                },
-                activeBgFor = { k -> if (k == CashKind.INCOME) c.incTint else c.expTint },
-                activeFgFor = { k -> if (k == CashKind.INCOME) c.inc else c.exp },
-            )
-
-            // Unified Direct-Input Amount + Inline Currency Card (opens native decimal keyboard on tap)
-            CashCard(c, modifier = Modifier.clickable { amountFocus.requestFocus() }) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (curs.size > 2) {
-                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+            Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
+            TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, { leaveCash(onBack) })
+            Column(
+                Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                CashSegmentedTrack(
+                    c = c,
+                    options = listOf(CashKind.INCOME to S.cashAddIncomeAction, CashKind.EXPENSE to S.cashAddExpenseAction),
+                    selected = kind,
+                    onSelect = { k ->
+                        if (kind != k) {
+                            kind = k
+                            error = null
+                            addingCat = false
+                            editingCats = false
+                            renamingCat = null
+                            catHint = null
                         }
-                    } else {
+                    },
+                    activeBgFor = { k -> if (k == CashKind.INCOME) c.incTint else c.expTint },
+                    activeFgFor = { k -> if (k == CashKind.INCOME) c.inc else c.exp },
+                )
+
+                // Unified Direct-Input Amount + Inline Currency Card (opens native decimal keyboard on tap)
+                CashCard(c, modifier = Modifier.clickable { amountFocus.requestFocus() }) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (curs.size > 2) {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                if (curs.size > 1) {
+                                    CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                                } else {
+                                    Text(S.currencyName(cur), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                if (text.isEmpty()) {
+                                    Text(
+                                        "0",
+                                        color = c.text3.copy(alpha = 0.7f),
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = text,
+                                    onValueChange = { raw ->
+                                        text = sanitizeAmountInput(raw)
+                                        error = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = Tajawal,
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = semanticColor,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    cursorBrush = SolidColor(c.accent),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(amountFocus)
+                                        .testTag("cash_amount_input"),
+                                )
+                            }
+                            if (text.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .background(c.recessed, CircleShape)
+                                        .clickable {
+                                            text = ""
+                                            error = null
+                                            amountFocus.requestFocus()
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("×", color = c.text2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Text(S.currencyShort(cur), color = c.text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = c.text3, fontSize = 11.5.sp)
+                        error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("cash_error")) }
+                    }
+                }
+
+                // Editable & deletable category picker
+                CashCard(c) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            if (curs.size > 1) {
-                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
-                            } else {
-                                Text(S.currencyName(cur), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            if (text.isEmpty()) {
+                            Text(S.cashCategoryLabel, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    "0",
-                                    color = c.text3.copy(alpha = 0.7f),
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    if (editingCats) S.cashDoneCats else S.cashEditCats,
+                                    color = if (editingCats) c.accent else c.text2,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .background(if (editingCats) c.accentTint else Color.Transparent, RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            editingCats = !editingCats
+                                            if (!editingCats) {
+                                                renamingCat = null
+                                                catHint = null
+                                            } else {
+                                                addingCat = false
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
                                 )
-                            }
-                            BasicTextField(
-                                value = text,
-                                onValueChange = { raw ->
-                                    text = sanitizeAmountInput(raw)
-                                    error = null
-                                },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = Tajawal,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = semanticColor,
-                                    textDirection = TextDirection.Ltr,
-                                ),
-                                cursorBrush = SolidColor(c.accent),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Decimal,
-                                    imeAction = ImeAction.Done,
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(amountFocus)
-                                    .testTag("cash_amount_input"),
-                            )
-                        }
-                        if (text.isNotEmpty()) {
-                            Box(
-                                Modifier
-                                    .size(30.dp)
-                                    .background(c.recessed, CircleShape)
-                                    .clickable {
-                                        text = ""
-                                        error = null
-                                        amountFocus.requestFocus()
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("×", color = c.text2, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                        Text(S.currencyShort(cur), color = c.text2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = c.text3, fontSize = 11.5.sp)
-                    error?.let { Text(it, color = c.exp, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("cash_error")) }
-                }
-            }
-
-            // Editable & deletable category picker
-            CashCard(c) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(S.cashCategoryLabel, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (editingCats) S.cashDoneCats else S.cashEditCats,
-                                color = if (editingCats) c.accent else c.text2,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .background(if (editingCats) c.accentTint else Color.Transparent, RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        editingCats = !editingCats
-                                        if (!editingCats) {
+                                Text(
+                                    if (addingCat) S.baseChangeCancel else "+ " + S.cashNewCategory,
+                                    color = c.accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        addingCat = !addingCat
+                                        newCatName = ""
+                                        if (addingCat) {
                                             renamingCat = null
                                             catHint = null
-                                        } else {
-                                            addingCat = false
                                         }
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                            Text(
-                                if (addingCat) S.baseChangeCancel else "+ " + S.cashNewCategory,
-                                color = c.accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    addingCat = !addingCat
-                                    newCatName = ""
-                                    if (addingCat) {
-                                        renamingCat = null
-                                        catHint = null
-                                    }
-                                }.padding(4.dp),
-                            )
-                        }
-                    }
-                    if (addingCat) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = newCatName,
-                                onValueChange = { newCatName = it.take(28) },
-                                placeholder = { Text(S.cashNewCategoryHint, color = c.text3) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = c.surface,
-                                    unfocusedContainerColor = c.recessed,
-                                    focusedBorderColor = c.accent,
-                                    unfocusedBorderColor = c.border,
-                                    focusedTextColor = c.text,
-                                    unfocusedTextColor = c.text,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                            CashActionButton(
-                                label = S.cashAddCatBtn,
-                                bg = c.accentFill,
-                                fg = c.accentOn,
-                                borderColor = c.accentFill,
-                                testTag = "add_custom_cat_confirm",
-                            ) {
-                                val cleaned = newCatName.trim()
-                                if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
-                                    catHint = S.cashReservedCatHint
-                                } else if (cleaned.isNotEmpty()) {
-                                    onAddCategory(kind, cleaned)
-                                    selectedCat = cleaned
-                                    newCatName = ""
-                                    addingCat = false
-                                    catHint = null
-                                }
+                                    }.padding(4.dp),
+                                )
                             }
                         }
-                    }
-                    renamingCat?.let { targetCat ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = renameText,
-                                onValueChange = { renameText = it.take(28) },
-                                placeholder = { Text(S.cashRenameCatHint, color = c.text3) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = c.surface,
-                                    unfocusedContainerColor = c.recessed,
-                                    focusedBorderColor = c.accent,
-                                    unfocusedBorderColor = c.border,
-                                    focusedTextColor = c.text,
-                                    unfocusedTextColor = c.text,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                            CashActionButton(
-                                label = S.cashSaveRename,
-                                bg = c.accentFill,
-                                fg = c.accentOn,
-                                borderColor = c.accentFill,
-                                testTag = "save_rename_cat",
-                            ) {
-                                val cleaned = renameText.trim()
-                                if (cleaned.isNotEmpty() && (app.qayyid.data.ReservedCategories.isReserved(cleaned) || cleaned == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT)) {
-                                    catHint = S.cashReservedCatHint
-                                } else if (cleaned.isNotEmpty()) {
-                                    onRenameCategory(kind, targetCat, cleaned)
-                                    if (selectedCat == targetCat) selectedCat = cleaned
-                                    renamingCat = null
-                                    renameText = ""
-                                    catHint = null
-                                }
-                            }
-                        }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                        categories.forEach { cat ->
-                            val sel = selectedCat == cat
-                            val isRenaming = renamingCat == cat
-                            val selBg = if (kind == CashKind.INCOME) c.incTint else c.expTint
-                            val selBorder = if (kind == CashKind.INCOME) c.incBorder else c.expBorder
-                            Surface(
-                                shape = RoundedCornerShape(11.dp),
-                                color = if (isRenaming) c.accentTint else if (!editingCats && sel) selBg else c.recessed,
-                                border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
-                                modifier = Modifier.testTag("cat_$cat").clickable {
-                                    if (editingCats) {
-                                        if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
-                                        renamingCat = cat
-                                        renameText = cat
-                                        catHint = null
-                                        }
-                                    } else {
-                                        selectedCat = cat
-                                    }
-                                },
-                            ) {
-                                Row(
-                                    Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        if (addingCat) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = newCatName,
+                                    onValueChange = { newCatName = it.take(28) },
+                                    placeholder = { Text(S.cashNewCategoryHint, color = c.text3) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = c.surface,
+                                        unfocusedContainerColor = c.recessed,
+                                        focusedBorderColor = c.accent,
+                                        unfocusedBorderColor = c.border,
+                                        focusedTextColor = c.text,
+                                        unfocusedTextColor = c.text,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CashActionButton(
+                                    label = S.cashAddCatBtn,
+                                    bg = c.accentFill,
+                                    fg = c.accentOn,
+                                    borderColor = c.accentFill,
+                                    testTag = "add_custom_cat_confirm",
                                 ) {
-                                    Text(
-                                        cat,
-                                        color = if (isRenaming) c.accent else if (!editingCats && sel) semanticColor else c.text,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = if ((!editingCats && sel) || isRenaming) FontWeight.Bold else FontWeight.Medium,
-                                    )
-                                    if (editingCats && cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) { // the opening balance category is fixed: no rename, no delete
+                                    val cleaned = newCatName.trim()
+                                    if (cleaned.isNotEmpty() && app.qayyid.data.ReservedCategories.isReserved(cleaned)) {
+                                        catHint = S.cashReservedCatHint
+                                    } else if (cleaned.isNotEmpty()) {
+                                        onAddCategory(kind, cleaned)
+                                        selectedCat = cleaned
+                                        newCatName = ""
+                                        addingCat = false
+                                        catHint = null
+                                    }
+                                }
+                            }
+                        }
+                        renamingCat?.let { targetCat ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = renameText,
+                                    onValueChange = { renameText = it.take(28) },
+                                    placeholder = { Text(S.cashRenameCatHint, color = c.text3) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = c.surface,
+                                        unfocusedContainerColor = c.recessed,
+                                        focusedBorderColor = c.accent,
+                                        unfocusedBorderColor = c.border,
+                                        focusedTextColor = c.text,
+                                        unfocusedTextColor = c.text,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CashActionButton(
+                                    label = S.cashSaveRename,
+                                    bg = c.accentFill,
+                                    fg = c.accentOn,
+                                    borderColor = c.accentFill,
+                                    testTag = "save_rename_cat",
+                                ) {
+                                    val cleaned = renameText.trim()
+                                    if (cleaned.isNotEmpty() && (app.qayyid.data.ReservedCategories.isReserved(cleaned) || cleaned == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT)) {
+                                        catHint = S.cashReservedCatHint
+                                    } else if (cleaned.isNotEmpty()) {
+                                        onRenameCategory(kind, targetCat, cleaned)
+                                        if (selectedCat == targetCat) selectedCat = cleaned
+                                        renamingCat = null
+                                        renameText = ""
+                                        catHint = null
+                                    }
+                                }
+                            }
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            categories.forEach { cat ->
+                                val sel = selectedCat == cat
+                                val isRenaming = renamingCat == cat
+                                val selBg = if (kind == CashKind.INCOME) c.incTint else c.expTint
+                                val selBorder = if (kind == CashKind.INCOME) c.incBorder else c.expBorder
+                                Surface(
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = if (isRenaming) c.accentTint else if (!editingCats && sel) selBg else c.recessed,
+                                    border = BorderStroke(1.dp, if (isRenaming) c.accentBorder else if (!editingCats && sel) selBorder else c.border),
+                                    modifier = Modifier.testTag("cat_$cat").clickable {
+                                        if (editingCats) {
+                                            if (cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) {
+                                            renamingCat = cat
+                                            renameText = cat
+                                            catHint = null
+                                            }
+                                        } else {
+                                            selectedCat = cat
+                                        }
+                                    },
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         Text(
-                                            "✎",
-                                            color = c.accent,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .background(c.accentTint, CircleShape)
-                                                .clickable {
-                                                    renamingCat = cat
-                                                    renameText = cat
-                                                    catHint = null
-                                                }
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            cat,
+                                            color = if (isRenaming) c.accent else if (!editingCats && sel) semanticColor else c.text,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = if ((!editingCats && sel) || isRenaming) FontWeight.Bold else FontWeight.Medium,
                                         )
-                                        Text(
-                                            "✕",
-                                            color = if (categories.size > 1) c.exp else c.text3,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier
-                                                .background(if (categories.size > 1) c.expTint else c.border, CircleShape)
-                                                .clickable {
-                                                    if (categories.size <= 1) {
-                                                        catHint = S.cashLastCatHint
-                                                    } else {
-                                                        onRemoveCategory(kind, cat)
-                                                        if (selectedCat == cat) selectedCat = categories.firstOrNull { it != cat } ?: ""
-                                                        if (renamingCat == cat) renamingCat = null
+                                        if (editingCats && cat != app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT) { // the opening balance category is fixed: no rename, no delete
+                                            Text(
+                                                "✎",
+                                                color = c.accent,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .background(c.accentTint, CircleShape)
+                                                    .clickable {
+                                                        renamingCat = cat
+                                                        renameText = cat
                                                         catHint = null
                                                     }
-                                                }
-                                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                                        )
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                            Text(
+                                                "✕",
+                                                color = if (categories.size > 1) c.exp else c.text3,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier
+                                                    .background(if (categories.size > 1) c.expTint else c.border, CircleShape)
+                                                    .clickable {
+                                                        if (categories.size <= 1) {
+                                                            catHint = S.cashLastCatHint
+                                                        } else {
+                                                            onRemoveCategory(kind, cat)
+                                                            if (selectedCat == cat) selectedCat = categories.firstOrNull { it != cat } ?: ""
+                                                            if (renamingCat == cat) renamingCat = null
+                                                            catHint = null
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
+                        catHint?.let {
+                            Text(it, color = c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        if (editingCats) {
+                            Text(
+                                S.cashResetCats,
+                                color = c.text2,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clickable {
+                                    onResetCategories(kind)
+                                    renamingCat = null
+                                    catHint = null
+                                }.padding(top = 2.dp),
+                            )
+                        }
                     }
-                    catHint?.let {
-                        Text(it, color = c.exp, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                    }
-                    if (editingCats) {
-                        Text(
-                            S.cashResetCats,
-                            color = c.text2,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable {
-                                onResetCategories(kind)
-                                renamingCat = null
-                                catHint = null
-                            }.padding(top = 2.dp),
-                        )
+                }
+
+                QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it }, maxIso = LocalClock.today().toString()) // no future dates in the cashbook
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(120) },
+                    label = { Text(S.note, color = c.text2) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = c.surface,
+                        unfocusedContainerColor = c.recessed,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                CashActionButton(
+                    label = if (kind == CashKind.INCOME) S.cashSaveIncome else S.cashSaveExpense,
+                    bg = c.accentFill,
+                    fg = c.accentOn,
+                    borderColor = c.accentFill,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "save_cash_entry",
+                    heightDp = 50,
+                ) {
+                    focusManager.clearFocus()
+                    val minor = typedMinor()
+                    if (minor <= 0L) {
+                        error = S.errAmount
+                    } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
+                        // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
+                        error = S.errTooBig
+                    } else if (saving) {
+                        // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
+                    } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
+                        // A second opening balance for a currency the book already has one for silently doubles the opening figure,
+                        // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
+                        openingAgain = true
+                    } else {
+                        saving = true
+                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
                     }
                 }
             }
-
-            QuickEntryDatePicker(dateIso = dateIso, onDateChange = { dateIso = it }, maxIso = LocalClock.today().toString()) // no future dates in the cashbook
-
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it.take(120) },
-                label = { Text(S.note, color = c.text2) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = c.surface,
-                    unfocusedContainerColor = c.recessed,
-                    focusedBorderColor = c.accent,
-                    unfocusedBorderColor = c.border,
-                    focusedTextColor = c.text,
-                    unfocusedTextColor = c.text,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            CashActionButton(
-                label = if (kind == CashKind.INCOME) S.cashSaveIncome else S.cashSaveExpense,
-                bg = c.accentFill,
-                fg = c.accentOn,
-                borderColor = c.accentFill,
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "save_cash_entry",
-                heightDp = 50,
+            }
+    }
+        if (openingAgain) {
+            QayyidDialog(
+                onDismiss = { openingAgain = false },
+                title = S.cashOpeningAgainTitle,
+                confirmButton = {
+                    TextButton(onClick = {
+                        openingAgain = false
+                        if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
+                    }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { openingAgain = false }, modifier = Modifier.testTag("cash_opening_no")) { Text(S.cashOpeningAgainNo) }
+                },
             ) {
-                focusManager.clearFocus()
-                val minor = typedMinor()
-                if (minor <= 0L) {
-                    error = S.errAmount
-                } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
-                    // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
-                    error = S.errTooBig
-                } else if (saving) {
-                    // a save is already on its way: ignore this tap before anything is asked, so a dialog never leads to a no-op
-                } else if (kind == CashKind.INCOME && selectedCat == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && openingBalanceExists()) {
-                    // A second opening balance for a currency the book already has one for silently doubles the opening figure,
-                    // and a merchant who records it twice never finds out. Warn first; this is a question, not a block.
-                    openingAgain = true
-                } else {
-                    saving = true
-                    onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
-                }
+                Text(S.cashOpeningAgainBody)
             }
-        }
-        }
-}
-    if (openingAgain) {
-        QayyidDialog(
-            onDismiss = { openingAgain = false },
-            title = S.cashOpeningAgainTitle,
-            confirmButton = {
-                TextButton(onClick = {
-                    openingAgain = false
-                    if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
-                }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { openingAgain = false }, modifier = Modifier.testTag("cash_opening_no")) { Text(S.cashOpeningAgainNo) }
-            },
-        ) {
-            Text(S.cashOpeningAgainBody)
-        }
     }
 
 }

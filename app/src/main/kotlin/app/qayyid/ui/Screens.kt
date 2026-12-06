@@ -1257,26 +1257,26 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
     val leaveParty = rememberLeaveGuard(partyDirty)
     androidx.activity.compose.BackHandler(enabled = partyDirty) { leaveParty(onBack) }
     GuardedSettingsExit(guard = { proceed -> if (partyDirty) leaveParty(proceed) else proceed() }) {
-    Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
-                supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
-            OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
-                Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                    modifier = Modifier.semantics { contentDescription = if (customers) S.alsoSupplier else S.alsoCustomer })
-            }
-        }
-        Box(Modifier.padding(16.dp)) {
-            BigButton(S.save, "save", enabled = !busy) {
-                if (name.isBlank()) err = true else {
-                    busy = true
-                    onSave(name, phone.ifBlank { null }, customers || both, !customers || both) { busy = false }
+        Column(Modifier.fillMaxSize().background(t.bg)) {
+            TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
+                    supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
+                OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
+                    Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
+                        modifier = Modifier.semantics { contentDescription = if (customers) S.alsoSupplier else S.alsoCustomer })
                 }
             }
-        }
+            Box(Modifier.padding(16.dp)) {
+                BigButton(S.save, "save", enabled = !busy) {
+                    if (name.isBlank()) err = true else {
+                        busy = true
+                        onSave(name, phone.ifBlank { null }, customers || both, !customers || both) { busy = false }
+                    }
+                }
+            }
     }
     }
 }
@@ -2122,142 +2122,142 @@ fun AddEntryScreen(
             EntryBack.CLOSE -> proceed()
         }
     }) {
-    Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), {
-            when (entryBackAction(hasUnsaved, busy)) {
-                EntryBack.NOTHING -> {}
-                EntryBack.ASK_LEAVE -> leave(onClose)
-                EntryBack.CLOSE -> onClose()
-            }
-        })
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (presetParty == null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(customers, { side = Side.RECEIVABLE; partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
-                    FilterChip(!customers, { side = Side.PAYABLE; partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+        Column(Modifier.fillMaxSize().background(t.bg)) {
+            TopBar(if (isDebt) S.debtWord(customers) else S.paymentWord(customers), {
+                when (entryBackAction(hasUnsaved, busy)) {
+                    EntryBack.NOTHING -> {}
+                    EntryBack.ASK_LEAVE -> leave(onClose)
+                    EntryBack.CLOSE -> onClose()
                 }
-                Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)
+            })
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (presetParty == null) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(customers, { side = Side.RECEIVABLE; partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                        FilterChip(!customers, { side = Side.PAYABLE; partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+                    }
+                    Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(snap.partiesOf(side), key = { it.id }) { p ->
+                            FilterChip(partyId == p.id, { partyId = p.id }, label = { Text(p.name) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(partyId == p.id), modifier = Modifier.testTag("pick_${p.name}"))
+                        }
+                    }
+                } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
+                // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
+                // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(snap.partiesOf(side), key = { it.id }) { p ->
-                        FilterChip(partyId == p.id, { partyId = p.id }, label = { Text(p.name) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(partyId == p.id), modifier = Modifier.testTag("pick_${p.name}"))
+                    items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
+                        val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
+                        FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
+                            label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                     }
                 }
-            } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
-            // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
-            // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
-                    val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
-                    FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
-                        label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
+                if (proPrompt) QayyidDialog(
+                    onDismiss = { proPrompt = false }, title = S.proTitle,
+                    confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
+                    dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(isDebt, { isDebt = true }, label = { Text(S.debtWord(customers)) }, shape = RoundedCornerShape(12.dp),
+                        colors = qChipColors(), border = qChipBorder(isDebt), modifier = Modifier.weight(1f).testTag("act_debt"))
+                    FilterChip(!isDebt, { isDebt = false }, label = { Text(S.paymentWord(customers)) }, shape = RoundedCornerShape(12.dp),
+                        colors = qChipColors(), border = qChipBorder(!isDebt), modifier = Modifier.weight(1f).testTag("act_payment"))
                 }
-            }
-            if (proPrompt) QayyidDialog(
-                onDismiss = { proPrompt = false }, title = S.proTitle,
-                confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
-                dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(isDebt, { isDebt = true }, label = { Text(S.debtWord(customers)) }, shape = RoundedCornerShape(12.dp),
-                    colors = qChipColors(), border = qChipBorder(isDebt), modifier = Modifier.weight(1f).testTag("act_debt"))
-                FilterChip(!isDebt, { isDebt = false }, label = { Text(S.paymentWord(customers)) }, shape = RoundedCornerShape(12.dp),
-                    colors = qChipColors(), border = qChipBorder(!isDebt), modifier = Modifier.weight(1f).testTag("act_payment"))
-            }
-            val amountFocus = remember { FocusRequester() }
-            val focusManager = LocalFocusManager.current
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .background(t.surface, RoundedCornerShape(16.dp))
-                    .border(1.dp, t.border, RoundedCornerShape(16.dp))
-                    .clickable { amountFocus.requestFocus() }
-                    .padding(16.dp),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(S.amount, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text(S.currencyName(currency), color = t.textSecondary, fontSize = 13.sp, maxLines = 1, softWrap = false)
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.weight(1f)) {
-                            if (text.isEmpty()) {
-                                Text("0", color = t.textSecondary.copy(alpha = 0.7f), fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                            }
-                            BasicTextField(
-                                value = text,
-                                onValueChange = { raw ->
-                                    text = sanitizeAmountInput(raw)
-                                    error = null
-                                },
-                                singleLine = true,
-                                textStyle = TextStyle(
-                                    fontFamily = Tajawal,
-                                    fontSize = 34.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accent,
-                                    textDirection = TextDirection.Ltr,
-                                ),
-                                cursorBrush = SolidColor(t.navy),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Decimal,
-                                    imeAction = ImeAction.Done,
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(amountFocus)
-                                    .testTag("amount_text"),
-                            )
+                val amountFocus = remember { FocusRequester() }
+                val focusManager = LocalFocusManager.current
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(t.surface, RoundedCornerShape(16.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(16.dp))
+                        .clickable { amountFocus.requestFocus() }
+                        .padding(16.dp),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(S.amount, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(S.currencyName(currency), color = t.textSecondary, fontSize = 13.sp, maxLines = 1, softWrap = false)
                         }
-                        if (text.isNotEmpty()) {
-                            Box(
-                                Modifier
-                                    .size(30.dp)
-                                    .background(t.bg, CircleShape)
-                                    .clickable {
-                                        text = ""
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                if (text.isEmpty()) {
+                                    Text("0", color = t.textSecondary.copy(alpha = 0.7f), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                }
+                                BasicTextField(
+                                    value = text,
+                                    onValueChange = { raw ->
+                                        text = sanitizeAmountInput(raw)
                                         error = null
-                                        amountFocus.requestFocus()
                                     },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("×", color = t.textSecondary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        fontFamily = Tajawal,
+                                        fontSize = 34.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accent,
+                                        textDirection = TextDirection.Ltr,
+                                    ),
+                                    cursorBrush = SolidColor(t.navy),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Decimal,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(amountFocus)
+                                        .testTag("amount_text"),
+                                )
+                            }
+                            if (text.isNotEmpty()) {
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .background(t.bg, CircleShape)
+                                        .clickable {
+                                            text = ""
+                                            error = null
+                                            amountFocus.requestFocus()
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text("×", color = t.textSecondary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
-                    }
-                    Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = t.textSecondary.copy(alpha = 0.75f), fontSize = 11.5.sp)
-                }
-            }
-            if (!isDebt && partyId != null) {
-                val due = snap.balance(partyId!!, side, currency)
-                if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
-            }
-            QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
-            OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
-            error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
-        }
-        Box(Modifier.padding(16.dp)) {
-            BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = btnAccent, onColor = onAccent,
-                enabled = !busy && partyId != null && currency.isNotEmpty()) {
-                val a = amount
-                val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
-                if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
-                if (a <= 0) { error = S.errAmount; return@BigButton }
-                busy = true
-                save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
-                    busy = false
-                    when (r) {
-                        is Result.Ok -> { saved = r.value }
-                        is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
+                        Text("اضغط لإدخال المبلغ مباشرة عبر لوحة الأرقام", color = t.textSecondary.copy(alpha = 0.75f), fontSize = 11.5.sp)
                     }
                 }
+                if (!isDebt && partyId != null) {
+                    val due = snap.balance(partyId!!, side, currency)
+                    if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
+                }
+                QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
+                OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
+                error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
             }
-        }
+            Box(Modifier.padding(16.dp)) {
+                BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = btnAccent, onColor = onAccent,
+                    enabled = !busy && partyId != null && currency.isNotEmpty()) {
+                    val a = amount
+                    val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
+                    if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
+                    if (a <= 0) { error = S.errAmount; return@BigButton }
+                    busy = true
+                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
+                        busy = false
+                        when (r) {
+                            is Result.Ok -> { saved = r.value }
+                            is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
+                        }
+                    }
+                }
+            }
     }
     }
 }
