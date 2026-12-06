@@ -32,7 +32,9 @@ object FreshInstallRestore {
         if (!needsCreate(info.mode, any)) return app.mode()
         BackupController(app, Mode.PERSONAL).validate(bytes, secret, BackupMode.PERSONAL)
         app.createMode(Mode.PERSONAL)
-        app.writeModePref(Mode.PERSONAL)
+        // The mode is MADE here but not made ACTIVE: the pref is written by the screen only after commit() succeeded. Writing it now would
+        // leave the pointer on an empty personal book if the staging or the swap failed, and hasAnyMode() is true from this line on, so the
+        // fresh-install path would never offer itself again.
         return Mode.PERSONAL
     }
 }

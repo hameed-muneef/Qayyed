@@ -251,6 +251,9 @@ private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
 @Composable
 fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery: Boolean = false, onRestored: () -> Unit) {
     val t = LocalTokens.current
+    // Captured once, before anything is made: a fresh-install restore creates the personal mode in prepare() and only makes it ACTIVE after
+    // commit() succeeded, and the failure sentence has to know whether this restore was the one that made the book.
+    val hadAnyModeAtStart = remember { app.hasAnyMode() }
     // Rebuilt when a fresh-install restore makes the personal mode: a controller acts on one mode's files, so it follows the mode this restore
     // goes into. Every other path keeps the active mode, and the ordinary mode check decides.
     var ctlMode by remember { mutableStateOf(app.mode()) }
@@ -368,8 +371,17 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                         // crash there is recovered by DatabaseSwap on the next start, and a message would hide it.
                         val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(staged!!, createdAt) } }
                         onMain("restoreCommit") {
-                            outcome.onSuccess { cashOk -> cashApplied = cashOk; step = RStep.DONE }
-                                .onFailure { err = S.errCheckFailed; step = RStep.PICK }
+                            outcome.onSuccess { cashOk ->
+                                // A fresh-install restore made the personal mode in prepare(); it becomes the ACTIVE mode only now, after
+                                // the restore that fills it succeeded.
+                                if (!hadAnyModeAtStart) app.writeModePref(ctlMode)
+                                cashApplied = cashOk; step = RStep.DONE
+                            }
+                                .onFailure {
+                                    // The mode was made before staging, so say so: the book exists, and the file can be restored into it.
+                                    err = if (!hadAnyModeAtStart) S.errRestoreBookCreated else S.errCheckFailed
+                                    step = RStep.PICK
+                                }
                         }
                     }
                 })
