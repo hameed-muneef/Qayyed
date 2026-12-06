@@ -142,6 +142,20 @@ class DatabaseKeyFile(val file: File, private val wrapper: KeyWrapper, private v
     fun stageNew(): ByteArray = random().also { stagedFile.delete(); store(stagedFile, it) }
 }
 
+/** A key problem that belongs to ONE mode. The mode key travels with it, so a screen or a log line can name the book whose key is the trouble. */
+class KeyProblem(val modeKey: String, val kind: DbKeyProblem, cause: Throwable? = null) :
+    Exception("key problem in mode " + modeKey + ": " + kind, cause)
+
+/**
+ * The key an ORDINARY restore of this mode may use. The kept state (database present, active key absent) is exactly where this throws: no key
+ * exists that opens the book, so the caller is told which mode's key is the problem instead of being handed a raw throw. A recovery restore does
+ * not come here: it stages a new key with [DatabaseKeyFile.stageNew].
+ */
+fun ordinaryRestoreKey(modeKey: String, keys: DatabaseKeyFile): ByteArray =
+    try { keys.getOrCreate() } catch (e: Exception) {
+        throw DbKeyProblem.classify(e)?.let { KeyProblem(modeKey, it, e) } ?: e
+    }
+
 /**
  * [dbName] and [keyFileName] have no default on purpose: the database-exists rule and the key file belong to one database, and a store that
  * fell back to the business names would answer for the wrong one (a personal store would see business's database, find no personal key and
@@ -159,6 +173,9 @@ class DatabaseKeyStore(private val context: Context, alias: String = "qayyid_db_
     val stagedKeyFile: File get() = keys.stagedFile
     fun getOrCreate(): ByteArray = keys.getOrCreate()
     fun stageNew(): ByteArray = keys.stageNew()
+
+    /** For an ordinary restore: the mode's own key, or a [KeyProblem] naming [modeKey]. The app layer only maps it to its launch exception. */
+    fun getOrCreateForRestore(modeKey: String): ByteArray = ordinaryRestoreKey(modeKey, keys)
 }
 
 object QayyidDatabaseFactory {

@@ -31,8 +31,13 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     // [mode] has no default: every caller names it, so a background run can never silently use the active mode. It is captured when the controller is made: a restore started in one mode finishes in that mode even if the active mode changes meanwhile.
     private val prefs = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
 
-    /** Whether THIS restore staged a key (the recovery path only). Passed to swap(), which must never move a leftover staged key of another restore. */
-    private var keyStagedHere = false
+    /**
+     * What stage() hands to commit(): the summary and whether THIS restore staged a key. It is RETURNED rather than kept on the instance: the
+     * screen holds the controller in remember(ctlMode), so a recomposition can hand the confirm step a different instance for the same mode, and a
+     * field would then read false for a restore that did stage one. Every other thing commit() needs (mode, prefs, the hand-off) is derived from
+     * (app, mode) and is identical across instances, so this is the only value that had to travel.
+     */
+    data class StagedRestore(val summary: RestoreSummary, val keyStagedHere: Boolean)
 
     /** A pref of this controller's mode. Business keeps its old names; personal is prefixed, so one mode's backup, restore or cashbook hand-over never reads or clears the other's. */
     private fun pk(name: String) = mode.prefPrefix + name
@@ -174,10 +179,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * this mode no waiting cashbook, flag or staged file is cleared by a file that was refused. A recovery restore (the key of this mode is lost) is
      * locked to this mode, so a personal file can never restore over a business database that lost its key, nor the other way round.
      */
-    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): RestoreSummary {
-        // Reset first: a recovery restore that completed leaves the field true, and a later commit() on this same instance without a fresh stage()
-        // would then move a leftover staged key.
-        keyStagedHere = false
+    fun stage(bytes: ByteArray, secret: Secret, recovery: Boolean = false, discardWaiting: Boolean = false): StagedRestore {
         val info = BackupService.peek(bytes)
         if (info.mode != mode.backup) throw WrongModeException(info.mode, mode.backup)
         // An earlier restore's cashbook that is still waiting must not be overwritten or forgotten unasked: refuse before anything is
@@ -192,19 +194,15 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // Recovery restore (the key of this phone is lost): a NEW key goes to db_key.new, swapped in with the data. Never a key from the backup.
         // An ordinary restore in the kept state (the database is there, its active key is not) has no key to use: getOrCreate throws. That is a key
         // problem of THIS mode, so it is reported as one, naming the mode, instead of leaving an uncaught throw at the restore screen.
+        // An ordinary restore in the kept state (the database is there, its active key is not) has no key to use. The key path decides that in
+        // core, where a JVM test can reach it: ordinaryRestoreKey returns the key or throws KeyProblem carrying the mode. This layer only maps it.
         val key = try {
             if (recovery) DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).stageNew()
-            else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreate() // this phone's own key
-        } catch (e: Exception) {
-            // ANY key trouble, not only the missing key: an unreadable or temporarily unreadable key is a key problem of THIS mode too, and it must
-            // not escape the restore screen as a raw throw. Anything that is not a key problem is rethrown untouched.
-            if (DbKeyProblem.classify(e) == null) throw e
+            else DatabaseKeyStore(app, dbName = mode.slot.db, keyFileName = mode.slot.keyFile).getOrCreateForRestore(mode.key) // this phone's own key
+        } catch (e: app.qayyid.database.KeyProblem) {
             throw QayyidApp.ModeOpenFailedException(mode, e)
         }
-        // What swap() must be told: whether THIS restore staged a key. Only the recovery path does, so only it may move one; a leftover staged key
-        // from an earlier restore must never be read as this restore's. A field is enough because commit() runs on the same controller; a process
-        // death between stage() and commit() leaves no marker and is cleaned up as an abandoned staging copy.
-        keyStagedHere = recovery
+
         val staging = QayyidDatabaseFactory.openEncryptedStaging(app, mode.slot.staging, key)
         try {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
@@ -227,7 +225,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 }
                 stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbookOf(mode).wrapperForStaging())) } }
             }
-            return summary
+            return StagedRestore(summary, recovery) // whether THIS restore staged a key, handed to commit() explicitly
         } catch (e: Throwable) {
             staging.close(); app.deleteDatabase(mode.slot.staging)
             throw if (DiskFull.isDiskFull(e)) DiskFullException(e) else e
@@ -239,10 +237,12 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
      * [backupCreatedAt] is the backup's own timestamp, recorded in the new database so its audit trail says the
      * data came from a restore and which backup it was.
      */
-    fun commit(backupCreatedAt: Long = 0L): Boolean {
+    fun commit(staged: StagedRestore, backupCreatedAt: Long = 0L): Boolean {
         app.closeForSwap(mode)
         val dir: File = app.getDatabasePath(mode.slot.db).parentFile!!
-        mode.slot.swap(dir, app.noBackupFilesDir, keyStagedHere)
+        // Only a restore that staged its own key may move one (the recovery path). A leftover staged key of an earlier restore is never read as this
+        // restore's, and swap() takes that as an argument, not as a file that happens to exist.
+        mode.slot.swap(dir, app.noBackupFilesDir, staged.keyStagedHere)
         try {
             app.store(mode).snapshot()
         } catch (e: Throwable) {

@@ -263,6 +263,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var secret by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }
+    // The staged result travels with the flag that says whether THIS restore staged a key, so the confirm step never reads a flag from a controller
+    // instance that may not be the one that staged.
+    var staged by remember { mutableStateOf<BackupController.StagedRestore?>(null) }
     var cashApplied by remember { mutableStateOf(true) }
     var askDiscard by remember { mutableStateOf(false) }
 
@@ -295,7 +298,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
             if (target != ctlMode) { ctlMode = target; run(discardWaiting, BackupController(app, target)); return@launch }
             val outcome = attempt { withContext(Dispatchers.IO) { controller.stage(bytesLocal!!, sec, recovery, discardWaiting) } }
             onMain("restoreStage") {
-                outcome.onSuccess { summary = it; step = RStep.CONFIRM }
+                outcome.onSuccess { staged = it; summary = it.summary; step = RStep.CONFIRM }
                     .onFailure { e ->
                         if (e is app.qayyid.data.CashbookStillWaitingException) {
                             // Nothing was touched. The merchant decides: continue and lose the waiting cashbook, or stay as he was.
@@ -363,7 +366,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                         val createdAt = summary!!.createdAt
                         // An Error from commit is not turned into a message: commit closes the database and swaps files, so a
                         // crash there is recovered by DatabaseSwap on the next start, and a message would hide it.
-                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(createdAt) } }
+                        val outcome = attempt { withContext(Dispatchers.IO) { ctl.commit(staged!!, createdAt) } }
                         onMain("restoreCommit") {
                             outcome.onSuccess { cashOk -> cashApplied = cashOk; step = RStep.DONE }
                                 .onFailure { err = S.errCheckFailed; step = RStep.PICK }
