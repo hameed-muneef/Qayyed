@@ -900,6 +900,21 @@ class ScreensTest {
                 .append(" screenDp=").append(cfg.screenWidthDp).append('x').append(cfg.screenHeightDp)
                 .append(" secondReadFound=").append(hit != null)
                 .append(" cardBounds=").append(cardAgain?.boundsInRoot).append('\n')
+            // The measured chain above the card, ancestor by ancestor: size, root bounds and whether it is attached. A parent whose height
+            // equals the title's height is the one that fixed the card's height (CollapsibleCard's fillMaxHeight only bites when its parent
+            // pins the height), and a chain of parents all taller than the title says the zero came from somewhere else. Best effort: this
+            // is evidence, and the failure below is thrown either way.
+            runCatching {
+                var c = cardAgain?.layoutInfo?.coordinates
+                var depth = 0
+                while (c != null && depth < 12) {
+                    sb.append("  ancestor[").append(depth).append("] size=").append(c.size)
+                        .append(" at=").append(c.localToRoot(androidx.compose.ui.geometry.Offset.Zero))
+                        .append(" attached=").append(c.isAttached).append('\n')
+                    c = c.parentLayoutCoordinates
+                    depth++
+                }
+            }
             fun dump(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
                 if (n.config.contains(k)) sb.append("  ".repeat(depth)).append(n.config[k].joinToString("|") { it.text }).append(" bounds=").append(n.boundsInRoot).append('\n')
                 for (c in n.children) dump(c, depth + 1)
