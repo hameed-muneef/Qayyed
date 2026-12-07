@@ -585,17 +585,19 @@ fun QayyidRoot(
         currentRoute !is Route.Settings
     // The mode switch rides the shared TopBar, so every screen that has a header carries it and no screen passes it down.
     //
-    // A switch clears the stack and opens the other book, so anything typed and not saved on the screen behind it is gone. Every screen
-    // that can hold such typing is therefore listed here, and the list is the audit, not a guess: AddParty (partyDirty), AddEntry
-    // (hasUnsaved), AddCash (cashDirty) each already ask before Back throws their typing away, Settings edits the shop's name in place,
-    // Rates and Currencies type a rate, SharedBox types a box name and a join code, License types a token, and the party screen's wallet
-    // tile types a deposit. First run (Welcome, Profile), restore and backup, and NewTx are out for the same reason or because there is no
-    // book yet. Screens with no text input keep the chip: Security has none, Details and the cashbook and the log are read-only, and a
-    // list's search box is a query that a tab change resets anyway, not work.
+    // A switch clears the stack and opens the other book, so anything typed and not saved on the screen behind it is gone. A form that
+    // already asks before Back throws its typing away asks for the switch too, because GuardedExit wraps its bar and routes the chip
+    // through the form's own guard: AddParty, AddEntry and AddCash are those forms, and the first two keep the chip. The screens listed
+    // here hold unsaved typing with no guard to route the switch through: Settings edits the shop's name in place, Rates and Currencies
+    // type a rate, SharedBox types a box name and a join code, License types a token, the party screen's wallet tile types a deposit,
+    // Allocate types an amount against a payment, and Details keeps a note and a date draft in its dialogs. Security has no text input and
+    // Details' drafts sit in modal dialogs that already cover the header, so both are on the safe side of that call rather than because a
+    // tap reaches them today. First run (Welcome, Profile), restore and backup, and NewTx are out because there is no book yet or the form
+    // is the whole screen. The cashbook keeps the chip: its search box is a query, not a draft.
     val chipRouteAllowed = when (currentRoute) {
-        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, Route.Backup, Route.Settings,
+        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, Route.Backup, Route.Settings, Route.Security,
         Route.Rates, Route.Currencies, Route.SharedBox,
-        is Route.Restore, is Route.AddCash, is Route.AddParty, is Route.AddEntry, is Route.Party, is Route.License -> false
+        is Route.Restore, is Route.AddCash, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
         else -> true
     }
     val modeChip = if (sn.business != null && chipRouteAllowed) ModeChip(

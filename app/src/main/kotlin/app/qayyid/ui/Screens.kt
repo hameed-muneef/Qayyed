@@ -1291,7 +1291,7 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
     val partyDirty = name.isNotBlank() || phone != (prefillPhone ?: "")
     val leaveParty = rememberLeaveGuard(partyDirty)
     androidx.activity.compose.BackHandler(enabled = partyDirty) { leaveParty(onBack) }
-    GuardedSettingsExit(guard = { proceed -> if (partyDirty) leaveParty(proceed) else proceed() }) {
+    GuardedExit(guard = { proceed -> if (partyDirty) leaveParty(proceed) else proceed() }) {
         Column(Modifier.fillMaxSize().background(t.bg)) {
             TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -2139,7 +2139,7 @@ fun AddEntryScreen(
     val amount = parseAmount(text)
     // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
     val hasUnsaved = entryFormIsDirty(text, note, partyId, presetParty, currency, defaultCur, entryDate, initialDate)
-    // One guard for every exit this form has: the arrow, the system back gesture and the gear. It asks only when something was typed.
+    // One guard for every exit this form has: the arrow, the system back gesture, the gear and the mode switch. It asks only when something was typed.
     val leave = rememberLeaveGuard(hasUnsaved)
     // Stays enabled while a save runs and does nothing: a disabled handler would let MainActivity's own Back pop the screen.
     androidx.activity.compose.BackHandler(enabled = hasUnsaved || busy) {
@@ -2149,7 +2149,7 @@ fun AddEntryScreen(
             EntryBack.CLOSE -> onClose()
         }
     }
-    GuardedSettingsExit(guard = { proceed ->
+    GuardedExit(guard = { proceed ->
         // A save in flight swallows the gear as it swallows back; otherwise a dirty form asks first and a clean one just goes.
         when (entryBackAction(hasUnsaved, busy)) {
             EntryBack.NOTHING -> {}

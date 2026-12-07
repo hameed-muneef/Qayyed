@@ -94,14 +94,18 @@ fun rememberLeaveGuard(dirty: Boolean): (proceed: () -> Unit) -> Unit {
 }
 
 /**
- * Wraps a form so the gear in its bar goes through the same guard as its back arrow: the gear pushes Settings, which disposes the
- * form, and that is one of the exits that used to throw typing away without asking.
+ * Wraps a form so every control in its bar that leaves the screen goes through the same guard as its back arrow. Two of them do: the
+ * gear, which pushes Settings, and the mode switch, which opens the other book and clears the stack behind it. Both dispose the form,
+ * so both used to throw typing away without asking. The guard is the form's own [rememberLeaveGuard], which means the switch raises the
+ * same dialog the back arrow does and not a second copy of it, and a clean form still switches in one tap with no question.
  */
 @Composable
-fun GuardedSettingsExit(guard: (proceed: () -> Unit) -> Unit, content: @Composable () -> Unit) {
+fun GuardedExit(guard: (proceed: () -> Unit) -> Unit, content: @Composable () -> Unit) {
     val open = LocalOnOpenSettings.current
+    val chip = LocalModeChip.current
     androidx.compose.runtime.CompositionLocalProvider(
         LocalOnOpenSettings provides open?.let { o -> { guard(o) } },
+        LocalModeChip provides chip?.let { c -> ModeChip(c.book, { guard(c.onSwitch) }, c.refusal) },
     ) { content() }
 }
 

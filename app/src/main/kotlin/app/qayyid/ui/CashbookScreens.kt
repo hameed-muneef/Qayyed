@@ -1939,7 +1939,7 @@ fun AddCashEntryScreen(
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    GuardedSettingsExit(guard = { proceed -> if (cashDirty) leaveCash(proceed) else proceed() }) {
+    GuardedExit(guard = { proceed -> if (cashDirty) leaveCash(proceed) else proceed() }) {
             Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
             TopBar(if (kind == CashKind.INCOME) S.cashAddIncomeAction else S.cashAddExpenseAction, { leaveCash(onBack) })
             Column(
