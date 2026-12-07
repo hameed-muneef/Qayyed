@@ -853,7 +853,10 @@ class ScreensTest {
             throw AssertionError("the app reached neither the welcome nor the empty home after the book was deleted. Step: " + Step.name)
         }
         if (rule.onAllNodesWithTag("start").fetchSemanticsNodes().isNotEmpty()) {
-            click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
+            // First run now asks which book this phone starts with before the name screen: every case that starts from a fresh install
+            // picks the business book here, which is the flow every other case in this file was written against.
+            click("start"); waitTag("mode_choice_business"); click("mode_choice_business")
+            waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue")
         }
         // The empty Home needs an empty ledger AND an empty cashbook (Screens.kt:293). When add_first is missing, say what the
         // state actually was: an empty book on screen as a dashboard is a stale snapshot, a non-empty one is this reset's fault.
@@ -1844,6 +1847,9 @@ class ScreensTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
 
         waitTag("start"); shot("welcome"); click("start")
+        // The choice the app asks for on the first open, photographed: both books are offered by their approved names.
+        waitTag("mode_choice_personal"); shot("mode_choice")
+        click("mode_choice_business")
         waitTag("shop_name"); type("shop_name", "بقالة الأمل"); shot("business_profile"); click("continue")
         waitTag("add_first"); settle(); shot("home_empty")
         click("add_first")

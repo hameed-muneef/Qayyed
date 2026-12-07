@@ -153,7 +153,7 @@ class SweepTest {
         File(ctx.filesDir, "qayyid_cashbook.json").delete()
         sc = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntil(20_000) { has("start") || has("add_first") }
-        if (has("start")) { click("start"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue") }
+        if (has("start")) { click("start"); waitTag("mode_choice_business"); click("mode_choice_business"); waitTag("shop_name"); type("shop_name", "بقالة الأمل"); click("continue") }
         waitTag("add_first")
     }
 
