@@ -876,7 +876,14 @@ class ScreensTest {
             for (c in n.children) find(c)?.let { return it }
             return null
         }
-        val card = rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode()
+        // A card that is not on screen at all is a different failure from a number that does not fit, and it used to end the test with
+        // "semantics not found" and no evidence. Look for it without throwing, and when it is missing dump every root so the next run
+        // shows what was on screen.
+        val card = runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode() }.getOrNull()
+        if (card == null) {
+            dumpTree("card_missing_" + slug(cardTag))
+            error("the card " + cardTag + " is not on screen, so \"" + text + "\" cannot be looked for inside it")
+        }
         val hit = find(card)
         if (hit == null) {
             // Why the number was not found, for the next run: every text inside the card with its bounds, so a clipped or shortened amount
@@ -2348,9 +2355,13 @@ class ScreensTest {
             // the book AND the switch mark, or a screen reader reads a button with no idea what it does.
             rule.onNodeWithTag("mode_switch").assertTextContains("الوضع التجاري", substring = true)
             rule.onNodeWithTag("mode_switch").assertTextContains("⇄", substring = true)
-            // And the book line inside the chip exists, exactly once. It is only visible in the unmerged tree, because the clickable merges
-            // it away, so this is where the tag is read.
-            check(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("mode_line"), useUnmergedTree = true).fetchSemanticsNodes().size == 1) { "the chip must name the book in exactly one line" }
+            // And the book line inside the chip exists, exactly once, and it is the book's own name. It is only visible in the unmerged
+            // tree, because the clickable merges it away, so this is where the tag is read. Counting the nodes alone would pass on a line
+            // that says anything at all, which is the one thing this test exists to catch.
+            val bookLine = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("mode_line"), useUnmergedTree = true).fetchSemanticsNodes()
+            check(bookLine.size == 1) { "the chip must name the book in exactly one line" }
+            val bookLineText = bookLine[0].config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
+            check(plain(bookLineText) == app.qayyid.S.modeBusiness) { "the book line must say \"" + app.qayyid.S.modeBusiness + "\", it says \"" + bookLineText + "\"" }
             shot("mode_header_business")
             click("mode_switch")
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }

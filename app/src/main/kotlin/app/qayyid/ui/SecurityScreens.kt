@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -360,6 +361,18 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             // The scheduling result is written after this row is composed (a launch attempt, or the switch below), so it is state too: a
             // pref read alone never redraws the warning.
             var remFailed by remember { mutableStateOf(qapp.prefs.remindersScheduleFailed) }
+            // And it is written outside this screen as well: StartupTasks at launch, or the reminder attempt that follows a book switch.
+            // The pref read above only holds the value as of the first composition, so a failure that landed while Settings was open would
+            // wait for the next visit. The listener is the refresh, and its lifetime is the screen's: registered when Settings comes on
+            // screen, dropped when it leaves. Both values are re-read, because the warning is shown only while reminders are on.
+            DisposableEffect(qapp.prefs.sp) {
+                val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                    remFailed = qapp.prefs.remindersScheduleFailed
+                    remOn = qapp.prefs.remindersOn
+                }
+                qapp.prefs.sp.registerOnSharedPreferenceChangeListener(l)
+                onDispose { qapp.prefs.sp.unregisterOnSharedPreferenceChangeListener(l) }
+            }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
             val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
             Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
