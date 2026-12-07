@@ -2419,6 +2419,35 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * The second book is made by createMode only, and making it is all or nothing: a create that cannot write its key leaves no book and no
+     * half state, and a second call finds the first one's book instead of making another. This runs here rather than in the JVM because the
+     * key wrapper is this phone's keystore (Robolectric has no AndroidKeyStore, which is why the same cases failed there).
+     */
+    @Test fun makingTheSecondBookIsAllOrNothingAndASecondCallIsNotASecondBook() = runPart("mode_create_atomic") {
+        val qApp = seedShop()
+        removePersonalBook(qApp)
+        val keyPath = File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile)
+        val dbPath = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db)
+        // a create that cannot write its key makes nothing at all
+        keyPath.delete(); keyPath.mkdir()
+        val failed = runCatching { qApp.createMode(app.qayyid.data.Mode.PERSONAL) }
+        check(failed.isFailure) { "a create that cannot write its key must fail" }
+        check(!qApp.modeExists(app.qayyid.data.Mode.PERSONAL)) { "a book that could not be made must not look made" }
+        check(!dbPath.exists()) { "a half book was left on disk" }
+        // cause removed: the book is made, it opens, and a second call is the same book, not a second one
+        keyPath.delete()
+        val first = qApp.createMode(app.qayyid.data.Mode.PERSONAL)
+        val second = qApp.createMode(app.qayyid.data.Mode.PERSONAL)
+        check(first.mode == app.qayyid.data.Mode.PERSONAL && second.mode == app.qayyid.data.Mode.PERSONAL) { "the created store is not the personal book's" }
+        check(qApp.modeExists(app.qayyid.data.Mode.PERSONAL)) { "the made book is not on disk" }
+        check(File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).exists()) { "the made book has no key file" }
+        check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "making a book must not switch by itself" }
+        check(qApp.store(app.qayyid.data.Mode.PERSONAL, create = false).mode == app.qayyid.data.Mode.PERSONAL) { "the made book does not open" }
+        // and the current book was never touched
+        check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the current book changed" }
+    }
+
     @Test fun settingsReminders() = runPart("settings_reminders") {
         val qApp = seedShop()
         val st = qApp.store()
