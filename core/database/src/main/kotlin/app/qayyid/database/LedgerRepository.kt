@@ -79,10 +79,21 @@ class LedgerRepository(
         }
     }
 
-    /** The shop's name, edited. Same rule as first run (ShopName), audited with old and new value like a country change. */
+    /**
+     * The shop's name, edited. Same rule as first run (ShopName), audited with old and new value like a country change.
+     *
+     * A book with no business row has never been named: a switch creates the book and opens it, and only first run writes the row. Naming
+     * it is therefore the FIRST write on that book and not a change, so the row is made here with the name just typed. A book that already
+     * has a name goes through the same path it always did.
+     */
     fun renameBusiness(newName: String): Result<Unit> = tx {
         val clean = app.qayyid.domain.ShopName.clean(newName) ?: return@tx err(LedgerError.BusinessNameInvalid)
-        val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
+        val b = dao.business()
+        if (b == null) {
+            dao.insertBusiness(BusinessEntity(name = clean, country = "", createdAt = clock()))
+            audit("business.create", "business", "1", null, json("name" to clean))
+            return@tx Result.Ok(Unit)
+        }
         if (b.name == clean) return@tx Result.Ok(Unit)
         dao.setBusinessName(clean)
         audit("business.name.change", "business", "1", json("name" to b.name), json("name" to clean))

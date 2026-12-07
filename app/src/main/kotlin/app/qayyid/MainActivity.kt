@@ -578,7 +578,10 @@ fun QayyidRoot(
         val hasBottom = currentRoute is Route.Main
         onBarsChanged(hasTop, hasBottom)
     }
-    val canOpenSettings = sn.business != null &&
+    // Keyed on the route, not on sn.business: that row is the shop's name, and a book made by a switch has none until it is named, so
+    // gating on it hid the gear on the very book the owner had just switched to. Settings is where the name is typed, and the row is
+    // made by that save (renameBusiness), so the screen that fixes an unnamed book must be reachable from it.
+    val canOpenSettings =
         currentRoute !is Route.Welcome &&
         currentRoute !is Route.Profile &&
         currentRoute !is Route.Restore &&

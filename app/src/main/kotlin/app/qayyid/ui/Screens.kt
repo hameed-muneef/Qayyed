@@ -167,7 +167,8 @@ enum class MainTab(val glyph: String) {
     MORE("more"),
 }
 
-/** The tab's own label in this book. The personal book calls its people tab "الأشخاص": there are no customers or suppliers there. */
+/** The tab's own label in this book. The personal book calls that tab "الديون": there are no customers or suppliers there, only people
+ *  owed to and owed by. */
 fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.people else S.customers
