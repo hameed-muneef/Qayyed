@@ -286,7 +286,7 @@ object S {
     const val cashbookSettingNote = "متابعة المدخولات والمصروفات مع احتساب دفعات العملاء والموردين تلقائيًا"
     // The mode switch (d). Wording approved by the owner (2026-12-06); the book names above are already his wording.
     const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
-    /** A switch whose target would not open: the sentence is shown in Settings and the current book is untouched. [book] is the target's name. */
+    /** A switch whose target would not open: the sentence is shown under the switch chip on Home and the current book is untouched. [book] is the target's name. */
     fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"

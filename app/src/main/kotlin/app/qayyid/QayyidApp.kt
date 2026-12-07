@@ -156,6 +156,10 @@ class QayyidApp : Application() {
         // present before anything has proved that it opens, so keying the take-back on modeExists would keep exactly the half-made book this
         // has to remove. Any failure on the way to an open book (the store, the key, or the forced open below) leaves no file, no cached
         // instance and no silence behind.
+        //
+        // ONLY for a book that is not there. The take-back below deletes whatever database sits at the mode's path, so calling this on a book
+        // that already exists would delete the owner's book the moment its open failed. That protection lives in the CALLERS, not here: a
+        // switch makes a book only when modeExists is false, and a fresh-install restore only when the phone has no book at all.
         val st = try {
             val made = store(m, create = true)
             // Room opens lazily, so right after a create the database may still be closed: modeExists would read false for a book that was
@@ -164,6 +168,9 @@ class QayyidApp : Application() {
             val db = states.getValue(m).db ?: throw IllegalStateException("mode " + m.key + " was created without a database")
             db.openHelper.writableDatabase.query("SELECT count(*) FROM sqlite_master").use { it.moveToFirst() }
             made
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The file's pattern: a cancelled caller stays cancelled instead of being reported as a book that would not open.
+            throw e
         } catch (e: Throwable) {
             closeForSwap(m)
             val path = getDatabasePath(m.slot.db)

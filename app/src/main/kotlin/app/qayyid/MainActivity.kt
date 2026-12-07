@@ -359,13 +359,15 @@ fun QayyidRoot(
                 }
                 val opened3 = opened.getOrNull()
                 if (opened3 == null) {
-                    // Nothing has moved and the current book keeps working. The owner is in Settings, so the sentence is shown there and they
-                    // stay where they are: sending them to a recovery screen for a book they merely tried to open would invite acting on the
-                    // wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace for support.
+                    // Nothing has moved and the current book keeps working. The owner is on Home, so the sentence is shown under the switch
+                    // chip there and they stay where they are: sending them to a recovery screen for a book they merely tried to open would
+                    // invite acting on the wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace
+                    // for support.
                     val e = opened.exceptionOrNull()
+                    // Only the newest attempt speaks here. The check sits on the launch body itself, where a return is allowed: a
+                    // return out of a withContext block is prohibited (it is not inline).
+                    if (mine != switchAttempt) return@launch
                     withContext(Dispatchers.Main.immediate) {
-                        // Only the newest attempt speaks here.
-                        if (mine != switchAttempt) return@launch
                         switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
                         if (e != null) app.prefsOf(target).recordStartupFailure(
                             "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
@@ -373,6 +375,9 @@ fun QayyidRoot(
                     }
                     return@launch
                 }
+                // Guarded like the refusal, although the single-flight flag already makes it unreachable today: if the flag is ever relaxed,
+                // a late finisher must not move the screen onto a book a newer attempt replaced.
+                if (mine != switchAttempt) return@launch
                 withContext(Dispatchers.Main.immediate) {
                     // ONE block: store, snap and cashSnap together, then the pref last. Nothing suspends between these writes.
                     store = opened3.first

@@ -25,14 +25,18 @@ import java.io.IOException
 @Config(sdk = [34])
 class ModeCreateAtomicTest {
     private lateinit var app: QayyidApp
+    /** The opener the app ships with, so a test can never leave the injected one behind for another class in the same JVM. */
+    private var shippedOpenBook: ((Context, Mode) -> app.qayyid.database.QayyidDatabase)? = null
 
     @Before fun setUp() {
         app = ApplicationProvider.getApplicationContext()
+        shippedOpenBook = app.openBook
         app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE).edit().clear().commit()
         Mode.values().forEach { m -> dbFiles(m).forEach { it.delete() } }
     }
 
     @After fun tearDown() {
+        shippedOpenBook?.let { app.openBook = it }
         Mode.values().forEach { m -> dbFiles(m).forEach { it.delete() } }
         app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE).edit().clear().commit()
     }
