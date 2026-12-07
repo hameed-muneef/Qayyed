@@ -879,21 +879,32 @@ class ScreensTest {
         // A card that is not on screen at all is a different failure from a number that does not fit, and it used to end the test with
         // "semantics not found" and no evidence. Look for it without throwing, and when it is missing dump every root so the next run
         // shows what was on screen.
-        val card = runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode() }.getOrNull()
+        fun cardNow() = runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode() }.getOrNull()
+        val card = cardNow()
         if (card == null) {
             dumpTree("card_missing_" + slug(cardTag))
             error("the card " + cardTag + " is not on screen, so \"" + text + "\" cannot be looked for inside it")
         }
-        val hit = find(card)
+        var hit = find(card)
         if (hit == null) {
             // Why the number was not found, for the next run: every text inside the card with its bounds, so a clipped or shortened amount
-            // is data instead of a guess.
+            // is data instead of a guess. A second read comes first, after the screen has settled and a second has passed: a number that
+            // appears then is the harness reading before the layout arrived, and one that is still missing is a layout defect. The header
+            // carries the font scale, the density and the card's own bounds, which is what tells the two apart.
+            settle(); Thread.sleep(1_000); settle()
+            val cardAgain = cardNow()
+            if (cardAgain != null) hit = find(cardAgain)
+            val cfg = ctx.resources.configuration
             val sb = StringBuilder()
+            sb.append("fontScale=").append(cfg.fontScale).append(" densityDpi=").append(cfg.densityDpi)
+                .append(" screenDp=").append(cfg.screenWidthDp).append('x').append(cfg.screenHeightDp)
+                .append(" secondReadFound=").append(hit != null)
+                .append(" cardBounds=").append(cardAgain?.boundsInRoot).append('\n')
             fun dump(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
                 if (n.config.contains(k)) sb.append("  ".repeat(depth)).append(n.config[k].joinToString("|") { it.text }).append(" bounds=").append(n.boundsInRoot).append('\n')
                 for (c in n.children) dump(c, depth + 1)
             }
-            dump(card, 0)
+            if (cardAgain != null) dump(cardAgain, 0)
             saveFile("card_dump_" + slug(cardTag) + ".txt", sb.toString().toByteArray())
         }
         return hit ?: error("\"" + text + "\" is not laid out inside " + cardTag)
@@ -1895,7 +1906,7 @@ class ScreensTest {
      * fails here at once, which is the case this must never paper over, and the attempts are written down so a run that
      * needed three of them says so.
      */
-    private fun unlocked(): ActivityScenario<MainActivity> {
+    private fun unlocked(home: String = "card_receivable"): ActivityScenario<MainActivity> {
         val sc = ActivityScenario.launch(MainActivity::class.java)
         var attempt = 1
         while (true) {
@@ -1913,7 +1924,8 @@ class ScreensTest {
             repeat(8) { runCatching { click("key_back") } }
             attempt++
         }
-        waitTag("card_receivable"); settle()
+        // The screen the book that was just opened shows: the cards on a book with data, the empty state on a book that was just made.
+        waitTag(home); settle()
         return sc
     }
 
@@ -2405,7 +2417,7 @@ class ScreensTest {
             waitTag("backup_prompt_later"); click("backup_prompt_later")
             // the personal book really opens: reopen the app on it
             sc.close()
-            val again = unlocked()
+            val again = unlocked("add_first") // the personal book is empty: its own empty state, not the business book's cards
             try {
                 waitChipNames("الوضع الشخصي")
                 waitTag("add_first")
@@ -2462,6 +2474,7 @@ class ScreensTest {
             sc.close()
             val again = unlocked()
             try {
+                reveal("home_backup") // the last tile in the Home list: it is not composed until the list is scrolled to it
                 waitTag("home_backup", 20_000)
                 check(rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "the prompt came back after it was dismissed" }
             } finally { again.close() }
