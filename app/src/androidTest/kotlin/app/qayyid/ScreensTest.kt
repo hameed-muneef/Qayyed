@@ -388,46 +388,81 @@ class ScreensTest {
      * its top (bounded) and look again. It fails rather than skipping, because a missing Home card is what this asserts.
      */
     private fun homeCardIntoView(tag: String) {
+        fun note(why: String) = saveFile("home_card_" + tag + ".txt", (why + "\nstep=" + Step.name).toByteArray())
         reveal(tag)
         if (!onScreen(tag)) {
             for (i in 0 until 4) {
                 rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
                     .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
                 settle()
-                if (onScreen(tag)) { saveFile("home_card_" + tag + ".txt", ("brought into view after " + (i + 1) + " swipe(s) down").toByteArray()); break }
+                if (onScreen(tag)) { note("brought into view after " + (i + 1) + " swipe(s) down"); break }
             }
-            if (!onScreen(tag)) throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
+            if (!onScreen(tag)) {
+                note("not in the tree at all: reveal() and four swipes back to the top of the list did not compose it")
+                throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
+            }
         }
         // Composed is not visible. A card cut by the bottom of the list still has its tag in the tree, but everything below the list's
         // viewport is never placed and reads as zero bounds, so a "is it in the tree" check passes while the amount was never laid out.
         // That is the shape of the API 36 failure at font scale 2.0: the card's own content is 220dp, 32dp of padding makes it 252dp in a
-        // 365dp list, its top at 406 and its bottom at 658, cut at the list's 548. Keep moving the list until the card's own bottom edge
-        // is inside the viewport, and say in a file when the list stops moving or the card cannot fit at all.
-        for (i in 0 until 4) {
-            val card = boundsOfTag(tag) ?: return
-            val list = listViewport() ?: return
-            if (card.bottom < list.bottom - 0.5f) return
+        // 365dp list, its top at 406 and its bottom at 658, cut at the list's 548.
+        //
+        // Every way out of this loop writes a file and says what happened. It used to return silently when the card was not in the tree,
+        // and the assertion after it then reported "card_receivable is not on screen", which named the symptom and not the cause: two runs
+        // were spent on a helper that failed quietly.
+        //
+        // The swipe is capped to the distance the card actually needs. A fixed swipe of most of the viewport moved a card that needed
+        // 110dp up by 255dp, which takes its top above the viewport and can leave a LazyColumn's composed window entirely.
+        for (i in 0 until 6) {
+            val card = boundsOfTag(tag)
+            if (card == null) {
+                // The card left the composed window: a LazyColumn disposes what leaves the viewport, and a disposed card has no bounds.
+                // One swipe back down, then report either way. Never a silent return.
+                runCatching {
+                    rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                        .performTouchInput { swipeDown(startY = top + 24f, endY = top + 24f + (bottom - top) * 0.35f) }
+                }
+                settle()
+                val back = boundsOfTag(tag)
+                if (back == null) {
+                    note("the card left the composed window after " + i + " swipe(s) up and one swipe back down: bounds null, so nothing was read in view")
+                    throw AssertionError("the Home card " + tag + " left the composed window while being brought into view (after " + i + " swipe(s) up); step: " + Step.name)
+                }
+                note("the card left the composed window after " + i + " swipe(s) up and came back with one swipe down: " + back)
+                continue
+            }
+            val list = listViewport()
+            if (list == null) {
+                note("no scrollable viewport to measure the card against: card " + card)
+                throw AssertionError("the Home list's viewport could not be read while bringing " + tag + " into view; step: " + Step.name)
+            }
+            if (card.bottom < list.bottom - 0.5f) { note("in view without moving: card " + card + " viewport " + list); return }
             if (card.top <= list.top) {
-                saveFile("home_card_" + tag + ".txt", ("the card is taller than the list viewport: card " + card + " viewport " + list).toByteArray())
+                note("the card is taller than the list viewport: card " + card + " viewport " + list)
                 return
             }
+            val need = (card.bottom - list.bottom) + 24f
             runCatching {
                 rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput {
                     val span = bottom - top
-                    swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+                    val by = minOf(need, span * 0.5f)
+                    swipeUp(startY = span - 24f, endY = span - 24f - by)
                 }
             }
             settle()
-            val after = boundsOfTag(tag) ?: return
+            val after = boundsOfTag(tag)
+            if (after == null) { note("the card left the composed window during a swipe of " + need + "dp up: bounds null"); continue }
             if (after.bottom >= card.bottom - 0.5f) {
-                saveFile("home_card_" + tag + ".txt", ("the list did not move the card up: card before " + card + ", after " + after + ", viewport " + list).toByteArray())
-                return
+                note("the list did not move the card up: card before " + card + ", after " + after + ", viewport " + list)
+                throw AssertionError("the Home list did not scroll while bringing " + tag + " into view; step: " + Step.name)
             }
             if (after.bottom < list.bottom - 0.5f) {
-                saveFile("home_card_" + tag + ".txt", ("fully in view after " + (i + 1) + " swipe(s) up: card " + after + ", viewport " + list).toByteArray())
+                note("fully in view after " + (i + 1) + " swipe(s) up: card " + after + ", viewport " + list)
                 return
             }
         }
+        note("still cut by the viewport after six capped swipes up; last card " + boundsOfTag(tag) + ", viewport " + listViewport())
+        throw AssertionError("the Home card " + tag + " could not be brought fully into view; step: " + Step.name)
     }
 
     /** The tagged node's bounds in the root, or null when it is not in the tree at all. */
