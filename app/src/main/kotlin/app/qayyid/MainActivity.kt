@@ -309,6 +309,10 @@ fun QayyidRoot(
     // The one sentence that refuses a switch while a restore is staged or in flight; null means the switch is allowed.
     var switchRefusal by remember { mutableStateOf<String?>(null) }
     // One switch at a time, and only the newest attempt writes the screen: see switchMode.
+    // COVERAGE GAP: these two are reviewed, not tested. A test of the overlap would need a second tap that lands while the first switch is
+    // still running, and the only level that can hold a switch mid-flight is the device UI, where a timing test would be flaky and would
+    // prove less than it costs. What is covered: one tap makes and opens a book, a create that fails changes nothing and can be retried
+    // (androidTest), and the create take-back itself (JVM, ModeCreateAtomicTest).
     var switchInFlight by remember { mutableStateOf(false) }
     var switchAttempt by remember { mutableStateOf(0) }
     var attempt by remember { mutableStateOf(0) }
