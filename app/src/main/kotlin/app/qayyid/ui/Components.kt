@@ -63,6 +63,15 @@ fun SoftButton(text: String, tag: String, modifier: Modifier = Modifier, enabled
 val LocalOnOpenSettings = androidx.compose.runtime.compositionLocalOf<(() -> Unit)?> { null }
 
 /**
+ * The mode switch as the header shows it: the name of the book that is open now, the tap that moves to the other one, and the
+ * sentence a refused switch leaves behind. MainActivity provides it once, for the routes that may show it; null means no chip, which
+ * is how the first-run screens, the lock, the restore and backup flow, and the screens that hold an unsaved draft stay out of it.
+ */
+class ModeChip(val book: String, val onSwitch: () -> Unit, val refusal: String?)
+
+val LocalModeChip = androidx.compose.runtime.compositionLocalOf<ModeChip?> { null }
+
+/**
  * Asks before a form's typing is thrown away. [dirty] is true only when something was actually typed, so an untouched form closes
  * as it always did. The returned function runs [proceed] at once on a clean form, and after a confirm on a dirty one. One guard per
  * form covers every exit it has: the back arrow, the system back gesture, and the gear in the bar.
@@ -124,78 +133,111 @@ fun TopBar(title: String, onBack: (() -> Unit)?, subtitle: String?, trailing: (@
             NavGlyph("settings", t.onBar, false)
         }
     }
-    Row(
-        Modifier.fillMaxWidth()
-            .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(t.bar, t.barEnd)))
-            .drawBehind {
-                drawLine(t.barBorder, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
-            }
-            .padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 58.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        if (onBack != null) {
-            // In RTL the back arrow points right (towards the start).
-            Box(Modifier.size(42.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
-                .semantics { contentDescription = app.qayyid.S.back }.testTag("back"), contentAlignment = Alignment.Center) {
-                Text("→", color = t.onBar, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) // the arrow glyph is not read; the box says "back"
-            }
-            Text(
-                title,
-                color = t.onBar,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Row(
-                Modifier.background(t.barSurface, RoundedCornerShape(10.dp))
-                    .border(1.dp, t.barBorder, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+    // The switch sits under the bar rather than inside it. On a 320dp screen at twice the font size the bar's own row is already a
+    // back arrow, the title, the app pill and the settings button; a fourth control in it squeezes the title to nothing. A row of its
+    // own keeps the book's whole name readable on every screen that has a header, and costs one line of height. The refusal sentence
+    // goes under it, in the same place it had on Home, so a refused switch is reported wherever it was attempted.
+    @Composable
+    fun ModeChipRow() {
+        val chip = LocalModeChip.current ?: return
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Box(
+                Modifier
+                    .background(t.barSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
+                    .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = chip.onSwitch)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("mode_switch"),
             ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        chip.book, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("mode_line"),
+                    )
+                    Text("  ⇄", color = t.textSecondary, fontSize = 12.sp)
+                }
+            }
+            if (chip.refusal != null) Text(
+                chip.refusal, color = t.rust, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp).testTag("mode_switch_refused"),
+            )
+        }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(t.bar, t.barEnd)))
+                .drawBehind {
+                    drawLine(t.barBorder, androidx.compose.ui.geometry.Offset(0f, size.height), androidx.compose.ui.geometry.Offset(size.width, size.height), 1.dp.toPx())
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp).heightIn(min = 58.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (onBack != null) {
+                // In RTL the back arrow points right (towards the start).
+                Box(Modifier.size(42.dp).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onBack)
+                    .semantics { contentDescription = app.qayyid.S.back }.testTag("back"), contentAlignment = Alignment.Center) {
+                    Text("→", color = t.onBar, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) // the arrow glyph is not read; the box says "back"
+                }
+                Text(
+                    title,
+                    color = t.onBar,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    Modifier.background(t.barSurface, RoundedCornerShape(10.dp))
+                        .border(1.dp, t.barBorder, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier.size(20.dp).background(logoBg, RoundedCornerShape(6.dp)).padding(2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
+                    }
+                    Text(app.qayyid.S.appName, color = t.onBar, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+                if (showSettings) SettingsActionButton()
+            } else {
                 Box(
-                    Modifier.size(20.dp).background(logoBg, RoundedCornerShape(6.dp)).padding(2.dp),
+                    Modifier.size(38.dp)
+                        .background(logoBg, logoShape)
+                        .border(1.dp, logoBorder, logoShape)
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
                 }
-                Text(app.qayyid.S.appName, color = t.onBar, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-            }
-            if (showSettings) SettingsActionButton()
-        } else {
-            Box(
-                Modifier.size(38.dp)
-                    .background(logoBg, logoShape)
-                    .border(1.dp, logoBorder, logoShape)
-                    .padding(4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
-            }
-            if (title == app.qayyid.S.appName) {
-                Column(Modifier.weight(1f)) {
-                    Text(app.qayyid.S.appName, color = t.onBar, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(subtitle, color = t.onBarMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (title == app.qayyid.S.appName) {
+                    Column(Modifier.weight(1f)) {
+                        Text(app.qayyid.S.appName, color = t.onBar, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        if (!subtitle.isNullOrBlank()) {
+                            Text(subtitle, color = t.onBarMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                } else {
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(app.qayyid.S.appName, color = t.barAccent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                        Box(Modifier.width(1.dp).height(18.dp).background(t.barBorder))
+                        Text(title, color = t.onBar, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            } else {
-                Row(
-                    Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(app.qayyid.S.appName, color = t.barAccent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-                    Box(Modifier.width(1.dp).height(18.dp).background(t.barBorder))
-                    Text(title, color = t.onBar, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                if (trailing != null) trailing()
+                if (showSettings) SettingsActionButton()
             }
-            if (trailing != null) trailing()
-            if (showSettings) SettingsActionButton()
         }
+        ModeChipRow()
     }
 }
 

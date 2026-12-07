@@ -466,7 +466,7 @@ object S {
     const val entriesWord = "حركة"
     const val partiesWord = "شخص"
     /** Arabic number agreement (1, 2, 3 to 10, 11 and up). Numbers stay in Western digits, isolated left-to-right like isolate() in ui/Format.kt. */
-    private fun counted(n: Long, one: String, two: String, few: String, many: String, zero: String? = null) =
+    internal fun counted(n: Long, one: String, two: String, few: String, many: String, zero: String? = null) =
         if (n == 0L && zero != null) zero else if (n == 1L) one else if (n == 2L) two else if (n in 3L..10L) "\u2066$n\u2069 $few" else "\u2066$n\u2069 $many"
     fun entriesCount(n: Long) = counted(n, "حركة واحدة", "حركتان", "حركات", "حركة")
     fun partiesCount(n: Long) = counted(n, "شخص واحد", "شخصان", "أشخاص", "شخصًا")
@@ -756,4 +756,25 @@ object S {
     const val personalBackupPromptLine2 = "يمكنك اختيار مجلد لحفظ النسخ، ثم تشغيل النسخ التلقائي الآن أو لاحقًا من الإعدادات."
     const val personalBackupPromptPickFolder = "اختيار مجلد"
     const val personalBackupPromptLater = "لاحقًا"
+}
+
+/**
+ * The personal book's own words. Everything the personal mode says differently from the business book lives here, so changing a
+ * word is one line and the business copy is never touched by a personal decision.
+ *
+ * PROVISIONAL WORDING: every line here is a draft for Hameed to approve or replace. The business book keeps the words it had.
+ */
+object P {
+    /** The debts tab: in the personal book every row is one person with the net between you, not a customer or a supplier. */
+    const val people = "الديون"
+    const val receivableTitle = "لك ديون"
+    const val payableTitle = "عليك ديون"
+    const val walletHeldByPeople = "أرصدة ناس عندك"
+    const val purchasesMonth = "مشتريات"
+    const val emptyHome = "لا توجد حركات بعد. أضف أول شخص وابدأ."
+    const val addFirstPerson = "أضف أول شخص"
+    const val emptyPeople = "مفيش ديون"
+    const val newPerson = "إضافة شخص"
+    fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد ليك عنده", "شخصان ليك عندهما", "أشخاص ليك عندهم", "شخصًا ليك عندهم", zero = "لا أحد ليك عنده")
+    fun peopleIOweCount(n: Long) = S.counted(n, "شخص واحد عليك له", "شخصان عليك لهما", "أشخاص عليك لهم", "شخصًا عليك لهم", zero = "لا أحد عليك له")
 }

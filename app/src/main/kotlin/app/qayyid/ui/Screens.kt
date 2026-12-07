@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.R
 import app.qayyid.S
+import app.qayyid.P
 import app.qayyid.data.Mode
 import app.qayyid.data.Snapshot
 import app.qayyid.database.LedgerEntryEntity
@@ -153,6 +154,36 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
 
 // ---------- tabs ----------
 
+/**
+ * One tab of the bottom bar. [tagIndex] is the tab's own number, not its position: a book with fewer tabs keeps the same tags, so a
+ * test that says "tab_4" still means the More tab when the book it is looking at has four of them.
+ */
+enum class MainTab(val glyph: String, val tagIndex: Int) {
+    HOME("home", 0),
+    CUSTOMERS("users", 1),
+    SUPPLIERS("truck", 2),
+    COLLECTION("bell", 3),
+    MORE("more", 4),
+}
+
+/** The tab's own label in this book. The personal book calls its people tab "الأشخاص": there are no customers or suppliers there. */
+fun MainTab.label(mode: Mode): String = when (this) {
+    MainTab.HOME -> S.home
+    MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.people else S.customers
+    MainTab.SUPPLIERS -> S.suppliers
+    MainTab.COLLECTION -> S.collection
+    MainTab.MORE -> S.more
+}
+
+/**
+ * The tabs a book has. The personal book records what its owner owes and is owed, not a shop it buys stock from and chases for money:
+ * a suppliers tab and a collection tab there could only ever open an empty list. Which tabs a mode has is this one function.
+ */
+fun tabsFor(mode: Mode): List<MainTab> = when (mode) {
+    Mode.BUSINESS -> listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.COLLECTION, MainTab.MORE)
+    Mode.PERSONAL -> listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.MORE)
+}
+
 @Composable
 fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
@@ -166,10 +197,6 @@ fun MainScaffold(
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
-    /** The switch in the header: one tap moves to the other book, making it first if it is not on the phone yet. */
-    onSwitchMode: (() -> Unit)? = null,
-    /** The sentence that refuses a switch, shown under the chip; null means no refusal to report. */
-    switchRefusal: String? = null,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -184,10 +211,15 @@ fun MainScaffold(
             notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
+    // The tabs this book has, and the one the index points at. A switch resets the index to Home (MainActivity does that when it opens
+    // the other book), and the fallback here means a stale index can never open a tab the book does not have: a book whose suppliers
+    // tab is gone cannot be left showing it.
+    val tabs = tabsFor(cashMode)
+    val currentTab = tabs.getOrElse(tab) { MainTab.HOME }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.bg, t.bgEnd)))) {
         Box(Modifier.weight(1f)) {
-            when (tab) {
-                0 -> HomeScreen(
+            when (currentTab) {
+                MainTab.HOME -> HomeScreen(
                     snap, onNewDebt, onNewPayment, { onAddParty(Side.RECEIVABLE) }, onEntry,
                     onBackup = { onMore("backup") },
                     cashbookEnabled = cashbookEnabled,
@@ -197,15 +229,13 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
-                    onSwitchMode = onSwitchMode,
-                    switchRefusal = switchRefusal,
                 )
-                1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
-                2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
-                3 -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
-                else -> MoreScreen(onMore, cashbookEnabled)
+                MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL)
+                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
+                MainTab.COLLECTION -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (tab in 0..2) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            if (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
@@ -224,12 +254,14 @@ fun MainScaffold(
         val d = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.15f))) {
         NavigationBar(containerColor = t.navBg, tonalElevation = 0.dp, modifier = Modifier.height(68.dp).drawBehind { drawLine(t.navBorder, androidx.compose.ui.geometry.Offset(0f, 0f), androidx.compose.ui.geometry.Offset(size.width, 0f), 1.dp.toPx()) }) {
-            listOf(S.home to "home", S.customers to "users", S.suppliers to "truck", S.collection to "bell", S.more to "more").forEachIndexed { i, (label, glyph) ->
+            tabs.forEachIndexed { i, item ->
+                val selected = currentTab == item
                 NavigationBarItem(
-                    selected = tab == i, onClick = { onTab(i) },
-                    icon = { NavGlyph(glyph, if (tab == i) t.navActive else t.navInactive, tab == i) }, label = { Text(label, fontSize = 11.sp, maxLines = 1, fontWeight = if (tab == i) FontWeight.Bold else FontWeight.Medium) },
+                    selected = selected, onClick = { onTab(i) },
+                    icon = { NavGlyph(item.glyph, if (selected) t.navActive else t.navInactive, selected) },
+                    label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
-                    modifier = Modifier.testTag("tab_$i"),
+                    modifier = Modifier.testTag("tab_" + item.tagIndex),
                 )
             }
         }
@@ -294,10 +326,11 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
-    onSwitchMode: (() -> Unit)? = null,
-    switchRefusal: String? = null,
 ) {
     val t = LocalTokens.current
+    // The personal book says its own words: people instead of customers and suppliers, and a debt instead of a customer's debt. Every
+    // one of those words lives in P, so changing one is one line and the business copy is untouched.
+    val personal = cashMode == Mode.PERSONAL
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val lastBackup = (ctx.applicationContext as? app.qayyid.QayyidApp)?.let { app.qayyid.data.BackupController(it, it.mode()).lastBackupAt } ?: 0L // read every time: a backup does not change the snapshot
     Column(Modifier.fillMaxSize()) {
@@ -309,34 +342,8 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
-        // Which book this is, and the switch itself, in one control under the bar: the chip names the book that is OPEN now (a switch
-        // changes the categories, so it is never left to be inferred) and one tap moves to the other book. A book that is not on the
-        // phone yet is made by that same tap; a refusal is the sentence below the chip, which clears at the next attempt.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .background(t.barSurface, RoundedCornerShape(12.dp))
-                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
-                    .clickable(enabled = onSwitchMode != null) { onSwitchMode?.invoke() }
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                    .testTag("mode_switch")
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (cashMode == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
-                        color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.testTag("mode_line"),
-                    )
-                    Text("  ⇄", color = t.textSecondary, fontSize = 12.sp)
-                }
-            }
-        }
-        if (switchRefusal != null) Text(
-            switchRefusal, color = t.rust, fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 16.dp).testTag("mode_switch_refused"),
-        )
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
-            EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
+            EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
         }
         val today = app.qayyid.data.LocalClock.today()
@@ -443,8 +450,8 @@ fun HomeScreen(
                     listOf(Color(0xFF144D46), Color(0xFF1B655C), Color(0xFF1E5266))
                 }
                 CollapsibleCard(
-                    title = S.totalCustomerDebt,
-                    subtitle = S.customersWithDebtCount(custDebtCount.toLong()).keepLastWordsTogether(),
+                    title = if (personal) P.receivableTitle else S.totalCustomerDebt,
+                    subtitle = (if (personal) P.peopleOweMeCount(custDebtCount.toLong()) else S.customersWithDebtCount(custDebtCount.toLong())).keepLastWordsTogether(),
                     glyph = "↓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -469,7 +476,7 @@ fun HomeScreen(
                     val held = snap.walletTotals()
                     if (held.isNotEmpty()) {
                         Spacer(Modifier.height(8.dp))
-                        Text(S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        Text(if (personal) P.walletHeldByPeople else S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("wallet_held_label"))
                         held.forEach { (c, v) ->
                             AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
@@ -486,8 +493,8 @@ fun HomeScreen(
                     listOf(Color(0xFF5E2938), Color(0xFF753847), Color(0xFF5A344C))
                 }
                 CollapsibleCard(
-                    title = S.totalSupplierDebt,
-                    subtitle = S.suppliersWithDebtCount(supDebtCount.toLong()).keepLastWordsTogether(),
+                    title = if (personal) P.payableTitle else S.totalSupplierDebt,
+                    subtitle = (if (personal) P.peopleIOweCount(supDebtCount.toLong()) else S.suppliersWithDebtCount(supDebtCount.toLong())).keepLastWordsTogether(),
                     glyph = "↑",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -517,7 +524,7 @@ fun HomeScreen(
                 }
                 CollapsibleCard(
                     title = "ملخص هذا الشهر",
-                    subtitle = "${S.collectedMonth} · ${S.purchasesMonth}",
+                    subtitle = "${S.collectedMonth} · ${if (personal) P.purchasesMonth else S.purchasesMonth}",
                     glyph = "✓",
                     glyphBg = Color(0x29FFFFFF),
                     glyphColor = Color.White,
@@ -533,7 +540,7 @@ fun HomeScreen(
                 ) {
                     Pair2(stack) { m ->
                         SummaryCard(S.collectedMonth, coll, t.blue, t.blueTint, m, glyph = "✓", lineTag = { "stat_collected_$it" })
-                        SummaryCard(S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
+                        SummaryCard(if (personal) P.purchasesMonth else S.purchasesMonth, buy, t.lav, t.lavTint, m, glyph = "▣", lineTag = { "stat_purchases_$it" })
                     }
                 }
             })
@@ -1095,7 +1102,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
 }
 
 @Composable
-fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit) {
+fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit, personal: Boolean = false) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val remindAfterDays = remember(ctx) { (ctx.applicationContext as app.qayyid.QayyidApp).prefs.remindAfterDays }
@@ -1143,9 +1150,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (customers) S.customers else S.suppliers, null)
+        TopBar(if (personal) P.people else if (customers) S.customers else S.suppliers, null)
         if (all.isEmpty()) {
-            EmptyState(if (customers) S.emptyCustomers else S.emptySuppliers, if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
+            EmptyState(if (personal) P.emptyPeople else if (customers) S.emptyCustomers else S.emptySuppliers, if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
             return@Column
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, singleLine = true,
@@ -1251,10 +1258,10 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 }
             }
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
-            if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
+            if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
         }
         if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
-            BigButton(if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
+            BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
         }
     }
 }

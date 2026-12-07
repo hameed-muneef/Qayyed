@@ -69,6 +69,8 @@ import app.qayyid.data.ScheduledBackup
 import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.TopBar
+import app.qayyid.ui.ModeChip
+import app.qayyid.ui.LocalModeChip
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
@@ -581,8 +583,22 @@ fun QayyidRoot(
         currentRoute !is Route.Profile &&
         currentRoute !is Route.Restore &&
         currentRoute !is Route.Settings
+    // The mode switch rides the shared TopBar, so every screen that has a header carries it and no screen passes it down. A phone with no
+    // book yet has nothing to switch, and the first-run, restore and entry screens are not a book at all, so they keep it out.
+    val chipRouteAllowed = when (currentRoute) {
+        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, is Route.Restore, Route.Backup, is Route.AddCash -> false
+        else -> true
+    }
+    val modeChip = if (sn.business != null && chipRouteAllowed) ModeChip(
+        book = if (app.mode() == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
+        // A switch lands on Home: the personal book has three tabs and the business book five, so the index the owner was on does not name
+        // the same tab in the other book, and carrying it would open a tab they did not ask for.
+        onSwitch = { tab = 0; switchMode(if (app.mode() == Mode.BUSINESS) Mode.PERSONAL else Mode.BUSINESS) },
+        refusal = switchRefusal,
+    ) else null
     CompositionLocalProvider(
-        LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null)
+        LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null),
+        LocalModeChip provides modeChip,
     ) {
     // The one skippable prompt, once per book (backup_prompt_seen is a per-mode pref): a book that has just been made has no backup, and
     // the key that opens it is wrapped in this phone's keystore, so an unbacked book is unrecoverable if the phone dies. The personal
@@ -628,9 +644,6 @@ fun QayyidRoot(
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
             cashUnreadableTitle = cashError?.let { unreadableView(it.afterRestore, it.hasBackupCopy, it.openFailedAfterRestore).title } ?: S.cashUnreadableTitle,
-            // One tap, no question: the other book, made first if it is not on the phone yet.
-            onSwitchMode = { switchMode(if (app.mode() == Mode.BUSINESS) Mode.PERSONAL else Mode.BUSINESS) },
-            switchRefusal = switchRefusal,
         )
         Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else CashbookScreen(
             ledger = sn,
