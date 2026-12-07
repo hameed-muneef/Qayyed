@@ -116,14 +116,16 @@ if ! adb shell pm list packages | tr -d '\r' | grep -qx "package:$TEST_PKG"; the
   adb install -r -t $(ls app/build/outputs/apk/debug/*.apk | head -1) || death=1
   adb install -r -t $(ls app/build/outputs/apk/androidTest/debug/*.apk | head -1) || death=1
 fi
-adb shell am instrument -w -e death host -e class "app.qayyid.ScreensTest#persistencePhaseOne" "$RUNNER" > death1.txt 2>&1 || death=1
+# Bounded: am instrument -w waits for the runner forever, so a test that never returns would hang the step that is
+# supposed to report it. A phase past 15 minutes is a failure here, and the force-stop below still runs.
+timeout 900 adb shell am instrument -w -e death host -e class "app.qayyid.ScreensTest#persistencePhaseOne" "$RUNNER" > death1.txt 2>&1 || death=1
 grep -q "^OK (" death1.txt || death=1
 adb shell am force-stop $PKG
 if adb shell pidof $PKG | tr -d '\r' | grep -q .; then echo "the app process survived the force-stop"; death=1; fi
-adb shell am instrument -w -e death host -e class "app.qayyid.ScreensTest#persistencePhaseTwo" "$RUNNER" > death2.txt 2>&1 || death=1
+timeout 900 adb shell am instrument -w -e death host -e class "app.qayyid.ScreensTest#persistencePhaseTwo" "$RUNNER" > death2.txt 2>&1 || death=1
 grep -q "^OK (" death2.txt || death=1
 echo "---- phase one"; cat death1.txt; echo "---- phase two"; cat death2.txt
-adb pull /data/local/tmp/qscreens/. screens/ || true
+timeout 180 adb pull /data/local/tmp/qscreens/. screens/ || true
 [ $smoke != 0 ] && code=1
 [ $death != 0 ] && code=1
 exit $code
