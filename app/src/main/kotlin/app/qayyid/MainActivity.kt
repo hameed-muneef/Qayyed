@@ -600,7 +600,10 @@ fun QayyidRoot(
         is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
         else -> true
     }
-    val modeChip = if (sn.business != null && chipRouteAllowed) ModeChip(
+    // Gated on the route alone, never on sn.business: that row is the shop's NAME, and only setupBusiness writes it. A book made by a
+    // switch has no name row yet, so gating on it hid the chip on exactly the book the owner had just switched to, with no way back in
+    // that session. A route that is not in the list above is a screen of an open book, which is all the switch needs.
+    val modeChip = if (chipRouteAllowed) ModeChip(
         book = if (app.mode() == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
         // A switch lands on Home: the personal book has three tabs and the business book five, so the index the owner was on does not name
         // the same tab in the other book, and carrying it would open a tab they did not ask for.
