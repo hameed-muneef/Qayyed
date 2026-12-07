@@ -769,12 +769,12 @@ object P {
     const val people = "الديون"
     const val receivableTitle = "لك ديون"
     const val payableTitle = "عليك ديون"
-    const val walletHeldByPeople = "أرصدة ناس عندك"
+    const val walletHeldByPeople = "أرصدة أشخاص عندك"
     const val purchasesMonth = "مشتريات"
     const val emptyHome = "لا توجد حركات بعد. أضف أول شخص وابدأ."
     const val addFirstPerson = "أضف أول شخص"
-    const val emptyPeople = "مفيش ديون"
+    const val emptyPeople = "لا توجد ديون"
     const val newPerson = "إضافة شخص"
-    fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد ليك عنده", "شخصان ليك عندهما", "أشخاص ليك عندهم", "شخصًا ليك عندهم", zero = "لا أحد ليك عنده")
-    fun peopleIOweCount(n: Long) = S.counted(n, "شخص واحد عليك له", "شخصان عليك لهما", "أشخاص عليك لهم", "شخصًا عليك لهم", zero = "لا أحد عليك له")
+    fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")
+    fun peopleIOweCount(n: Long) = S.counted(n, "شخص واحد له دين", "شخصان لهما دين", "أشخاص لهم دين", "شخصًا لهم دين", zero = "لا يوجد أشخاص لهم دين")
 }
