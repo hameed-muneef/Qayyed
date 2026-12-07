@@ -104,6 +104,11 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     // INSTALL-LEVEL on purpose: Reminders.schedule arms ONE alarm for both modes, so failing to arm it is a property of that one alarm,
     // not of a book. The screen shows the warning in a mode only when that mode's reminders are on. Do not make this per mode again.
     var remindersScheduleFailed: Boolean get() = sp.getBoolean("reminders_schedule_failed", false); set(v) { sp.edit().putBoolean("reminders_schedule_failed", v).apply() }
+    /**
+     * The two keys the Settings reminder row reads: this mode's on/off, and the install-level scheduling result. A listener on the shared
+     * prefs file uses it to ignore every other write, so a settings change elsewhere does not re-read this row.
+     */
+    fun isReminderRowKey(name: String) = name == "reminders_schedule_failed" || name == k("reminders_on")
     fun reminderState(key: String): app.qayyid.domain.CollectionReminders.ReminderState = app.qayyid.domain.CollectionReminders.ReminderState(
         lastRemindedAt = sp.getString(k("rem_last_$key"), null), snoozedUntil = sp.getString(k("rem_snooze_$key"), null),
         dismissed = sp.getBoolean(k("rem_dismiss_$key"), false), intervalDays = sp.getInt(k("rem_interval_$key"), 0).takeIf { it > 0 },

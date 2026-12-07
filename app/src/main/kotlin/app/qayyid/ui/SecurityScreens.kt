@@ -368,14 +368,17 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             //
             // Three things this has to get right. One object for both calls: the same SharedPreferences instance is registered on and
             // unregistered from, held in remSp, never re-fetched through a second accessor. A strong reference to the listener: this
-            // effect's closure holds it for as long as the screen is on screen, because SharedPreferences keeps listeners weakly. And the
-            // main thread: Compose state is main-thread only, and a write can come from a coroutine that ran the scheduling attempt off the
-            // main thread, so the update is marshalled instead of trusting the writer's thread.
+            // effect's closure holds it for as long as the screen is on screen, because SharedPreferences keeps listeners weakly. And only
+            // the two keys this row reads: every settings write in the app lands in the same file.
+            // The update is marshalled to the main thread. Today both writers are already on it (the startup effect at MainActivity.kt:441
+            // and switchMode's own scope at :349), so the post is a guard, not a fix for a write that is off-main now: Reminders.schedule is
+            // a plain function that runs on whatever thread calls it, and Compose state is main-thread only.
             val remSp = qapp.prefs.sp
             DisposableEffect(remSp) {
                 val main = android.os.Handler(android.os.Looper.getMainLooper())
-                val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                    main.post {
+                val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    // A null key is a clear(), which changes both values.
+                    if (key == null || qapp.prefs.isReminderRowKey(key)) main.post {
                         remFailed = qapp.prefs.remindersScheduleFailed
                         remOn = qapp.prefs.remindersOn
                     }
