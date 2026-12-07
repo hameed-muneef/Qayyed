@@ -939,7 +939,7 @@ class ScreensTest {
      * cap, one above it and a fourteen-digit entry. The field keeps what was typed; the cap is enforced when the entry is saved.
      * Then a fourteen-digit total on the Home tile, light and dark, font1 and font2, with the exact text and no clipping.
      */
-    @Test fun amountBoundariesThroughTheUi() {
+    @Test fun amountBoundariesThroughTheUi() = runPart("amount_boundaries") {
         var sc = freshApp()
         try {
             click("add_first"); waitTag("party_name"); type("party_name", "علي محمد"); click("save"); waitTag("profile_balance")
