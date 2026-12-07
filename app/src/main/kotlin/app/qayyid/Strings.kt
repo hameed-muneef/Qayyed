@@ -762,7 +762,7 @@ object S {
  * The personal book's own words. Everything the personal mode says differently from the business book lives here, so changing a
  * word is one line and the business copy is never touched by a personal decision.
  *
- * PROVISIONAL WORDING: every line here is a draft for Hameed to approve or replace. The business book keeps the words it had.
+ * Approved by the owner (2026-12-07): the wording is final, and it is not to be changed without him.
  */
 object P {
     /** The debts tab: in the personal book every row is one person with the net between you, not a customer or a supplier. */
