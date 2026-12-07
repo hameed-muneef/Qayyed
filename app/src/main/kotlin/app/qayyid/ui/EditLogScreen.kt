@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.Store
 
@@ -33,6 +34,7 @@ import app.qayyid.data.Store
  */
 @Composable
 fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) {
+    val personal = isPersonalBook()
     var rows by remember { mutableStateOf<List<Store.AuditRow>?>(null) }
     LaunchedEffect(Unit) { rows = runCatching { load() }.getOrDefault(emptyList()) }
     Column(Modifier.fillMaxSize()) {
@@ -52,7 +54,7 @@ fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) 
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(r.subject, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text(isolate(dateTimeText(r.at)) + " · " + actionLabel(r.action), fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(isolate(dateTimeText(r.at)) + " · " + actionLabel(r.action, personal), fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant)
                         val before = field(r.before)
                         val after = field(r.after)
                         if (before != null || after != null)
@@ -74,9 +76,9 @@ private fun field(json: String?): String? {
 }
 
 /** A short human label per recorded action; an unknown action shows as it was written rather than as a guess. */
-private fun actionLabel(action: String): String = when (action) {
-    "party.edit" -> S.customerEdit
-    "party.delete" -> S.customerDelete
-    "party.create" -> S.newCustomer
+private fun actionLabel(action: String, personal: Boolean): String = when (action) {
+    "party.edit" -> if (personal) P.personEdit else S.customerEdit
+    "party.delete" -> if (personal) P.personDelete else S.customerDelete
+    "party.create" -> if (personal) P.newPersonTitle else S.newCustomer
     else -> action
 }

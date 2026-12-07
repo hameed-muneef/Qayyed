@@ -2488,13 +2488,23 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
-            // The personal book's own tab set: three tabs, and More is the third. A suppliers tab and a collection tab there could only ever
-            // open an empty list, so the book must not have them, and the tag is the position, which is what makes "tab_4 is gone" mean
-            // something. The business book's five indices are untouched, so every other case in this file still means what it says.
-            check(rule.onAllNodesWithTag("tab_3").fetchSemanticsNodes().isEmpty()) { "the personal book still has a fourth tab" }
-            check(rule.onAllNodesWithTag("tab_4").fetchSemanticsNodes().isEmpty()) { "the personal book still has a fifth tab" }
-            click("tab_2")
-            waitTag("menu_backup") // More is index 2 in this book: its backup tile is what the third tab opens
+            // The personal book has every tab the business book has (the owner's decision, 2026-12-07): the same five, in the same
+            // order, so tab_4 is More in both books and every other case in this file still means what it says.
+            for (i in 0..4) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
+            // The two personal party labels are longer than the business ones, so whether they fit is measured on the device and not
+            // assumed: a label the bar cannot fit is truncated with an ellipsis, and its own text layout says so.
+            for (label in listOf("عليهم دين", "لهم دين")) {
+                val nodes = rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes()
+                check(nodes.isNotEmpty()) { "the tab label \"" + label + "\" is not on screen" }
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                nodes[0].config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                val lr = layouts.firstOrNull()
+                check(lr != null) { "no text layout for the tab label \"" + label + "\"" }
+                saveFile("tab_label.txt", (label + ": lines=" + lr.lineCount + " overflow=" + lr.hasVisualOverflow + " size=" + lr.size + "px").toByteArray())
+                check(!lr.hasVisualOverflow) { "the tab label \"" + label + "\" is truncated: " + lr.size + "px for \"" + label + "\"" }
+            }
+            click("tab_4")
+            waitTag("menu_backup") // More is index 4 in this book too: its backup tile is what the fifth tab opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }

@@ -88,6 +88,18 @@ import app.qayyid.domain.Side
 
 // ---------- first run ----------
 
+/**
+ * True when the book on screen is the personal one. Read from the app rather than passed down: these screens only ever render the
+ * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
+ */
+@Composable
+fun isPersonalBook(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // remember(ctx): mode() reads prefs and stats two files, and a screen that asks this would otherwise do that on every
+    // recomposition. A switch clears the stack and composes these screens again, so a cached answer cannot outlive its book.
+    return remember(ctx) { (ctx.applicationContext as app.qayyid.QayyidApp).mode() == Mode.PERSONAL }
+}
+
 @Composable
 fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     val t = LocalTokens.current
@@ -142,10 +154,10 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
     var showError by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(S.shopName, onBack)
+        TopBar(if (isPersonalBook()) P.bookName else S.shopName, onBack)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             OutlinedTextField(
-                value = name, onValueChange = { name = it.take(60); showError = false }, label = { Text(S.shopName) },
+                value = name, onValueChange = { name = it.take(60); showError = false }, label = { Text(if (isPersonalBook()) P.bookName else S.shopName) },
                 isError = showError, supportingText = { if (showError) Text(if (name.isBlank()) S.required else S.shopNameBad) },
                 singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name"),
             )
@@ -783,7 +795,7 @@ fun AgingCard(
         listOf(Color(0xFF573C22), Color(0xFF704D2B), Color(0xFF523B32))
     }
     CollapsibleCard(
-        title = S.agingTitle,
+        title = if (isPersonalBook()) P.agingTitle else S.agingTitle,
         // One currency form per screen, the short one inside a card: the figure on this card is already "5,000 ر.ي", so the
         // subtitle names the same currency the same way instead of carrying the full name beside it.
         subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyShort(currency)}" else S.allSettled,
@@ -883,7 +895,7 @@ fun AgingCard(
             ) {
                 Text(S.agingColPeriod, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1.75f))
                 if (!compact) {
-                    Text(S.agingColCustomers, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.6f))
+                    Text(if (isPersonalBook()) P.agingColumn else S.agingColCustomers, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(0.6f))
                 }
                 Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
                     Text(S.agingColAmount, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -1001,7 +1013,7 @@ fun AgingCard(
                     FitAmountText(formatMinor(total), t.teal, 13f, FontWeight.Bold)
                 }
             }
-            Text(S.agingHint, color = t.textSecondary, fontSize = 10.sp)
+            Text(if (isPersonalBook()) P.agingHint else S.agingHint, color = t.textSecondary, fontSize = 10.sp)
         }
     }
 }
@@ -1305,6 +1317,7 @@ private fun Pill(text: String, fg: Color, bg: Color, outlined: Boolean = false) 
 @Composable
 fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, String?, Boolean, Boolean, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
+    val personal = isPersonalBook()
     val customers = side == Side.RECEIVABLE
     var name by remember { mutableStateOf("") }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone ?: "") }
@@ -1317,15 +1330,15 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, St
     androidx.activity.compose.BackHandler(enabled = partyDirty) { leaveParty(onBack) }
     GuardedExit(guard = { proceed -> if (partyDirty) leaveParty(proceed) else proceed() }) {
         Column(Modifier.fillMaxSize().background(t.bg)) {
-            TopBar(if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
+            TopBar(if (personal) P.newPersonTitle else if (customers) S.newCustomer.removePrefix("+ ") else S.newSupplier.removePrefix("+ "), { leaveParty(onBack) })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
                     supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
                 OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
+                    Text(if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
                     Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                        modifier = Modifier.semantics { contentDescription = if (customers) S.alsoSupplier else S.alsoCustomer })
+                        modifier = Modifier.semantics { contentDescription = if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer })
                 }
             }
             Box(Modifier.padding(16.dp)) {
@@ -2484,6 +2497,7 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
 @Composable
 fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
+    val personal = isPersonalBook()
     val t = LocalTokens.current
     val rctx = androidx.compose.ui.platform.LocalContext.current
     val qapp = rctx.applicationContext as app.qayyid.QayyidApp
@@ -2601,7 +2615,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
         },
         SquareTileItem("col_all", openAllDebtors) { mod ->
             CollapsibleCard(
-                title = "جميع العملاء المدينين",
+                title = if (personal) P.allDebtors else "جميع العملاء المدينين",
                 subtitle = "مرتّبون من الأقدم دينًا",
                 glyph = "◉",
                 glyphBg = t.tealTint,
@@ -2613,7 +2627,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                 modifier = mod,
             ) {
                 if (shown.isEmpty()) {
-                    Text(S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
+                    Text(if (personal) P.collectionEmpty else S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
                 } else {
                     Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp)
                     for (it0 in shown) {

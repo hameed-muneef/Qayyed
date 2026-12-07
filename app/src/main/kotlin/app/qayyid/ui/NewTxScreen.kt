@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.Snapshot
 import app.qayyid.domain.PersonSearch
@@ -51,6 +52,7 @@ fun NewTxScreen(
     onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
 ) {
     val t = LocalTokens.current
+    val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
     var newSide by remember { mutableStateOf(Side.RECEIVABLE) }
     var busy by remember { mutableStateOf(false) }
@@ -80,10 +82,10 @@ fun NewTxScreen(
             // chips cannot live inside the add row or they vanish exactly when they are needed to switch sides.
             if (q.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(S.kindCustomer) },
+                    FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(if (personal) P.kindDebtor else S.kindCustomer) },
                         shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
                         modifier = Modifier.testTag("new_side_customer"))
-                    FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(S.kindSupplier) },
+                    FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(if (personal) P.kindCreditor else S.kindSupplier) },
                         shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.PAYABLE),
                         modifier = Modifier.testTag("new_side_supplier"))
                 }
@@ -102,7 +104,7 @@ fun NewTxScreen(
                 ) {
                     Text(
                         if (numeric) S.addNewByPhone + " " + isolate(q)
-                        else (if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
+                        else (if (personal) P.addNewPersonNamed else if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
                         color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
                     )
                 }
@@ -137,7 +139,7 @@ fun NewTxScreen(
                                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 14.sp) }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (sides.size > 1 || mixed) Text(if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
+                                    if (sides.size > 1 || mixed) Text(if (personal) (if (cust) P.kindDebtor else P.kindCreditor) else if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
                                     snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
                                         // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks
                                         // the currency and types the amount, and a second converted figure beside each balance
@@ -151,7 +153,7 @@ fun NewTxScreen(
                 }
                 if (all.isEmpty() && q.isEmpty()) {
                     // nothing recorded yet: the empty line follows the side the add chips are set to
-                    Text(if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
+                    Text(if (personal) (if (newSide == Side.RECEIVABLE) P.emptyDebtors else P.emptyCreditors) else if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
                 }
             }
             if (cashbookEnabled && onCashKind != null) {

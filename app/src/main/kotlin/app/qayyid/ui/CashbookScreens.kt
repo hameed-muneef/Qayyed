@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.CashCategoryBreakdown
 import app.qayyid.data.CashItem
@@ -611,11 +612,11 @@ private fun CashSummaryHeroCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text("دخل \u2066$incPct%\u2069 · مصروف \u2066$expPct%\u2069", color = c.text3, fontSize = 11.sp)
-                        Text(S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (isPersonalBook()) P.cashAutoBadge else S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             } else {
-                Text(S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp)
+                Text(if (isPersonalBook()) P.cashAutoBadge else S.cashAutoSyncBadge, color = c.text3, fontSize = 11.sp)
             }
         }
     }
@@ -841,8 +842,8 @@ private fun CashDateGroupedLedger(
                             val accent = if (item.cancelled) c.text2 else if (isInc) c.inc else c.exp
                             val tint = if (isInc) c.incTint else c.expTint
                             val sourceMeta = when (item.source) {
-                                CashSource.AUTO_CUSTOMER -> S.cashSourceAutoCustomer
-                                CashSource.AUTO_SUPPLIER -> S.cashSourceAutoSupplier
+                                CashSource.AUTO_CUSTOMER -> if (isPersonalBook()) P.cashSourceDebt else S.cashSourceAutoCustomer
+                                CashSource.AUTO_SUPPLIER -> if (isPersonalBook()) P.cashSourcePayment else S.cashSourceAutoSupplier
                                 CashSource.MANUAL -> null
                             }
                             // A cancelled row says so first, in the existing cancelled wording, before party, source and note.

@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class RouteCodecTest {
     private val every = listOf(
-        Route.Welcome, Route.Profile, Route.Main, Route.Restore(true), Route.Backup, Route.Security, Route.About,
+        Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Restore(true), Route.Backup, Route.Security, Route.About,
         Route.Settings, Route.NewTx, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies,
         Route.AddParty(Side.PAYABLE, "+967712345678"), Route.Party("p1", Side.RECEIVABLE),
         Route.AddEntry(true, "p1", Side.RECEIVABLE),
@@ -22,9 +22,9 @@ class RouteCodecTest {
         Route.AddCash(CashKind.EXPENSE),
     )
 
-    @Test fun everyOneOfTheTwentyOneScreensSurvivesTheRoundTrip() {
-        // 13 data objects and 8 data classes: the whole sealed interface, each variant once.
-        assertEquals(21, every.size)
+    @Test fun everyOneOfTheTwentyTwoScreensSurvivesTheRoundTrip() {
+        // 14 data objects and 8 data classes: the whole sealed interface, each variant once.
+        assertEquals(22, every.size)
         assertEquals(every, RouteCodec.decode(RouteCodec.encode(every)))
     }
 
@@ -55,7 +55,7 @@ class RouteCodecTest {
 
     @Test fun everyScreenThatCarriesNoIdAlwaysResolves() {
         val noId = every.filter { it !is Route.Party && it !is Route.Details && it !is Route.Allocate && it !is Route.AddEntry }
-        assertEquals("17 of the 21 variants carry no id of their own", 17, noId.size)
+        assertEquals("18 of the 22 variants carry no id of their own", 18, noId.size)
         for (r in noId) assertTrue("$r must always resolve", RouteResolution.resolves(r, { false }, { false }))
     }
 

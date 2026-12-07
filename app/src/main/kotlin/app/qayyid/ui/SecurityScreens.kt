@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.BiometricUnlock
 import app.qayyid.data.PinResult
@@ -322,7 +323,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 Spacer(Modifier.height(4.dp))
                 Text((cLabel?.second ?: "") + " · " + S.currencyName(cLabel?.third ?: ""), color = heroMuted(), modifier = Modifier.testTag("country_now"))
             }
-            SoftButton(S.shopNameEdit, "shop_name_edit", Modifier.fillMaxWidth()) { editName = snap.business?.name ?: ""; nameBad = false }
+            SoftButton(if (isPersonalBook()) P.bookNameEdit else S.shopNameEdit, "shop_name_edit", Modifier.fillMaxWidth()) { editName = snap.business?.name ?: ""; nameBad = false }
             SoftButton(S.countryChange, "country_change", Modifier.fillMaxWidth()) { pick = true }
             // The two currency screens: what the book uses, and what every amount is also shown in. Both live in the book,
             // so both restore with it (they used to sit in prefs, which the backup never carried).
@@ -344,7 +345,7 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text(S.cashbookSettingTitle, color = t.text, fontWeight = FontWeight.SemiBold)
-                    Text(S.cashbookSettingNote, color = t.textSecondary, fontSize = 13.sp)
+                    Text(if (isPersonalBook()) P.cashbookNote else S.cashbookSettingNote, color = t.textSecondary, fontSize = 13.sp)
                 }
                 Switch(
                     checked = cashOn,
@@ -419,9 +420,9 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
     }
     editName?.let { cur ->
         QayyidDialog(
-            onDismiss = { editName = null }, title = S.shopNameEdit,
+            onDismiss = { editName = null }, title = if (isPersonalBook()) P.bookNameEdit else S.shopNameEdit,
             content = {
-                OutlinedTextField(cur, { editName = it.take(60); nameBad = false }, label = { Text(S.shopName) }, isError = nameBad,
+                OutlinedTextField(cur, { editName = it.take(60); nameBad = false }, label = { Text(if (isPersonalBook()) P.bookName else S.shopName) }, isError = nameBad,
                     supportingText = { if (nameBad) Text(if (cur.isBlank()) S.required else S.shopNameBad) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("shop_name_field"))
             },
