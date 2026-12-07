@@ -389,15 +389,56 @@ class ScreensTest {
      */
     private fun homeCardIntoView(tag: String) {
         reveal(tag)
-        if (onScreen(tag)) return
-        for (i in 0 until 4) {
-            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
-                .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
-            settle()
-            if (onScreen(tag)) { saveFile("home_card_" + tag + ".txt", ("brought into view after " + (i + 1) + " swipe(s) down").toByteArray()); return }
+        if (!onScreen(tag)) {
+            for (i in 0 until 4) {
+                rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                    .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
+                settle()
+                if (onScreen(tag)) { saveFile("home_card_" + tag + ".txt", ("brought into view after " + (i + 1) + " swipe(s) down").toByteArray()); break }
+            }
+            if (!onScreen(tag)) throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
         }
-        throw AssertionError("the Home card " + tag + " is not on screen even at the top of the list; step: " + Step.name)
+        // Composed is not visible. A card cut by the bottom of the list still has its tag in the tree, but everything below the list's
+        // viewport is never placed and reads as zero bounds, so a "is it in the tree" check passes while the amount was never laid out.
+        // That is the shape of the API 36 failure at font scale 2.0: the card's own content is 220dp, 32dp of padding makes it 252dp in a
+        // 365dp list, its top at 406 and its bottom at 658, cut at the list's 548. Keep moving the list until the card's own bottom edge
+        // is inside the viewport, and say in a file when the list stops moving or the card cannot fit at all.
+        for (i in 0 until 4) {
+            val card = boundsOfTag(tag) ?: return
+            val list = listViewport() ?: return
+            if (card.bottom < list.bottom - 0.5f) return
+            if (card.top <= list.top) {
+                saveFile("home_card_" + tag + ".txt", ("the card is taller than the list viewport: card " + card + " viewport " + list).toByteArray())
+                return
+            }
+            runCatching {
+                rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput {
+                    val span = bottom - top
+                    swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
+                }
+            }
+            settle()
+            val after = boundsOfTag(tag) ?: return
+            if (after.bottom >= card.bottom - 0.5f) {
+                saveFile("home_card_" + tag + ".txt", ("the list did not move the card up: card before " + card + ", after " + after + ", viewport " + list).toByteArray())
+                return
+            }
+            if (after.bottom < list.bottom - 0.5f) {
+                saveFile("home_card_" + tag + ".txt", ("fully in view after " + (i + 1) + " swipe(s) up: card " + after + ", viewport " + list).toByteArray())
+                return
+            }
+        }
     }
+
+    /** The tagged node's bounds in the root, or null when it is not in the tree at all. */
+    private fun boundsOfTag(tag: String): androidx.compose.ui.geometry.Rect? = runCatching {
+        rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+    }.getOrNull()
+
+    /** The first scrollable's own viewport in the root: the box that clips whatever sits below the fold. */
+    private fun listViewport(): androidx.compose.ui.geometry.Rect? = runCatching {
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().fetchSemanticsNode().boundsInRoot
+    }.getOrNull()
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
     private fun waitTagScroll(tag: String) {
