@@ -2374,6 +2374,11 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.BUSINESS }
             waitChipNames("الوضع التجاري")
             check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the business book changed across the switches" }
+            // (d) Back on the book whose prompt was already answered, nothing asks again: not the prompt's button, and not any dialog
+            // window (a dialog whose button went away would still cover the book). The prompt is per book, so a return to this one is the
+            // case where a read from the wrong book's settings would show itself.
+            settle()
+            check(rule.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "returning to the business book put the backup prompt back on screen" }
         } finally { sc.close() }
     }
 
