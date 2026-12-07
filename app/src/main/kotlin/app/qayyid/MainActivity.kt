@@ -583,10 +583,19 @@ fun QayyidRoot(
         currentRoute !is Route.Profile &&
         currentRoute !is Route.Restore &&
         currentRoute !is Route.Settings
-    // The mode switch rides the shared TopBar, so every screen that has a header carries it and no screen passes it down. A phone with no
-    // book yet has nothing to switch, and the first-run, restore and entry screens are not a book at all, so they keep it out.
+    // The mode switch rides the shared TopBar, so every screen that has a header carries it and no screen passes it down.
+    //
+    // A switch clears the stack and opens the other book, so anything typed and not saved on the screen behind it is gone. Every screen
+    // that can hold such typing is therefore listed here, and the list is the audit, not a guess: AddParty (partyDirty), AddEntry
+    // (hasUnsaved), AddCash (cashDirty) each already ask before Back throws their typing away, Settings edits the shop's name in place,
+    // Rates and Currencies type a rate, SharedBox types a box name and a join code, License types a token, and the party screen's wallet
+    // tile types a deposit. First run (Welcome, Profile), restore and backup, and NewTx are out for the same reason or because there is no
+    // book yet. Screens with no text input keep the chip: Security has none, Details and the cashbook and the log are read-only, and a
+    // list's search box is a query that a tab change resets anyway, not work.
     val chipRouteAllowed = when (currentRoute) {
-        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, is Route.Restore, Route.Backup, is Route.AddCash -> false
+        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, Route.Backup, Route.Settings,
+        Route.Rates, Route.Currencies, Route.SharedBox,
+        is Route.Restore, is Route.AddCash, is Route.AddParty, is Route.AddEntry, is Route.Party, is Route.License -> false
         else -> true
     }
     val modeChip = if (sn.business != null && chipRouteAllowed) ModeChip(
