@@ -414,7 +414,7 @@ class ScreensTest {
         // The swipe is capped to the distance the card actually needs. A fixed swipe of most of the viewport moved a card that needed
         // 110dp up by 255dp, which takes its top above the viewport and can leave a LazyColumn's composed window entirely.
         for (i in 0 until 6) {
-            val card = boundsOfTag(tag)
+            val card = layoutRectOfTag(tag)
             if (card == null) {
                 // The card left the composed window: a LazyColumn disposes what leaves the viewport, and a disposed card has no bounds.
                 // One swipe back down, then report either way. Never a silent return.
@@ -442,17 +442,20 @@ class ScreensTest {
                 return
             }
             val need = (card.bottom - list.bottom) + 24f
+            // A floor of 48dp: a swipe of 24dp moved the list 21dp, because the touch slop takes the rest, and a swipe the slop can eat
+            // whole is read as a tap and scrolls nothing at all.
+            val by = minOf(maxOf(need, 48f), (list.bottom - list.top) * 0.5f)
             runCatching {
                 rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput {
                     val span = bottom - top
-                    val by = minOf(need, span * 0.5f)
                     swipeUp(startY = span - 24f, endY = span - 24f - by)
                 }
             }
             settle()
-            val after = boundsOfTag(tag)
-            if (after == null) { note("the card left the composed window during a swipe of " + need + "dp up: bounds null"); continue }
-            if (after.bottom >= card.bottom - 0.5f) {
+            val after = layoutRectOfTag(tag)
+            if (after == null) { note("the card left the composed window during a swipe of " + by + "dp up: no layout"); continue }
+            // The tops, not the bottoms: the bottom of a clipped card is the viewport's edge whatever the list does.
+            if (after.top >= card.top - 0.5f) {
                 note("the list did not move the card up: card before " + card + ", after " + after + ", viewport " + list)
                 throw AssertionError("the Home list did not scroll while bringing " + tag + " into view; step: " + Step.name)
             }
@@ -461,13 +464,27 @@ class ScreensTest {
                 return
             }
         }
-        note("still cut by the viewport after six capped swipes up; last card " + boundsOfTag(tag) + ", viewport " + listViewport())
+        note("still cut by the viewport after six capped swipes up; last card " + layoutRectOfTag(tag) + ", viewport " + listViewport())
         throw AssertionError("the Home card " + tag + " could not be brought fully into view; step: " + Step.name)
     }
 
     /** The tagged node's bounds in the root, or null when it is not in the tree at all. */
     private fun boundsOfTag(tag: String): androidx.compose.ui.geometry.Rect? = runCatching {
         rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
+    }.getOrNull()
+
+    /**
+     * The tagged node's OWN rectangle, before any clipping. [boundsOfTag] reads boundsInRoot, which in compose-ui 1.7.5 is clip-aware:
+     * a card cut by the list's viewport reports the viewport's own edge as its bottom, so a card that is half below the fold and a card
+     * that ends exactly at the fold look identical, and a list that moved it reports no movement at all. That is what said "the list did
+     * not move the card" while the top had gone from 418 to 397. The layout coordinates carry the position in the root and the full size,
+     * and neither is clipped.
+     */
+    private fun layoutRectOfTag(tag: String): androidx.compose.ui.geometry.Rect? = runCatching {
+        val node = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull() ?: return null
+        val c = node.layoutInfo.coordinates
+        val at = c.positionInRoot()
+        androidx.compose.ui.geometry.Rect(at.x, at.y, at.x + c.size.width, at.y + c.size.height)
     }.getOrNull()
 
     /** The first scrollable's own viewport in the root: the box that clips whatever sits below the fold. */
