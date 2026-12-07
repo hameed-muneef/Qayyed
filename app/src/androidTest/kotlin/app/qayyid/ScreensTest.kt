@@ -1836,6 +1836,32 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * The other half of the first-run choice: picking the personal book makes it, names it, and opens it. The chip and the two personal
+     * tab labels are the proof that the book on screen is the personal one, not the business book the chooser would otherwise open.
+     */
+    @Test fun aFirstRunThatPicksPersonalOpensThePersonalBook() = runPart("first_run_personal") {
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("start"); click("start")
+            waitTag("mode_choice_personal"); click("mode_choice_personal")
+            // The choice makes the book and lands on its name screen: the name typed here is the personal book's own.
+            waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue")
+            waitTag("new_tx")
+            check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this first run made is not the personal one" }
+            waitChipNames("الوضع الشخصي")
+            for (label in listOf("عليهم دين", "لهم دين")) {
+                check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                    "the personal book's tab \"" + label + "\" is not on screen"
+                }
+            }
+            shot("first_run_personal_home")
+        } finally { runCatching { scenario.close() } }
+    }
+
     private fun flows() {
         dir.listFiles()?.forEach { it.delete() }
         // The app caches the open database for the process: release it first, or a test that ran earlier in this process
