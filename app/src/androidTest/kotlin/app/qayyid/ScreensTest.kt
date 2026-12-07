@@ -257,6 +257,17 @@ class ScreensTest {
         rule.onAllNodes(androidx.compose.ui.test.hasTestTag(tag) and androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /**
+     * The switch chip is ONE clickable, so clickable merges its descendants and the merged node is what accessibility reads: the book's
+     * name and the switch mark arrive as one name. Waiting on that name is the read that matches what a person's screen reader gets.
+     */
+    private fun waitChipNames(book: String, ms: Long = 10_000) = rule.waitUntil(ms) {
+        val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+        rule.onAllNodesWithTag("mode_switch").fetchSemanticsNodes().any { n ->
+            n.config.contains(k) && n.config[k].joinToString(" ") { it.text }.contains(book)
+        }
+    }
+
     /** After the HOME key: waits until another app (the launcher) is the active window. */
     private fun waitLauncher(ms: Long = 10_000) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -865,8 +876,20 @@ class ScreensTest {
             for (c in n.children) find(c)?.let { return it }
             return null
         }
-        return find(rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode())
-            ?: error("\"" + text + "\" is not laid out inside " + cardTag)
+        val card = rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode()
+        val hit = find(card)
+        if (hit == null) {
+            // Why the number was not found, for the next run: every text inside the card with its bounds, so a clipped or shortened amount
+            // is data instead of a guess.
+            val sb = StringBuilder()
+            fun dump(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int) {
+                if (n.config.contains(k)) sb.append("  ".repeat(depth)).append(n.config[k].joinToString("|") { it.text }).append(" bounds=").append(n.boundsInRoot).append('\n')
+                for (c in n.children) dump(c, depth + 1)
+            }
+            dump(card, 0)
+            saveFile("card_dump_" + slug(cardTag) + ".txt", sb.toString().toByteArray())
+        }
+        return hit ?: error("\"" + text + "\" is not laid out inside " + cardTag)
     }
 
     /**
@@ -2320,18 +2343,25 @@ class ScreensTest {
         val sc = unlocked()
         try {
             waitTag("mode_switch")
-            waitText("mode_line", "الوضع التجاري")
+            waitChipNames("الوضع التجاري")
+            // Split on purpose. The merged node is the accessibility one: the whole chip is a single clickable, so its name has to carry
+            // the book AND the switch mark, or a screen reader reads a button with no idea what it does.
+            rule.onNodeWithTag("mode_switch").assertTextContains("الوضع التجاري", substring = true)
+            rule.onNodeWithTag("mode_switch").assertTextContains("⇄", substring = true)
+            // And the book line inside the chip exists, exactly once. It is only visible in the unmerged tree, because the clickable merges
+            // it away, so this is where the tag is read.
+            check(rule.onAllNodes(androidx.compose.ui.test.hasTestTag("mode_line"), useUnmergedTree = true).fetchSemanticsNodes().size == 1) { "the chip must name the book in exactly one line" }
             shot("mode_header_business")
             click("mode_switch")
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
-            waitText("mode_line", "الوضع الشخصي")
+            waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }
             click("mode_switch")
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.BUSINESS }
-            waitText("mode_line", "الوضع التجاري")
+            waitChipNames("الوضع التجاري")
             check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the business book changed across the switches" }
         } finally { sc.close() }
     }
@@ -2347,13 +2377,13 @@ class ScreensTest {
         val personalPath = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path
         val sc = unlocked()
         try {
-            waitText("mode_line", "الوضع التجاري")
+            waitChipNames("الوضع التجاري")
             click("mode_switch")
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             check(File(personalPath).exists()) { "the switch opened a personal book but left no database file" }
             check(File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).exists()) { "the personal book has no key file" }
             waitTag("add_first") // the book it made is empty and it is on screen
-            waitText("mode_line", "الوضع الشخصي")
+            waitChipNames("الوضع الشخصي")
             shot("mode_switch_first_personal")
             // the one prompt a new book gets, and it is skippable
             waitTag("backup_prompt_later"); click("backup_prompt_later")
@@ -2361,7 +2391,7 @@ class ScreensTest {
             sc.close()
             val again = unlocked()
             try {
-                waitText("mode_line", "الوضع الشخصي")
+                waitChipNames("الوضع الشخصي")
                 waitTag("add_first")
             } finally { again.close() }
         } finally { runCatching { sc.close() } }
@@ -2383,7 +2413,7 @@ class ScreensTest {
             waitTag("mode_switch_refused")
             check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "a failed create switched anyway" }
             check(!File(ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path).exists()) { "a half book was left behind" }
-            waitText("mode_line", "الوضع التجاري")
+            waitChipNames("الوضع التجاري")
             shot("mode_switch_refused")
             // the current book still works: its data is there
             check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the current book stopped working" }
@@ -2391,7 +2421,7 @@ class ScreensTest {
             keyPath.delete()
             click("mode_switch")
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
-            waitText("mode_line", "الوضع الشخصي")
+            waitChipNames("الوضع الشخصي")
         } finally { keyPath.delete(); runCatching { sc.close() } }
     }
 

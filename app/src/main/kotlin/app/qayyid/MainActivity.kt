@@ -582,10 +582,13 @@ fun QayyidRoot(
     // The one skippable prompt, once per book (backup_prompt_seen is a per-mode pref): a book that has just been made has no backup, and
     // the key that opens it is wrapped in this phone's keystore, so an unbacked book is unrecoverable if the phone dies. The personal
     // book has its own approved wording; any other book uses the app's general backup wording. "لاحقًا" dismisses it for good.
-    if (currentRoute is Route.Main && shouldShowBackupPrompt(app.prefs.backupPromptSeen)) {
+    // The dismissal has to be state, not the pref read alone: a pref read in composition does not redraw, so "لاحقًا" wrote the pref and
+    // left the dialog on screen. Keyed on the mode, so a book that is switched to is asked for itself (the pref is per mode).
+    var backupPromptDone by remember(app.mode()) { mutableStateOf(app.prefs.backupPromptSeen) }
+    if (currentRoute is Route.Main && shouldShowBackupPrompt(backupPromptDone)) {
         BackupPrompt(mode = app.mode(),
-            onPickFolder = { app.prefs.backupPromptSeen = true; push(Route.Backup) },
-            onLater = { app.prefs.backupPromptSeen = true },
+            onPickFolder = { backupPromptDone = true; app.prefs.backupPromptSeen = true; push(Route.Backup) },
+            onLater = { backupPromptDone = true; app.prefs.backupPromptSeen = true },
         )
     }
     when (val r = currentRoute) {

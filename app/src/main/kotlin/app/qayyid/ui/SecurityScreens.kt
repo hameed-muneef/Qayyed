@@ -357,6 +357,9 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 )
             } }
             var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
+            // The scheduling result is written after this row is composed (a launch attempt, or the switch below), so it is state too: a
+            // pref read alone never redraws the warning.
+            var remFailed by remember { mutableStateOf(qapp.prefs.remindersScheduleFailed) }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
             val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
             Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -364,11 +367,11 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
                     Text(S.reminderSwitchNote, color = t.textSecondary, fontSize = 13.sp)
                     // The alarm is one for both modes, so the failure is shared; the warning is shown only in a mode whose reminders are on.
-                    if (qapp.prefs.remindersScheduleFailed && qapp.prefs.remindersOn) Text(S.reminderScheduleFailed, color = t.rust, fontSize = 12.sp,
+                    if (remFailed && remOn) Text(S.reminderScheduleFailed, color = t.rust, fontSize = 12.sp,
                         modifier = Modifier.testTag("reminders_schedule_failed"))
                 }
                 Switch(checked = remOn, onCheckedChange = {
-                    remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp)
+                    remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp); remFailed = qapp.prefs.remindersScheduleFailed
                     if (it && android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(rctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notifAsk.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
