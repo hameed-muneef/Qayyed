@@ -365,13 +365,23 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
             // The pref read above only holds the value as of the first composition, so a failure that landed while Settings was open would
             // wait for the next visit. The listener is the refresh, and its lifetime is the screen's: registered when Settings comes on
             // screen, dropped when it leaves. Both values are re-read, because the warning is shown only while reminders are on.
-            DisposableEffect(qapp.prefs.sp) {
+            //
+            // Three things this has to get right. One object for both calls: the same SharedPreferences instance is registered on and
+            // unregistered from, held in remSp, never re-fetched through a second accessor. A strong reference to the listener: this
+            // effect's closure holds it for as long as the screen is on screen, because SharedPreferences keeps listeners weakly. And the
+            // main thread: Compose state is main-thread only, and a write can come from a coroutine that ran the scheduling attempt off the
+            // main thread, so the update is marshalled instead of trusting the writer's thread.
+            val remSp = qapp.prefs.sp
+            DisposableEffect(remSp) {
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
                 val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-                    remFailed = qapp.prefs.remindersScheduleFailed
-                    remOn = qapp.prefs.remindersOn
+                    main.post {
+                        remFailed = qapp.prefs.remindersScheduleFailed
+                        remOn = qapp.prefs.remindersOn
+                    }
                 }
-                qapp.prefs.sp.registerOnSharedPreferenceChangeListener(l)
-                onDispose { qapp.prefs.sp.unregisterOnSharedPreferenceChangeListener(l) }
+                remSp.registerOnSharedPreferenceChangeListener(l)
+                onDispose { remSp.unregisterOnSharedPreferenceChangeListener(l) }
             }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
             val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
