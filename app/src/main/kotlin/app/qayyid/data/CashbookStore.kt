@@ -118,9 +118,19 @@ object CashPolicy {
 
 /** Category names the app uses for payments taken from the ledger. A manual category with the same name would merge with them in the totals, so these names cannot be added or renamed to. */
 object ReservedCategories {
+    /** The business book's names. Kept as they are: rows already written with them keep them, nothing in the data is renamed. */
     const val CUSTOMER_PAYMENTS = "تحصيل عملاء"
     const val SUPPLIER_PAYMENTS = "سداد موردين"
-    fun isReserved(name: String): Boolean = name.trim().let { it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS }
+    /** The personal book names the same money by the debt. Rows it generates now use these. */
+    const val CUSTOMER_PAYMENTS_PERSONAL = "تحصيل ديون"
+    const val SUPPLIER_PAYMENTS_PERSONAL = "سداد ديون"
+    /** The name a payment gets in the book it belongs to. */
+    fun customer(personal: Boolean) = if (personal) CUSTOMER_PAYMENTS_PERSONAL else CUSTOMER_PAYMENTS
+    fun supplier(personal: Boolean) = if (personal) SUPPLIER_PAYMENTS_PERSONAL else SUPPLIER_PAYMENTS
+    /** All four stay reserved in both books: a manual category with any of them would merge with the automatic rows. */
+    fun isReserved(name: String): Boolean = name.trim().let {
+        it == CUSTOMER_PAYMENTS || it == SUPPLIER_PAYMENTS || it == CUSTOMER_PAYMENTS_PERSONAL || it == SUPPLIER_PAYMENTS_PERSONAL
+    }
 }
 
 /**
@@ -153,7 +163,7 @@ object CashbookAggregator {
                 id = "auto_${e.id}",
                 kind = if (isCustomer) CashKind.INCOME else CashKind.EXPENSE,
                 source = if (isCustomer) CashSource.AUTO_CUSTOMER else CashSource.AUTO_SUPPLIER,
-                category = if (isCustomer) ReservedCategories.CUSTOMER_PAYMENTS else ReservedCategories.SUPPLIER_PAYMENTS,
+                category = if (isCustomer) ReservedCategories.customer(cash.mode == Mode.PERSONAL) else ReservedCategories.supplier(cash.mode == Mode.PERSONAL),
                 currency = e.currency,
                 amountMinor = e.amountMinor,
                 dateIso = e.entryDate,
