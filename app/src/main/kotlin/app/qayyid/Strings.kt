@@ -29,6 +29,11 @@ object S {
      * remindAgain* strings in this file.
      */
     const val modeBusiness = "الوضع التجاري"
+
+    // PROVISIONAL WORDING, awaiting Hameed: the first-run question and its one line of explanation. The two buttons use the mode
+    // names above, which are approved. Remove this marker when he approves these two.
+    const val modeChoiceTitle = "كيف ستستخدم قيّد؟"
+    const val modeChoiceNote = "الاختيار يحدد الدفتر الذي يُنشأ أولًا. لك دفتران، وتنتقل بينهما متى شئت من الشريحة في أعلى الشاشة."
     const val modePersonal = "الوضع الشخصي"
     fun reminderTitle(modeName: String) = collection + " - " + modeName
     const val more = "المزيد"

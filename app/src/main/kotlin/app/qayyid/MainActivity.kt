@@ -89,6 +89,7 @@ import app.qayyid.ui.PaymentAllocationScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
 import app.qayyid.ui.NewTxScreen
+import app.qayyid.ui.ModeChoiceScreen
 import app.qayyid.ui.PartyProfileScreen
 import app.qayyid.ui.ProfileScreen
 import app.qayyid.ui.QayyidTheme
@@ -106,6 +107,7 @@ private fun restoreInFlightRefusal(app: QayyidApp): String? =
 
 sealed interface Route {
     data object Welcome : Route
+    data object ModeChoice : Route
     data object Profile : Route
     data object Main : Route
     data class Restore(val hasData: Boolean) : Route
@@ -333,7 +335,7 @@ fun QayyidRoot(
      * pref written last, so no frame can draw one book's numbers under the other book's categories; the old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
      * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
      */
-    fun switchMode(target: Mode) {
+    fun switchMode(target: Mode, landOn: Route = Route.Main, toastOnRefusal: Boolean = false) {
         // One switch at a time: a tap that lands while a switch is running is ignored, because the book it would open is the book already
         // being opened. `mine` is the attempt token, and only the newest attempt writes the screen, so a late finisher can never put an old
         // refusal over a book that was just opened.
@@ -375,6 +377,9 @@ fun QayyidRoot(
                     if (mine != switchAttempt) return@launch
                     withContext(Dispatchers.Main.immediate) {
                         switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
+                        // First run has no chip to show that sentence under (the chip is off Welcome, ModeChoice and Profile), so the same
+                        // line is shown as a toast there instead of vanishing.
+                        if (toastOnRefusal) android.widget.Toast.makeText(app, switchRefusal, android.widget.Toast.LENGTH_LONG).show()
                         if (e != null) app.prefsOf(target).recordStartupFailure(
                             "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
                         )
@@ -391,7 +396,7 @@ fun QayyidRoot(
                     cashSnap = opened3.third.getOrNull() ?: CashbookSnapshot.emptyFor(target)
                     cashError = opened3.third.exceptionOrNull()?.let { e -> e as? CashbookUnreadableException ?: CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
                     cashbookEnabled = app.prefsOf(target).cashbookEnabled
-                    stack.clear(); stack.add(Route.Main); tab = 0
+                    stack.clear(); stack.add(landOn); tab = 0
                     app.writeModePref(target)
                 WriteTrace.log("switchMode[" + target.key + "] open and pref written, attempt=" + mine)
                     // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
@@ -574,7 +579,7 @@ fun QayyidRoot(
 
     val currentRoute = stack.last()
     LaunchedEffect(currentRoute) {
-        val hasTop = currentRoute !is Route.Welcome
+        val hasTop = currentRoute !is Route.Welcome && currentRoute !is Route.ModeChoice
         val hasBottom = currentRoute is Route.Main
         onBarsChanged(hasTop, hasBottom)
     }
@@ -583,6 +588,7 @@ fun QayyidRoot(
     // made by that save (renameBusiness), so the screen that fixes an unnamed book must be reachable from it.
     val canOpenSettings =
         currentRoute !is Route.Welcome &&
+        currentRoute !is Route.ModeChoice &&
         currentRoute !is Route.Profile &&
         currentRoute !is Route.Restore &&
         currentRoute !is Route.Settings
@@ -599,7 +605,7 @@ fun QayyidRoot(
     // is the whole screen. A read-only screen keeps the chip, because it holds nothing to lose: the cashbook's search box is a query and
     // not a draft, and the log is a log.
     val chipRouteAllowed = when (currentRoute) {
-        Route.Welcome, Route.Profile, Route.NewTx, Route.Backup, Route.Settings, Route.Security,
+        Route.Welcome, Route.ModeChoice, Route.Profile, Route.NewTx, Route.Backup, Route.Settings, Route.Security,
         Route.Rates, Route.Currencies, Route.SharedBox,
         is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
         else -> true
@@ -632,7 +638,18 @@ fun QayyidRoot(
         )
     }
     when (val r = currentRoute) {
-        Route.Welcome -> WelcomeScreen({ push(Route.Profile) }, { push(Route.Restore(false)) })
+        // First run asks which book this phone starts with before anything is made: the choice decides which book is created, and the
+        // name screen that follows names that book (a switch lands on Profile for the same reason, so a book is never opened unnamed).
+        Route.Welcome -> WelcomeScreen({ push(Route.ModeChoice) }, { push(Route.Restore(false)) })
+        Route.ModeChoice -> ModeChoiceScreen(
+            onPick = { target ->
+                // Picking the book that is already the active mode is only the name screen (on a fresh install the active mode is
+                // business, and its database is not made yet). The other book is made and opened by switchMode, which lands on the same
+                // screen: one place makes a book, and its refusals are reported the same way here as on a switch from a screen.
+                if (app.mode() == target) push(Route.Profile) else switchMode(target, landOn = Route.Profile, toastOnRefusal = true)
+            },
+            onBack = { pop() },
+        )
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur, onFail ->
                 io({ s.setup(name, country, listOf(cur)) }, onFail) { res, _ -> if (res is Result.Ok) { stack.clear(); stack.add(Route.Main) } else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } }

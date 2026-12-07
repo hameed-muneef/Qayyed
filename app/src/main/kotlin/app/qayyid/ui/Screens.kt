@@ -109,6 +109,31 @@ fun WelcomeScreen(onStart: () -> Unit, onRestore: () -> Unit) {
     }
 }
 
+/**
+ * First run, after Welcome: which book this phone starts with. The owner's decision (2026-12-07): the app asks personal or business on
+ * the first open and makes that book. It is a choice of which book is made FIRST and nothing more: both books exist as one tap on the
+ * chip afterwards, so a wrong pick here costs a tap, not a reinstall.
+ */
+@Composable
+fun ModeChoiceScreen(onPick: (Mode) -> Unit, onBack: () -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(S.modeChoiceTitle, color = t.text, fontSize = 30.sp, fontWeight = FontWeight.Bold,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Spacer(Modifier.height(12.dp))
+                Text(S.modeChoiceNote, color = t.textSecondary, fontSize = 16.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        BigButton(S.modePersonal, "mode_choice_personal", onClick = { onPick(Mode.PERSONAL) })
+        Spacer(Modifier.height(10.dp))
+        BigButton(S.modeBusiness, "mode_choice_business", onClick = { onPick(Mode.BUSINESS) })
+        TextButton(onClick = onBack, modifier = Modifier.testTag("mode_choice_back")) { Text(S.back, color = t.navy, fontSize = 16.sp) }
+    }
+}
+
 @Composable
 fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current

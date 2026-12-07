@@ -22,6 +22,7 @@ object RouteCodec {
 
     private fun line(r: Route): String = when (r) {
         Route.Welcome -> "Welcome"
+        Route.ModeChoice -> "ModeChoice"
         Route.Profile -> "Profile"
         Route.Main -> "Main"
         Route.Backup -> "Backup"
@@ -49,6 +50,7 @@ object RouteCodec {
         val f = l.split('|').map { unesc(it) }
         return when (f[0]) {
             "Welcome" -> Route.Welcome
+            "ModeChoice" -> Route.ModeChoice
             "Profile" -> Route.Profile
             "Main" -> Route.Main
             "Backup" -> Route.Backup
@@ -107,7 +109,7 @@ object RouteResolution {
         is Route.Allocate -> entryExists(r.paymentId)
         is Route.AddEntry -> r.partyId == null || partyExists(r.partyId)
         // Everything else carries no id of its own, so there is nothing that can have gone.
-        Route.Welcome, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
+        Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
         Route.NewTx, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook,
         is Route.Restore, is Route.AddParty, is Route.License, is Route.AddCash -> true
     }
