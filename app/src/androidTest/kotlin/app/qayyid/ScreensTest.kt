@@ -2435,6 +2435,13 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
+            // The personal book's own tab set: three tabs, and More is the third. A suppliers tab and a collection tab there could only ever
+            // open an empty list, so the book must not have them, and the tag is the position, which is what makes "tab_4 is gone" mean
+            // something. The business book's five indices are untouched, so every other case in this file still means what it says.
+            check(rule.onAllNodesWithTag("tab_3").fetchSemanticsNodes().isEmpty()) { "the personal book still has a fourth tab" }
+            check(rule.onAllNodesWithTag("tab_4").fetchSemanticsNodes().isEmpty()) { "the personal book still has a fifth tab" }
+            click("tab_2")
+            waitTag("menu_backup") // More is index 2 in this book: its backup tile is what the third tab opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }

@@ -155,15 +155,16 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
 // ---------- tabs ----------
 
 /**
- * One tab of the bottom bar. [tagIndex] is the tab's own number, not its position: a book with fewer tabs keeps the same tags, so a
- * test that says "tab_4" still means the More tab when the book it is looking at has four of them.
+ * One tab of the bottom bar. The bar's tag is the tab's POSITION in the book's own list ("tab_" + index), so the tags of a book are
+ * exactly the tabs it has: the business book keeps the five it always had (tab_0 Home through tab_4 More, and every existing case that
+ * says "tab_4" still means More), and the personal book has three, so tab_3 and tab_4 do not exist there and More is tab_2.
  */
-enum class MainTab(val glyph: String, val tagIndex: Int) {
-    HOME("home", 0),
-    CUSTOMERS("users", 1),
-    SUPPLIERS("truck", 2),
-    COLLECTION("bell", 3),
-    MORE("more", 4),
+enum class MainTab(val glyph: String) {
+    HOME("home"),
+    CUSTOMERS("users"),
+    SUPPLIERS("truck"),
+    COLLECTION("bell"),
+    MORE("more"),
 }
 
 /** The tab's own label in this book. The personal book calls its people tab "الأشخاص": there are no customers or suppliers there. */
@@ -261,7 +262,7 @@ fun MainScaffold(
                     icon = { NavGlyph(item.glyph, if (selected) t.navActive else t.navInactive, selected) },
                     label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
-                    modifier = Modifier.testTag("tab_" + item.tagIndex),
+                    modifier = Modifier.testTag("tab_" + i),
                 )
             }
         }
