@@ -308,6 +308,9 @@ fun QayyidRoot(
     var keyProblemMode by remember { mutableStateOf(Mode.BUSINESS) }
     // The one sentence that refuses a switch while a restore is staged or in flight; null means the switch is allowed.
     var switchRefusal by remember { mutableStateOf<String?>(null) }
+    // One switch at a time, and only the newest attempt writes the screen: see switchMode.
+    var switchInFlight by remember { mutableStateOf(false) }
+    var switchAttempt by remember { mutableStateOf(0) }
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
@@ -325,61 +328,66 @@ fun QayyidRoot(
      * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
      */
     fun switchMode(target: Mode) {
+        // One switch at a time: a tap that lands while a switch is running is ignored, because the book it would open is the book already
+        // being opened. `mine` is the attempt token, and only the newest attempt writes the screen, so a late finisher can never put an old
+        // refusal over a book that was just opened.
+        if (switchInFlight) return
         if (target == app.mode()) return
         val refusal = restoreInFlightRefusal(app)
         if (refusal != null) { switchRefusal = refusal; return }
         switchRefusal = null
+        switchInFlight = true
+        val mine = ++switchAttempt
         val old = app.mode()
         scope.launch {
-            val opened = runCatching {
-                withContext(Dispatchers.IO) {
-                    // A switch is the owner's explicit action, so a target that is not on the phone yet is MADE here, and createMode is the
-                    // only place a mode is ever made: a background run still cannot make one. A target that is already on disk is only opened,
-                    // never touched. The store createMode returns is the one store(target) hands back, so the snapshot below and the cashbook
-                    // read the new book's own database with its own key. A create that fails throws out of here, so the refusal carries its
-                    // real message and nothing has moved.
-                    if (!app.modeExists(target)) {
-                        // createMode is all or nothing: it throws when the book cannot be made, and leaves nothing on disk or in the cache
-                        // when it does. A second tap that arrives meanwhile finds the book already there (store and createMode are
-                        // synchronized) and only opens it, so two taps cannot make two books or report a failure the first one caused.
-                        app.createMode(target)
+            try {
+                val opened = runCatching {
+                    withContext(Dispatchers.IO) {
+                        // A switch is the owner's explicit action, so a target that is not on the phone yet is MADE here, and createMode is the
+                        // only place a mode is ever made: a background run still cannot make one. A target that is already there is only opened
+                        // and never taken back, so a failed open can never delete a book that exists. The store createMode returns is the one
+                        // store(target) hands back, so the snapshot below and the cashbook read the new book's own database with its own key. A
+                        // create that fails throws out of here, so the refusal carries its real message and nothing has moved.
+                        if (!app.modeExists(target)) app.createMode(target)
+                        val fresh = app.store(target, create = false)
+                        Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
                     }
-                    val fresh = app.store(target, create = false)
-                    Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
                 }
-            }
-            val opened3 = opened.getOrNull()
-            if (opened3 == null) {
-                // Nothing has moved and the current book keeps working. The owner is in Settings, so the sentence is shown there and they
-                // stay where they are: sending them to a recovery screen for a book they merely tried to open would invite acting on the
-                // wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace for support.
-                val e = opened.exceptionOrNull()
+                val opened3 = opened.getOrNull()
+                if (opened3 == null) {
+                    // Nothing has moved and the current book keeps working. The owner is in Settings, so the sentence is shown there and they
+                    // stay where they are: sending them to a recovery screen for a book they merely tried to open would invite acting on the
+                    // wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace for support.
+                    val e = opened.exceptionOrNull()
+                    withContext(Dispatchers.Main.immediate) {
+                        // Only the newest attempt speaks here.
+                        if (mine != switchAttempt) return@launch
+                        switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
+                        if (e != null) app.prefsOf(target).recordStartupFailure(
+                            "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
+                        )
+                    }
+                    return@launch
+                }
                 withContext(Dispatchers.Main.immediate) {
-                    switchRefusal = S.modeSwitchFailed(if (target == Mode.BUSINESS) S.modeBusiness else S.modePersonal)
-                    if (e != null) app.prefsOf(target).recordStartupFailure(
-                        "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
-                    )
+                    // ONE block: store, snap and cashSnap together, then the pref last. Nothing suspends between these writes.
+                    store = opened3.first
+                    snap = opened3.second
+                    cashSnap = opened3.third.getOrNull() ?: CashbookSnapshot.emptyFor(target)
+                    cashError = opened3.third.exceptionOrNull()?.let { e -> e as? CashbookUnreadableException ?: CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
+                    cashbookEnabled = app.prefsOf(target).cashbookEnabled
+                    stack.clear(); stack.add(Route.Main); tab = 0
+                    app.writeModePref(target)
+                    // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
+                    // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
+                    // the automatic re-lock after the idle timeout is unchanged.
                 }
-                return@launch
-            }
-            withContext(Dispatchers.Main.immediate) {
-                // ONE block: store, snap and cashSnap together, then the pref last. Nothing suspends between these writes.
-                store = opened3.first
-                snap = opened3.second
-                cashSnap = opened3.third.getOrNull() ?: CashbookSnapshot.emptyFor(target)
-                cashError = opened3.third.exceptionOrNull()?.let { e -> e as? CashbookUnreadableException ?: CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e) }
-                cashbookEnabled = app.prefsOf(target).cashbookEnabled
-                stack.clear(); stack.add(Route.Main); tab = 0
-                app.writeModePref(target)
-                // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
-                // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
-                // the automatic re-lock after the idle timeout is unchanged.
-            }
-            app.closeForSwap(old)
-            // The alarm is one install-level alarm, and both modes now default to reminders ON, so a book that was just opened must get its
-            // schedule now instead of at the next launch: otherwise the owner's switch says on with nothing behind it until they reopen the
-            // app. A failure here cannot undo a switch that already succeeded, so it is recorded the way the startup one is.
-            app.prefsOf(target).remindersScheduleFailed = !StartupTasks.attempt("reminders after switch", { line -> app.prefsOf(target).recordStartupFailure(line) }) { Reminders.schedule(app) }
+                app.closeForSwap(old)
+                // The alarm is one install-level alarm, and both modes now default to reminders ON, so a book that was just opened must get its
+                // schedule now instead of at the next launch: otherwise the owner's switch says on with nothing behind it until they reopen the
+                // app. A failure here cannot undo a switch that already succeeded, so it is recorded the way the startup one is.
+                app.prefsOf(target).remindersScheduleFailed = !StartupTasks.attempt("reminders after switch", { line -> app.prefsOf(target).recordStartupFailure(line) }) { Reminders.schedule(app) }
+            } finally { if (mine == switchAttempt) switchInFlight = false }
         }
     }
     // On every composition: which of the two reasons is holding the lock. A write that never reaches this line means the

@@ -28,6 +28,16 @@ class QayyidApp : Application() {
     private class ModeState { @Volatile var store: Store? = null; @Volatile var db: QayyidDatabase? = null; var recovered = false }
     private val states = Mode.values().associateWith { ModeState() }
 
+    /**
+     * The one place a book is opened: its key from the keystore, then the encrypted database. A JVM test substitutes an opener that writes
+     * real files and throws, so the create path's all-or-nothing rule is checked where the keystore and the SQLCipher native library are not
+     * there. Nothing in the app sets it, and the default below is the only implementation that ships.
+     */
+    internal var openBook: (Context, Mode) -> QayyidDatabase = { c, m ->
+        val key = DatabaseKeyStore(c, dbName = m.slot.db, keyFileName = m.slot.keyFile).getOrCreate()
+        QayyidDatabaseFactory.openEncrypted(c, m.slot.db, key)
+    }
+
     override fun onCreate() {
         super.onCreate()
         app.qayyid.data.PinTrace.init(this)
@@ -142,34 +152,27 @@ class QayyidApp : Application() {
      * store(m) throws), and a one-tap switch would be able to cause exactly that.
      */
     @Synchronized fun createMode(m: Mode): Store {
-        // A create that throws on its way to a store leaves nothing behind either: no cached half state for a book that was not made.
+        // A create is all or nothing, and the decision is the OPEN's, not the file's: a database file of non-zero length already reads as
+        // present before anything has proved that it opens, so keying the take-back on modeExists would keep exactly the half-made book this
+        // has to remove. Any failure on the way to an open book (the store, the key, or the forced open below) leaves no file, no cached
+        // instance and no silence behind.
         val st = try {
-            store(m, create = true)
+            val made = store(m, create = true)
+            // Room opens lazily, so right after a create the database may still be closed: modeExists would read false for a book that was
+            // just made, background runs would skip it, and the launch fallback could send the app back to business. This one trivial query
+            // forces it open and the schema created before this returns, and its failure is what says the book was not made.
+            val db = states.getValue(m).db ?: throw IllegalStateException("mode " + m.key + " was created without a database")
+            db.openHelper.writableDatabase.query("SELECT count(*) FROM sqlite_master").use { it.moveToFirst() }
+            made
         } catch (e: Throwable) {
-            closeForSwap(m)
-            throw e
-        }
-        // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that
-        // was just made, background runs would skip it, and the launch fallback could send the app back to business. One trivial query
-        // forces the file open and the schema created before this returns.
-        var opened = true
-        var cause: Throwable? = null
-        try {
-            states.getValue(m).db?.openHelper?.writableDatabase
-                ?.query("SELECT count(*) FROM sqlite_master")?.use { it.moveToFirst() }
-        } catch (e: Exception) {
-            opened = false
-            cause = e
-        }
-        if (!modeExists(m)) {
-            // Not a book: take back the half-made file and the cached instance, record what happened, and refuse with the real reason. The
-            // next attempt therefore starts from nothing instead of finding a mode that exists and throws.
             closeForSwap(m)
             val path = getDatabasePath(m.slot.db)
             listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
-            val why = cause?.let { it.message ?: it.javaClass.simpleName } ?: ("opened=" + opened + " but the file is not there")
-            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " was removed: " + why + " " + System.currentTimeMillis()) }
-            throw ModeOpenFailedException(m, cause ?: IllegalStateException("mode " + m.key + " was created but left no database"))
+            val why = e.message ?: e.javaClass.simpleName
+            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " failed and was taken back: " + why + " " + System.currentTimeMillis()) }
+            // The next attempt therefore starts from nothing instead of finding a book that exists and throws. A failure the open already
+            // wrapped keeps its own cause; anything else is wrapped so the caller always gets the mode together with the reason.
+            throw if (e is ModeOpenFailedException) e else ModeOpenFailedException(m, e)
         }
         return st
     }
@@ -243,8 +246,7 @@ class QayyidApp : Application() {
             // can restore again from the screen.
             throw ModeMissingException(m)
         }
-        val key = DatabaseKeyStore(this, dbName = m.slot.db, keyFileName = m.slot.keyFile).getOrCreate()
-        val d = QayyidDatabaseFactory.openEncrypted(this, m.slot.db, key)
+        val d = openBook(this, m)
         st0.db = d
         // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
         // a catch: one line per refusal, the same shape as every other failed write.

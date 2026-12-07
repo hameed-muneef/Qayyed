@@ -190,8 +190,9 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * so only the user's own switch turns it on (my assumption, not an owner decision).
      */
     /**
-     * True once the owner has answered the personal mode's first-entry backup prompt, either way. Per mode: it is the personal
-     * mode's own "asked once" flag, and the business mode never shows the prompt. "لاحقًا" sets it too, so the prompt never returns.
+     * True once the owner has answered THIS mode's first-entry backup prompt, either way. Per mode: each book asks once, and the words come
+     * from the mode (the personal ones where they exist, the shared backupTitle/backupIntro/neverBackedUp otherwise). "لاحقًا" sets it too,
+     * so the prompt never returns.
      */
     var backupPromptSeen: Boolean get() = sp.getBoolean(k("backup_prompt_seen"), false); set(v) { sp.edit().putBoolean(k("backup_prompt_seen"), v).apply() }
 
