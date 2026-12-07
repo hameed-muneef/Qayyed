@@ -587,7 +587,7 @@ fun QayyidRoot(
     //
     // A switch clears the stack and opens the other book, so anything typed and not saved on the screen behind it is gone. A form that
     // already asks before Back throws its typing away asks for the switch too, because GuardedExit wraps its bar and routes the chip
-    // through the form's own guard: AddParty, AddEntry and AddCash are those forms, and the first two keep the chip. The screens listed
+    // through the form's own guard: AddParty, AddEntry and AddCash all keep the chip for that reason. The screens listed
     // here hold unsaved typing with no guard to route the switch through: Settings edits the shop's name in place, Rates and Currencies
     // type a rate, SharedBox types a box name and a join code, License types a token, the party screen's wallet tile types a deposit,
     // Allocate types an amount against a payment, and Details keeps a note and a date draft in its dialogs. Security has no text input and
@@ -597,7 +597,7 @@ fun QayyidRoot(
     val chipRouteAllowed = when (currentRoute) {
         Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, Route.Backup, Route.Settings, Route.Security,
         Route.Rates, Route.Currencies, Route.SharedBox,
-        is Route.Restore, is Route.AddCash, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
+        is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
         else -> true
     }
     val modeChip = if (sn.business != null && chipRouteAllowed) ModeChip(
