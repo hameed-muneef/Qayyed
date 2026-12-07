@@ -2432,10 +2432,14 @@ class ScreensTest {
             waitTag("backup_prompt_later"); click("backup_prompt_later")
             // the personal book really opens: reopen the app on it
             sc.close()
-            val again = unlocked("add_first") // the personal book is empty: its own empty state, not the business book's cards
+            // A book that was just made has no shop name yet, so a cold open lands on the welcome screen and not on the home (the switch
+            // itself stays on the home, which is why the first open showed add_first). What this reopen is here to prove is WHICH book is
+            // open, and that is asked of the app rather than read off a screen this book has not reached yet.
+            val again = unlocked("start")
             try {
-                waitChipNames("الوضع الشخصي")
-                waitTag("add_first")
+                check(qApp.mode() == app.qayyid.data.Mode.PERSONAL) { "the reopened app is not on the personal book" }
+                check(qApp.store().snapshot().parties.isEmpty()) { "the reopened personal book is not the empty one the switch made" }
+                waitTag("start")
             } finally { again.close() }
         } finally { runCatching { sc.close() } }
     }
