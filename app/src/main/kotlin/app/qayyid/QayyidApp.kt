@@ -152,6 +152,9 @@ class QayyidApp : Application() {
      * store(m) throws), and a one-tap switch would be able to cause exactly that.
      */
     @Synchronized fun createMode(m: Mode): Store {
+        // Debug builds only (WriteTrace is a no-op outside a debuggable build): the trace that says a create was reached at all, because a
+        // switch that never made a book and a switch that made one and lost it look identical from the screen.
+        app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] start")
         // A create is all or nothing, and the decision is the OPEN's, not the file's: a database file of non-zero length already reads as
         // present before anything has proved that it opens, so keying the take-back on modeExists would keep exactly the half-made book this
         // has to remove. Any failure on the way to an open book (the store, the key, or the forced open below) leaves no file, no cached
@@ -176,11 +179,13 @@ class QayyidApp : Application() {
             val path = getDatabasePath(m.slot.db)
             listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
             val why = e.message ?: e.javaClass.simpleName
+            app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] failed and was taken back: " + why)
             runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " failed and was taken back: " + why + " " + System.currentTimeMillis()) }
             // The next attempt therefore starts from nothing instead of finding a book that exists and throws. A failure the open already
             // wrapped keeps its own cause; anything else is wrapped so the caller always gets the mode together with the reason.
             throw if (e is ModeOpenFailedException) e else ModeOpenFailedException(m, e)
         }
+        app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] opened")
         return st
     }
 

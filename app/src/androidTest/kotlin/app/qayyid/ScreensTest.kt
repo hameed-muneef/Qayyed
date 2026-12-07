@@ -2440,6 +2440,9 @@ class ScreensTest {
             click("backup_prompt_later")
             rule.waitUntil(10_000) { qApp.prefs.backupPromptSeen }
             check(rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "the prompt stayed after لاحقًا" }
+            // The button being gone is not the dialog being gone: the defect this pins is a prompt that STAYED on screen, and a dialog whose
+            // button vanished would still cover the book. So the window itself has to be gone too.
+            rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
             sc.close()
             val again = unlocked()
             try {

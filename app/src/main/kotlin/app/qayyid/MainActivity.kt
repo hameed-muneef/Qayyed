@@ -343,6 +343,9 @@ fun QayyidRoot(
         switchInFlight = true
         val mine = ++switchAttempt
         val old = app.mode()
+        // Debug-build trace only (WriteTrace is a no-op outside a debuggable build): a switch that refuses leaves no other line behind, and
+        // "the switch did nothing" is otherwise indistinguishable from "the tap never reached it".
+        WriteTrace.log("switchMode[" + target.key + "] start from " + old.key + " attempt=" + mine + " made=" + !app.modeExists(target))
         scope.launch {
             try {
                 val opened = runCatching {
@@ -352,7 +355,7 @@ fun QayyidRoot(
                         // and never taken back, so a failed open can never delete a book that exists. The store createMode returns is the one
                         // store(target) hands back, so the snapshot below and the cashbook read the new book's own database with its own key. A
                         // create that fails throws out of here, so the refusal carries its real message and nothing has moved.
-                        if (!app.modeExists(target)) app.createMode(target)
+                        if (!app.modeExists(target)) { WriteTrace.log("switchMode[" + target.key + "] createMode"); app.createMode(target); WriteTrace.log("switchMode[" + target.key + "] createMode returned") }
                         val fresh = app.store(target, create = false)
                         Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
                     }
@@ -364,6 +367,7 @@ fun QayyidRoot(
                     // invite acting on the wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace
                     // for support.
                     val e = opened.exceptionOrNull()
+                WriteTrace.log("switchMode[" + target.key + "] refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it?.message ?: it?.javaClass?.simpleName ?: "no cause" })
                     // Only the newest attempt speaks here. The check sits on the launch body itself, where a return is allowed: a
                     // return out of a withContext block is prohibited (it is not inline).
                     if (mine != switchAttempt) return@launch
@@ -387,6 +391,7 @@ fun QayyidRoot(
                     cashbookEnabled = app.prefsOf(target).cashbookEnabled
                     stack.clear(); stack.add(Route.Main); tab = 0
                     app.writeModePref(target)
+                WriteTrace.log("switchMode[" + target.key + "] open and pref written, attempt=" + mine)
                     // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
                     // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
                     // the automatic re-lock after the idle timeout is unchanged.
