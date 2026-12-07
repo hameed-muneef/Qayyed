@@ -605,9 +605,10 @@ fun QayyidRoot(
     // that session. A route that is not in the list above is a screen of an open book, which is all the switch needs.
     val modeChip = if (chipRouteAllowed) ModeChip(
         book = if (app.mode() == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
-        // A switch lands on Home: the personal book has three tabs and the business book five, so the index the owner was on does not name
-        // the same tab in the other book, and carrying it would open a tab they did not ask for.
-        onSwitch = { tab = 0; switchMode(if (app.mode() == Mode.BUSINESS) Mode.PERSONAL else Mode.BUSINESS) },
+        // A switch lands on Home, and switchMode sets that itself when the other book is open: setting it here would move the owner to
+        // Home on a switch that was REFUSED (restore staged or in flight, or a create or open that failed), and the sentence would then
+        // appear over a screen they never asked for.
+        onSwitch = { switchMode(if (app.mode() == Mode.BUSINESS) Mode.PERSONAL else Mode.BUSINESS) },
         refusal = switchRefusal,
     ) else null
     CompositionLocalProvider(
