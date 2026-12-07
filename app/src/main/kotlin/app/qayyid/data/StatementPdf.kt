@@ -108,7 +108,7 @@ object StatementPdf {
     /** The word for a balance beside its amount; empty at zero, so a zero balance shows no word. */
     private fun word(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
 
-    fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null): StatementFile? {
+    fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(StatementExport.rowOrder)
         if (all.isEmpty()) return null
@@ -116,7 +116,7 @@ object StatementPdf {
         val opening = if (period == null) 0L else StatementExport.openingBefore(snap, partyId, side, currency, period)
         val out = java.io.ByteArrayOutputStream()
         write(out, rows, party.name, side, currency, today, period, opening, StatementExport.reversedAsOf(all, period), snap.business?.name, party.phone,
-            walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period), byId = all.associateBy { it.id })
+            walletMinor = StatementExport.walletAt(snap, partyId, side, currency, period), byId = all.associateBy { it.id }, personal = personal)
         return StatementFile(StatementExport.named(StatementCsv.fileName(party.name, currency, today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period), out.toByteArray())
     }
 
@@ -125,18 +125,22 @@ object StatementPdf {
               /** The customer's wallet balance at the end of the statement. Zero keeps the block exactly as it was. */
               walletMinor: Long = 0L,
               /** Every entry of the book by id: a cancellation row names the date of the entry it cancels. */
-              byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap()) {
+              byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap(),
+              /** The personal book names the debt on the party line, not a customer or a supplier. */
+              personal: Boolean = false) {
         // Two passes: the first counts the pages so every footer can say "page N of X".
         val count = java.io.ByteArrayOutputStream()
-        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0, walletMinor, byId)
-        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages, walletMinor, byId)
+        val pages = render(count, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, 0, walletMinor, byId, personal)
+        render(out, rows, partyName, side, currency, today, period, openingMinor, reversedIds, shopName, partyPhone, pages, walletMinor, byId, personal)
     }
 
     private fun render(out: OutputStream, rows: List<app.qayyid.database.LedgerEntryEntity>, partyName: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period?,
                        openingMinor: Long, reversedIds: Set<String>?, shopName: String?, partyPhone: String?, totalPages: Int,
                        walletMinor: Long = 0L,
                        /** Every entry of the book by id, so a cancellation row can name the date of the entry it cancels even when that entry is before the period. */
-                       byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap()): Int {
+                       byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap(),
+                       /** The personal book names the debt on the party line, not a customer or a supplier. */
+                       personal: Boolean = false): Int {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
         val debtW = wd.debt; val payW = wd.payment
@@ -219,7 +223,7 @@ object StatementPdf {
             val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
-            lines += Triple((if (cust) "العميل" else "المورد") + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
+            lines += Triple(StatementExport.partyWord(side, personal) + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
@@ -335,6 +339,7 @@ object StatementPdf {
         currencies: List<String>,
         today: String,
         period: app.qayyid.domain.StatementPeriod.Period? = null,
+        personal: Boolean = false,
     ): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val sections = currencies.mapNotNull { cur ->
@@ -351,8 +356,8 @@ object StatementPdf {
         val out = java.io.ByteArrayOutputStream()
         val count = java.io.ByteArrayOutputStream()
         val byId = snap.entries.filter { it.partyId == partyId && it.side == side.name }.associateBy { it.id }
-        val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0, byId)
-        renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages, byId)
+        val pages = renderCombined(count, sections, party.name, side, today, period, snap.business?.name, party.phone, 0, byId, personal)
+        renderCombined(out, sections, party.name, side, today, period, snap.business?.name, party.phone, pages, byId, personal)
         return StatementFile(
             StatementExport.named(StatementCsv.fileName(party.name, "ALL", today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
             out.toByteArray(),
@@ -371,6 +376,8 @@ object StatementPdf {
         totalPages: Int,
         /** Every entry of the book by id: a cancellation row names the date of the entry it cancels. */
         byId: Map<String, app.qayyid.database.LedgerEntryEntity> = emptyMap(),
+        /** The personal book names the debt on the party line, not a customer or a supplier. */
+        personal: Boolean = false,
     ): Int {
         val cust = side == Side.RECEIVABLE
         val wd = StatementCsv.wording(side)
@@ -449,7 +456,7 @@ object StatementPdf {
             val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
-            lines += Triple((if (cust) "العميل" else "المورد") + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
+            lines += Triple(StatementExport.partyWord(side, personal) + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }

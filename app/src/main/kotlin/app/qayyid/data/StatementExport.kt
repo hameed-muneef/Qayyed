@@ -104,6 +104,17 @@ object StatementExport {
     private fun lineText(line: app.qayyid.export.StatementTotals.Line, curShort: String) =
         line.label + ": " + (line.word?.let { "$it " } ?: "") + plain(line.minor, curShort)
 
+    /**
+     * The party's word on a statement. The business book names the person a customer or a supplier; the personal book names
+     * the debt instead, so a statement sent to family reads like the rest of that book. Business output does not change.
+     */
+    fun partyWord(side: Side, personal: Boolean): String = when {
+        !personal && side == Side.RECEIVABLE -> "العميل"
+        !personal -> "المورد"
+        side == Side.RECEIVABLE -> app.qayyid.P.partyDebtor
+        else -> app.qayyid.P.partyCreditor
+    }
+
     fun csv(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val ledger = ledgerOf(snap)
@@ -126,7 +137,7 @@ object StatementExport {
     /** The words of the period line: only the approved "من" and "إلى". */
     fun periodLine(period: StatementPeriod.Period) = S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to)
 
-    fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+    fun xlsx(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(rowOrder)
         if (all.isEmpty()) return null
@@ -143,7 +154,7 @@ object StatementExport {
                     cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
-            snap.business?.name, party.name, if (side == Side.RECEIVABLE) "العميل" else "المورد", S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
+            snap.business?.name, party.name, partyWord(side, personal), S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
             walletMinor = walletAt(snap, partyId, side, currency, period), side = side,
@@ -151,7 +162,7 @@ object StatementExport {
         return StatementFile(named(StatementCsv.fileName(party.name, currency, today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period), bytes)
     }
 
-    fun txt(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+    fun txt(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(rowOrder)
         if (all.isEmpty()) return null
@@ -164,7 +175,7 @@ object StatementExport {
         val curShort = S.currencyShort(currency)
         val sb = StringBuilder()
         sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
-        sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملة: $curName")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
         sb.appendLine("التاريخ: " + StatementCsv.dateText(today))
@@ -233,7 +244,7 @@ object StatementExport {
         )
     }
 
-    fun xlsxCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+    fun xlsxCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val w = StatementCsv.wording(side)
         val sections = currencies.mapNotNull { cur ->
@@ -258,7 +269,7 @@ object StatementExport {
         val bytes = app.qayyid.export.XlsxStatement.buildCombined(
             shopName = snap.business?.name,
             partyName = party.name,
-            partyRole = if (side == Side.RECEIVABLE) "العميل" else "المورد",
+            partyRole = partyWord(side, personal),
             createdDate = today,
             remainingLabel = app.qayyid.export.Unsigned.BALANCE_COLUMN,
             sections = sections,
@@ -274,14 +285,14 @@ object StatementExport {
         )
     }
 
-    fun txtCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null): StatementFile? {
+    fun txtCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val w = StatementCsv.wording(side)
         val active = currencies.filter { cur -> snap.entries.any { it.partyId == partyId && it.side == side.name && it.currency == cur } }
         if (active.isEmpty()) return null
         val sb = StringBuilder()
         sb.appendLine("${S.statementCombinedTitle} — ${snap.business?.name ?: S.appName}")
-        sb.appendLine("${if (side == Side.RECEIVABLE) "العميل" else "المورد"}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملات: ${active.joinToString(" · ") { S.currencyName(it) }}")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
         sb.appendLine("التاريخ: " + StatementCsv.dateText(today))

@@ -774,6 +774,9 @@ object P {
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
+    /** One party on a statement: the debt's own words, not a customer and not a supplier. */
+    const val partyDebtor = "عليه دين"
+    const val partyCreditor = "له دين"
     const val receivableTitle = "لك ديون"
     const val payableTitle = "عليك ديون"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"
