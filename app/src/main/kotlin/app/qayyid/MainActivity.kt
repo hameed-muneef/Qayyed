@@ -596,9 +596,10 @@ fun QayyidRoot(
     // Allocate types an amount against a payment, and Details keeps a note and a date draft in its dialogs. Security has no text input and
     // Details' drafts sit in modal dialogs that already cover the header, so both are on the safe side of that call rather than because a
     // tap reaches them today. First run (Welcome, Profile), restore and backup, and NewTx are out because there is no book yet or the form
-    // is the whole screen. The cashbook keeps the chip: its search box is a query, not a draft.
+    // is the whole screen. A read-only screen keeps the chip, because it holds nothing to lose: the cashbook's search box is a query and
+    // not a draft, and the log is a log.
     val chipRouteAllowed = when (currentRoute) {
-        Route.Welcome, Route.Profile, Route.NewTx, Route.EditLog, Route.Backup, Route.Settings, Route.Security,
+        Route.Welcome, Route.Profile, Route.NewTx, Route.Backup, Route.Settings, Route.Security,
         Route.Rates, Route.Currencies, Route.SharedBox,
         is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
         else -> true

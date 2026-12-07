@@ -74,7 +74,8 @@ val LocalModeChip = androidx.compose.runtime.compositionLocalOf<ModeChip?> { nul
 /**
  * Asks before a form's typing is thrown away. [dirty] is true only when something was actually typed, so an untouched form closes
  * as it always did. The returned function runs [proceed] at once on a clean form, and after a confirm on a dirty one. One guard per
- * form covers every exit it has: the back arrow, the system back gesture, and the gear in the bar.
+ * form covers every exit it has: the back arrow, the system back gesture, the gear in the bar, and the mode switch in the bar (both of
+ * the bar's controls go through it in [GuardedExit]).
  */
 @Composable
 fun rememberLeaveGuard(dirty: Boolean): (proceed: () -> Unit) -> Unit {
