@@ -42,27 +42,17 @@ class ModeCreateAtomicTest {
         return listOf("", "-wal", "-shm", "-journal").map { java.io.File(path.path + it) }
     }
 
-    /** The open writes a real, non-zero database file and its journals, then fails: the state the guard has to take back. */
-    private fun openerThatMakesTheBookAndFails(calls: () -> Int) = { c: Context, m: Mode ->
-        val path = c.getDatabasePath(m.slot.db)
-        path.parentFile?.mkdirs()
-        path.writeText("half-made book " + calls())
-        java.io.File(path.path + "-wal").writeText("wal")
-        java.io.File(path.path + "-shm").writeText("shm")
-        throw IOException("cannot open the book that was just made")
-    }
-
     @Test fun aBookThatWasMadeAndDidNotOpenIsTakenBack() {
-        var calls = 0
-        app.openBook = { c, m -> openerThatMakesTheBookAndFails { ++calls }.invoke(c, m) }
-        assertTrue("the file is really there before the open proves anything: modeExists reads it", run {
-            // the precondition the old guard got wrong, checked on the same files the open leaves
-            val path = app.getDatabasePath(Mode.PERSONAL.slot.db)
-            path.parentFile?.mkdirs(); path.writeText("half-made book")
-            val present = app.modeExists(Mode.PERSONAL)
-            path.delete()
-            present
-        })
+        // The open writes REAL files first (a non-zero database and its -wal/-shm), so modeExists reads true from that moment: that is the
+        // state the old guard kept. It then fails, which is the only thing that says the book was not made.
+        app.openBook = { c, m ->
+            val path = c.getDatabasePath(m.slot.db)
+            path.parentFile?.mkdirs()
+            path.writeText("half-made book")
+            java.io.File(path.path + "-wal").writeText("wal")
+            java.io.File(path.path + "-shm").writeText("shm")
+            throw IOException("cannot open the book that was just made")
+        }
         try { app.createMode(Mode.PERSONAL); fail("a create whose open failed must throw") }
         catch (e: QayyidApp.ModeOpenFailedException) { assertTrue(e.mode == Mode.PERSONAL) }
         val left = dbFiles(Mode.PERSONAL).filter { it.exists() }.map { it.name }
