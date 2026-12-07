@@ -2524,17 +2524,32 @@ class ScreensTest {
             // order, so tab_4 is More in both books and every other case in this file still means what it says.
             for (i in 0..4) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
             // The two personal party labels are longer than the business ones, so whether they fit is measured on the device and not
-            // assumed: a label the bar cannot fit is truncated with an ellipsis, and its own text layout says so.
+            // assumed. The node measured is the label INSIDE each tab, found through the tab's own tag: asking the whole screen for the
+            // words returns whichever node carries them first, and a wide one (a list row, a dialog) reports a comfortable size while the
+            // tab itself could be cutting the text. All five are written once, one line each, so the numbers can be compared.
             for (label in listOf("عليهم دين", "لهم دين")) {
-                val nodes = rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes()
-                check(nodes.isNotEmpty()) { "the tab label \"" + label + "\" is not on screen" }
-                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-                nodes[0].config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
-                val lr = layouts.firstOrNull()
-                check(lr != null) { "no text layout for the tab label \"" + label + "\"" }
-                saveFile("tab_label.txt", (label + ": lines=" + lr.lineCount + " overflow=" + lr.hasVisualOverflow + " size=" + lr.size + "px").toByteArray())
-                check(!lr.hasVisualOverflow) { "the tab label \"" + label + "\" is truncated: " + lr.size + "px for \"" + label + "\"" }
+                check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "the personal tab \"" + label + "\" is not on screen" }
             }
+            val labelReport = StringBuilder()
+            for (i in 0..4) {
+                val inside = rule.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("tab_" + i)), useUnmergedTree = true).fetchSemanticsNodes()
+                var layout: androidx.compose.ui.text.TextLayoutResult? = null
+                var shown = ""
+                for (n in inside) {
+                    val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                    val one = layouts.firstOrNull() ?: continue
+                    val words = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().joinToString("") { it.text }
+                    if (words.isBlank()) continue
+                    layout = one; shown = words; break
+                }
+                val lr = layout
+                check(lr != null) { "no label text inside tab_" + i + " (nodes inside: " + inside.size + ")" }
+                labelReport.append("tab_").append(i).append(": \"").append(shown).append("\" lines=").append(lr.lineCount)
+                    .append(" overflow=").append(lr.hasVisualOverflow).append(" size=").append(lr.size.width).append("x").append(lr.size.height).append("px\n")
+                check(!lr.hasVisualOverflow) { "the label of tab_" + i + " (\"" + shown + "\") is truncated: " + lr.size.width + "x" + lr.size.height + "px" }
+            }
+            saveFile("tab_labels.txt", labelReport.toString().toByteArray())
             click("tab_4")
             waitTag("menu_backup") // More is index 4 in this book too: its backup tile is what the fifth tab opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
