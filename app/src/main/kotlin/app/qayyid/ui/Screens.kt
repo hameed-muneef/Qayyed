@@ -155,9 +155,8 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
 // ---------- tabs ----------
 
 /**
- * One tab of the bottom bar. The bar's tag is the tab's POSITION in the book's own list ("tab_" + index), so the tags of a book are
- * exactly the tabs it has: the business book keeps the five it always had (tab_0 Home through tab_4 More, and every existing case that
- * says "tab_4" still means More), and the personal book has three, so tab_3 and tab_4 do not exist there and More is tab_2.
+ * One tab of the bottom bar. The bar's tag is the tab's POSITION in the book's own list ("tab_" + index), and both books have the same
+ * five tabs in the same order (tab_0 Home through tab_4 More), so a tag means the same thing in either book.
  */
 enum class MainTab(val glyph: String) {
     HOME("home"),
@@ -167,24 +166,23 @@ enum class MainTab(val glyph: String) {
     MORE("more"),
 }
 
-/** The tab's own label in this book. The personal book calls that tab "الديون": there are no customers or suppliers there, only people
- *  owed to and owed by. */
+/** The tab's own label in this book. The personal book names the two party tabs for the debt: «عليهم دين» and «لهم دين». Everything
+ *  else is the same word in both books. */
 fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
-    MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.people else S.customers
-    MainTab.SUPPLIERS -> S.suppliers
+    MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
+    MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
     MainTab.COLLECTION -> S.collection
     MainTab.MORE -> S.more
 }
 
 /**
- * The tabs a book has. The personal book records what its owner owes and is owed, not a shop it buys stock from and chases for money:
- * a suppliers tab and a collection tab there could only ever open an empty list. Which tabs a mode has is this one function.
+ * The tabs a book has: the same five in both books. The personal book has every feature the business book has, and only its names differ
+ * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
+ * place to live.
  */
-fun tabsFor(mode: Mode): List<MainTab> = when (mode) {
-    Mode.BUSINESS -> listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.COLLECTION, MainTab.MORE)
-    Mode.PERSONAL -> listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.MORE)
-}
+fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode): List<MainTab> =
+    listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.COLLECTION, MainTab.MORE)
 
 @Composable
 fun MainScaffold(
@@ -1152,9 +1150,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         }
     }
     Column(Modifier.fillMaxSize()) {
-        TopBar(if (personal) P.people else if (customers) S.customers else S.suppliers, null)
+        TopBar(if (personal) (if (customers) P.debtors else P.creditors) else if (customers) S.customers else S.suppliers, null)
         if (all.isEmpty()) {
-            EmptyState(if (personal) P.emptyPeople else if (customers) S.emptyCustomers else S.emptySuppliers, if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
+            EmptyState(if (personal) (if (customers) P.emptyDebtors else P.emptyCreditors) else if (customers) S.emptyCustomers else S.emptySuppliers, if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
             return@Column
         }
         OutlinedTextField(query, { query = it }, placeholder = { Text(S.search, color = t.textSecondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, singleLine = true,

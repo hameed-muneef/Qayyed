@@ -765,15 +765,18 @@ object S {
  * Approved by the owner (2026-12-07): the wording is final, and it is not to be changed without him.
  */
 object P {
-    /** The debts tab: in the personal book every row is one person with the net between you, not a customer or a supplier. */
-    const val people = "الديون"
+    /** The party tabs, named for the debt and not for a customer or a supplier: «عليهم دين» is the receivable side and «لهم دين» the
+     *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
+    const val debtors = "عليهم دين"
+    const val creditors = "لهم دين"
     const val receivableTitle = "لك ديون"
     const val payableTitle = "عليك ديون"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"
     const val purchasesMonth = "مشتريات"
     const val emptyHome = "لا توجد حركات بعد. أضف أول شخص وابدأ."
     const val addFirstPerson = "أضف أول شخص"
-    const val emptyPeople = "لا توجد ديون"
+    const val emptyDebtors = "لا يوجد من عليه دين"
+    const val emptyCreditors = "لا يوجد من له دين"
     const val newPerson = "إضافة شخص"
     fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")
     fun peopleIOweCount(n: Long) = S.counted(n, "شخص واحد له دين", "شخصان لهما دين", "أشخاص لهم دين", "شخصًا لهم دين", zero = "لا يوجد أشخاص لهم دين")
