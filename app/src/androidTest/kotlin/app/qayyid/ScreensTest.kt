@@ -713,7 +713,8 @@ class ScreensTest {
         dir.listFiles()?.forEach { it.delete() }
         val application = ctx as QayyidApp
         application.closeForSwap()
-        application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        // backup_prompt_seen: the one-time backup prompt belongs to the cases that test it, not to every case that starts on a book.
+        application.prefs.sp.edit().clear().putBoolean("secure_screen", false).putBoolean("backup_prompt_seen", true).commit()
         // A clean book. Deleting only the database file is not enough: the book runs in WAL mode, and the -wal beside it
         // holds committed pages that SQLite folds back into a new file on the next open, which is why two runs came back
         // with the previous test's parties and then waited for an empty home that could never appear. The write-ahead log
@@ -2301,6 +2302,123 @@ class ScreensTest {
     }
 
     /** Settings, reminders half: the reminders switch, the country row, and the daily notification itself (posted once, quiet the same day). */
+    /** Deletes the personal book and its key: a phone that has only the business book. */
+    private fun removePersonalBook(qApp: app.qayyid.QayyidApp) {
+        qApp.closeForSwap(app.qayyid.data.Mode.PERSONAL)
+        val path = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path
+        listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(path + suffix).delete() }
+        File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).delete()
+    }
+
+    /**
+     * The header names the book that is open, and one tap moves to the other one. Both books exist here, so nothing is made: this is the
+     * plain switch. The two screenshots are the evidence for the header in each mode.
+     */
+    @Test fun theHeaderNamesTheBookAndOneTapSwitchesIt() = runPart("mode_header") {
+        val qApp = seedShop()
+        qApp.createMode(app.qayyid.data.Mode.PERSONAL) // the second book already exists
+        val sc = unlocked()
+        try {
+            waitTag("mode_switch")
+            waitText("mode_line", "الوضع التجاري")
+            shot("mode_header_business")
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            waitText("mode_line", "الوضع الشخصي")
+            shot("mode_header_personal")
+            // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
+            if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
+            check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.BUSINESS }
+            waitText("mode_line", "الوضع التجاري")
+            check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the business book changed across the switches" }
+        } finally { sc.close() }
+    }
+
+    /**
+     * The first switch on a phone that has only the business book: one tap MAKES the personal book and opens it, on its own database and
+     * its own key, and the approved backup prompt appears once for the new book and can be put off.
+     */
+    @Test fun switchingToAPersonalBookThatDoesNotExistMakesItAndOpensIt() = runPart("mode_switch_first") {
+        val qApp = seedShop()
+        removePersonalBook(qApp)
+        check(!qApp.modeExists(app.qayyid.data.Mode.PERSONAL)) { "the personal book must not exist before the switch" }
+        val personalPath = ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path
+        val sc = unlocked()
+        try {
+            waitText("mode_line", "الوضع التجاري")
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            check(File(personalPath).exists()) { "the switch opened a personal book but left no database file" }
+            check(File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile).exists()) { "the personal book has no key file" }
+            waitTag("add_first") // the book it made is empty and it is on screen
+            waitText("mode_line", "الوضع الشخصي")
+            shot("mode_switch_first_personal")
+            // the one prompt a new book gets, and it is skippable
+            waitTag("backup_prompt_later"); click("backup_prompt_later")
+            // the personal book really opens: reopen the app on it
+            sc.close()
+            val again = unlocked()
+            try {
+                waitText("mode_line", "الوضع الشخصي")
+                waitTag("add_first")
+            } finally { again.close() }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A create that fails changes nothing: no switch, no half book, the current book still on screen and openable, the sentence shown, and
+     * the chip still usable. Removing the cause and tapping again switches, in the same run of the app.
+     */
+    @Test fun aSwitchThatCannotMakeTheBookChangesNothingAndCanBeRetried() = runPart("mode_switch_refused") {
+        val qApp = seedShop()
+        removePersonalBook(qApp)
+        val keyPath = File(ctx.noBackupFilesDir, app.qayyid.database.DbSlot.PERSONAL.keyFile)
+        val sc = unlocked()
+        try {
+            // A directory where the personal key file has to be written: the book cannot be made.
+            keyPath.delete(); keyPath.mkdir()
+            click("mode_switch")
+            waitTag("mode_switch_refused")
+            check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "a failed create switched anyway" }
+            check(!File(ctx.getDatabasePath(app.qayyid.database.DbSlot.PERSONAL.db).path).exists()) { "a half book was left behind" }
+            waitText("mode_line", "الوضع التجاري")
+            shot("mode_switch_refused")
+            // the current book still works: its data is there
+            check(qApp.store(app.qayyid.data.Mode.BUSINESS).snapshot().parties.size == 4) { "the current book stopped working" }
+            // the chip is not locked: remove the cause, tap again, and the switch happens
+            keyPath.delete()
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            waitText("mode_line", "الوضع الشخصي")
+        } finally { keyPath.delete(); runCatching { sc.close() } }
+    }
+
+    /**
+     * The backup prompt itself, on a book whose prompt has not been seen: it appears once, "لاحقًا" records it per mode, and it does not come
+     * back on the next launch. freshApp() marks it seen so the other cases are not interrupted by a dialog; this case is the one that proves
+     * the dialog is still reachable and is the only thing that dialog is for.
+     */
+    @Test fun aBookWhoseBackupPromptHasNotBeenSeenGetsItOnce() = runPart("backup_prompt_once") {
+        val qApp = seedShop()
+        qApp.prefs.backupPromptSeen = false
+        val sc = unlocked()
+        try {
+            waitTag("backup_prompt_later")
+            check(!qApp.prefs.backupPromptSeen) { "the prompt must not mark itself seen before it is answered" }
+            click("backup_prompt_later")
+            rule.waitUntil(10_000) { qApp.prefs.backupPromptSeen }
+            check(rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "the prompt stayed after لاحقًا" }
+            sc.close()
+            val again = unlocked()
+            try {
+                waitTag("home_backup", 20_000)
+                check(rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "the prompt came back after it was dismissed" }
+            } finally { again.close() }
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun settingsReminders() = runPart("settings_reminders") {
         val qApp = seedShop()
         val st = qApp.store()

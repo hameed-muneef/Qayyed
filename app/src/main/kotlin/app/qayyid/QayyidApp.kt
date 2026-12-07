@@ -136,23 +136,41 @@ class QayyidApp : Application() {
      */
     fun writeModePref(m: Mode) { rawPrefs().edit().putString("mode", m.key).commit() }
 
+    /**
+     * Makes [m] and returns its store. All or nothing on disk: a mode that was made but cannot be opened is REMOVED, not left looking like a
+     * book. Otherwise the phone could be stranded on the other book for good (a database file on disk makes [modeExists] true while every
+     * store(m) throws), and a one-tap switch would be able to cause exactly that.
+     */
     @Synchronized fun createMode(m: Mode): Store {
-        val st = store(m, create = true)
+        // A create that throws on its way to a store leaves nothing behind either: no cached half state for a book that was not made.
+        val st = try {
+            store(m, create = true)
+        } catch (e: Throwable) {
+            closeForSwap(m)
+            throw e
+        }
         // Room opens lazily, so right after a create the database file may not exist yet: modeExists would read false for a mode that
         // was just made, background runs would skip it, and the launch fallback could send the app back to business. One trivial query
         // forces the file open and the schema created before this returns.
         var opened = true
+        var cause: Throwable? = null
         try {
             states.getValue(m).db?.openHelper?.writableDatabase
                 ?.query("SELECT count(*) FROM sqlite_master")?.use { it.moveToFirst() }
         } catch (e: Exception) {
             opened = false
-            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " could not open: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()) }
+            cause = e
         }
-        // The file must be there now: if it is not, the mode reads as absent and the fallback M exists to prevent still happens, so it is
-        // recorded too. The half-open instance stays in the state map, so a later store(m) hands it back; the next process start reopens
-        // from disk. createMode has no caller yet: it is wired with K (the fresh-install personal restore).
-        if (!modeExists(m)) runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " left no database file (opened=" + opened + ") " + System.currentTimeMillis()) }
+        if (!modeExists(m)) {
+            // Not a book: take back the half-made file and the cached instance, record what happened, and refuse with the real reason. The
+            // next attempt therefore starts from nothing instead of finding a mode that exists and throws.
+            closeForSwap(m)
+            val path = getDatabasePath(m.slot.db)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
+            val why = cause?.let { it.message ?: it.javaClass.simpleName } ?: ("opened=" + opened + " but the file is not there")
+            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " was removed: " + why + " " + System.currentTimeMillis()) }
+            throw ModeOpenFailedException(m, cause ?: IllegalStateException("mode " + m.key + " was created but left no database"))
+        }
         return st
     }
 

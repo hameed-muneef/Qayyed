@@ -72,8 +72,8 @@ import app.qayyid.ui.TopBar
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
-import app.qayyid.ui.PersonalBackupPrompt
-import app.qayyid.ui.shouldShowPersonalBackupPrompt
+import app.qayyid.ui.BackupPrompt
+import app.qayyid.ui.shouldShowBackupPrompt
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
@@ -318,10 +318,10 @@ fun QayyidRoot(
     LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
     /**
-     * The mode switch. The order is the ruling: the target mode is OPENED first, so a missing database or key refuses the switch with a
-     * key problem that names that mode and leaves the current book exactly as it is; then the in-memory state and the pref move in ONE
-     * block on the main thread, the pref written last, so no frame can draw one book's numbers under the other book's categories; the
-     * old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
+     * The mode switch. The order is the ruling: the target mode is OPENED first, and MADE first when it is not on the phone yet (a switch
+     * is the owner's explicit action and the only place a book is ever made), so a database or key that will not open refuses the switch in
+     * place and leaves the current book exactly as it is; then the in-memory state and the pref move in ONE block on the main thread, the
+     * pref written last, so no frame can draw one book's numbers under the other book's categories; the old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
      * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
      */
     fun switchMode(target: Mode) {
@@ -333,8 +333,17 @@ fun QayyidRoot(
         scope.launch {
             val opened = runCatching {
                 withContext(Dispatchers.IO) {
-                    // create = false, stated: the one-argument overload makes the BUSINESS mode on first use, which would create a book
-                    // and switch into it silently while the same call for personal refuses. A missing target is refused for both modes.
+                    // A switch is the owner's explicit action, so a target that is not on the phone yet is MADE here, and createMode is the
+                    // only place a mode is ever made: a background run still cannot make one. A target that is already on disk is only opened,
+                    // never touched. The store createMode returns is the one store(target) hands back, so the snapshot below and the cashbook
+                    // read the new book's own database with its own key. A create that fails throws out of here, so the refusal carries its
+                    // real message and nothing has moved.
+                    if (!app.modeExists(target)) {
+                        // createMode is all or nothing: it throws when the book cannot be made, and leaves nothing on disk or in the cache
+                        // when it does. A second tap that arrives meanwhile finds the book already there (store and createMode are
+                        // synchronized) and only opens it, so two taps cannot make two books or report a failure the first one caused.
+                        app.createMode(target)
+                    }
                     val fresh = app.store(target, create = false)
                     Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
                 }
@@ -553,10 +562,11 @@ fun QayyidRoot(
     CompositionLocalProvider(
         LocalOnOpenSettings provides (if (canOpenSettings) ({ push(Route.Settings) }) else null)
     ) {
-    // The one skippable prompt on the first entry into the personal mode (per mode through backup_prompt_seen). It offers a folder and the
-    // switch; "لاحقًا" dismisses it for good, and Settings keeps both controls.
-    if (currentRoute is Route.Main && shouldShowPersonalBackupPrompt(app.mode(), app.prefs.backupPromptSeen)) {
-        PersonalBackupPrompt(
+    // The one skippable prompt, once per book (backup_prompt_seen is a per-mode pref): a book that has just been made has no backup, and
+    // the key that opens it is wrapped in this phone's keystore, so an unbacked book is unrecoverable if the phone dies. The personal
+    // book has its own approved wording; any other book uses the app's general backup wording. "لاحقًا" dismisses it for good.
+    if (currentRoute is Route.Main && shouldShowBackupPrompt(app.prefs.backupPromptSeen)) {
+        BackupPrompt(mode = app.mode(),
             onPickFolder = { app.prefs.backupPromptSeen = true; push(Route.Backup) },
             onLater = { app.prefs.backupPromptSeen = true },
         )
@@ -593,6 +603,9 @@ fun QayyidRoot(
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
             cashUnreadableTitle = cashError?.let { unreadableView(it.afterRestore, it.hasBackupCopy, it.openFailedAfterRestore).title } ?: S.cashUnreadableTitle,
+            // One tap, no question: the other book, made first if it is not on the phone yet.
+            onSwitchMode = { switchMode(if (app.mode() == Mode.BUSINESS) Mode.PERSONAL else Mode.BUSINESS) },
+            switchRefusal = switchRefusal,
         )
         Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else CashbookScreen(
             ledger = sn,
@@ -705,8 +718,7 @@ fun QayyidRoot(
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it },
             // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
-            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null,
-            activeMode = app.mode(), onSwitchMode = { switchMode(it) }, switchRefusal = switchRefusal) { pop() }
+            onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null) { pop() }
         is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }

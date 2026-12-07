@@ -22,9 +22,14 @@ class FreshInstallRestoreTest {
         assertEquals(Mode.BUSINESS, FreshInstallRestore.target(BackupMode.BUSINESS, hasAnyMode = false, active = Mode.BUSINESS))
     }
 
-    @Test fun thePromptIsForThePersonalModeAndOnlyUntilItIsDismissed() {
-        assertTrue(app.qayyid.ui.shouldShowPersonalBackupPrompt(Mode.PERSONAL, seen = false))
-        assertFalse("dismissed for good", app.qayyid.ui.shouldShowPersonalBackupPrompt(Mode.PERSONAL, seen = true))
-        assertFalse("business never sees it", app.qayyid.ui.shouldShowPersonalBackupPrompt(Mode.BUSINESS, seen = false))
+    /**
+     * Every book gets the prompt once, not the personal one only: a book that has just been made has no backup, and the key that opens it
+     * lives in this phone's keystore rather than being derived from the PIN, so losing the phone without a backup loses the book. The
+     * wording follows the book (the personal book's approved text, the app's general backup text for any other), so one condition serves
+     * both. Dismissing it is still for good, per mode.
+     */
+    @Test fun thePromptIsForEveryBookAndOnlyUntilItIsDismissed() {
+        assertTrue("a book that has never shown it gets it", app.qayyid.ui.shouldShowBackupPrompt(seen = false))
+        assertFalse("dismissed for good", app.qayyid.ui.shouldShowBackupPrompt(seen = true))
     }
 }

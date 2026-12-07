@@ -303,7 +303,7 @@ fun SecurityScreen(app: QayyidApp, onSecureChange: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, activeMode: app.qayyid.data.Mode, onSwitchMode: ((app.qayyid.data.Mode) -> Unit)? = null, switchRefusal: String? = null, onBack: () -> Unit) {
+fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onCountry: (String) -> Unit, onShopName: (String, () -> Unit) -> Unit = { _, _ -> }, onCurrencies: () -> Unit, onRates: () -> Unit, onCashbookToggle: ((Boolean) -> Unit)? = null, onSharedBox: (() -> Unit)? = null, onBack: () -> Unit) {
     val t = LocalTokens.current
     var pick by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -356,28 +356,6 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     modifier = Modifier.semantics { contentDescription = S.cashbookSettingTitle }.testTag("cashbook_switch"),
                 )
             } }
-            // The book that is open, and the switch between the two. The row names the book, because a switch changes the categories
-            // and the difference must never be left to be inferred. Refused with one sentence while a restore is staged or in flight.
-            if (onSwitchMode != null) {
-                val other = if (activeMode == app.qayyid.data.Mode.BUSINESS) app.qayyid.data.Mode.PERSONAL else app.qayyid.data.Mode.BUSINESS
-                var askSwitch by remember { mutableStateOf(false) }
-                Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text(S.modeSwitchTitle, color = t.text, fontWeight = FontWeight.SemiBold)
-                        Text(if (activeMode == app.qayyid.data.Mode.BUSINESS) S.modeBusiness else S.modePersonal, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("mode_now"))
-                        if (switchRefusal != null) Text(switchRefusal, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("mode_switch_refused"))
-                    }
-                    SoftButton(if (other == app.qayyid.data.Mode.BUSINESS) S.modeBusiness else S.modePersonal, "mode_switch", enabled = switchRefusal == null) { askSwitch = true }
-                } }
-                if (askSwitch) QayyidDialog(
-                    onDismiss = { askSwitch = false }, title = S.modeSwitchConfirmTitle,
-                    content = { Text(S.modeSwitchConfirmBody, color = t.text) },
-                    confirmButton = {
-                        TextButton(onClick = { askSwitch = false; onSwitchMode?.invoke(other) }, modifier = Modifier.testTag("mode_switch_confirm")) { Text(S.modeSwitchConfirm) }
-                    },
-                    dismissButton = { TextButton(onClick = { askSwitch = false }) { Text(S.back) } },
-                )
-            }
             var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
             val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }

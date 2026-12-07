@@ -166,6 +166,10 @@ fun MainScaffold(
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
+    /** The switch in the header: one tap moves to the other book, making it first if it is not on the phone yet. */
+    onSwitchMode: (() -> Unit)? = null,
+    /** The sentence that refuses a switch, shown under the chip; null means no refusal to report. */
+    switchRefusal: String? = null,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -193,6 +197,8 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
+                    onSwitchMode = onSwitchMode,
+                    switchRefusal = switchRefusal,
                 )
                 1 -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty)
                 2 -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
@@ -288,6 +294,8 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
+    onSwitchMode: (() -> Unit)? = null,
+    switchRefusal: String? = null,
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -301,12 +309,31 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
-        // Which book this is, in one line under the bar. A switch changes the categories, so the header names the book instead of
-        // leaving the owner to infer it from them.
-        Text(
-            if (cashMode == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
-            color = t.textSecondary, fontSize = 12.sp,
-            modifier = Modifier.padding(horizontal = 16.dp).testTag("mode_line"),
+        // Which book this is, and the switch itself, in one control under the bar: the chip names the book that is OPEN now (a switch
+        // changes the categories, so it is never left to be inferred) and one tap moves to the other book. A book that is not on the
+        // phone yet is made by that same tap; a refusal is the sentence below the chip, which clears at the next attempt.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .background(t.barSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
+                    .clickable(enabled = onSwitchMode != null) { onSwitchMode?.invoke() }
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .testTag("mode_switch")
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (cashMode == Mode.BUSINESS) S.modeBusiness else S.modePersonal,
+                        color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("mode_line"),
+                    )
+                    Text("  ⇄", color = t.textSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+        if (switchRefusal != null) Text(
+            switchRefusal, color = t.rust, fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 16.dp).testTag("mode_switch_refused"),
         )
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(S.emptyHome, S.addFirstCustomer, "add_first", onAddFirst)
