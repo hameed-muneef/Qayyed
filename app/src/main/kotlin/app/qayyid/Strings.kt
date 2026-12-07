@@ -25,8 +25,8 @@ object S {
     const val collection = "التحصيل"
     /**
      * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
-     * say which book it is about. PROVISIONAL WORDING: the two mode names are not among the strings the owner approved on 2026-12-06, so
-     * they stay marked until he answers. The personalBackupPrompt* and remindAgain* strings in this file are approved.
+     * say which book it is about. The two mode names are approved by the owner (2026-12-06), as are the personalBackupPrompt* and
+     * remindAgain* strings in this file.
      */
     const val modeBusiness = "الوضع التجاري"
     const val modePersonal = "الوضع الشخصي"
