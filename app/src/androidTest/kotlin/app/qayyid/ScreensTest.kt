@@ -1515,8 +1515,12 @@ class ScreensTest {
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
             // The rate the sheet would ask for, typed here the way the sheet types it: this session only, nothing stored.
-            app.qayyid.ui.OneCurrencyView.base = "YER"
-            app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            // On the UI thread: the view is Compose state, and writing it from the test thread makes the composition read
+            // it from two threads, which Compose refuses with "Detected multithreaded access to SnapshotStateObserver".
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
             settle()
             shot("cashbook_unsigned_equivalent")
             // The expense tile is a merged node: the line it draws lives in its own configuration and its semantics children
@@ -1527,18 +1531,17 @@ class ScreensTest {
                     if (depth < 4) n.children.flatMap { textsOf(it, depth + 1) } else emptyList()
             val card = rule.onNodeWithTag("cash_card_expenses").fetchSemanticsNode()
             val shown = textsOf(card)
-            val line = shown.firstOrNull { it.contains("≈") }
-                ?: throw AssertionError("the expense card shows no equivalent line; it says " + shown)
             // The figures are wrapped in bidi isolates (LRI ... PDI) so a right-to-left line cannot reorder them, so the
             // marks come off before the line is read, so a leading mark cannot hide a sign.
             fun bare(t: String) = t.filter { it != '\u2066' && it != '\u2069' }.trim()
-            val sides = line.split("≈").map { bare(it) }
-            check(sides.size == 2) { "the equivalent line is not one figure and one equivalent: " + line }
+            val plain = shown.map { bare(it) }
+            // With the view on, the card states the figure in the currency being shown, not the amount with an equivalent
+            // beside it: 5.00 USD at the typed 500 is 2,500.00 YER, and that is the figure it must state, with no sign.
+            val line = plain.firstOrNull { it.contains("2,500") }
+                ?: throw AssertionError("the expense card does not state the converted figure; it says " + shown)
             val signs = listOf("−", "-", "+")
-            check(signs.none { sides[0].startsWith(it) }) { "the expense figure carries a sign: " + line }
-            check(signs.none { sides[1].startsWith(it) }) { "the equivalent carries a sign: " + line }
-            // The figure itself is there, and it is the amount that was entered, not a netted or negated one.
-            check(sides[0].replace(",", "").startsWith("5")) { "the expense figure is not the amount entered: " + line }
+            check(signs.none { line.startsWith(it) }) { "the converted figure carries a sign: " + line }
+            check(plain.none { t -> signs.any { t.startsWith(it) } }) { "a figure on the card carries a sign: " + shown }
         } finally { runCatching { sc.close() } }
     }
 
