@@ -197,6 +197,12 @@ class SweepTest {
             check(f != null) { "no statement file" }
             val csv = String(f!!.bytes, Charsets.UTF_8); saveFile("sweep_s01_statement.csv", f.bytes)
             needNumbers("statement", csv, 1250, 500, 750)
+            // The payment row cell by cell, not only "the figures are somewhere in the file": the payment belongs in the
+            // payment column with the debt cell empty. Split on the delimiter alone, so a value that starts grouping
+            // (1,250) would break the cell count here instead of passing as a substring somewhere in the file.
+            val s01Pay = csv.removePrefix("\uFEFF").lines().single { it.startsWith(app.qayyid.export.StatementCsv.dateText(daysAgo(0)) + "," + app.qayyid.S.paymentWord(true) + ",") }.split(",")
+            check(s01Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(true), app.qayyid.S.currencyName("YER"), "", "500", "750", app.qayyid.export.Unsigned.ROW_OWED, "", "")) { "s01 payment row, cell by cell: " + s01Pay }
+            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s01Pay[i])) { "s01: a money cell carries no comma and no quoting: " + s01Pay[i] }
         }
         scenario(2, "overpayment: credit word and direction on open and collapsed card") {
             fresh(); addCustomerViaUi("عميل الرصيد")
@@ -227,6 +233,10 @@ class SweepTest {
             val f = StatementExport.csv(st.snapshot(), pid, Side.PAYABLE, "YER", daysAgo(0))!!
             val csv = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s03_statement.csv", f.bytes)
             needNumbers("supplier statement", csv, 800, 300, 500)
+            // Same cell-by-cell check on the supplier's side: the payment is in the payment column, the debt cell is empty.
+            val s03Pay = csv.removePrefix("\uFEFF").lines().single { it.startsWith(app.qayyid.export.StatementCsv.dateText(daysAgo(0)) + "," + app.qayyid.S.paymentWord(false) + ",") }.split(",")
+            check(s03Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(false), app.qayyid.S.currencyName("YER"), "", "300", "500", app.qayyid.export.Unsigned.SUPPLIER_ROW_OWED, "", "")) { "s03 payment row, cell by cell: " + s03Pay }
+            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
         }
         scenario(4, "two currencies agree on the profile card and the statement") {
             fresh()
