@@ -761,6 +761,15 @@ object S {
     const val personalBackupPromptLine2 = "يمكنك اختيار مجلد لحفظ النسخ، ثم تشغيل النسخ التلقائي الآن أو لاحقًا من الإعدادات."
     const val personalBackupPromptPickFolder = "اختيار مجلد"
     const val personalBackupPromptLater = "لاحقًا"
+    /** One-currency view: a display mode for the session only. */
+    const val oneCurrencyOn = "عرض بعملة واحدة"
+    fun oneCurrencyIn(name: String) = "بعملة " + name
+    const val oneCurrencyPick = "اعرض الكل بعملة واحدة"
+    const val oneCurrencyNote = "عرض فقط: الأرقام المكتوبة في الدفتر لا تتغيّر. اكتب سعر الصرف هنا في كل مرة، ولا يُحفظ شيء، وينتهي الوضع عند إغلاق التطبيق."
+    const val oneCurrencyRateAsk = "سعر الصرف لكل عملة عندك:"
+    const val oneCurrencyApply = "تم"
+    const val oneCurrencyOff = "إلغاء العرض"
+    const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
 }
 
 /**
@@ -774,15 +783,6 @@ object P {
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
-    /** One-currency view: a display mode for the session only. */
-    const val oneCurrencyOn = "عرض بعملة واحدة"
-    fun oneCurrencyIn(name: String) = "بعملة " + name
-    const val oneCurrencyPick = "اعرض الكل بعملة واحدة"
-    const val oneCurrencyNote = "عرض فقط: الأرقام المكتوبة في الدفتر لا تتغيّر. اكتب سعر الصرف هنا في كل مرة، ولا يُحفظ شيء، وينتهي الوضع عند إغلاق التطبيق."
-    const val oneCurrencyRateAsk = "سعر الصرف لكل عملة عندك:"
-    const val oneCurrencyApply = "تم"
-    const val oneCurrencyOff = "إلغاء العرض"
-    const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */
     const val partyDebtor = "عليه دين"
     const val partyCreditor = "له دين"
