@@ -1671,8 +1671,7 @@ class ScreensTest {
             val searched = textsUnder("tab_total")
             check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
             check(searched.none { it.contains("226,000") }) { "the total still counts the parties the search hid: " + searched }
-            // The keyboard is up after typing: close it, so the bottom bar it covers is there to tap.
-            pressBack(); settle()
+            // No back press here: performTextInput opens no soft keyboard, so a back press is the screen's own back and it left the app.
             click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
@@ -1737,15 +1736,19 @@ class ScreensTest {
             }
             shot("cur_no_rate")
 
-            // A display currency and a rate typed for this session: the amounts carry their equivalent. Nothing is stored: the
-            // rate exists only in SessionRates, and the book itself must still hold no rate at all.
+            // A display currency and a rate typed for this session: the figure is converted with it. With the one-currency view on
+            // the card states the total in the currency the person chose instead of one currency's figure with an equivalent beside
+            // it, so the conversion shows as the figure itself. Nothing is stored: the rate exists only in SessionRates, and the
+            // book itself must still hold no rate at all.
             check(st.setFxBase("YER") is DomainResult.Ok) { "the display currency was refused" }
             app.qayyid.data.SessionRates.base = "YER"
             app.qayyid.data.SessionRates.putRate("USD", 530_000_000L)
             check(st.fxRates().isEmpty()) { "a rate reached the book: " + st.fxRates() }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            check(rule.onAllNodes(androidx.compose.ui.test.hasText("≈", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
-                "no equivalent appeared after a rate was set"
+            // 1,000.00 USD at the typed 530 is 530,000 YER: the card must state that figure, which is the same conversion the
+            // equivalent used to carry, drawn as the total instead of beside it.
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText("530,000", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                "the typed rate did not convert the card's figure into the chosen currency"
             }
             shot("cur_with_rate")
 
