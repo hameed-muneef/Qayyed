@@ -763,9 +763,10 @@ object StatementPdf {
         y += block(content.ratesLine, M.toFloat(), CW, tp(10.5f, ink, true), right = false) + 4f
         for (line in content.rateLines) {
             if (y + 14f > bottom) newPage(withTableHeader = false)
-            // Drawn left-to-right, the way the sheet and the CSV print it. An RTL paragraph reorders the operands around
-            // the number, so «1 دولار أمريكي = 500 ريال يمني» came off the page reading the other way round.
-            y += block(line, M.toFloat(), CW, tp(10f, grey), ltr = true, right = false) + 2f
+            // An RTL paragraph on purpose, and measured, not assumed: with base YER the words land right-to-left as
+            // «1 دولار أمريكي = 500 ريال يمني», the order the sentence is read in. Drawing this line left-to-right
+            // detaches the leading figure and prints «دولار أمريكي = 500 ريال يمني 1».
+            y += block(line, M.toFloat(), CW, tp(10f, grey), right = false) + 2f
         }
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out)
