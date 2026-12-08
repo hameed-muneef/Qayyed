@@ -1561,7 +1561,7 @@ class ScreensTest {
         val qApp = seedShop()
         val today = LocalClock.today().toString()
         qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة محلية", "YER", 1_500L, today, "صرف يمني")
-        qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة مستوردة", "SAR", 2_500L, today, "صرف سعودي")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة مستوردة", "SAR", 1_234_500L, today, "صرف سعودي")
         val sc = unlocked()
         try {
             app.qayyid.data.SessionRates.clear()
@@ -1576,7 +1576,8 @@ class ScreensTest {
             fun shown(needle: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(needle, substring = true), useUnmergedTree = true)
                 .fetchSemanticsNodes().isNotEmpty()
             check(shown("بضاعة مستوردة")) { "the row in the currency with no rate is not in the ledger at all" }
-            check(shown("25.00")) { "the row in the currency with no rate does not state its own figure" }
+            // Its own figure, in its own currency: 12,345.00 SAR, drawn the way the app draws money. Not converted, and not a zero.
+            check(shown("12,345")) { "the row in the currency with no rate does not state its own figure" }
             val mark = app.qayyid.S.oneCurrencyMissing + " " + app.qayyid.S.currencyName("SAR")
             check(shown(mark)) { "the row does not say it was not converted: " + mark }
             check(shown("بضاعة محلية")) { "the row that could be converted left the list" }
