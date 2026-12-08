@@ -197,6 +197,8 @@ class ScreensTest {
      */
     private fun clickTab(i: Int) {
         waitTag("tab_" + i)
+        // This is a semantic action, not a simulated touch: it runs the tab's own click and never goes through the input dispatcher.
+        // So a pass here is not proof that the tab is tappable while a keyboard is up - it is proof that the screen behind the tab works.
         rule.onNodeWithTag("tab_" + i).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
     }
@@ -1825,7 +1827,12 @@ class ScreensTest {
             check(textsUnder("one_currency_note").any { it.contains("لا يُحفظ") }) { "the sheet's note is not the wording that says nothing is saved" }
             check(fieldText("rate_USD") == "500") { "the sheet does not show the typed rate: it reads '" + fieldText("rate_USD") + "'" }
             shot("one_cur_home_rates")
-            pressBack(); settle()
+            // Back does not close this sheet while the keyboard is up: Android gives the first Back to the keyboard and the dialog stays
+            // open, which is what left the app on the sheet with no tab content behind it (run 48103071363). Apply is the sheet's own
+            // button and closes it whatever the keyboard is doing; the typed rates stay in OneCurrencyView, which is what the next
+            // assertions read.
+            rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+            settle()
             clickTab(1); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
