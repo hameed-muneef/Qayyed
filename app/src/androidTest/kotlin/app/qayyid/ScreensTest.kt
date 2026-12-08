@@ -268,9 +268,24 @@ class ScreensTest {
      */
     private fun allParties() {
         waitTag("filter_all")
+        android.util.Log.w("QAYYID_CLICK", "allParties before: selected=" + selectedFilterIds())
         rule.onNodeWithTag("filter_all").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
+        android.util.Log.w("QAYYID_CLICK", "allParties after: selected=" + selectedFilterIds())
     }
+
+    /** Which status chip the list on screen says is selected, read from the tree: "none" means no chip reported itself selected. */
+    private fun selectedFilterIds(): String = listOf("all", "debt", "overdue", "settled").mapNotNull { id ->
+        val n = rule.onAllNodesWithTag("filter_" + id).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
+        if (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true) id else null
+    }.joinToString(",").ifEmpty { "none" }
+
+    /** Which tab the app says it is on, read the same way, so "the click did not switch" and "it switched back" stop looking alike. */
+    private fun selectedTabTags(): String = (0..4).mapNotNull { i ->
+        val tag = "tab_" + i
+        val n = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
+        if (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true) tag else null
+    }.joinToString(",").ifEmpty { "none" }
 
     /**
      * Taps a tab through its own click action instead of a coordinate tap.
@@ -283,8 +298,10 @@ class ScreensTest {
         waitTag("tab_" + i)
         // This is a semantic action, not a simulated touch: it runs the tab's own click and never goes through the input dispatcher.
         // So a pass here is not proof that the tab is tappable while a keyboard is up - it is proof that the screen behind the tab works.
+        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") before: selected=" + selectedTabTags())
         rule.onNodeWithTag("tab_" + i).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
+        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") after: selected=" + selectedTabTags())
     }
 
     /**
