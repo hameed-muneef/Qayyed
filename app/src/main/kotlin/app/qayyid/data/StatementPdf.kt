@@ -611,6 +611,7 @@ object StatementPdf {
         var widths = realWidths
         var headerCells = content.realHeader
         var numeric = { i: Int -> i == 2 }
+        var figSize = 10f // the one size every figure in the current table is drawn at, see figureSize
         var zebra = 0
         val paints = HashMap<Triple<Float, Int, Boolean>, TextPaint>()
         fun tp(size: Float, color: Int, bold: Boolean = false) = paints.getOrPut(Triple(size, color, bold)) {
@@ -688,39 +689,49 @@ object StatementPdf {
         }
         /** One printed line, from the cells [app.qayyid.export.StatementConverted] hands the page. */
         /**
-         * A figure never wraps: the size it is drawn at shrinks until the whole figure fits its cell on one line. A number
-         * broken across two lines ("6,000,000.0" then "0") reads as a defect, and a reader cannot check a figure they have
-         * to reassemble. 6.5f is the floor where digits stay legible on a printed page; if a column needs to go below it,
-         * the column is wrong, not the number.
+         * One size for every figure in a table, chosen from the widest figure it has to hold. A reader compares figures
+         * down a column and across a row; three sizes in one table reads as three different weights of importance, and a
+         * cell that shrinks to fit itself makes its neighbour look bolder for no reason. 6.5f is the floor where digits
+         * stay legible on a printed page; below that the column is wrong, not the number.
          */
-        fun fitSize(s: String, cellW: Int, color: Int, floor: Float = 6.5f): Float {
+        fun figureSize(rows: List<app.qayyid.export.StatementConverted.PdfRow>, w: IntArray, floor: Float = 6.5f): Float {
             var size = 10f
-            while (size > floor && tp(size, color).measureText(s) > cellW - 12) size -= 0.5f
-            return size
+            for (r in rows) for (i in w.indices) {
+                if (!numeric(i) || r.cells[i].isEmpty()) continue
+                while (size > floor && tp(size, tone).measureText(r.cells[i]) > w[i] - 12) size -= 0.25f
+            }
+            return maxOf(size, floor)
         }
         /**
-         * Column widths for a table of figures: each numeric column is widened to the widest figure it has to hold at the
-         * drawn size, and the room comes out of the text columns. If the text columns reach their floor and the figures
-         * still need more, the designed widths stand and [fitSize] shrinks the type instead. Either way no figure wraps.
+         * Column widths for a table of figures: each numeric column asks for the widest figure it has to hold at the drawn
+         * size, and the text columns fund that out of the room they can spare above their floor. When the figures ask for
+         * more than the text columns can give, the extra is scaled down across the numeric columns instead of being handed
+         * to one of them, so [figureSize] has the widest column it can get and every figure still fits on one line.
          */
         fun sizeColumnsToContent(rows: List<app.qayyid.export.StatementConverted.PdfRow>, cols: IntArray, textFloor: Int = 56): IntArray {
-            val w = cols.copyOf()
-            for (i in cols.indices) {
-                if (!numeric(i)) continue
+            val numericCols = cols.indices.filter { numeric(it) }
+            val want = cols.copyOf()
+            for (i in numericCols) {
                 val widest = rows.maxOfOrNull { r -> if (r.cells[i].isEmpty()) 0 else tp(10f, tone).measureText(r.cells[i]).toInt() } ?: 0
-                w[i] = maxOf(w[i], minOf(widest + 12, 160))
+                want[i] = maxOf(cols[i], minOf(widest + 12, 160))
             }
-            var over = w.sum() - CW
-            for (i in cols.indices.filter { !numeric(it) }.sortedByDescending { w[it] }) {
-                if (over <= 0) break
-                val take = minOf(over, maxOf(0, w[i] - textFloor))
-                w[i] -= take; over -= take
+            val ask = numericCols.sumOf { want[it] - cols[it] }
+            if (ask <= 0) return cols.copyOf()
+            val give = cols.indices.filter { it !in numericCols }.sumOf { maxOf(0, cols[it] - textFloor) }
+            val share = if (ask <= give) 1.0 else give.toDouble() / ask
+            val w = cols.copyOf()
+            for (i in numericCols) w[i] = cols[i] + ((want[i] - cols[i]) * share).toInt()
+            var owed = w.sum() - cols.sum()
+            for (i in cols.indices.filter { it !in numericCols }.sortedByDescending { cols[it] }) {
+                if (owed <= 0) break
+                val take = minOf(owed, maxOf(0, w[i] - textFloor))
+                w[i] -= take; owed -= take
             }
-            return if (over > 0) cols else w
+            return w
         }
         fun tableRow(r: app.qayyid.export.StatementConverted.PdfRow) {
             val lays = r.cells.indices.map { i ->
-                val p = if (numeric(i)) tp(fitSize(r.cells[i], widths[i], tone), tone) else tp(10f, ink)
+                val p = if (numeric(i)) tp(figSize, tone) else tp(10f, ink)
                 layoutOf(r.cells[i], widths[i] - 12, p, ltr = numeric(i))
             }
             val figH = lays.maxOf { it.height }.toFloat()
@@ -746,6 +757,7 @@ object StatementPdf {
         headerCells = content.convertedHeader
         numeric = { i: Int -> i == 1 || (i >= 3 && i <= 5) || i == 7 }
         widths = sizeColumnsToContent(content.convertedRows, colW)
+        figSize = figureSize(content.convertedRows, widths)
         zebra = 0
         block(content.estimateTitle, M.toFloat(), CW, tp(12f, ink, true), right = false)
         y += 16f
