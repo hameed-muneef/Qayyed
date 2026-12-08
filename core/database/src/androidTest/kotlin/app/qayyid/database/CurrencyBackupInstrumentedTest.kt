@@ -6,19 +6,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.qayyid.backup.Secret
 import app.qayyid.domain.Result
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 
 /**
- * The rates and the display currency are part of the book now. These cases exist because they used to live in prefs,
- * which the backup never carried: a restore handed the book back with no rates at all, and that is the defect being fixed.
+ * The display currency is part of the book, so a restore hands it back. A rate is not stored any more, so a file that
+ * still carries rate records restores without writing one: the record is read, counted and digested (the file is verified
+ * as it was written) and only the insert is skipped.
+ *
+ * These cases exist because the rates and the display currency used to live in prefs, which the backup never carried.
  */
 @RunWith(AndroidJUnit4::class)
 class CurrencyBackupInstrumentedTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
-    @Test fun ratesAndDisplayCurrencySurviveARestore() {
+    @Test fun theDisplayCurrencySurvivesARestoreAndNoRateIsWritten() {
         val active = "cur-a.db"; val staged = "cur-s.db"
         listOf(active, staged).forEach { ctx.deleteDatabase(it) }
         val key = ByteArray(32) { 3 }
@@ -36,14 +40,14 @@ class CurrencyBackupInstrumentedTest {
 
         val st = QayyidDatabaseFactory.openEncryptedStaging(ctx, staged, key)
         val summary = BackupService.restoreInto(st, out.toByteArray(), Secret.Password("pw".toCharArray()), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        // The record in the file is still read and counted: the file is verified as it was written.
         assertEquals(1L, summary.counts["fx_rate"])
         val d = st.ledgerDao()
         assertEquals("USD", d.business()!!.defaultCurrency)
         assertEquals("YER", d.business()!!.fxBase)
-        val row = d.allFxRates().single()
-        assertEquals("USD", row.code)
-        assertEquals(500_000_000L, row.scaledRate)
-        assertEquals("2026-12-01", row.rateDate)
+        // And nothing is written back: rates are not stored any more, so no rate reaches the book or comes out of it.
+        assertEquals("no rate row is written", 0, d.fxRateCount())
+        assertTrue("and none is read back", d.allFxRates().isEmpty())
         st.close()
     }
 
