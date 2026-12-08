@@ -357,13 +357,15 @@ fun CollapsibleCard(
                 }
             }
             if (!summaryNote.isNullOrBlank()) {
-                // A line under the figure that says what the figure leaves out, in small print: the same wording the rows use.
+                // The lines under the figure that say what it is and what it leaves out, in small print: the same wording the rows
+                // use. Three of them, because the estimate line and the name of a currency that could not be converted are two
+                // different facts and the second one is the whole rule: a two-line cap cut «ريال سعودي» down to «ريال…» on a card.
                 Text(
                     summaryNote,
                     color = subColor,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
