@@ -1542,7 +1542,12 @@ class ScreensTest {
             val signs = listOf("−", "-", "+")
             check(signs.none { line.startsWith(it) }) { "the converted figure carries a sign: " + line }
             check(plain.none { t -> signs.any { t.startsWith(it) } }) { "a figure on the card carries a sign: " + shown }
-        } finally { runCatching { sc.close() } }
+        } finally {
+            // The view is process-wide Compose state, so leaving it on would convert (and, for a currency with no rate, drop)
+            // the rows every later case in this run reads: one of them then searched a ledger that had gone empty.
+            rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() }
+            runCatching { sc.close() }
+        }
     }
 
     /**
