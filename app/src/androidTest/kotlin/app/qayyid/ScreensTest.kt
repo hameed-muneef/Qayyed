@@ -595,10 +595,29 @@ class ScreensTest {
             n = now
         }
         logScrollRanges("gave_up_" + tag)
-        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s)")
+        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s): " + whyNotPlaced(tag))
     }
 
     private fun containersOf(c: Int) = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[c]
+
+    /**
+     * The four facts [placed] decides on, plus the root and the number of scrollables, for a tag the reveal gave up on.
+     *
+     * "Not placed" says only that one of them was false, and a screenshot taken after it shows the launcher, not the screen: that
+     * is how an unreachable Home card and a helper that demands more than the screen can give came to look the same. This is a
+     * read and nothing else, and it runs only on the give-up path.
+     */
+    private fun whyNotPlaced(tag: String): String {
+        val nodes = runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes() }.getOrDefault(emptyList())
+        if (nodes.isEmpty()) return "no node with this tag"
+        val n = nodes.first()
+        return "nodes=" + nodes.size +
+            " isPlaced=" + runCatching { n.layoutInfo.isPlaced }.getOrDefault(false) +
+            " size=" + n.size + " bounds=" + n.boundsInRoot +
+            " fraction=" + visibleFraction(tag) +
+            " root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() +
+            " scrollables=" + runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size }.getOrDefault(-1)
+    }
 
     /**
      * How many scrollables are on screen once the count stops changing.
