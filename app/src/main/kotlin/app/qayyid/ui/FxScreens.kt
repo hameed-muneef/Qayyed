@@ -238,7 +238,7 @@ fun RatesScreen(
 }
 
 @Composable
-private fun RateRow(
+internal fun RateRow(
     cur: String,
     base: String,
     saved: Long?,

@@ -1209,6 +1209,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.border, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search"))
+        if (snap.activeCurrencies().isNotEmpty()) {
+            OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors")
+        }
         LazyRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1276,6 +1279,22 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
                 @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
+                    val oneBase = OneCurrencyView.base
+                    if (oneBase != null) {
+                        // One-currency view (session only): the party's currencies added up in the chosen one. A currency with no rate is
+                        // named under the amount and left out of the sum, never counted as zero.
+                        val (sum, missing) = totalInBase(bal, oneBase)
+                        if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
+                        else {
+                            val shown = balanceWords(side, sum) + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase)
+                            if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                            else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                        }
+                        if (missing.isNotEmpty()) Text(
+                            S.oneCurrencyMissing + " " + missing.joinToString("، ") { S.currencyName(it) },
+                            color = t.textSecondary, fontSize = 11.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    } else {
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
@@ -1283,6 +1302,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                         val shown = balanceWords(side, v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
                         if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                    }
                     }
                 }
                 if (bigText) {

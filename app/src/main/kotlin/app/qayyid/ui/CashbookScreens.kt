@@ -945,8 +945,13 @@ fun CashbookScreen(
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    val allItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
+    val rawItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash) }
+    // One-currency view (session only): the rows are converted for drawing and totalling, the stored rows are not touched.
+    val oneBase = OneCurrencyView.base
+    val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else rowsInBase(rawItems, oneBase) }
+    val allItems = oneRows?.first ?: rawItems
+    val oneMissing = oneRows?.second ?: emptyList<String>()
     var period by remember { mutableStateOf("this_month") }
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
@@ -969,8 +974,9 @@ fun CashbookScreen(
     var exportMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
 
-    val activeCur = if (cur in curs) cur else curs.firstOrNull() ?: "YER"
-    val activeExportCur = if (exportCur == "ALL" && curs.size > 1) "ALL" else if (exportCur in curs) exportCur else activeCur
+    val activeCur = oneBase ?: if (cur in curs) cur else curs.firstOrNull() ?: "YER"
+    // The export always names a currency the cashbook really holds; the one-currency view is a display mode, not an export target.
+    val activeExportCur = if (exportCur == "ALL" && curs.size > 1) "ALL" else if (exportCur in curs) exportCur else (curs.firstOrNull() ?: "YER")
     val (fromIso, toIso) = cashPeriodBounds(period)
     val periodLabel = cashPeriodLabel(period)
     val summary = remember(allItems, activeCur, fromIso, toIso) {
@@ -1115,6 +1121,11 @@ fun CashbookScreen(
     val cashTiles = listOf(
         // 1. Balance Overview Tile
         SquareTileItem("cash_balance", openBalance) { mod ->
+            OneCurrencyChip(curs, "one_currency_cash")
+            if (oneMissing.isNotEmpty()) Text(
+                S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
+                color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
+            )
             CollapsibleCard(
                 title = S.cashBalanceTitle,
                 subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · ${summary.items.size} حركة",

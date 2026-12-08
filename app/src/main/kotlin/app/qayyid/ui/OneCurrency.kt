@@ -1,0 +1,156 @@
+package app.qayyid.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.qayyid.S
+import app.qayyid.domain.FxEstimate
+
+/**
+ * Which currency the person asked to see everything in, for this session only.
+ *
+ * Nothing here is persisted: no pref, no row, no column. A new process starts in the normal per-currency view, and a converted amount
+ * never reaches the ledger - this object only decides how numbers are drawn.
+ */
+object OneCurrencyView {
+    var base by mutableStateOf<String?>(null)
+
+    /**
+     * The rates the person typed in this session, and nothing else: the book's fx_rate table is neither read nor written by this view.
+     * Open the sheet and the fields are empty; close the app and they are gone.
+     */
+    var rates by mutableStateOf<Map<String, Long>>(emptyMap())
+
+    fun putRate(code: String, scaled: Long) { rates = rates + (code to scaled) }
+
+    fun removeRate(code: String) { rates = rates - code }
+
+    fun clear() { base = null; rates = emptyMap() }
+
+    /**
+     * Cancelling the sheet keeps what he already typed, because the mode stays on and the amounts on screen depend on those rates.
+     * It only wipes them when nothing was confirmed: then there is no view to keep them for.
+     */
+    fun cancel() { if (base == null) clear() }
+}
+
+/** One amount in [base], or null when no rate was typed for that currency: never a guess, and never zero in its place. */
+fun inBase(amountMinor: Long, currency: String, base: String): Long? =
+    if (currency == base) amountMinor
+    else OneCurrencyView.rates[currency]?.let { runCatching { FxEstimate.convert(amountMinor, it) }.getOrNull() }
+
+/**
+ * The total in [base] of per-currency amounts, with the currencies that had no rate named in the second value. They are left out of the
+ * total rather than counted as zero, so the number that is shown is the sum of what was actually converted.
+ */
+fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, List<String>> {
+    var sum = 0L
+    val missing = LinkedHashSet<String>()
+    for ((code, value) in amounts) {
+        if (value == 0L) continue
+        val one = inBase(value, code, base)
+        if (one == null) missing += code else sum += one
+    }
+    return sum to missing.toList()
+}
+
+/**
+ * The cashbook rows as they would read in [base]: each row converted, the rows whose currency has no rate left out and named. The stored
+ * rows are untouched - this returns copies for drawing and totalling only.
+ */
+fun rowsInBase(items: List<app.qayyid.data.CashItem>, base: String): Pair<List<app.qayyid.data.CashItem>, List<String>> {
+    val missing = LinkedHashSet<String>()
+    val out = ArrayList<app.qayyid.data.CashItem>(items.size)
+    for (item in items) {
+        val one = inBase(item.amountMinor, item.currency, base)
+        if (one == null) { missing += item.currency; continue }
+        out += item.copy(currency = base, amountMinor = one)
+    }
+    return out to missing.toList()
+}
+
+/** The control: one tap opens the sheet, and the chip says which currency the numbers are in while the view is on. */
+@Composable
+fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency") {
+    val t = LocalTokens.current
+    var open by remember { mutableStateOf(false) }
+    val base = OneCurrencyView.base
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.Start) {
+        Row(
+            Modifier.background(if (base != null) t.lavTint else t.surface, RoundedCornerShape(10.dp))
+                .border(1.dp, if (base != null) t.navy else t.border, RoundedCornerShape(10.dp))
+                .clickable { open = true }.padding(horizontal = 12.dp, vertical = 7.dp).testTag(tag),
+        ) {
+            Text(
+                if (base == null) S.oneCurrencyOn else S.oneCurrencyIn(S.currencyName(base)),
+                color = if (base != null) t.navy else t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+    if (open) OneCurrencySheet(currencies) { open = false }
+}
+
+/** Picks the currency, then asks for a rate for every currency the records hold - empty fields, nothing read from or written to fx_rate. */
+@Composable
+fun OneCurrencySheet(currencies: List<String>, onClose: () -> Unit) {
+    val t = LocalTokens.current
+    var picked by remember { mutableStateOf(OneCurrencyView.base ?: currencies.firstOrNull().orEmpty()) }
+    val rates = OneCurrencyView.rates
+    AlertDialog(
+        onDismissRequest = { OneCurrencyView.cancel(); onClose() },
+        title = { Text(S.oneCurrencyPick, color = t.text, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(S.oneCurrencyNote, color = t.textSecondary, fontSize = 12.sp)
+                currencies.forEach { code ->
+                    val sel = code == picked
+                    Row(
+                        Modifier.fillMaxWidth().background(if (sel) t.lavTint else t.surface, RoundedCornerShape(10.dp))
+                            .border(1.dp, if (sel) t.navy else t.border, RoundedCornerShape(10.dp))
+                            .clickable { picked = code }.padding(12.dp).testTag("one_currency_$code"),
+                    ) { Text(S.currencyName(code), color = if (sel) t.navy else t.text, fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal) }
+                }
+                // Every currency the records hold is asked for, with an empty field: the book's stored rates are not used here, and
+                // nothing typed is saved. A rate for the display currency itself would mean nothing, so it is shown, not asked.
+                Text(S.oneCurrencyRateAsk, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                currencies.filter { it != picked }.forEach { code ->
+                    RateRow(code, picked, rates[code], null,
+                        onSetRate = { c, scaled, _ -> OneCurrencyView.putRate(c, scaled) },
+                        onRemoveRate = { c -> OneCurrencyView.removeRate(c) })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { OneCurrencyView.base = picked; onClose() }, modifier = Modifier.testTag("one_currency_apply")) {
+                Text(S.oneCurrencyApply, color = t.navy, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            // Off clears both the base and the typed rates: opening it again asks for everything fresh.
+            TextButton(onClick = { OneCurrencyView.clear(); onClose() }, modifier = Modifier.testTag("one_currency_off")) {
+                Text(S.oneCurrencyOff, color = t.textSecondary)
+            }
+        },
+    )
+}
