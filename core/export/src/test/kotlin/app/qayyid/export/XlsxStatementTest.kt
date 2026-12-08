@@ -132,7 +132,9 @@ class XlsxStatementTest {
         assertTrue(sheet.contains("<autoFilter ref=\"A7:I9\"/>"), "the filter covers the balance-word and note columns, all nine")
         assertTrue(sheet.contains("<drawing r:id=\"rId1\"/>"))
         assertTrue(parts.keys.containsAll(listOf("xl/drawings/drawing1.xml", "xl/drawings/_rels/drawing1.xml.rels", "xl/worksheets/_rels/sheet1.xml.rels")))
-        assertTrue(parts.getValue("xl/styles.xml").contains("#,##0.##"))
+        assertTrue(parts.getValue("xl/styles.xml").contains("formatCode=\"#,##0\""), "a whole amount carries a format with no decimal part")
+        assertTrue(parts.getValue("xl/styles.xml").contains("formatCode=\"#,##0.00\""), "an amount with a real fraction keeps both digits")
+        assertFalse(parts.getValue("xl/styles.xml").contains("#,##0.##"), "no format prints a trailing decimal point on a whole amount")
         assertTrue(sheet.contains("771234567"))
         assertTrue(sheet.contains("إجمالي دين عنده") && sheet.contains("إجمالي دفع لي") && sheet.contains("باقي الدين عنده") && !sheet.contains("|"), "each total has its own label")
         assertTrue(sheet.contains("descr=") || parts.getValue("xl/drawings/drawing1.xml").contains("descr="), "logo has alt text")
@@ -176,7 +178,10 @@ class XlsxStatementTest {
         // The creation date is a real Excel date (a serial number with the d/m/yyyy display format), not text.
         assertTrue(Regex("""<c r="B3" s="13"><v>\d+</v>""").containsMatchIn(sheet), "creation date is a real date value")
         val styles = parts.getValue("xl/styles.xml")
-        assertTrue(styles.contains("""<cellXfs count="16">""") && styles.contains("""readingOrder="1""""))
+        // The count is the file's own count, not a literal every new style has to be told about; what this case is about
+        // is that a cell reads left to right.
+        val xfCount = Regex("<xf [^>]*>").findAll(styles.substringAfter("<cellXfs").substringBefore("</cellXfs>")).count()
+        assertTrue(styles.contains("<cellXfs count=\"$xfCount\">") && styles.contains("readingOrder=\"1\""), "the style count is the file's own and a cell reads left to right")
         assertTrue(styles.contains("""formatCode="d/m/yyyy""""), "dates display as d/m/yyyy")
     }
 

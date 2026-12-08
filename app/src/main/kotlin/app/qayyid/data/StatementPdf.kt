@@ -607,6 +607,9 @@ object StatementPdf {
         var widths = realWidths
         var headerCells = content.realHeader
         var numeric = { i: Int -> i == 2 }
+        // The description column of the table being drawn, when its total rows may spread their label over the empty
+        // cells beside it; -1 when they may not. Table one's label already has the room it needs.
+        var labelCol = -1
         var figSize = 10f // the one size every figure in the current table is drawn at, see figureSize
         var zebra = 0
         val paints = HashMap<Triple<Float, Int, Boolean>, TextPaint>()
@@ -726,16 +729,22 @@ object StatementPdf {
             return w
         }
         fun tableRow(r: app.qayyid.export.StatementConverted.PdfRow) {
+            // A total row carries one label and one figure. The label takes the empty cells beside it and stops at the
+            // cell that holds the figure, so the total never moves out from under its column header and the label stays
+            // on one line instead of breaking inside a narrow text column (see StatementConverted.labelSpan).
+            val span = if (r.total && labelCol >= 0) app.qayyid.export.StatementConverted.labelSpan(r.cells, labelCol) else null
+            fun cellWidth(i: Int) = (if (span != null && i == labelCol) span.sumOf { widths[it] } else widths[i]) - 12
+            fun cellX(i: Int) = (if (span != null && i == labelCol) colX(span.last) else colX(i)) + 6
             val lays = r.cells.indices.map { i ->
                 val p = if (numeric(i)) tp(figSize, tone) else tp(10f, ink)
-                layoutOf(r.cells[i], widths[i] - 12, p, ltr = numeric(i))
+                layoutOf(r.cells[i], cellWidth(i), p, ltr = numeric(i))
             }
             val figH = lays.maxOf { it.height }.toFloat()
             val noteLay = if (r.note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + r.note, (colX(2) + widths[2] - colX(widths.size - 1)).toInt() - 12, tp(9f, grey))
             val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
             if (y + h > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, if (r.total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
-            for (i in r.cells.indices) if (r.cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            for (i in r.cells.indices) if (r.cells[i].isNotEmpty()) { c!!.save(); c!!.translate(cellX(i), y + 6); lays[i].draw(c); c!!.restore() }
             noteLay?.let { c!!.save(); c!!.translate(colX(widths.size - 1) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
             hline(y + h, hair)
             y += h; zebra++
@@ -752,6 +761,7 @@ object StatementPdf {
         y += 14f
         headerCells = content.convertedHeader
         numeric = { i: Int -> i == 1 || (i >= 3 && i <= 5) || i == 7 }
+        labelCol = 2
         widths = sizeColumnsToContent(content.convertedRows, colW)
         figSize = figureSize(content.convertedRows, widths)
         zebra = 0

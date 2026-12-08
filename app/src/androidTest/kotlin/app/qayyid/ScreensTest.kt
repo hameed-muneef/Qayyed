@@ -3013,7 +3013,20 @@ class ScreensTest {
         // The date cell is a real Excel date, so the sheet holds its serial, not a string; the day the merchant reads is
         // that serial under the d/m/yyyy format. 5 March 2026 = epoch day + Excel's 25569 offset.
         val mar5 = java.time.LocalDate.parse("2026-03-05").toEpochDay() + 25569L
-        check(Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).any { it.value.contains("<v>$mar5</v>") && it.value.contains("<v>7.00</v>") } && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row (7.00) must be present and no cancellation row may be in March" }
+        // A whole amount is a number cell whose own format is "#,##0" (numFmt 166), so Excel cannot print a trailing
+        // decimal point. The format is read back out of the file's own style table, not assumed.
+        val stylesXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xp.bytes)).use { z ->
+            var out = ""; while (true) { val e = z.nextEntry ?: break; if (e.name == "xl/styles.xml") out = String(z.readBytes(), Charsets.UTF_8) }; out }
+        val xfList = Regex("<xf [^>]*>").findAll(stylesXml.substringAfter("<cellXfs").substringBefore("</cellXfs>")).map { it.value }.toList()
+        fun formatOf(style: String): String {
+            val id = Regex("numFmtId=\"(\\d+)\"").find(xfList[style.toInt()])!!.groupValues[1]
+            return Regex("<numFmt numFmtId=\"$id\" formatCode=\"([^\"]*)\"").find(stylesXml)!!.groupValues[1]
+        }
+        val marRow = Regex("<row [^>]*>.*?</row>", RegexOption.DOT_MATCHES_ALL).findAll(sheetXml).firstOrNull { it.value.contains("<v>$mar5</v>") }
+        check(marRow != null && !sheetXml.contains("إلغاء قيد")) { "xlsx: the March debt row must be present and no cancellation row may be in March" }
+        val sevens = Regex("<c r=\"[A-Z]+\\d+\" s=\"(\\d+)\"><v>7</v></c>").findAll(marRow!!.value).toList()
+        check(sevens.isNotEmpty()) { "xlsx: the March debt row must carry the 7 as a number: " + marRow.value }
+        for (seven in sevens) check(formatOf(seven.groupValues[1]) == "#,##0") { "xlsx: a whole amount takes #,##0, this cell took " + formatOf(seven.groupValues[1]) + ": " + seven.value }
         check(!sheetXml.contains("ملغى")) { "xlsx: a debt cancelled after the period end must not show as cancelled in that period" }
         val xpNow = app.qayyid.data.StatementExport.xlsx(snap3, rv, Side.RECEIVABLE, cur, today, null)!!
         val nowXml = java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(xpNow.bytes)).use { z ->
@@ -3022,8 +3035,8 @@ class ScreensTest {
         check(xp.fileName.contains("2026-03-01_2026-03-31")) { "period missing from the file name: " + xp.fileName }
         val cp = StatementExport.csv(snap3, rv, Side.RECEIVABLE, cur, today, per)!!
         // The CSV date reads day/month/year; the row is date, label, currency, debt, payment, balance, word, cancel, so a
-        // 7.00 debt with nothing in the payment column and 7.00 still standing reads ",7.00,,7.00".
-        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("5/3/2026") && l.contains(",7.00,,7.00") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
+        // 7 debt with nothing in the payment column and 7 still standing reads ",7,,7".
+        check(String(cp.bytes, Charsets.UTF_8).let { it.lines().count { l -> l.contains("5/3/2026") && l.contains(",7,,7") } == 1 && !it.contains("إلغاء قيد") }) { "csv: the March debt row must be present and no cancellation row may be in March" }
         check(!String(cp.bytes, Charsets.UTF_8).contains("ملغى")) { "csv: a debt cancelled after the period must not be marked in that period" }
         check(app.qayyid.data.StatementPdf.file(snap3, rv, Side.RECEIVABLE, cur, today, per)!!.bytes.size > 1000) { "period pdf not built" }
         val xl = app.qayyid.data.StatementExport.xlsx(snap2, big, Side.RECEIVABLE, cur, today)!!

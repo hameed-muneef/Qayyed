@@ -99,7 +99,9 @@ class XlsxWholeAmountFormatTest {
         val bottomLabels = StatementTotals.bottom(1_000_000, 500_000, Side.RECEIVABLE).map { it.label }
         val labelled = listOf(StatementCsv.OPENING_LABEL, "إجمالي دين", "إجمالي دفع") + bottomLabels
         for (label in labelled) {
-            val row = rowsOf(sheet).firstOrNull { it.contains(label) } ?: error("no row carries $label")
+            // The last row that carries the label: the bottom line's label is also the header of the balance column, and
+            // a header row holds no figure.
+            val row = rowsOf(sheet).lastOrNull { it.contains(label) } ?: error("no row carries $label")
             assertTrue(moneyCells(row, styles).isNotEmpty(), "the $label row carries a money cell")
         }
     }

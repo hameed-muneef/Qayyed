@@ -26,7 +26,7 @@ object XlsxStatement {
               /** The merchant's own words for the entry. It has a column of its own (I) and wraps inside its cell. Blank: the cell is empty. */
               val note: String = "")
 
-    /** "#,##0.##" text of a minor-unit amount, to size the columns so nothing shows as ###. */
+    /** The amount as its cell will read, grouped ("12,000", "12,000.50"), to size the columns so nothing shows as ###. */
     private fun shown(minor: Long): String {
         val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
         // A whole amount comes back with no decimal point at all, so there is nothing after it to keep.
@@ -492,7 +492,7 @@ object XlsxStatement {
         }
     }
 
-    /** 10 bold text read left-to-right (phone, date: spaces and a leading + stay in order, no bidi control characters). 0 plain, 1 title, 2 header (white on #1E1B4B), 3 number, 4 total number, 5 bold text, 6/7 zebra text/number, 8 text with hairline, 9 total text. Numbers use #,##0.## (numFmt 164): Excel shows a whole amount without a fraction and keeps the fraction when it is real. */
+    /** 10 bold text read left-to-right (phone, date: spaces and a leading + stay in order, no bidi control characters). 0 plain, 1 title, 2 header (white on #1E1B4B), 3 number, 4 total number, 5 bold text, 6/7 zebra text/number, 8 text with hairline, 9 total text. A whole amount takes numFmt 166 ("#,##0") and an amount with a real fraction takes numFmt 164 ("#,##0.00"), so no cell can print a trailing decimal point. */
     /**
      * A real Excel date, not a text string: the cell holds the serial number and the display format is d/m/yyyy, so
      * sorting and filters treat the column as dates and the reader still sees 9/3/2026, the same shape as every other

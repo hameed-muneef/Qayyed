@@ -284,6 +284,20 @@ object StatementConverted {
     class PdfRow(val cells: Array<String>, val note: String = "", val total: Boolean = false)
 
     /**
+     * The cells a total row's label may cover: its own cell and the empty cells on either side of it, stopping at the
+     * first cell that holds something. A total row carries exactly one figure, so this can never swallow the number:
+     * a merge that took the figure's cell would move the total out from under its column header. The label reads from
+     * the right edge of the span it gets, so a merged label stays one line instead of breaking inside a text column.
+     */
+    fun labelSpan(cells: Array<String>, labelCol: Int): IntRange {
+        var lo = labelCol
+        var hi = labelCol
+        while (lo - 1 >= 0 && cells[lo - 1].isEmpty()) lo--
+        while (hi + 1 < cells.size && cells[hi + 1].isEmpty()) hi++
+        return lo..hi
+    }
+
+    /**
      * The page's content, as the exact strings the renderer hands to its table: the two tables, the currencies that could
      * not be converted, and the rates block at the end. A PdfDocument cannot be read back, so this is what a test can pin:
      * the text the page prints, not the pixels it paints.

@@ -39,7 +39,7 @@ class TotalCellsAgreeWithTheFormulaTest {
         Regex("""<c r="$col\d+"[^>]*><f>([^<]*)</f>""").find(row)?.groupValues?.get(1) ?: error("no formula in column $col")
 
     /** What the formula would produce: the values of the cells it covers, an empty cell counting nothing. */
-    private fun sumOfTheCellsItCovers(sheet: String, col: String, f: String): String {
+    private fun sumOfTheCellsItCovers(sheet: String, col: String, f: String): BigDecimal {
         val m = Regex("""SUM\($col(\d+):$col(\d+)\)""").find(f) ?: error("not a SUM over one column: $f")
         var total = BigDecimal.ZERO
         for (r in m.groupValues[1].toInt()..m.groupValues[2].toInt()) {
@@ -47,7 +47,7 @@ class TotalCellsAgreeWithTheFormulaTest {
             val t = value(row, col) ?: continue
             if (t.isNotBlank()) total = total.add(BigDecimal(t.replace(",", "")))
         }
-        return total.setScale(2).toPlainString()
+        return total
     }
 
     private fun bothTotalsAgreeWithTheirCells(sheet: String) {
@@ -55,7 +55,9 @@ class TotalCellsAgreeWithTheFormulaTest {
             val row = rowWith(sheet, label)
             val cached = value(row, col) ?: error("no cached value for \"$label\"")
             val f = formula(row, col)
-            assertEquals(sumOfTheCellsItCovers(sheet, col, f), cached, "\"$label\": the cached value must equal what $f produces over the cells it covers")
+            val sum = sumOfTheCellsItCovers(sheet, col, f)
+            // Compared as numbers: the cell holds 100 and the sum is 100, whatever shape each is printed in.
+            assertEquals(0, sum.compareTo(BigDecimal(cached.replace(",", ""))), "\"$label\": the cached value must equal what $f produces over the cells it covers (sum $sum, cached $cached)")
         }
     }
 
@@ -144,7 +146,8 @@ class TotalCellsAgreeWithTheFormulaTest {
         for (row in rowsOf(sheet).filter { it.contains(">إجمالي $debtLabel<") || it.contains(">إجمالي $payLabel<") }) {
             val col = if (row.contains(">إجمالي $debtLabel<")) "E" else "D"
             val cached = value(row, col) ?: error("no cached value in a combined total row")
-            assertEquals(sumOfTheCellsItCovers(sheet, col, formula(row, col)), cached, "combined: the cached total must match its column")
+            val sum = sumOfTheCellsItCovers(sheet, col, formula(row, col))
+            assertEquals(0, sum.compareTo(BigDecimal(cached.replace(",", ""))), "combined: the cached total must match its column (sum $sum, cached $cached)")
         }
     }
 }

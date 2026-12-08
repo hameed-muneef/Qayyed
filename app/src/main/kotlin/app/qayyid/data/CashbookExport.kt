@@ -47,14 +47,13 @@ object CashbookExport {
         else -> fmtAmount(0L, cur)
     }
 
-    private fun plainDecimal(minor: Long): String {
-        val neg = minor < 0L
-        val a = kotlin.math.abs(minor)
-        val whole = a / 100L
-        val rem = (a % 100L).toInt()
-        val num = if (rem == 0) whole.toString() else "$whole.${rem.toString().padStart(2, '0')}"
-        return if (neg) "-$num" else num
-    }
+    /**
+     * The machine shape of an amount in the cashbook files: no thousands separator, no decimal part when the fraction is
+     * zero, exactly two digits when it is not. One rule for the whole app, so this asks [app.qayyid.domain.amountText]
+     * instead of counting digits of its own; the strings it returns are the ones this function always returned
+     * (12000, 12000.50, 0, -12000.50), and CashbookExportAmountShapeTest pins them and proves the two agree.
+     */
+    internal fun plainDecimal(minor: Long): String = app.qayyid.domain.amountText(minor, grouped = false)
 
     /** The book's own base currency; a book with none is refused rather than given a code that may not be its own. */
     internal fun reportBase(ledger: Snapshot): String {
