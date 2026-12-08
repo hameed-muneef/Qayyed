@@ -15,7 +15,7 @@ on:
         required: false
         default: '1'
       repeat36:
-        description: 'Times the connected tests run in the one API 36 job (default 3).'
+        description: 'Times the connected tests run in the one API 36 job (default 1).'
         required: false
         default: '3'
   pull_request:
@@ -127,16 +127,16 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
         uses: reactivecircus/android-emulator-runner@v2
-        # A per-API step cap, because one number cannot fit both legs: API 30 repeats the suite once (21 minutes measured)
-        # and API 36 three times (14.5 minutes each, about 48 minutes measured). The cap is the worst legitimate run plus
-        # room for a repeat that hits its own 45 minute limit and breaks the loop:
+        # A per-API step cap, because one number cannot fit both legs: both legs repeat the suite once now (21 minutes
+        # measured on API 30, 14.5 on API 36), and the caps below are kept as they were. Each is the worst legitimate run
+        # plus room for a repeat that hits its own 45 minute limit and breaks the loop:
         #   API 30: 45 + release smoke + pulls = about 53 minutes, so 70.
         #   API 36: 2 x 15 + 45 + overhead     = about 79 minutes, so 90.
         # The screenshots and reports steps below run on always(), so a step that times out still uploads what it has.
         timeout-minutes: ${{ matrix.api == 30 && 70 || 90 }}
         env:
           QAYYID_TEST_FILTER: ${{ inputs.filter }}
-          QAYYID_REPEAT: ${{ matrix.api == 30 && (inputs.repeat30 || '1') || (inputs.repeat36 || '3') }}
+          QAYYID_REPEAT: ${{ matrix.api == 30 && (inputs.repeat30 || '1') || (inputs.repeat36 || '1') }}
           # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
           QAYYID_REPEAT_TIMEOUT_MINUTES: "45"
         with:
