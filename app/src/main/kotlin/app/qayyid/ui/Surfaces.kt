@@ -373,7 +373,7 @@ fun CollapsibleCard(
                 Text(
                     summaryNote,
                     color = subColor,
-                    style = NoteStyle,
+                    style = androidx.compose.material3.LocalTextStyle.current.merge(NoteStyle),
                     minLines = NOTE_LINES,
                     maxLines = NOTE_LINES,
                     overflow = TextOverflow.Ellipsis,
