@@ -1671,13 +1671,6 @@ class ScreensTest {
             check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
                 "the debtors total does not name the currency it could not convert: " + debtorsOn
             }
-            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
-            typeChecked("search", "محمد"); settle()
-            shot("one_cur_debtors_search")
-            val searched = textsUnder("tab_total")
-            check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
-            check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
-            // No back press here: performTextInput opens no soft keyboard, so a back press is the screen's own back and it left the app.
             click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
@@ -1685,6 +1678,16 @@ class ScreensTest {
             check(creditorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
                 "the creditors total does not name the currency it could not convert: " + creditorsOn
             }
+            // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
+            // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
+            // this case does, after every tab switch, and nothing has to dismiss the keyboard.
+            click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
+            typeChecked("search", "محمد"); settle()
+            shot("one_cur_debtors_search")
+            val searched = textsUnder("tab_total")
+            check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
+            check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
         } finally {
             // The view is process-wide Compose state: leaving it on would convert every later case in this run.
             runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
