@@ -189,7 +189,6 @@ class ScreensTest {
     } catch (_: Throwable) { null }
 
     /**
-    /**
      * Puts the party list that is on screen back to the "all" filter.
      *
      * Each list keeps its own status filter across tab switches, so a case that needs a row cannot assume the list is
@@ -202,6 +201,7 @@ class ScreensTest {
         settle()
     }
 
+    /**
      * Taps a tab through its own click action instead of a coordinate tap.
      *
      * A coordinate tap goes through the input dispatcher, so anything covering the tab (a soft keyboard, a scrim) takes the tap and the
