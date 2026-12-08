@@ -161,7 +161,8 @@ class BackupServiceTest {
         BackupService(fresh).export(out, pw, rkBytes, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
         BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)   // the point of the test: this does not throw
-        assertEquals(500_000L, dst.ledgerDao().allFxRates().firstOrNull { it.code == "SAR" }?.scaledRate)
+        // Rates are not stored any more, so a restored book carries none of them - the file's rate rows are read and dropped.
+        assertTrue("a restored rate reached the book", dst.ledgerDao().allFxRates().isEmpty())
     }
 
     /** A rate on the display currency itself is inert but would travel in every backup, so the write path refuses it. */
