@@ -193,11 +193,13 @@ class ScreensTest {
             check(n.boundsInRoot.width > 0f && n.boundsInRoot.height > 0f) {
                 "a note is not drawn: the card is on screen and the note's bounds are empty" + where
             }
-            // The width half of hasVisualOverflow stays in the check until isLineEllipsized says whether the single line is being cut
-            // horizontally, which the owner would see as «تقدير بعملة ريا…», or whether the flag is only the paragraph's measured width
-            // differing from the integer size the text reports.
-            check(!lr.hasVisualOverflow) {
-                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text + where
+            // The height is the only way a soft-wrapped note can be cut, and a note whose lines do not fit the slot sets
+            // didOverflowHeight. hasVisualOverflow is not that test: its width half compares the paragraph's width to the integer size
+            // the text reports, and an RTL note that does not fill its column always differs there. Run 2926a2e measured it: the note
+            // is one line box 0..13 in a 39px slot, softWrap=true, line0Ellipsized=false, line0Right=106.0 at the column edge,
+            // didOverflowHeight=false, didOverflowWidth=true. Nothing was cut; the flag was the width half and nothing else.
+            check(!lr.didOverflowHeight) {
+                "a note is clipped: " + lr.lineCount + " line(s) drawn, didOverflowHeight=" + lr.didOverflowHeight + ", text=" + lr.layoutInput.text + where
             }
             check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
         }
