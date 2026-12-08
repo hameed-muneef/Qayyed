@@ -463,9 +463,9 @@ fun HomeScreen(
                         glyphColor = Color.White,
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
-                        summaryText = if (netOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
+                        summaryText = if (netOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
                         else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
-                        summaryNote = missingNote(netOne?.second),
+                        summaryNote = estimateNotes(oneBase, netOne?.second),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -519,9 +519,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (recOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
+                    summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
                     else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
-                    summaryNote = missingNote(recOne?.second),
+                    summaryNote = estimateNotes(oneBase, recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -566,9 +566,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (payOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
+                    summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
                     else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
-                    summaryNote = missingNote(payOne?.second),
+                    summaryNote = estimateNotes(oneBase, payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -600,9 +600,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = if (collOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
+                    summaryText = if (collOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
                     else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
-                    summaryNote = missingNote(collOne?.second),
+                    summaryNote = estimateNotes(oneBase, collOne?.second),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -643,7 +643,7 @@ fun HomeScreen(
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
                         summaryText = if (cashUnreadable) S.cashHomeUnreadable else netText(monthCash.netMinor, cashCur),
-                        summaryNote = if (cashUnreadable) null else missingNote(cashOne?.second),
+                        summaryNote = if (cashUnreadable) null else estimateNotes(oneBase, cashOne?.second),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
@@ -733,6 +733,9 @@ fun HomeScreen(
         }
 
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
+            // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
+            if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
             squareTileGrid(homeTiles)
         }
     }
@@ -1247,14 +1250,12 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // Over the rows the person is looking at, after the filter and the search: a total that does not match the list under it is
         // wrong on its face, and a filter that leaves one currency out must not leave it inside the number. Still open debts per
         // party, never the net, so one party's credit cannot pull down another party's debt.
-        val tabTotals = run {
-            val out = LinkedHashMap<String, Long>()
+        val tabTotals = buildList {
             for (c in snap.currencies) {
                 var total = 0L
                 for (p in shown) total += snap.openDebts(p.id, side, c).sumOf { it.second }
-                if (total > 0L) out[c] = total
+                if (total > 0L) add(c to total)
             }
-            out
         }
         if (tabTotals.isNotEmpty()) {
             val oneBase = OneCurrencyView.base
@@ -1262,7 +1263,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 if (oneBase != null) {
                     val (sum, missing) = totalInBase(tabTotals, oneBase)
                     Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    missingNote(missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                    estimateNotes(oneBase, missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)

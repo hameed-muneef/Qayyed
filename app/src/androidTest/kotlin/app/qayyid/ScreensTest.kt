@@ -1611,12 +1611,17 @@ class ScreensTest {
         check(st.addDebt(s1, Side.PAYABLE, "SAR", 30_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "SAR payable refused" }
         val sc = unlocked()
         try {
-            // View off: the book's own currency only, exactly as before this change.
-            homeCardIntoView("card_receivable"); settle()
+            // View off: the book's own currency only, exactly as before this change, and no estimate marker anywhere.
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
+            settle()
             shot("one_cur_home_off")
+            val offChip = textsUnder("one_currency_home")
+            check(offChip.any { it.contains(S.oneCurrencyOn) }) { "the home screen has no one-currency control: " + offChip }
+            homeCardIntoView("card_receivable"); settle()
             val off = textsUnder("card_receivable")
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
             check(off.none { it.contains("226,000") }) { "the card added currencies up with the view off: " + off }
+            check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
             click("tab_1"); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_off")
             val debtorsOff = textsUnder("tab_total")
@@ -1630,17 +1635,33 @@ class ScreensTest {
                 app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
             }
             settle(); homeCardIntoView("card_receivable"); settle()
-            shot("one_cur_home_on")
             val on = textsUnder("card_receivable")
             check(on.any { it.contains("226,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
             check(on.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
                 "the card does not name the currency it could not convert: " + on
             }
+            check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
+            // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
+            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
+            settle()
+            waitTag("one_currency_home")
+            val onChip = textsUnder("one_currency_home")
+            check(onChip.any { it.contains(S.oneCurrencyIn(S.currencyName("YER"))) }) { "the home chip does not say which currency is shown: " + onChip }
+            shot("one_cur_home_on")
+            click("one_currency_home"); waitTag("one_currency_apply"); settle()
+            // The sheet is where the rates come from, and the sentence saying nothing is saved is the only thing left telling the
+            // person the figures are temporary: it has to be on screen with the fields, not below the fold.
+            check(onScreen("one_currency_note")) { "the sheet does not show the line saying nothing is saved" }
+            check(textsUnder("one_currency_note").any { it.contains("لا يُحفظ") }) { "the sheet's note is not the wording that says nothing is saved" }
+            check(fieldText("rate_USD") == "500") { "the sheet does not show the typed rate: it reads '" + fieldText("rate_USD") + "'" }
+            shot("one_cur_home_rates")
+            pressBack(); settle()
             click("tab_1"); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("226,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
+            check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
                 "the debtors total does not name the currency it could not convert: " + debtorsOn
             }

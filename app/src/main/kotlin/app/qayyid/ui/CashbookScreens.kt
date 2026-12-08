@@ -1149,6 +1149,7 @@ fun CashbookScreen(
                 sheetGlyphBg = c.accentTint,
                 sheetGlyphColor = c.accent,
                 summaryText = netText(summary.netMinor, activeCur),
+                summaryNote = estimateNotes(oneBase, null),
                 summaryColor = if (summary.netMinor >= 0L) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
                 heroGradient = royalGrad,
                 borderColor = Color(0x4793F0CE),

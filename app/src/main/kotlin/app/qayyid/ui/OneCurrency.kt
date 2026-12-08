@@ -84,6 +84,18 @@ fun missingNote(missing: List<String>?): String? =
     if (missing.isNullOrEmpty()) null else S.oneCurrencyMissing + " " + missing.joinToString("، ") { S.currencyName(it) }
 
 /**
+ * The lines a converted figure carries under it, in one string: first that it is an estimate in the currency being shown, then,
+ * when a currency could not be converted, which one and why. Null when the one-currency view is off, so nothing is drawn: a figure
+ * in its own currency is not an estimate.
+ */
+fun estimateNotes(base: String?, missing: List<String>?): String? {
+    if (base == null) return null
+    val lines = mutableListOf(S.estimateIn(S.currencyName(base)))
+    missingNote(missing)?.let { lines += it }
+    return lines.joinToString("\n")
+}
+
+/**
  * The cashbook rows as they would read in [base]: each row converted, and every row still there. A row whose currency has no rate typed
  * yet keeps its own currency and its own figure and is named in the second value - it is never dropped, because dropping it would hide
  * money the person entered for want of a rate he has not typed. The stored rows are untouched: this returns copies for drawing only.
@@ -142,7 +154,8 @@ fun OneCurrencySheet(currencies: List<String>, onClose: () -> Unit) {
         title = { Text(S.oneCurrencyPick, color = t.text, fontWeight = FontWeight.Bold) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(S.oneCurrencyNote, color = t.textSecondary, fontSize = 12.sp)
+                // The sentence that says the figures are temporary: it stays the first thing in the sheet, above the rate fields.
+                Text(S.oneCurrencyNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("one_currency_note"))
                 currencies.forEach { code ->
                     val sel = code == picked
                     Row(
@@ -155,7 +168,7 @@ fun OneCurrencySheet(currencies: List<String>, onClose: () -> Unit) {
                 // nothing typed is saved. A rate for the display currency itself would mean nothing, so it is shown, not asked.
                 Text(S.oneCurrencyRateAsk, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 currencies.filter { it != picked }.forEach { code ->
-                    RateRow(code, picked, rates[code], null,
+                    RateRow(code, picked, rates[code],
                         onSetRate = { c, scaled, _ -> OneCurrencyView.putRate(c, scaled) },
                         onRemoveRate = { c -> OneCurrencyView.removeRate(c) })
                 }

@@ -153,6 +153,8 @@ object S {
     const val agingColCustomers = "العملاء"
     const val agingColAmount = "المبلغ"
     const val agingTotal = "الإجمالي"
+    /** The total line on the two debt lists: the same word the aging screen already uses for its total row. */
+    const val debtTabTotal = "الإجمالي"
     const val agingHint = "اضغط على أي صف لعرض أسماء العملاء في هذه المدة"
     const val dayLetters = "نثرخجسح"
     const val emptyHome = "لا توجد حركات بعد. أضف أول عميل وابدأ."
@@ -766,6 +768,8 @@ object S {
     const val oneCurrencyOn = "عرض بعملة واحدة"
     fun oneCurrencyIn(name: String) = "بعملة " + name
     const val oneCurrencyPick = "اعرض الكل بعملة واحدة"
+    /** The marker under a converted figure: the statement's own word for its converted table, with the currency named. */
+    fun estimateIn(name: String) = "تقدير بعملة " + name
     const val oneCurrencyNote = "عرض فقط: الأرقام المكتوبة في الدفتر لا تتغيّر. اكتب سعر الصرف هنا في كل مرة، ولا يُحفظ شيء، وينتهي الوضع عند إغلاق التطبيق."
     const val oneCurrencyRateAsk = "سعر الصرف لكل عملة عندك:"
     const val oneCurrencyApply = "تم"
@@ -799,8 +803,6 @@ object P {
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
-    /** The total line on those two lists: the same word the aging screen already uses for its total row. */
-    const val debtTabTotal = "الإجمالي"
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */
     const val partyDebtor = "عليه دين"
     const val partyCreditor = "له دين"
