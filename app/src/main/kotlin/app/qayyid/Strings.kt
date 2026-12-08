@@ -799,6 +799,8 @@ object P {
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
+    /** The total line on those two lists: the same word the aging screen already uses for its total row. */
+    const val debtTabTotal = "الإجمالي"
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */
     const val partyDebtor = "عليه دين"
     const val partyCreditor = "له دين"

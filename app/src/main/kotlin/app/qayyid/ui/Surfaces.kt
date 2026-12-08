@@ -257,6 +257,7 @@ fun CollapsibleCard(
     glyphColor: Color? = null,
     summaryText: String? = null,
     summaryColor: Color? = null,
+    summaryNote: String? = null,
     tint: Color? = null,
     borderColor: Color? = null,
     heroGradient: List<Color>? = null,
@@ -354,6 +355,17 @@ fun CollapsibleCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (!summaryNote.isNullOrBlank()) {
+                // A line under the figure that says what the figure leaves out, in small print: the same wording the rows use.
+                Text(
+                    summaryNote,
+                    color = subColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (!subtitle.isNullOrBlank()) {
                 Text(

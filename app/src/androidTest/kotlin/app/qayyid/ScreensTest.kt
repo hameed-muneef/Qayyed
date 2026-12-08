@@ -1593,6 +1593,79 @@ class ScreensTest {
      * merchant feels as the app freezing. This case is the evidence either way: it names the step, and the watchdog dumps the
      * main-thread stack, the tree and logcat if the screen never settles.
      */
+    /**
+     * The one-currency view adds the figures up instead of showing one currency's total.
+     *
+     * The four home cards and the two debt lists each carry a headline figure. With the view on, that figure is the per-currency
+     * amounts added up in the currency the person chose, and a currency with no rate is named under it instead of being counted as
+     * zero. With the view off nothing changes: each currency keeps its own figure and nothing is added together. Rendered in both
+     * states for review.
+     */
+    @Test fun oneCurrencyAddsUpOnHomeAndTheDebtTabs() = runPart("one_currency_totals") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val c1 = st.snapshot().parties.first { it.name == "علي محمد" }.id
+        val s1 = st.snapshot().parties.first { it.name == "مورد الدفعة" }.id
+        // A currency with a rate typed for it, and the seeded SAR left without one: the two cases a total has to get right.
+        check(st.addDebt(c1, Side.RECEIVABLE, "USD", 20_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "USD debt refused" }
+        check(st.addDebt(s1, Side.PAYABLE, "SAR", 30_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "SAR payable refused" }
+        val sc = unlocked()
+        try {
+            // View off: the book's own currency only, exactly as before this change.
+            homeCardIntoView("card_receivable"); settle()
+            shot("one_cur_home_off")
+            val off = textsUnder("card_receivable")
+            check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
+            check(off.none { it.contains("226,000") }) { "the card added currencies up with the view off: " + off }
+            click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            shot("one_cur_debtors_off")
+            val debtorsOff = textsUnder("tab_total")
+            check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
+                "with the view off the debtors total has to show each currency on its own: " + debtorsOff
+            }
+            // View on: one number in the chosen currency. 126,000 YER plus 200.00 USD at the typed 500 is 226,000 YER.
+            click("tab_0"); waitTag("card_receivable")
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
+            settle(); homeCardIntoView("card_receivable"); settle()
+            shot("one_cur_home_on")
+            val on = textsUnder("card_receivable")
+            check(on.any { it.contains("226,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
+            check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
+            check(on.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+                "the card does not name the currency it could not convert: " + on
+            }
+            click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            shot("one_cur_debtors_on")
+            val debtorsOn = textsUnder("tab_total")
+            check(debtorsOn.any { it.contains("226,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
+            check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+                "the debtors total does not name the currency it could not convert: " + debtorsOn
+            }
+            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
+            typeChecked("search", "محمد"); settle()
+            shot("one_cur_debtors_search")
+            val searched = textsUnder("tab_total")
+            check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
+            check(searched.none { it.contains("226,000") }) { "the total still counts the parties the search hid: " + searched }
+            // The keyboard is up after typing: close it, so the bottom bar it covers is there to tap.
+            pressBack(); settle()
+            click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
+            shot("one_cur_creditors_on")
+            val creditorsOn = textsUnder("tab_total")
+            check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
+            check(creditorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+                "the creditors total does not name the currency it could not convert: " + creditorsOn
+            }
+        } finally {
+            // The view is process-wide Compose state: leaving it on would convert every later case in this run.
+            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
+            runCatching { sc.close() }
+        }
+    }
+
     @Test fun customerListReachesTheLastParty() {
         var sc = freshApp()
         try {

@@ -424,6 +424,9 @@ fun HomeScreen(
         var openWeek by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
         val c0 = curs.firstOrNull().orEmpty()
         val c0Short = if (c0.isNotEmpty()) S.currencyShort(c0) else ""
+        // The currency the person chose for the one-currency view, or null when it is off. With it on, every headline figure below
+        // is the per-currency amounts added up in this one currency, never the book's own currency alone.
+        val oneBase = OneCurrencyView.base
         val custDebtCount = snap.customersWithBalance()
         val supDebtCount = snap.suppliersWithBalance()
         val coll = curs.map { c -> c to snap.flow("PAYMENT", Side.RECEIVABLE, c, monthStart, today.toString()) }
@@ -433,9 +436,14 @@ fun HomeScreen(
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("home_net", openNet) { mod ->
                     val net = curs.map { c -> c to (recNet.firstOrNull { it.first == c }?.second ?: 0L) - (pay.firstOrNull { it.first == c }?.second ?: 0L) }
-                    val r0 = (recNet.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
-                    val p0 = (pay.firstOrNull { it.first == c0 }?.second ?: 0L).coerceAtLeast(0L)
-                    val net0 = net.firstOrNull()?.second ?: 0L
+                    // One-currency view: the net added up in the currency the person chose, and a currency with no rate named under
+                    // the figure instead of counted as zero. The split beside it reads the same sums, so the two cannot disagree.
+                    val netOne = oneBase?.let { totalInBase(net, it) }
+                    val rOne = oneBase?.let { totalInBase(recNet, it).first }
+                    val pOne = oneBase?.let { totalInBase(pay, it).first }
+                    val r0 = (rOne ?: (recNet.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
+                    val p0 = (pOne ?: (pay.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
+                    val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
                     val netGrad = if (t.isDark) {
                         listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
@@ -455,7 +463,9 @@ fun HomeScreen(
                         glyphColor = Color.White,
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
-                        summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
+                        summaryText = if (netOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
+                        else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
+                        summaryNote = missingNote(netOne?.second),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -493,6 +503,9 @@ fun HomeScreen(
             }
             add(SquareTileItem("home_rec", openRec) { mod ->
                 val recPrimary = rec.firstOrNull { it.first == c0 }?.second ?: rec.firstOrNull()?.second ?: 0L
+                // One-currency view: what every customer owes, added up in the chosen currency. It adds open debts, never the net, so
+                // one customer's unspent credit cannot pull down what another still owes.
+                val recOne = oneBase?.let { totalInBase(rec, it) }
                 val pineGrad = if (t.isDark) {
                     listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254))
                 } else {
@@ -506,7 +519,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
+                    summaryText = if (recOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
+                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
+                    summaryNote = missingNote(recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -536,6 +551,8 @@ fun HomeScreen(
             })
             add(SquareTileItem("home_pay", openPay) { mod ->
                 val payPrimary = payOpen.firstOrNull { it.first == c0 }?.second ?: payOpen.firstOrNull()?.second ?: 0L
+                // One-currency view: what every supplier is still owed, added up in the chosen currency, on the same open-bills rule.
+                val payOne = oneBase?.let { totalInBase(payOpen, it) }
                 val plumGrad = if (t.isDark) {
                     listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
                 } else {
@@ -549,7 +566,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
+                    summaryText = if (payOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
+                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
+                    summaryNote = missingNote(payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -566,6 +585,8 @@ fun HomeScreen(
             })
             add(SquareTileItem("home_month", openMonth) { mod ->
                 val collPrimary = coll.firstOrNull { it.first == c0 }?.second ?: 0L
+                // One-currency view: this month's collections added up in the chosen currency, same rule as the cards above.
+                val collOne = oneBase?.let { totalInBase(coll, it) }
                 val sapphireGrad = if (t.isDark) {
                     listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C))
                 } else {
@@ -579,7 +600,9 @@ fun HomeScreen(
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
+                    summaryText = if (collOne != null && oneBase != null) formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
+                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
+                    summaryNote = missingNote(collOne?.second),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -596,9 +619,14 @@ fun HomeScreen(
             if (cashbookEnabled) {
                 add(SquareTileItem("home_cashbook", openCash) { mod ->
                     val cashItems = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.unifiedItems(snap, cashSnap) }
-                    val cashCur = curs.firstOrNull() ?: app.qayyid.data.CashbookAggregator.currencies(snap, cashSnap).firstOrNull() ?: "YER"
-                    val monthCash = remember(cashItems, cashCur, monthStart) {
-                        app.qayyid.data.CashbookAggregator.summarize(cashItems, cashCur, monthStart, today.toString())
+                    // One-currency view: every row converted to the chosen currency first, then this month's net taken in it, so this
+                    // card reads the same way as the four above. A currency with no rate keeps its own figure on its row and is named
+                    // under the net instead of being counted as zero.
+                    val cashOne = oneBase?.let { rowsInBase(cashItems, it) }
+                    val cashSum = cashOne?.first ?: cashItems
+                    val cashCur = oneBase ?: curs.firstOrNull() ?: app.qayyid.data.CashbookAggregator.currencies(snap, cashSnap).firstOrNull() ?: "YER"
+                    val monthCash = remember(cashSum, cashCur, monthStart) {
+                        app.qayyid.data.CashbookAggregator.summarize(cashSum, cashCur, monthStart, today.toString())
                     }
                     val posNet = monthCash.netMinor >= 0L
                     val lagoonGrad = if (t.isDark) {
@@ -615,6 +643,7 @@ fun HomeScreen(
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
                         summaryText = if (cashUnreadable) S.cashHomeUnreadable else netText(monthCash.netMinor, cashCur),
+                        summaryNote = if (cashUnreadable) null else missingNote(cashOne?.second),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
@@ -1211,6 +1240,36 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search"))
         if (snap.activeCurrencies().isNotEmpty()) {
             OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors")
+        }
+        // The tab's total, built from the same figures its rows carry: what the parties on this side still owe, per currency, never
+        // one party's credit netted against another's debt. With the one-currency view on it is one number in the chosen currency, and
+        // a currency with no rate is named beside it and left out of the sum, exactly as a row does it.
+        // Over the rows the person is looking at, after the filter and the search: a total that does not match the list under it is
+        // wrong on its face, and a filter that leaves one currency out must not leave it inside the number. Still open debts per
+        // party, never the net, so one party's credit cannot pull down another party's debt.
+        val tabTotals = run {
+            val out = LinkedHashMap<String, Long>()
+            for (c in snap.currencies) {
+                var total = 0L
+                for (p in shown) total += snap.openDebts(p.id, side, c).sumOf { it.second }
+                if (total > 0L) out[c] = total
+            }
+            out
+        }
+        if (tabTotals.isNotEmpty()) {
+            val oneBase = OneCurrencyView.base
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).testTag("tab_total"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (oneBase != null) {
+                    val (sum, missing) = totalInBase(tabTotals, oneBase)
+                    Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    missingNote(missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        tabTotals.forEach { (c, v) -> Text(formatMoney(v, c), color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                    }
+                }
+            }
         }
         LazyRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

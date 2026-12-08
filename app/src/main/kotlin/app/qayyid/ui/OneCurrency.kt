@@ -77,6 +77,13 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, Lis
 }
 
 /**
+ * The line a card or a list shows under its total when the one-currency view could not convert a currency: the same wording, in
+ * the same order, that a party row already uses. Null when every currency was converted, so nothing is drawn at all.
+ */
+fun missingNote(missing: List<String>?): String? =
+    if (missing.isNullOrEmpty()) null else S.oneCurrencyMissing + " " + missing.joinToString("، ") { S.currencyName(it) }
+
+/**
  * The cashbook rows as they would read in [base]: each row converted, and every row still there. A row whose currency has no rate typed
  * yet keeps its own currency and its own figure and is named in the second value - it is never dropped, because dropping it would hide
  * money the person entered for want of a rate he has not typed. The stored rows are untouched: this returns copies for drawing only.
