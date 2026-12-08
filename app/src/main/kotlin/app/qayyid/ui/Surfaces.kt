@@ -285,13 +285,29 @@ fun CollapsibleCard(
         isHero -> if (t.isDark) Color(0x4793F0CE) else Color(0x30FFFFFF)
         else -> t.border
     }
-    // A card that carries a note reserves that note's height before anything else is measured. The note is the one part of the card
-    // that must never be cut - it is where the rule about a currency with no rate is written - and the pair row sets both cards to
-    // the taller one's height, so a card with a shorter neighbour could have its note squeezed to a clipped single line. The reserve
-    // is one line per line the note actually carries, so it follows the wording instead of a number kept in step by hand.
-    val noteLines = summaryNote?.let { note -> note.count { it == '\n' } + 1 } ?: 0
+    // The note is the one part of the card that must never be cut: it is where the rule about a currency with no rate is written.
+    // The pair row takes its height from intrinsic measurement, and a weighted child's intrinsic height is measured before its real
+    // width is known, so the note used to measure as one line, wrap to two or three at layout, and be left with one line of height.
+    // So its height is measured here with the style it draws with, at the width it really gets, and set on the slot as an explicit
+    // height: an exact height has an exact intrinsic height, the row's max is then right, and the card cannot squeeze the note.
+    // The width is a plain expression, not a subcomposed one: BoxWithConstraints is a SubcomposeLayout, and asking a SubcomposeLayout
+    // for an intrinsic height inside a Row that measures by IntrinsicSize.Max throws at runtime.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val noteMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val noteStyle = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium)
+    val noteWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 44.dp) / 2 - 32.dp
+    val noteHeight = summaryNote?.let { note ->
+        val r = noteMeasurer.measure(
+            text = androidx.compose.ui.text.AnnotatedString(note),
+            style = noteStyle,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            constraints = androidx.compose.ui.unit.Constraints(maxWidth = with(density) { noteWidth.roundToPx().coerceAtLeast(1) }),
+        )
+        with(density) { r.size.height.toDp() }
+    }
     val cardMod = modifier
-        .defaultMinSize(minHeight = 150.dp + (noteLines * 13).dp)
+        .defaultMinSize(minHeight = 150.dp)
         .fillMaxHeight()
         .then(
             if (isHero) {
@@ -370,11 +386,10 @@ fun CollapsibleCard(
                 Text(
                     summaryNote,
                     color = subColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = noteStyle,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("summary_note"),
+                    modifier = Modifier.height(noteHeight!!).testTag("summary_note"),
                 )
             }
             if (!subtitle.isNullOrBlank()) {
