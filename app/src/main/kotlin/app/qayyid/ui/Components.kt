@@ -358,6 +358,9 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
         // One person and an arrow leaving them: the personal book's «له دين» side, where a truck would read as shipping. Drawn in the same
         // 24dp box and stroke as the rest of this set - no icon dependency is added.
         "personArrow" -> listOf("M2.5 20 C2.5 16.4 5.4 14 9 14 C12.6 14 15.5 16.4 15.5 20", "M16.5 9 H21.5", "M19.5 7 L21.5 9 L19.5 11")
+        // The same person, mirrored, with the arrow arriving at him: the other side of the debt. Only the arrow's direction and side differ
+        // from "personArrow", so the two tabs read as one pair.
+        "personArrowIn" -> listOf("M21.5 20 C21.5 16.4 18.6 14 15 14 C11.4 14 8.5 16.4 8.5 20", "M2.5 9 H7.5", "M5.5 6.5 L7.5 9 L5.5 11.5")
         "bell" -> listOf("M6 16 V11 A6 6 0 0 1 18 11 V16 L19.5 18 H4.5 Z", "M10 21 H14")
         "calendar" -> listOf("M4 6 H20 V20 H4 Z", "M4 10 H20", "M8 3 V7", "M16 3 V7", "M8 14 H10", "M14 14 H16")
         "cashbook" -> listOf("M3 6 H21 V19 H3 Z", "M3 10 H21", "M15 14 H19")
@@ -385,6 +388,7 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
             "users" -> circle(9f, 8f, 3.5f)
             "truck" -> { circle(6.5f, 17.5f, 1.8f); circle(17f, 17.5f, 1.8f) }
             "personArrow" -> circle(9f, 8f, 3.5f)
+            "personArrowIn" -> circle(15f, 8f, 3.5f)
             "more" -> { circle(5f, 12f, 1.4f, true); circle(12f, 12f, 1.4f, true); circle(19f, 12f, 1.4f, true) }
             "search" -> circle(10.5f, 10.5f, 6f)
             "settings" -> { circle(15f, 7f, 2f); circle(9f, 12f, 2f); circle(16f, 17f, 2f) }

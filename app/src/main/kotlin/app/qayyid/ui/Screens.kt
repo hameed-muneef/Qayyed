@@ -203,10 +203,17 @@ enum class MainTab(val glyph: String) {
     MORE("more"),
 }
 
-/** The glyph a tab shows in this book. The business book keeps its truck for suppliers; the personal book's «لهم دين» is people, not
- *  deliveries, so it shows a person with an arrow. Every other tab, and every business tab, is the glyph it always was. */
-fun MainTab.glyphFor(mode: Mode): String =
-    if (this == MainTab.SUPPLIERS && mode == Mode.PERSONAL) "personArrow" else glyph
+/**
+ * The glyph a tab shows in this book. In the personal book the two party tabs are a pair: the same person, with the arrow leaving him on
+ * «لهم دين» (money going to them) and arriving at him on «عليهم دين» (money coming to him). The business book keeps the glyphs it always
+ * had, the truck for suppliers included, and so does every other tab.
+ */
+fun MainTab.glyphFor(mode: Mode): String = when {
+    mode != Mode.PERSONAL -> glyph
+    this == MainTab.SUPPLIERS -> "personArrow"
+    this == MainTab.CUSTOMERS -> "personArrowIn"
+    else -> glyph
+}
 
 /** The tab's own label in this book. The personal book names the two party tabs for the debt: «عليهم دين» and «لهم دين». Everything
  *  else is the same word in both books. */
