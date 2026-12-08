@@ -167,8 +167,21 @@ class ScreensTest {
                 if (tag != null && tag.startsWith("card_")) { card = tag; break }
                 anc = anc.parent
             }
+            // The paragraph's own numbers: whether the overflow is height or width, what the layout was allowed (maxLines, minLines,
+            // overflow mode), the line height the style actually asked for in px, and where each line it laid out begins and ends.
+            // A note clipped to 39px with three lines to show cannot be settled by arithmetic about the font; this prints the line
+            // boxes themselves, so the shortfall is a number in the next run's message.
+            val lines = (0 until lr.lineCount).joinToString(",") {
+                lr.getLineTop(it).toString() + ".." + lr.getLineBottom(it)
+            }
             val where = " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
-                " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot
+                " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot +
+                " didOverflowHeight=" + lr.didOverflowHeight + " didOverflowWidth=" + lr.didOverflowWidth +
+                " maxLines=" + lr.layoutInput.maxLines +
+                " overflowMode=" + lr.layoutInput.overflow +
+                " fontSize=" + lr.layoutInput.style.fontSize + " lineHeight=" + lr.layoutInput.style.lineHeight +
+                " platformStyle=" + lr.layoutInput.style.platformStyle +
+                " paraHeight=" + lr.multiParagraph.height + " lineBoxes=" + lines
             // A note a card clipped to nothing reports empty bounds exactly as a note that was never placed does, so this is a failure
             // and not a skip: the note is in the tree on a card that is on screen, and the eye cannot see it. The message says which
             // card and that the note was not drawn.
