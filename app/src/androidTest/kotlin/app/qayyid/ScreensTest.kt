@@ -1294,7 +1294,7 @@ class ScreensTest {
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
-            allParties(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
@@ -1309,14 +1309,14 @@ class ScreensTest {
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
-            allParties(); click("back"); waitTagScroll("party_سالم")
+            click("back"); waitTagScroll("party_سالم")
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
             waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            allParties(); backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
             checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row after the base change")
@@ -1346,7 +1346,7 @@ class ScreensTest {
             // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
             check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            allParties(); click("tab_1"); waitTagScroll("party_أحمد"); waitTagScroll("party_باسم"); settle()
+            click("tab_1"); waitTagScroll("party_أحمد"); waitTagScroll("party_باسم"); settle()
             shot("party_list_latest_date")
             val topA = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.top
             val topB = rule.onNodeWithTag("party_باسم").fetchSemanticsNode().boundsInRoot.top
@@ -1460,7 +1460,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            allParties(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
@@ -1806,7 +1806,7 @@ class ScreensTest {
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
             check(off.none { it.contains("261,000") }) { "the card added currencies up with the view off: " + off }
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
-            allParties(); click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            click("tab_1"); allParties(); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_off")
             val debtorsOff = textsUnder("tab_total")
             check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
@@ -1849,13 +1849,13 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            allParties(); clickTab(1); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); allParties(); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            allParties(); clickTab(2); waitTagScroll("party_مورد الدفعة"); settle()
+            clickTab(2); allParties(); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
@@ -1864,7 +1864,7 @@ class ScreensTest {
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            allParties(); clickTab(1); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); allParties(); waitTagScroll("party_علي محمد"); settle()
             // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
@@ -2060,7 +2060,7 @@ class ScreensTest {
             if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
-                allParties(); click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
                 checkTextsUnder("bal_" + saved[4], listOf("عليك 1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
@@ -2097,10 +2097,10 @@ class ScreensTest {
             click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
-            allParties(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
-            allParties(); pressBack(); waitTagScroll("party_سالم")             // profile -> customer list
+            pressBack(); waitTagScroll("party_سالم")             // profile -> customer list
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
             click("tab_1"); waitTag("add_party"); click("add_party"); waitTag("party_name")
@@ -2121,7 +2121,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            allParties(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
             openTile(S.log)
             waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
             // the note: empty at first, edited, saved, and shown on the card
@@ -2524,7 +2524,7 @@ class ScreensTest {
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
-            allParties(); click("tab_1"); waitTagScroll("party_علي محمد"); shot("rtl_parties")
+            click("tab_1"); waitTagScroll("party_علي محمد"); shot("rtl_parties")
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
@@ -2723,7 +2723,7 @@ class ScreensTest {
             click("tab_3"); settle(); shot("font2_dark_collection")
             click("tab_1"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-            allParties(); waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
+            waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
             rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
             waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
             rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
@@ -3093,7 +3093,7 @@ class ScreensTest {
         app.qayyid.data.SessionRates.clear()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        allParties(); click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
+        click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
         openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
         // No cash / non-cash choice any more: every payment enters the cashbox.
         waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
