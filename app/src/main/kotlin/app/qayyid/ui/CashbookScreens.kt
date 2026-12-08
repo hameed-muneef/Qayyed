@@ -781,6 +781,8 @@ private fun CashDateGroupedLedger(
     items: List<CashItem>,
     currency: String,
     emptyText: String,
+    /** The one-currency view's base, or null when the rows are read in their own currencies. */
+    base: String? = null,
     onOpenLinkedEntry: (String) -> Unit,
     onInspect: (CashItem) -> Unit,
     onDelete: (CashItem) -> Unit,
@@ -797,7 +799,10 @@ private fun CashDateGroupedLedger(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         grouped.forEach { (dateIso, dayItems) ->
             // Cancelled payments stay visible in the day but moved no money: the day total skips them.
-            val dayNet = dayItems.filter { !it.cancelled }.sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
+            // In the one-currency view a day total adds only the rows that were converted: a row in a currency with no rate is not
+            // money in the base currency, and the row itself says so instead of being counted as if it were.
+            val dayNet = dayItems.filter { !it.cancelled && (base == null || it.currency == base) }
+                .sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -847,8 +852,13 @@ private fun CashDateGroupedLedger(
                                 CashSource.MANUAL -> null
                             }
                             // A cancelled row says so first, in the existing cancelled wording, before party, source and note.
-                            val subLine = listOfNotNull(if (item.cancelled) S.cancelled else null, item.partyName, sourceMeta, item.note)
-                                .joinToString(" · ")
+                            // A row left in its own currency because no rate was typed says so, first, in the one wording.
+                            val unconverted = base != null && item.currency != base
+                            val subLine = listOfNotNull(
+                                if (item.cancelled) S.cancelled else null,
+                                if (unconverted) S.oneCurrencyMissing + " " + S.currencyName(item.currency) else null,
+                                item.partyName, sourceMeta, item.note,
+                            ).joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
                             val big = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
                             val rowMod = Modifier
@@ -985,8 +995,14 @@ fun CashbookScreen(
     val allCurSummaries = remember(allItems, curs, fromIso, toIso) {
         curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso) }
     }
-    val incItems = remember(summary) { summary.items.filter { it.kind == CashKind.INCOME } }
-    val expItems = remember(summary) { summary.items.filter { it.kind == CashKind.EXPENSE } }
+    // In the one-currency view the lists read every currency's rows for the period, converted or not: a row with no rate keeps its own
+    // figure and is marked, so nothing the person entered leaves the list. The money totals stay on the converted rows only.
+    val oneLedger = remember(allItems, oneBase, fromIso, toIso) {
+        if (oneBase == null) null else allItems.filter { it.dateIso >= fromIso && it.dateIso <= toIso }
+    }
+    val ledgerSource = oneLedger ?: summary.items
+    val incItems = remember(ledgerSource) { ledgerSource.filter { it.kind == CashKind.INCOME } }
+    val expItems = remember(ledgerSource) { ledgerSource.filter { it.kind == CashKind.EXPENSE } }
     val incCount = incItems.size
     val expCount = expItems.size
     val totalVol = summary.incomeMinor + summary.expenseMinor
@@ -995,7 +1011,7 @@ fun CashbookScreen(
     val marginPct = if (summary.incomeMinor > 0L) ((summary.netMinor * 100L) / summary.incomeMinor).toInt() else if (summary.expenseMinor > 0L) -100 else 0
 
     val visibleItems = remember(summary, kindFilter, searchQuery) {
-        val byKind = if (kindFilter == null) summary.items else summary.items.filter { it.kind == kindFilter }
+        val byKind = if (kindFilter == null) ledgerSource else ledgerSource.filter { it.kind == kindFilter }
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) byKind else byKind.filter {
             it.category.lowercase().contains(q) ||
@@ -1262,6 +1278,7 @@ fun CashbookScreen(
                     c = c,
                     items = incItems,
                     currency = activeCur,
+                    base = oneBase,
                     emptyText = "لا توجد مدخولات مسجلة في هذه الفترة",
                     onOpenLinkedEntry = { openIncomes = false; onOpenLinkedEntry(it) },
                     onInspect = { inspectItem = it },
@@ -1325,6 +1342,7 @@ fun CashbookScreen(
                     c = c,
                     items = expItems,
                     currency = activeCur,
+                    base = oneBase,
                     emptyText = "لا توجد مصروفات مسجلة في هذه الفترة",
                     onOpenLinkedEntry = { openExpenses = false; onOpenLinkedEntry(it) },
                     onInspect = { inspectItem = it },
@@ -1430,6 +1448,7 @@ fun CashbookScreen(
                     c = c,
                     items = visibleItems,
                     currency = activeCur,
+                    base = oneBase,
                     emptyText = S.cashEmptyPeriod,
                     onOpenLinkedEntry = { openLedger = false; onOpenLinkedEntry(it) },
                     onInspect = { inspectItem = it },

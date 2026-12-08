@@ -53,15 +53,24 @@ class ConvertedStatementWalletLineTest {
 
     @Test fun tableOneKeepsTheWalletSecondLineForEveryCurrency() {
         val doc = document()
-        val held = mapOf("YER" to 4_000L, "USD" to 10_000L)
-        for ((code, wallet) in held) {
+        // The two lines a reader sees, written out: what he still owes (nothing, he overpaid) and what he holds. Literal
+        // figures, so this half of the case does not go through the function it is checking.
+        val expected = mapOf(
+            "YER" to listOf("باقي الدين عنده" to 0L, "رصيد المحفظة عنده" to 4_000L),
+            "USD" to listOf("باقي الدين عنده" to 0L, "رصيد المحفظة عنده" to 10_000L),
+        )
+        for ((code, lines) in expected) {
+            assertEquals("$code: the closing block, both lines", lines,
+                doc.real.filter { it.currencyCode == code }.map { it.label to it.minor })
+        }
+        // And the same block read from the rule the per-currency statement prints, so the two cannot drift apart.
+        for ((code, wallet) in mapOf("YER" to 4_000L, "USD" to 10_000L)) {
             assertEquals("$code: the fixture really holds money", wallet,
                 StatementExport.walletAt(snap, party, Side.RECEIVABLE, code, null))
             val net = snap.entries.filter { it.partyId == party && it.currency == code }.sumOf { it.effectMinor }
-            val expected = StatementTotals.bottom(net, wallet, Side.RECEIVABLE).map { it.label to it.minor }
-            val drawn = doc.real.filter { it.currencyCode == code }.map { it.label to it.minor }
-            assertEquals("$code: table one is the closing block the statement already shows", expected, drawn)
-            assertTrue("$code: the wallet line is in table one", drawn.any { it.first == walletLabel && it.second == wallet })
+            assertEquals("$code: table one is the block StatementTotals.bottom builds", 
+                StatementTotals.bottom(net, wallet, Side.RECEIVABLE).map { it.label to it.minor },
+                doc.real.filter { it.currencyCode == code }.map { it.label to it.minor })
         }
     }
 

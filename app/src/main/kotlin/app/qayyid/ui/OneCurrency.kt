@@ -77,15 +77,21 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, Lis
 }
 
 /**
- * The cashbook rows as they would read in [base]: each row converted, the rows whose currency has no rate left out and named. The stored
- * rows are untouched - this returns copies for drawing and totalling only.
+ * The cashbook rows as they would read in [base]: each row converted, and every row still there. A row whose currency has no rate typed
+ * yet keeps its own currency and its own figure and is named in the second value - it is never dropped, because dropping it would hide
+ * money the person entered for want of a rate he has not typed. The stored rows are untouched: this returns copies for drawing only.
  */
 fun rowsInBase(items: List<app.qayyid.data.CashItem>, base: String): Pair<List<app.qayyid.data.CashItem>, List<String>> {
     val missing = LinkedHashSet<String>()
     val out = ArrayList<app.qayyid.data.CashItem>(items.size)
     for (item in items) {
         val one = inBase(item.amountMinor, item.currency, base)
-        if (one == null) { missing += item.currency; continue }
+        if (one == null) {
+            // No rate for this currency: the row stays as it is, and the caller says so on the row and in the total's note.
+            missing += item.currency
+            out += item
+            continue
+        }
         out += item.copy(currency = base, amountMinor = one)
     }
     return out to missing.toList()

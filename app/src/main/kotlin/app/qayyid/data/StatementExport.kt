@@ -343,7 +343,7 @@ object StatementExport {
         realTitle = S.statementRealCurrencies,
         estimateTitle = S.statementEstimateOneCurrency,
         ratesOn = S.statementRatesOn,
-        noRate = S.statementNoRate,
+        noRate = S.oneCurrencyMissing,
     )
 
     /**

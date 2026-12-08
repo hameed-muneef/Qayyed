@@ -1551,6 +1551,42 @@ class ScreensTest {
     }
 
     /**
+     * A row in a currency with no rate stays on screen in the one-currency view.
+     *
+     * The view converts what it can. A row it cannot convert is not the same as a row that is not there: it keeps its own
+     * figure and says so in the one wording, so the person sees his own record and knows why it was left alone. Asserted on
+     * the screen, not only in the data the screen reads.
+     */
+    @Test fun aRowWithNoRateStaysOnScreenInOneCurrencyMode() = runPart("one_currency_row") {
+        val qApp = seedShop()
+        val today = LocalClock.today().toString()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة محلية", "YER", 1_500L, today, "صرف يمني")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة مستوردة", "SAR", 2_500L, today, "صرف سعودي")
+        val sc = unlocked()
+        try {
+            app.qayyid.data.SessionRates.clear()
+            // A rate for USD only: the SAR row has none, and YER is the currency being shown.
+            rule.runOnIdle {
+                app.qayyid.data.SessionRates.base = "YER"
+                app.qayyid.data.SessionRates.putRate("USD", 500_000_000L)
+            }
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_ledger"); settle()
+            click("cash_card_ledger"); waitTag("cashbook_search"); settle()
+            shot("one_currency_row_with_no_rate")
+            fun shown(needle: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(needle, substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+            check(shown("بضاعة مستوردة")) { "the row in the currency with no rate is not in the ledger at all" }
+            check(shown("25.00")) { "the row in the currency with no rate does not state its own figure" }
+            val mark = app.qayyid.S.oneCurrencyMissing + " " + app.qayyid.S.currencyName("SAR")
+            check(shown(mark)) { "the row does not say it was not converted: " + mark }
+            check(shown("بضاعة محلية")) { "the row that could be converted left the list" }
+        } finally {
+            runCatching { rule.runOnIdle { app.qayyid.data.SessionRates.clear() } }
+            runCatching { sc.close() }
+        }
+    }
+
+    /**
      * The customer list on a real device: open it, scroll it the way a person does, and reach a party that starts far below
      * the fold. A run on the API 36 image reported the UI as never going idle while revealing a party on this list, which a
      * merchant feels as the app freezing. This case is the evidence either way: it names the step, and the watchdog dumps the
@@ -1636,7 +1672,12 @@ class ScreensTest {
             shot("display_currency_screen")
             check(!onScreen("rate_USD")) { "a rate field is still on the currency screen" }
             check(st.fxRates().isEmpty()) { "the currency screen stored a rate: " + st.fxRates() }
-        } finally { runCatching { sc.close() } }
+        } finally {
+            // The view this case turns on is process-wide, so it is turned off again: left on with a base and no rate for
+            // some currency, it makes every later case read a ledger with those rows missing.
+            runCatching { rule.runOnIdle { app.qayyid.data.SessionRates.clear() } }
+            runCatching { sc.close() }
+        }
     }
 
     private fun onScreen(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
@@ -2331,8 +2372,17 @@ class ScreensTest {
             // typed there is written to the book. The sheet still never asks for a rate for the currency on screen.
             click("tab_4"); click("menu_cashbook"); waitTag("one_currency_cash"); shot("cash_one_currency_chip")
             click("one_currency_cash"); waitTag("one_currency_apply"); shot("one_currency_sheet_empty")
+            // The sheet asks for a rate for every currency except the one it is showing, and its pick defaults to the view's
+            // base or else the first currency in the list. The display currency is picked here explicitly, so what it asks
+            // for does not depend on the order the list happens to come in.
             val shownBase = qApp.store().snapshot().business?.fxBase.orEmpty()
-            org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
+            if (onScreen("one_currency_" + shownBase)) {
+                click("one_currency_" + shownBase); settle()
+                org.junit.Assert.assertFalse("the sheet asks for a rate for the currency it is showing (" + shownBase + ")",
+                    onScreen("rate_" + shownBase))
+                val asked = qApp.store().snapshot().currencies.filter { it != shownBase && onScreen("rate_" + it) }
+                org.junit.Assert.assertTrue("the sheet asks for a rate for the other currencies, asked for: " + asked, asked.isNotEmpty())
+            }
             click("one_currency_off"); settle()
             click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
@@ -2749,6 +2799,8 @@ class ScreensTest {
 
     /** Cash / Non-cash chips on the payment screen, then the cashbook error screen for a damaged file. Test data only. */
     private fun cashbookScreens(qApp: QayyidApp) {
+        // Whatever an earlier case left on, this one reads the book in its own currencies.
+        app.qayyid.data.SessionRates.clear()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
         click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")

@@ -770,6 +770,10 @@ object S {
     const val oneCurrencyRateAsk = "سعر الصرف لكل عملة عندك:"
     const val oneCurrencyApply = "تم"
     const val oneCurrencyOff = "إلغاء العرض"
+    /**
+     * The one spelling of "not converted, there was no rate", with its colon: the same string on screen and in every
+     * statement format. One constant, so the two can never drift apart again.
+     */
     const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
 
     /**
@@ -777,12 +781,11 @@ object S {
      *
      * The owner's words, given on 2026-12-08 through the peer, kept exactly as he wrote them. The rates line ends with
      * an ellipsis and the date follows it, so it is a prefix: [statementRatesOn] + " " + the formatted date. The no-rate
-     * marker is the prefix too: [statementNoRate] + " " + the currency's name.
+     * marker is the prefix too: [oneCurrencyMissing] + " " + the currency's name.
      */
     const val statementRealCurrencies = "العملات كما هي"
     const val statementEstimateOneCurrency = "تقدير بعملة واحدة"
     const val statementRatesOn = "الأسعار المستخدمة بتاريخ …"
-    const val statementNoRate = "لم تُحوَّل (بلا سعر):"
 }
 
 /**

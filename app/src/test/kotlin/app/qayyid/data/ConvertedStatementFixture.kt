@@ -72,7 +72,7 @@ object ConvertedStatementFixture {
     }
 
     fun csvNoRateLines(): List<String> =
-        csvRows().filter { it.size == 1 && it[0].startsWith(app.qayyid.S.statementNoRate) }.map { it[0] }
+        csvRows().filter { it.size == 1 && it[0].startsWith(app.qayyid.S.oneCurrencyMissing) }.map { it[0] }
 
     fun csvRatesLine(): String = csvRows().last { it.size == 1 && it[0].startsWith(app.qayyid.S.statementRatesOn) }[0]
 

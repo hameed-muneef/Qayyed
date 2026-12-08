@@ -31,7 +31,7 @@ class ConvertedStatementNoRateTest {
     }
 
     @Test fun theSheetNamesItOnceAndPrintsNoZeroInTheEstimate() {
-        val named = ConvertedStatementFixture.xlsxRows().count { it.contains(">${S.statementNoRate} $sar<") }
+        val named = ConvertedStatementFixture.xlsxRows().count { it.contains(">${S.oneCurrencyMissing} $sar<") }
         assertEquals("one line names it, once", 1, named)
         val data = ConvertedStatementFixture.xlsxDataRows()
         assertFalse("no converted row carries its figure", data.any { it.contains("<v>50.00</v>") })

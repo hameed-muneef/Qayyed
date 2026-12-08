@@ -54,13 +54,23 @@ class OneCurrencyTest {
         assertEquals(4_200L, inBase(4_200L, "YER", "YER"))
     }
 
-    @Test fun cashRowsAreConvertedForDisplayAndTheRestAreNamed() {
+    /**
+     * A row whose currency has no rate typed yet stays in the list, in its own currency and its own figure, and is named.
+     *
+     * Dropping it was a real defect: the person turns the view on, picks YER, has not typed a SAR rate, and his SAR rows
+     * vanish from his own cashbook. Only the money totals leave such a row out; the list never does.
+     */
+    @Test fun aRowWithNoRateStaysInTheListInItsOwnCurrency() {
         typed("USD" to 2_000_000L)
-        val (rows, missing) = rowsInBase(listOf(item("a", "YER", 1_000L), item("b", "USD", 500L), item("c", "EUR", 900L)), "YER")
-        assertEquals(2, rows.size)
-        assertEquals(listOf("YER", "YER"), rows.map { it.currency })
-        assertEquals(listOf(1_000L, 1_000L), rows.map { it.amountMinor })
-        assertEquals(listOf("EUR"), missing)
+        val stored = listOf(item("a", "YER", 1_000L), item("b", "USD", 500L), item("c", "EUR", 900L))
+        val (rows, missing) = rowsInBase(stored, "YER")
+        assertEquals("every row is still in the list", 3, rows.size)
+        assertEquals(listOf("a", "b", "c"), rows.map { it.id })
+        assertEquals(listOf("YER", "YER", "EUR"), rows.map { it.currency })
+        assertEquals(listOf(1_000L, 1_000L, 900L), rows.map { it.amountMinor })
+        assertEquals("the currency with no rate is named", listOf("EUR"), missing)
+        assertEquals("and the stored rows are not touched", listOf("YER", "USD", "EUR"), stored.map { it.currency })
+        assertEquals(listOf(1_000L, 500L, 900L), stored.map { it.amountMinor })
     }
 
     @Test fun theViewStartsOffAndIsCleared() {

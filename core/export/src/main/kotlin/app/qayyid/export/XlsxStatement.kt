@@ -215,7 +215,6 @@ object XlsxStatement {
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
         fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
-        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
 
         row(26) { str("B", "كشف حساب", 1) }
         row(22) { str("B", shopName ?: "", 5) }
@@ -241,7 +240,6 @@ object XlsxStatement {
             val o = table.first()
             row { dateCell("A", r, o.isoDate, 12) + str("B", "", 8) + str("C", o.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", o.balanceMinor ?: 0L, 3) + str("G", o.word ?: "", 9) + str("H", "", 9) + str("I", "", 14) }
         }
-        val firstData = if (dataRows.isEmpty()) headerRow else r + 1
         dataRows.forEachIndexed { i, x ->
             val z = i % 2 == 1
             val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
@@ -254,7 +252,6 @@ object XlsxStatement {
                     str("I", x.note, if (z) 15 else 14)
             }
         }
-        val lastData = r
         // The two column totals are plain numbers, not formulas, the way the closing figure is: a reader opens the file and
         // reads the figure itself, and nothing here is left for Excel to recalculate. Each is the sum of exactly the cells
         // above it, so the total and the column it sits under are the same arithmetic.
