@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,7 +40,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
@@ -47,8 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -118,63 +116,6 @@ class SquareTileItem(
     val content: @Composable (Modifier) -> Unit,
 )
 
-/**
- * The 2-column tile row: two tiles, one height, every child inside its own card.
- *
- * This replaced Row(Modifier.height(IntrinsicSize.Max)). IntrinsicSize.Max asks a weighted child for its intrinsic height at an
- * unbounded width, so a title that wraps to four lines at the ~120px it really gets reported one line, the row came out too short,
- * and the note reserved under the figure fell past the card's bottom edge, where the card's own clip removed it (run 48163036996:
- * card_payable's note placed at y 570 under a card that ends at 548). Here the same intrinsic height is asked at the width each child
- * will actually receive, and each child is then measured once at that exact height, so the pair stays level and no note is squeezed
- * out of its card.
- *
- * Asking twice at the same width would do it without intrinsics, and Compose refuses that for an ordinary node: "measure() may not
- * be called multiple times on the same Measurable". One measure per child, with the height taken from the intrinsic pass, is the
- * whole mechanism.
- */
-@Composable
-private fun PairRow(gap: Dp = 12.dp, content: @Composable () -> Unit) {
-    Layout(content = content, modifier = Modifier.fillMaxWidth()) { measurables, constraints ->
-        val gapPx = gap.roundToPx()
-        val n = measurables.size.coerceAtLeast(1)
-        val share = if (constraints.hasBoundedWidth) ((constraints.maxWidth - gapPx * (n - 1)) / n).coerceAtLeast(0) else constraints.minWidth
-        // The height the tallest child needs at the width it will really get. Never asked at an unbounded width: that is the one
-        // difference from the IntrinsicSize.Max row this replaces, and it is the difference between a note inside its card and a
-        // note under it.
-        val needed = if (constraints.hasBoundedWidth) measurables.maxOf { it.maxIntrinsicHeight(share) } else 0
-        // No usable intrinsic height (unbounded width, or content that reports none): each child keeps its own height, so this
-        // degrades to the unpaired look instead of collapsing the row to nothing.
-        val placeables: List<androidx.compose.ui.layout.Placeable>
-        val height: Int
-        if (needed > 0) {
-            height = needed.coerceIn(constraints.minHeight, constraints.maxHeight)
-            placeables = measurables.map { it.measure(Constraints(minWidth = share, maxWidth = share, minHeight = height, maxHeight = height)) }
-        } else {
-            placeables = measurables.map { it.measure(Constraints(minWidth = share, maxWidth = share, maxHeight = constraints.maxHeight)) }
-            height = (placeables.maxOfOrNull { it.height } ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
-        }
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else placeables.sumOf { it.width } + gapPx * (n - 1)
-        // TEMPORARY DIAGNOSTIC, removed in the push after these numbers are read. A card carries defaultMinSize(minHeight = 150.dp) and
-        // that floor does take part in intrinsic measurement (UnspecifiedConstraintsNode.maxIntrinsicHeight coerces to the floor), so a
-        // row shorter than 150px cannot have measured its children's intrinsic height. Print every number that decides which it is.
-        if (needed < 150.dp.roundToPx() || !constraints.hasBoundedWidth) {
-            android.util.Log.w(
-                "QayyidPairRow",
-                "bounded=" + constraints.hasBoundedWidth + " maxW=" + constraints.maxWidth + " maxH=" + constraints.maxHeight +
-                    " density=" + density + " share=" + share + " needed=" + needed + " rowH=" + height +
-                    " intrinsic=" + measurables.mapIndexed { i, m ->
-                        "#" + i + " minIH=" + m.minIntrinsicHeight(share) + " maxIH=" + m.maxIntrinsicHeight(share)
-                    }.joinToString(" ") +
-                    " measured=" + placeables.mapIndexed { i, p -> "#" + i + " " + p.width + "x" + p.height }.joinToString(" "),
-            )
-        }
-        layout(width, height) {
-            var x = 0
-            placeables.forEach { p -> p.placeRelative(x, 0); x += p.width + gapPx }
-        }
-    }
-}
-
 /** Always keeps square tiles symmetrically paired in 2-column rows so opening details never breaks grid alignment. */
 fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
     var i = 0
@@ -190,9 +131,9 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
                         right.content(Modifier.fillMaxWidth())
                     }
                 } else {
-                    PairRow {
-                        left.content(Modifier.fillMaxWidth())
-                        right.content(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        right.content(Modifier.weight(1f))
                     }
                 }
             }
@@ -202,9 +143,9 @@ fun LazyListScope.squareTileGrid(tiles: List<SquareTileItem>) {
                 if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                     left.content(Modifier.fillMaxWidth())
                 } else {
-                    PairRow {
-                        left.content(Modifier.fillMaxWidth())
-                        Spacer(Modifier.fillMaxWidth())
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        left.content(Modifier.weight(1f))
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -447,14 +388,14 @@ fun CollapsibleCard(
                     // minLines does not reach the pair row's intrinsic measurement, so the height is also set exactly, because an exact
                     // height has an exact intrinsic height and a minimum does not: NOTE_LINES of the style's own line height, from the
                     // same object the text draws with, so there is one number and no second one. Computed in pixels and rounded up:
-                    // at font scale 1.3 three 13sp lines are 50.7px and at 1.5 they are 58.5px, and converting to dp and back lost the
-                    // fraction (a 58px slot for a 58.5px paragraph, which the 1.5 case measured as a clipped note).
+                    // at font scale 1.3 three 13sp lines are 50.7px and at 1.5 they are 58.5px, and converting to dp and rounding to a
+                    // whole pixel lost the fraction, which is a slot shorter than the paragraph it reserves.
                     modifier = Modifier.height(
                         with(androidx.compose.ui.platform.LocalDensity.current) {
                             val reservePx = kotlin.math.ceil((NoteStyle.lineHeight * NOTE_LINES).toPx()).toInt()
                             val reserveDp = reservePx.toDp()
-                            // TEMPORARY DIAGNOSTIC, removed with the PairRow one: the reserve in dp and the px it really becomes, because
-                            // this is where a half pixel turns into a clipped note.
+                            // TEMPORARY DIAGNOSTIC, removed once the 1.3 clamp is explained: the reserve in dp and the px it really
+                            // becomes, because this is where a fraction of a pixel turns into a clipped note.
                             if (fontScale > 1.2f) {
                                 android.util.Log.w(
                                     "QayyidNoteReserve",

@@ -163,7 +163,8 @@ class ScreensTest {
         val cards = seen.mapNotNull { noteCardTag(it) }.distinct()
         check(cards.isNotEmpty()) { "no note sits under a card_ tag, so there is no card to measure it against" }
         for (cardTag in cards) {
-            // Best effort, like every other scroll in this file: a scroll that does not move is not the failure under test.
+            // Best effort, like every other scroll in this file: a scroll that does not move is not the failure under test. Root bounds
+            // are clipped to the window, so a card extending past the list edge reports a short rect here whatever its real height.
             runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).performScrollTo() }
             settle()
             val card = rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode()
