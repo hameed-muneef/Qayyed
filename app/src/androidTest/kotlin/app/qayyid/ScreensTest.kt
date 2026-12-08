@@ -2944,13 +2944,14 @@ class ScreensTest {
     private fun statements(st: Store) {
         setPro(true) // the free cap (30 customers) was filled by the previous test
         // One row in a second currency on the customer the converted statement is made for, so its estimate converts a real
-        // row at a real rate (1 USD = 500 YER) instead of restating one currency. Added before the snapshot every export
-        // below reads; if the book refuses the currency, the statement simply stays single-currency.
+        // row at a real rate (1 USD = 500 YER) instead of restating one currency, and long enough (12,345,678,901.23 USD)
+        // that a figure which could wrap is in the artifact rather than only in the widths' arithmetic. Added before the
+        // snapshot every export below reads; if the book refuses the currency, the statement stays single-currency.
         val first = st.snapshot().parties.firstOrNull { p ->
             p.isCustomer && st.snapshot().balances(p.id, Side.RECEIVABLE).isNotEmpty()
         }
         if (first != null && st.snapshot().balances(first.id, Side.RECEIVABLE).none { it.first == "USD" }) {
-            st.addDebt(first.id, Side.RECEIVABLE, "USD", 20_000L, null, LocalClock.today().toString())
+            st.addDebt(first.id, Side.RECEIVABLE, "USD", 1_234_567_890_123L, null, LocalClock.today().toString())
         }
         val snap = st.snapshot()
         val today = LocalClock.today().toString()

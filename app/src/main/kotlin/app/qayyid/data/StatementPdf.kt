@@ -687,8 +687,42 @@ object StatementPdf {
             if (withTableHeader) tableHeader()
         }
         /** One printed line, from the cells [app.qayyid.export.StatementConverted] hands the page. */
+        /**
+         * A figure never wraps: the size it is drawn at shrinks until the whole figure fits its cell on one line. A number
+         * broken across two lines ("6,000,000.0" then "0") reads as a defect, and a reader cannot check a figure they have
+         * to reassemble. 6.5f is the floor where digits stay legible on a printed page; if a column needs to go below it,
+         * the column is wrong, not the number.
+         */
+        fun fitSize(s: String, cellW: Int, color: Int, floor: Float = 6.5f): Float {
+            var size = 10f
+            while (size > floor && tp(size, color).measureText(s) > cellW - 12) size -= 0.5f
+            return size
+        }
+        /**
+         * Column widths for a table of figures: each numeric column is widened to the widest figure it has to hold at the
+         * drawn size, and the room comes out of the text columns. If the text columns reach their floor and the figures
+         * still need more, the designed widths stand and [fitSize] shrinks the type instead. Either way no figure wraps.
+         */
+        fun sizeColumnsToContent(rows: List<app.qayyid.export.StatementConverted.PdfRow>, cols: IntArray, textFloor: Int = 56): IntArray {
+            val w = cols.copyOf()
+            for (i in cols.indices) {
+                if (!numeric(i)) continue
+                val widest = rows.maxOfOrNull { r -> if (r.cells[i].isEmpty()) 0 else tp(10f, tone).measureText(r.cells[i]).toInt() } ?: 0
+                w[i] = maxOf(w[i], minOf(widest + 12, 160))
+            }
+            var over = w.sum() - CW
+            for (i in cols.indices.filter { !numeric(it) }.sortedByDescending { w[it] }) {
+                if (over <= 0) break
+                val take = minOf(over, maxOf(0, w[i] - textFloor))
+                w[i] -= take; over -= take
+            }
+            return if (over > 0) cols else w
+        }
         fun tableRow(r: app.qayyid.export.StatementConverted.PdfRow) {
-            val lays = r.cells.indices.map { i -> layoutOf(r.cells[i], widths[i] - 12, tp(10f, if (numeric(i)) tone else ink), ltr = numeric(i)) }
+            val lays = r.cells.indices.map { i ->
+                val p = if (numeric(i)) tp(fitSize(r.cells[i], widths[i], tone), tone) else tp(10f, ink)
+                layoutOf(r.cells[i], widths[i] - 12, p, ltr = numeric(i))
+            }
             val figH = lays.maxOf { it.height }.toFloat()
             val noteLay = if (r.note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + r.note, (colX(2) + widths[2] - colX(widths.size - 1)).toInt() - 12, tp(9f, grey))
             val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
@@ -709,9 +743,9 @@ object StatementPdf {
 
         // Table two: the same rows in one currency, an estimate, with the rates at the end of the document.
         y += 14f
-        widths = colW
         headerCells = content.convertedHeader
         numeric = { i: Int -> i == 1 || (i >= 3 && i <= 5) || i == 7 }
+        widths = sizeColumnsToContent(content.convertedRows, colW)
         zebra = 0
         block(content.estimateTitle, M.toFloat(), CW, tp(12f, ink, true), right = false)
         y += 16f
@@ -729,7 +763,9 @@ object StatementPdf {
         y += block(content.ratesLine, M.toFloat(), CW, tp(10.5f, ink, true), right = false) + 4f
         for (line in content.rateLines) {
             if (y + 14f > bottom) newPage(withTableHeader = false)
-            y += block(line, M.toFloat(), CW, tp(10f, grey), right = false) + 2f
+            // Drawn left-to-right, the way the sheet and the CSV print it. An RTL paragraph reorders the operands around
+            // the number, so «1 دولار أمريكي = 500 ريال يمني» came off the page reading the other way round.
+            y += block(line, M.toFloat(), CW, tp(10f, grey), ltr = true, right = false) + 2f
         }
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out)
