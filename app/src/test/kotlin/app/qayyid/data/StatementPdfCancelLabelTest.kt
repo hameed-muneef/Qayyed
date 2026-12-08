@@ -42,11 +42,11 @@ class StatementPdfCancelLabelTest {
     @Test fun aCancellationTotalPutsItsFigureInTheCancelColumnAndWordsInTheLabel() {
         val debt = StatementPdf.cancelTotalCells("إلغاء دين", 70_000L)
         assertEquals("إلغاء دين", debt[2], "the label column carries the words only")
-        assertEquals("700.00", debt[7], "the figure sits in the إلغاء column")
+        assertEquals("700", debt[7], "the figure sits in the إلغاء column")
         assertEquals(listOf("", "", "إلغاء دين", "", "", "", ""), debt.take(7).toList(), "no other cell carries anything")
         val pays = StatementPdf.cancelTotalCells("إلغاء دفعة", 25_000L)
         assertEquals("إلغاء دفعة", pays[2])
-        assertEquals("250.00", pays[7])
+        assertEquals("250", pays[7])
         assertEquals(listOf("", "", "إلغاء دفعة", "", "", "", ""), pays.take(7).toList())
     }
 
@@ -54,11 +54,11 @@ class StatementPdfCancelLabelTest {
     /**
      * A cancellation row's figure belongs to the إلغاء column and is the amount the row undoes without its sign. The column
      * looks at the row's type and effect only, never at whether the entry it undoes is still on the book, so the figure is
-     * the same either way: 700.00 for the 70_000 minor the fixture carries, and 70.00 at a tenth of the size.
+     * the same either way: 700 for the 70_000 minor the fixture carries, and 70 at a tenth of the size.
      */
     @Test fun theCancellationFigureIsTheEntrysAmountAndOnlyInTheCancelColumn() {
-        assertEquals("700.00", StatementPdf.cancelCellMinor("REVERSAL", -70_000L)?.let { StatementPdf.money(it) })
-        assertEquals("70.00", StatementPdf.cancelCellMinor("REVERSAL", -7_000L)?.let { StatementPdf.money(it) })
+        assertEquals("700", StatementPdf.cancelCellMinor("REVERSAL", -70_000L)?.let { StatementPdf.money(it) })
+        assertEquals("70", StatementPdf.cancelCellMinor("REVERSAL", -7_000L)?.let { StatementPdf.money(it) })
         // A debt and a payment have their own columns; the cancel column stays empty for both.
         assertNull(StatementPdf.cancelCellMinor("DEBT", 70_000L))
         assertNull(StatementPdf.cancelCellMinor("PAYMENT", -70_000L))

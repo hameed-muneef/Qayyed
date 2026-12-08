@@ -155,13 +155,9 @@ object StatementCsv {
      * two forms must always carry the same number. This paragraph is where that rule is written; the readable shape's
      * comment points here instead of restating it.
      */
-    fun amount(units: Long): String {
-        val neg = units < 0
-        val whole = if (neg) -(units / 100) else units / 100
-        val frac = if (neg) -(units % 100) else units % 100
-        // No thousands separator, per the rule above: Excel applies its own grouping to a real number.
-        return (if (neg) "-" else "") + whole + "." + frac.toString().padStart(2, '0')
-    }
+    // The app's one amount rule, in its machine shape: no thousands separator, because Excel applies its own grouping
+    // to a real number. The rule itself is written once, at app.qayyid.domain.amountText.
+    fun amount(units: Long): String = app.qayyid.domain.amountText(units, grouped = false)
 
     /**
      * Suggested file name for one exported statement, the owner's approved pattern:

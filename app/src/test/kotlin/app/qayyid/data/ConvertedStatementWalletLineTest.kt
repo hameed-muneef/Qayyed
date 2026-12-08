@@ -17,8 +17,8 @@ import org.junit.Test
  * block, currency by currency, so the second line has to be there - and table two has to convert it rather than drop it,
  * or the converted column would lose a component of the balance without saying so.
  *
- * This fixture overpays in both currencies, so both wallets are real: 100.00 owed and 140.00 paid in YER holds 40.00,
- * and 100.00 owed and 200.00 paid in USD holds 100.00, which is 530.00 YER at the rate typed here. The two tables are
+ * This fixture overpays in both currencies, so both wallets are real: 100 owed and 140 paid in YER holds 40.00,
+ * and 100 owed and 200 paid in USD holds 100.00, which is 530 YER at the rate typed here. The two tables are
  * read as their readers read them, and the shape of the block comes from [StatementTotals] itself, the same rule the
  * per-currency statement prints, rather than a shape written out by hand.
  */
@@ -78,7 +78,7 @@ class ConvertedStatementWalletLineTest {
         val rows = app.qayyid.export.StatementConverted.table(document())
         val wallet = rows.filter { it.label == walletLabel }
         assertEquals("one wallet line closes the converted table", 1, wallet.size)
-        // 40.00 in YER as it is, plus 100.00 x 530 for the USD wallet.
+        // 40 in YER as it is, plus 100 x 530 for the USD wallet.
         assertEquals("the converted wallet is the sum of both wallets, converted", 4_000L + 5_300_000L, wallet[0].balanceMinor)
         val closing = rows.last { it.label == StatementCsv.wording(Side.RECEIVABLE).remaining }
         assertEquals("the converted column adds up to zero once the wallet is counted", 0L, closing.balanceMinor)

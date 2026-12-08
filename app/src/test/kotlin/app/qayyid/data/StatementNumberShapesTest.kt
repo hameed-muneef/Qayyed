@@ -38,7 +38,7 @@ class StatementNumberShapesTest {
             assertFalse("$x -> $s: no currency", s.contains(rial))
             assertEquals("$x must read back as itself", x, minorOf(s, ""))
         }
-        assertEquals("30000.00", StatementCsv.amount(3_000_000L))
+        assertEquals("30000", StatementCsv.amount(3_000_000L))
     }
 
     @Test fun theReadableShapeGroupsAndDropsTheWholeAmountsZeroes() {

@@ -14,7 +14,7 @@ import org.junit.Test
  *
  * A total across currencies is only meaningful through a rate, and the rate is the estimate in table two. A grand total in
  * table one would look like money owed when it is three different monies added up, so this test pins the absence of that
- * line: 600.00 YER + 80.00 USD + 50.00 SAR is 730.00 of nothing, and no format may print it.
+ * line: 600 YER + 80 USD + 50 SAR is 730 of nothing, and no format may print it.
  */
 class ConvertedStatementNoGrandTotalTest {
     private val notMoney = ConvertedStatementFixture.THE_SUM_THAT_IS_NOT_MONEY // 73,000 minor units

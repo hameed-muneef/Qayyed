@@ -57,16 +57,12 @@ object StatementPdf {
     private const val FOOTER = "تم إنشاء هذا الكشف آلياً بواسطة تطبيق قيّد (Qayyid) لإدارة الحسابات والديون"
 
     /**
-     * 1234567 minor -> "12,345.67": thousands separators, two decimals, Western digits, and never a sign. A statement
-     * that reaches the customer's hands carries direction in a column or in a word (see [app.qayyid.export.Unsigned]),
-     * so this function drops the sign on purpose: it cannot print a minus even if a negative slips in.
+     * 1234567 minor -> "12,345.67", 1200000 -> "12,000": the app's one amount rule ([app.qayyid.domain.amountText]),
+     * never a sign. A statement that reaches the customer's hands carries direction in a column or in a word (see
+     * [app.qayyid.export.Unsigned]), so the sign is dropped on purpose: this cannot print a minus even if a negative
+     * slips in.
      */
-    internal fun money(minor: Long): String {
-        val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
-        val whole = if (dot < 0) t else t.substring(0, dot)
-        val grouped = whole.reversed().chunked(3).joinToString(",").reversed()
-        return grouped + (if (dot < 0) "" else t.substring(dot))
-    }
+    internal fun money(minor: Long): String = app.qayyid.domain.amountText(kotlin.math.abs(minor))
 
     /**
      * A row's figure in the debts column, or null when the row writes nothing there: a cancellation is in neither column,

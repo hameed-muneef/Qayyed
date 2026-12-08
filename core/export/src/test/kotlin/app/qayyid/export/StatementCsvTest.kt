@@ -70,9 +70,9 @@ class StatementCsvTest {
         l.recordPayment(customerYer, Minor(15_000), "2026-01-02").ok()
         val tail = StatementCsv.exportAccount(l, customerYer, walletMinor = 5_000).rows().takeLast(2)
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, tail[0][1])
-        assertEquals("0.00", tail[0][5], "what he owes is the net plus the wallet, and it is not negative")
+        assertEquals("0", tail[0][5], "what he owes is the net plus the wallet, and it is not negative")
         assertEquals(StatementCsv.WALLET_LABEL, tail[1][1])
-        assertEquals("50.00", tail[1][5], "the wallet line carries the balance")
+        assertEquals("50", tail[1][5], "the wallet line carries the balance")
         assertFalse(tail.joinToString("").contains("-"), "no minus sign on a document the customer reads")
     }
 
@@ -82,7 +82,7 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals(3, rows.size, "header, the entry, and the closing line")
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[2][1], "the closing line says what is left")
-        assertEquals("100.00", rows[2][5], "and carries the closing figure")
+        assertEquals("100", rows[2][5], "and carries the closing figure")
         assertEquals("", rows[2][6], "its own label carries the meaning, not a second word")
         assertFalse(rows.joinToString("").contains(StatementCsv.WALLET_LABEL), "no wallet line without a wallet")
     }
@@ -93,13 +93,13 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer, "2026-01-01", "2026-01-31").rows()
         assertEquals(3, rows.size, "header, the opening row, and the closing line")
         assertEquals(StatementCsv.OPENING_LABEL, rows[1][1])
-        assertEquals("0.00", rows[1][5])
+        assertEquals("0", rows[1][5])
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[2][1])
-        assertEquals("0.00", rows[2][5], "opening and closing, no movement")
+        assertEquals("0", rows[2][5], "opening and closing, no movement")
         // And with no period at all there is nothing to open: the header and the closing line alone.
         val bare = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals(2, bare.size, "header and the closing line")
-        assertEquals("0.00", bare[1][5])
+        assertEquals("0", bare[1][5])
     }
 
     @Test fun supplierHeadersUseTheAgreedWording() {
@@ -135,8 +135,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         l.recordPayment(customerYer, Minor(2_500), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100.00", "", "100.00", "مستحق", "", ""), rows[1])
-        assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25.00", "75.00", "مستحق", "", ""), rows[2])
+        assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100", "", "100", "مستحق", "", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25", "75", "مستحق", "", ""), rows[2])
         assertEquals("75", Minor(l.balance(customerYer)).display())
     }
 
@@ -146,8 +146,8 @@ class StatementCsvTest {
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
         // The supplier page speaks to the shop owner: what he still owes him is "عليك", not "مستحق".
-        assertEquals(listOf("1/1/2026", "دين له عندي", "ريال يمني", "100.00", "", "100.00", "عليك", "", ""), rows[1])
-        assertEquals(listOf("2/1/2026", "ما دفعته له", "ريال يمني", "", "40.00", "60.00", "عليك", "", ""), rows[2])
+        assertEquals(listOf("1/1/2026", "دين له عندي", "ريال يمني", "100", "", "100", "عليك", "", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "ما دفعته له", "ريال يمني", "", "40", "60", "عليك", "", ""), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {
@@ -162,8 +162,8 @@ class StatementCsvTest {
         // A cancellation is neither a debt nor a payment: both of those cells are empty and its figure is in the cancel column.
         assertEquals("", rows[3][3])
         assertEquals("", rows[3][4])
-        assertEquals("25.00", rows[3][7])
-        assertEquals("100.00", rows[3][5])
+        assertEquals("25", rows[3][7])
+        assertEquals("100", rows[3][5])
     }
 
     @Test fun escapesCommasQuotesAndNewlines() {
@@ -182,11 +182,11 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-02-01")
         val csv = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31")
         val rows = csv.rows()
-        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "0.00", "", "", ""), rows[1]) // opening
+        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "0", "", "", ""), rows[1]) // opening
         assertEquals(5, rows.size) // header + opening + the two entries in range + the closing line
-        assertEquals("75.00", rows[3][5]) // the last entry row still ends at the closing figure
+        assertEquals("75", rows[3][5]) // the last entry row still ends at the closing figure
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows.last()[1]) // and the file's own closing line says it
-        assertEquals("75.00", rows.last()[5])
+        assertEquals("75", rows.last()[5])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
         assertEquals(StatementCsv.amount(opening), rows[1][5])
         assertEquals(StatementCsv.amount(closing), rows.last()[5])
@@ -217,8 +217,8 @@ class StatementCsvTest {
         l.recordDebt(acc, Minor(1_000), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, acc).rows()
         assertEquals("KWD", rows[1][2])
-        assertEquals("10.00", rows[1][3]) // the row still exports with its amount, in the debt column
-        assertEquals("10.00", rows[1][5])
+        assertEquals("10", rows[1][3]) // the row still exports with its amount, in the debt column
+        assertEquals("10", rows[1][5])
     }
 
     @Test fun fileHasExactlyOneBomAndCrlfEndingsAndSevenColumnsEveryRow() {
@@ -252,10 +252,10 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(4_000), "2026-02-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
         assertEquals(5, rows.size) // header + opening + the two entries on the boundaries + the closing line
-        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "10.00", "مستحق", "", ""), rows[1]) // opening
-        assertEquals("60.00", rows[3][5])
+        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "10", "مستحق", "", ""), rows[1]) // opening
+        assertEquals("60", rows[3][5])
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows.last()[1])
-        assertEquals("60.00", rows.last()[5])
+        assertEquals("60", rows.last()[5])
     }
 
     @Test fun periodWithNoEntriesIsHeaderOpeningAndClosingLine() {
@@ -265,7 +265,7 @@ class StatementCsvTest {
         assertEquals(3, rows.size, "header, the opening row, and the closing line")
         assertEquals("", rows[1][3]) // the opening row has no movement amount
         assertEquals("", rows[1][4])
-        assertEquals("50.00", rows[1][5])
+        assertEquals("50", rows[1][5])
     }
 
     @Test fun periodEndingBeforeItStartsShowsOnlyTheOpeningBalance() {
@@ -273,17 +273,17 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(8_000), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-02-01", to = "2026-01-01").rows()
         assertEquals(3, rows.size, "header, the opening row, and the closing line")
-        assertEquals("80.00", rows[1][5]) // everything is before "from", so it is all opening
+        assertEquals("80", rows[1][5]) // everything is before "from", so it is all opening
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[2][1], "the closing line repeats it, because nothing moved")
-        assertEquals("80.00", rows[2][5])
+        assertEquals("80", rows[2][5])
     }
 
     @Test fun largestAllowedAmountExportsExactly() {
         val l = ledger()
         l.recordDebt(customerYer, Minor(Ledger.MAX_UNITS), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals("100000000000.00", rows[1][3])
-        assertEquals("100000000000.00", rows[1][5])
+        assertEquals("100000000000", rows[1][3])
+        assertEquals("100000000000", rows[1][5])
     }
 
     @Test fun paymentAboveTheDebtShowsTheBalanceAsACreditWithNoMinusSign() {
@@ -291,8 +291,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-01-01").ok()
         l.recordPayment(customerYer, Minor(3_000), "2026-01-02").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        // 10.00 owed, 30.00 paid: the balance is 20.00 in his favour, and the file says so with a word, not a minus.
-        assertEquals("20.00", rows[2][5])
+        // 10 owed, 30 paid: the balance is 20 in his favour, and the file says so with a word, not a minus.
+        assertEquals("20", rows[2][5])
         assertEquals("رصيد", rows[2][6])
         assertTrue(rows.none { r -> r.any { it.startsWith("-") } }, "no cell in the file carries a minus")
     }
@@ -304,7 +304,7 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals("دين عنده - ملغى", rows[1][1])
         assertEquals("إلغاء قيد: دين 1/1/2026", rows[2][1]) // the reversal row itself is never marked, and it names the date with its year
-        assertEquals("0.00", rows[2][5])
+        assertEquals("0", rows[2][5])
         assertEquals("", rows[2][6], "a zero balance carries no word")
     }
 
@@ -317,9 +317,9 @@ class StatementCsvTest {
         val ms = (System.nanoTime() - start) / 1_000_000
         val rows = csv.rows()
         assertEquals(n + 2, rows.size, "the header, one row per entry, and the closing line")
-        assertEquals("30000.00", rows[rows.size - 2][5]) // the last entry row
+        assertEquals("30000", rows[rows.size - 2][5]) // the last entry row
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows.last()[1])
-        assertEquals("30000.00", rows.last()[5]) // and the closing line adds up to it
+        assertEquals("30000", rows.last()[5]) // and the closing line adds up to it
         // A per-row scan of the ledger takes seconds here; a bound that catches that regression
         // without being flaky on a slow machine.
         assertTrue(ms < 5_000, "$n rows took ${ms}ms")
@@ -348,14 +348,14 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals(2, rows.size, "the header and the closing line: an account with nothing in it still states its balance")
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows[1][1])
-        assertEquals("0.00", rows[1][5])
+        assertEquals("0", rows[1][5])
     }
 
     @Test fun amountsArePlainTwoDecimalsAndFormulaGuardHolds() {
         assertEquals("1234567.89", StatementCsv.amount(123_456_789))
         assertEquals("-1000.05", StatementCsv.amount(-100_005))
         assertEquals("0.05", StatementCsv.amount(5))
-        assertEquals("0.00", StatementCsv.amount(0))
+        assertEquals("0", StatementCsv.amount(0))
         val l = ledger()
         l.recordDebt(customerYer, Minor(123_456_789), "2026-01-01")
         val csv = StatementCsv.exportAccount(l, customerYer).text()
@@ -374,7 +374,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(1_000), "2026-01-02").ok()
         val rows = StatementCsv.exportAccount(l, customerYer).rows().drop(1).dropLast(1) // the last row is the closing line
         assertEquals(listOf("1/1/2026", "2/1/2026", "3/1/2026"), rows.map { it[0] })
-        assertEquals(listOf("100.00", "110.00", "85.00"), rows.map { it[5] }, "the running balance follows the dates")
+        assertEquals(listOf("100", "110", "85"), rows.map { it[5] }, "the running balance follows the dates")
     }
 }
 

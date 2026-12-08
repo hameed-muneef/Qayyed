@@ -57,8 +57,8 @@ class StatementNoteTest {
         val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 8_500L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         val first = rowXml(sheet, "D-1")
         assertEquals("بضاعة", cell(first, "I"))
-        assertEquals("100.00", cell(first, "E"), "the debt is still in E")
-        assertEquals("100.00", cell(first, "F"), "the running balance is still in F")
+        assertEquals("100", cell(first, "E"), "the debt is still in E")
+        assertEquals("100", cell(first, "F"), "the running balance is still in F")
         assertEquals("", cell(rowXml(sheet, "P-2"), "I"))
         assertEquals("ك".repeat(300), cell(rowXml(sheet, "D-3"), "I"), "a long note is written whole, not cut")
         assertTrue(Regex("""<c r="I\d+" s="1[45]" t="inlineStr">""").containsMatchIn(first), "the note cell wraps its text")
@@ -74,7 +74,7 @@ class StatementNoteTest {
         val sheet = sheetOf(XlsxStatement.buildCombined(null, "علي", "العميل", "2026-11-29", Unsigned.BALANCE_COLUMN,
             listOf(XlsxStatement.CurrencySection("YER", "ريال يمني", 0L, rows, 8_500L)), debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         assertEquals("بضاعة", cell(rowXml(sheet, "D-1"), "I"))
-        assertEquals("100.00", cell(rowXml(sheet, "D-1"), "E"))
+        assertEquals("100", cell(rowXml(sheet, "D-1"), "E"))
         assertTrue(sheet.contains(">" + XlsxStatement.NOTE_COLUMN + "<"))
     }
 }

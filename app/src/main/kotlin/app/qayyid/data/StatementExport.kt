@@ -85,12 +85,8 @@ object StatementExport {
      * The machine shape, and the rule for which output gets which of the two, is written once at
      * `StatementCsv.amount`; this is the readable half of it and does not restate the rule.
      */
-    fun plain(minor: Long, curShort: String): String {
-        val a = app.qayyid.export.Unsigned.magnitude(minor)
-        val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
-        val rem = (a % 100L).toInt()
-        return (if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}") + " " + curShort
-    }
+    fun plain(minor: Long, curShort: String): String =
+        app.qayyid.domain.amountText(app.qayyid.export.Unsigned.magnitude(minor)) + " " + curShort
 
     /** A balance by word and amount, never by sign: "مستحق 30,000 ر.ي" for a customer, "عليك 30,000 ر.ي" for a supplier. */
     fun balanceText(side: Side, minor: Long, curShort: String): String =

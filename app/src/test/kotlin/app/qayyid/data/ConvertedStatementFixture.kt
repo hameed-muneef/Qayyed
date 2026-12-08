@@ -10,10 +10,10 @@ import java.util.zip.ZipInputStream
 /**
  * One customer, three currencies, one of them with no rate typed.
  *
- * YER: 1,000.00 owed and 400.00 paid, so 600.00 stands. USD: 100.00 owed and 20.00 paid, so 80.00 stands.
- * SAR: 50.00 owed, and the person typed no rate for it. The base currency is YER and 1 USD is typed as 530 YER.
+ * YER: 1,000 owed and 400 paid, so 600 stands. USD: 100 owed and 20 paid, so 80 stands.
+ * SAR: 50 owed, and the person typed no rate for it. The base currency is YER and 1 USD is typed as 530 YER.
  *
- * The three figures in the real table are 600.00, 80.00 and 50.00. Adding them would give 730.00, which is not money in
+ * The three figures in the real table are 600.00, 80 and 50.00. Adding them would give 730.00, which is not money in
  * any currency: that is the number no document may print, and the tests look for it by name.
  *
  * Every amount here is a debt or a payment that does not overpay, so no customer holds money with the shop and the closing
@@ -49,9 +49,9 @@ object ConvertedStatementFixture {
     const val USD_OWED = 8_000L
     const val SAR_OWED = 5_000L
     const val THE_SUM_THAT_IS_NOT_MONEY = YER_OWED + USD_OWED + SAR_OWED // 73,000 minor = 730.00
-    const val CONVERTED_DEBTS = 5_400_000L // 1,000.00 + 100.00 x 530
-    const val CONVERTED_PAYMENTS = 1_100_000L // 400.00 + 20.00 x 530
-    const val CONVERTED_TOTAL = 4_300_000L // 600.00 + 80.00 x 530
+    const val CONVERTED_DEBTS = 5_400_000L // 1,000 + 100 x 530
+    const val CONVERTED_PAYMENTS = 1_100_000L // 400 + 20 x 530
+    const val CONVERTED_TOTAL = 4_300_000L // 600 + 80 x 530
 
     fun document() = StatementExport.convertedDocument(SNAP, PARTY, Side.RECEIVABLE, CURRENCIES, BASE, RATES, TODAY, null)!!
 
@@ -120,6 +120,6 @@ object ConvertedStatementFixture {
 
     fun pdf() = app.qayyid.export.StatementConverted.pdfCells(document()) { minor -> StatementPdf.money(minor) }
 
-    /** "54,000.00" and "54000.00" are the same figure in two shapes; this reads either. */
+    /** "54,000" and "54000" are the same figure in two shapes; this reads either. */
     fun minor(text: String): Long = BigDecimal(text.replace(",", "").trim()).movePointRight(2).longValueExact()
 }

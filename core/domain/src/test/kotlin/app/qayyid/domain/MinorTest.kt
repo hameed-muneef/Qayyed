@@ -16,7 +16,7 @@ class MinorTest {
 
     @Test fun hidesZeroDecimals() {
         assertEquals("12", Minor(1200).display())
-        assertEquals("12.5", Minor(1250).display())
+        assertEquals("12.50", Minor(1250).display())
         assertEquals("0.05", Minor(5).display())
         assertEquals("12.34", Minor(1234).display())
     }

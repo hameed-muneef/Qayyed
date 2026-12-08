@@ -76,7 +76,7 @@ class CancellationTotalsTest {
         )
     }
 
-    // 70.00 entered by mistake and cancelled, 30.00 real, 10.00 paid. The book ends at 20.00.
+    // 70 entered by mistake and cancelled, 30 real, 10 paid. The book ends at 20.00.
     private val debtCancelled = listOf(
         XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
         XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
@@ -143,7 +143,7 @@ class CancellationTotalsTest {
     }
 
     @Test fun aCancelledDebtWhoseTargetIsBeforeThePeriodClosesTheStatement() {
-        // The 70.00 debt is only in the opening figure; the statement holds its cancellation and nothing else.
+        // The 70 debt is only in the opening figure; the statement holds its cancellation and nothing else.
         val rows = listOf(XlsxStatement.Row("2026-02-01", "X-1", "إلغاء قيد: دين 1/1/2026", -7_000L, 3_000L, cancel = true))
         val sheet = build(rows, 10_000L, 3_000L)
         assertEquals(100_00L, opening(sheet))

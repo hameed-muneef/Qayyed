@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
  *
  * Excel shows the cached value until it recalculates, and a reader that never recalculates (a viewer, a preview, our own
  * reader) shows it forever. A cancellation row writes nothing in the debts or the payments column, so a cached total that
- * summed every row counted a figure the column does not show: a cancelled debt of 70.00 beside one 10.00 payment gave a
+ * summed every row counted a figure the column does not show: a cancelled debt of 70 beside one 10 payment gave a
  * payments total of 80.00. The formula was right the whole time; only the cached number was wrong.
  */
 class TotalCellsAgreeWithTheFormulaTest {
@@ -59,7 +59,7 @@ class TotalCellsAgreeWithTheFormulaTest {
         }
     }
 
-    // 70.00 entered by mistake and cancelled, 30.00 real, 10.00 paid.
+    // 70 entered by mistake and cancelled, 30 real, 10 paid.
     private val debtCancelled = listOf(
         XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
         XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
@@ -86,22 +86,22 @@ class TotalCellsAgreeWithTheFormulaTest {
     @Test fun aCancelledDebtIsInNeitherColumnAndNeitherTotal() {
         val sheet = build(debtCancelled, 0L, 2_000L)
         bothTotalsAgreeWithTheirCells(sheet)
-        assertEquals("100.00", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
-        assertEquals("10.00", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
+        assertEquals("100", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
+        assertEquals("10", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
     }
 
     @Test fun aCancelledPaymentIsInNeitherColumnAndNeitherTotal() {
         val sheet = build(paymentCancelled, 0L, 10_000L)
         bothTotalsAgreeWithTheirCells(sheet)
-        assertEquals("100.00", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
-        assertEquals("25.00", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
+        assertEquals("100", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
+        assertEquals("25", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
     }
 
     @Test fun bothKindsCancelledAtOnceAgreeWithTheirColumns() {
         val sheet = build(bothCancelled, 0L, 3_000L)
         bothTotalsAgreeWithTheirCells(sheet)
-        assertEquals("100.00", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
-        assertEquals("25.00", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
+        assertEquals("100", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
+        assertEquals("25", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
     }
 
     @Test fun aCancellationWhoseTargetIsBeforeThePeriodAgreesWithItsColumn() {
@@ -110,8 +110,8 @@ class TotalCellsAgreeWithTheFormulaTest {
             10_000L, 3_000L, period = "من 1/1/2026 إلى 31/1/2026",
         )
         bothTotalsAgreeWithTheirCells(sheet)
-        assertEquals("0.00", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
-        assertEquals("0.00", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
+        assertEquals("0", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
+        assertEquals("0", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
     }
 
     @Test fun aCancelledPaymentWhoseTargetIsBeforeThePeriodAgreesWithItsColumn() {
@@ -120,8 +120,8 @@ class TotalCellsAgreeWithTheFormulaTest {
             10_000L, 12_500L, period = "من 1/1/2026 إلى 31/1/2026",
         )
         bothTotalsAgreeWithTheirCells(sheet)
-        assertEquals("0.00", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
-        assertEquals("0.00", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
+        assertEquals("0", value(rowWith(sheet, "إجمالي $debtLabel"), "E"))
+        assertEquals("0", value(rowWith(sheet, "إجمالي $payLabel"), "D"))
     }
 
     @Test fun theCombinedFileAgreesCurrencyByCurrency() {

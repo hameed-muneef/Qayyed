@@ -63,8 +63,8 @@ class StatementCrossPathTest {
         val combined = combinedCsv()
 
         // The single-currency file: 0 owed, 500 held. This is what the two-line rule already said, and it stays the yardstick.
-        assertEquals("0.00", owedInSingle(single))
-        assertEquals("500.00", walletInSingle(single))
+        assertEquals("0", owedInSingle(single))
+        assertEquals("500", walletInSingle(single))
 
         // The combined file must say the same two things for the same customer on the same day.
         assertEquals("the combined statement disagrees with the single-currency one about what is owed",
@@ -76,10 +76,10 @@ class StatementCrossPathTest {
     @Test fun theCombinedStatementNeverPrintsTheNetAsANegativeOwedFigure() {
         // -500 was the whole of the reported bug: the same money counted twice, once with a minus sign, on a document
         // that goes to the customer's hands. The assertion is on the owed line, not on the whole file: the running
-        // balance column beside the rows stands at 500.00 with the word "رصيد" beside it, and that is the ledger telling
+        // balance column beside the rows stands at 500 with the word "رصيد" beside it, and that is the ledger telling
         // the truth about a customer in credit. What may never be the net is the figure that says what he owes.
         assertEquals("the combined statement states the net as what is owed",
-            "0.00", owedInCombined(combinedCsv()))
+            "0", owedInCombined(combinedCsv()))
     }
 
     @Test fun theCombinedSummaryAndItsCurrencySectionAgree() {
@@ -88,8 +88,8 @@ class StatementCrossPathTest {
         val rs = combinedCsv()
         val owed = owedInCombined(rs)
         val wallet = walletInCombined(rs)
-        assertEquals("0.00", owed)
-        assertEquals("500.00", wallet)
+        assertEquals("0", owed)
+        assertEquals("500", wallet)
     }
 
     @Test fun aStatementWithNoWalletHasOneClosingLineAndNoWalletLine() {
@@ -99,8 +99,8 @@ class StatementCrossPathTest {
         val clean = Snapshot(null, listOf("YER"), listOf(party("ali")), listOf(entry("d1", "DEBT", 100_000, "2026-11-01")))
         val single = rows(StatementExport.csv(clean, "ali", Side.RECEIVABLE, "YER", "2026-12-03")!!.bytes)
         val combined = rows(StatementExport.csvCombined(clean, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes)
-        assertEquals("the single file no longer ends on its last entry's balance", "1000.00", single.last().getOrNull(5))
-        assertEquals("the combined file disagrees with the single one about the closing figure", "1000.00", owedInCombined(combined))
+        assertEquals("the single file no longer ends on its last entry's balance", "1000", single.last().getOrNull(5))
+        assertEquals("the combined file disagrees with the single one about the closing figure", "1000", owedInCombined(combined))
         assertEquals(null, walletInSingle(single))
         assertEquals(null, walletInCombined(combined))
     }

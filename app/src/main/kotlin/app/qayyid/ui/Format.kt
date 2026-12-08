@@ -7,14 +7,7 @@ private const val LRI = "\u2066"
 private const val PDI = "\u2069"
 
 /** Omit trailing .00 for whole amounts; show two decimals when non-zero fractions exist. Latin digits (OD-19), isolated for RTL. */
-fun formatMinor(minor: Long): String {
-    val neg = minor < 0
-    val a = if (neg) -minor else minor
-    val whole = (a / 100).toString().reversed().chunked(3).joinToString(",").reversed()
-    val rem = a % 100
-    val s = if (rem == 0L) whole else "$whole.${rem.toString().padStart(2, '0')}"
-    return LRI + (if (neg) "-" else "") + s + PDI
-}
+fun formatMinor(minor: Long): String = LRI + app.qayyid.domain.amountText(minor) + PDI
 
 /** Amount with currency code and optional sign as one left-to-right unit, e.g. "-5.00 YER". */
 fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String {

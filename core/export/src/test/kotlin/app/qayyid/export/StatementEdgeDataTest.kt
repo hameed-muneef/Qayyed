@@ -76,9 +76,9 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(5_000), "2026-01-01").ok()
         l.recordPayment(acc, Minor(5_000), "2026-01-02").ok()
         val last = lines(StatementCsv.exportAccount(l, acc)).last().split(",")
-        assertEquals("0.00", last[5], "a settled balance is 0.00")
+        assertEquals("0", last[5], "a settled balance is 0")
         assertEquals("", last[6], "and it carries no word")
-        assertFalse(last.any { it.contains("-0.00") }, "never a negative zero")
+        assertFalse(last.any { it.trim() == "-0" }, "never a negative zero")
     }
 
     @Test fun cancelledDebtShowsCancelledMarkAndACorrectionRowAndEndsAtZero() {
@@ -92,9 +92,9 @@ class StatementEdgeDataTest {
         val cells = rows[2].split(",")
         assertEquals("", cells[3], "a cancellation is not a debt")
         assertEquals("", cells[4], "and not a payment")
-        assertEquals("70.00", cells[7], "its figure is in the cancel column, positive")
-        assertEquals("0.00", cells[5], "and the balance ends at zero")
-        assertEquals("0.00", rows[3].split(",")[5], "and the closing line says the same")
+        assertEquals("70", cells[7], "its figure is in the cancel column, positive")
+        assertEquals("0", cells[5], "and the balance ends at zero")
+        assertEquals("0", rows[3].split(",")[5], "and the closing line says the same")
     }
 
     @Test fun mixedCurrenciesNeverShareAFile() {
@@ -114,8 +114,8 @@ class StatementEdgeDataTest {
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
         assertEquals(3, rows.size, "header, the opening row, and the closing line")
         assertEquals(StatementCsv.OPENING_LABEL, rows[1].split(",")[1], "the opening row is the opening row")
-        assertEquals("99.00", rows[1].split(",")[5], rows[1])
-        assertEquals("99.00", rows[2].split(",")[5], "the closing line repeats it, because nothing moved")
+        assertEquals("99", rows[1].split(",")[5], rows[1])
+        assertEquals("99", rows[2].split(",")[5], "the closing line repeats it, because nothing moved")
     }
 
     @Test fun biggestAmountIsWrittenExactly() {

@@ -19,17 +19,25 @@ value class Minor(val units: Long) {
         }
     }
 
-    /** Shows ".00" hidden (owner decision D-1): 1250 -> "12.5", 1200 -> "12", 5 -> "0.05". */
-    fun display(): String {
-        val neg = units < 0
-        // Negate the small quotient and remainder, not the whole value, so Long.MIN_VALUE cannot overflow.
-        val whole = if (neg) -(units / 100) else units / 100
-        val frac = if (neg) -(units % 100) else units % 100
-        val sign = if (neg) "-" else ""
-        return when {
-            frac == 0L -> "$sign$whole"
-            frac % 10 == 0L -> "$sign$whole.${frac / 10}"
-            else -> "$sign$whole.${frac.toString().padStart(2, '0')}"
-        }
-    }
+    /** The same rule as [amountText], without grouping: 1250 -> "12.50", 1200 -> "12", 5 -> "0.05". */
+    fun display(): String = amountText(units, grouped = false)
+}
+
+/**
+ * The amount rule, written once: grouped thousands, and a fraction only when it is real — two decimals when the
+ * fraction is not zero, nothing when it is all zeros. 1234575 -> "12,345.75", 1200000 -> "12,000", 5 -> "0.05",
+ * 1250 -> "12.50". Exponent is 2 for every currency (owner decision D-1), so there is no per-currency minor-unit
+ * count to consult.
+ *
+ * Amounts only. A rate is a value the person typed: it keeps its exact precision and never goes through here.
+ * [grouped] false is the machine shape for the CSV and the sheet cells, which carry no thousands separators.
+ */
+fun amountText(minor: Long, grouped: Boolean = true): String {
+    val neg = minor < 0
+    // Negate the small quotient and remainder, not the whole value, so Long.MIN_VALUE cannot overflow.
+    val whole = if (neg) -(minor / 100) else minor / 100
+    val frac = if (neg) -(minor % 100) else minor % 100
+    val body = if (grouped) whole.toString().reversed().chunked(3).joinToString(",").reversed() else whole.toString()
+    val sign = if (neg) "-" else ""
+    return sign + body + (if (frac == 0L) "" else "." + frac.toString().padStart(2, '0'))
 }

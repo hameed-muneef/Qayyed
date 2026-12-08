@@ -15,7 +15,7 @@ class CancellationRowTest {
         return out
     }
 
-    // A 70.00 debt entered by mistake and cancelled, then a real 30.00 debt and a 10.00 payment. The balance ends at 20.00.
+    // A 70 debt entered by mistake and cancelled, then a real 30 debt and a 10 payment. The balance ends at 20.00.
     private val rows = listOf(
         XlsxStatement.Row("2026-01-01", "D-1", "دين عنده - ملغى", 7_000L, 7_000L),
         XlsxStatement.Row("2026-01-02", "X-2", "إلغاء قيد: دين 1/1/2026", -7_000L, 0L, cancel = true),
@@ -41,21 +41,21 @@ class CancellationRowTest {
         val cancel = rowXml(sheet, "X-2")
         assertEquals("", cell(cancel, "D"), "not a payment")
         assertEquals("", cell(cancel, "E"), "not a debt")
-        assertEquals("70.00", cell(cancel, "H"))
+        assertEquals("70", cell(cancel, "H"))
         assertTrue(sheet.contains(">" + Unsigned.CANCEL_COLUMN + "<"), "the column is headed with its word")
     }
 
     @Test fun aCancelledPairSitsInItsColumnAndItsCancelTotalTakesItBackOut() {
         val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
-        // The cancelled 70.00 debt still stands on its own row, so the debt total is the whole column and a SUM over
-        // it is right; the cancellation total below takes the same 70.00 back out.
+        // The cancelled 70 debt still stands on its own row, so the debt total is the whole column and a SUM over
+        // it is right; the cancellation total below takes the same 70 back out.
         assertTrue(rowXml(sheet, ">إجمالي دين عنده<").contains("<f>SUM(E"), "the debts total is a real sum over the debts column")
-        assertEquals("100.00", cell(rowXml(sheet, ">إجمالي دين عنده<"), "E"))
-        assertEquals("10.00", cell(rowXml(sheet, ">إجمالي دفع لي<"), "D"))
-        assertEquals("70.00", cell(rowXml(sheet, ">" + Unsigned.CANCEL_DEBT_TOTAL + "<"), "H"))
+        assertEquals("100", cell(rowXml(sheet, ">إجمالي دين عنده<"), "E"))
+        assertEquals("10", cell(rowXml(sheet, ">إجمالي دفع لي<"), "D"))
+        assertEquals("70", cell(rowXml(sheet, ">" + Unsigned.CANCEL_DEBT_TOTAL + "<"), "H"))
         assertFalse(sheet.contains(">" + Unsigned.CANCEL_PAYMENT_TOTAL + "<"), "nothing cancelled a payment here, so that line is not printed")
-        // 0 + 100.00 - 10.00 - 70.00 = 20.00, the closing figure.
-        assertEquals("20.00", cell(rowXml(sheet, ">" + Unsigned.CUSTOMER_OWED_SUMMARY + "<"), "F"))
+        // 0 + 100 - 10 - 70 = 20.00, the closing figure.
+        assertEquals("20", cell(rowXml(sheet, ">" + Unsigned.CUSTOMER_OWED_SUMMARY + "<"), "F"))
     }
 
     @Test fun withNoCancellationTheTotalsStayRealFormulasAndNoCancelLineIsPrinted() {
