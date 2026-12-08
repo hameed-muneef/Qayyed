@@ -2943,6 +2943,15 @@ class ScreensTest {
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
     private fun statements(st: Store) {
         setPro(true) // the free cap (30 customers) was filled by the previous test
+        // One row in a second currency on the customer the converted statement is made for, so its estimate converts a real
+        // row at a real rate (1 USD = 500 YER) instead of restating one currency. Added before the snapshot every export
+        // below reads; if the book refuses the currency, the statement simply stays single-currency.
+        val first = st.snapshot().parties.firstOrNull { p ->
+            p.isCustomer && st.snapshot().balances(p.id, Side.RECEIVABLE).isNotEmpty()
+        }
+        if (first != null && st.snapshot().balances(first.id, Side.RECEIVABLE).none { it.first == "USD" }) {
+            st.addDebt(first.id, Side.RECEIVABLE, "USD", 20_000L, null, LocalClock.today().toString())
+        }
         val snap = st.snapshot()
         val today = LocalClock.today().toString()
         val cust = snap.parties.first { p -> p.isCustomer && snap.balances(p.id, Side.RECEIVABLE).isNotEmpty() }
@@ -2953,8 +2962,8 @@ class ScreensTest {
         // The converted statement as a real PDF, produced on the device and pulled with the screenshots: both tables, the
         // estimate labelled, every line of table one converted (the wallet line included), then the rates and their date.
         val oneCurs = snap.balances(cust.id, Side.RECEIVABLE).map { it.first }.distinct()
-        val oneBase = if (oneCurs.contains("USD")) "YER" else "USD"
-        val oneRates = oneCurs.filter { it != oneBase }.associateWith { 500_000_000L }
+        val oneBase = "YER" // the book's own currency, and the one the customer is owed in
+        val oneRates = oneCurs.filter { it != oneBase }.associateWith { 500_000_000L } // 1 USD = 500 YER
         val onePdf = app.qayyid.data.StatementPdf.fileOneCurrency(snap, cust.id, Side.RECEIVABLE, oneCurs, oneBase, oneRates, today)
         check(onePdf != null && onePdf.bytes.size > 1000) { "no converted statement pdf" }
         saveFile("converted_statement_" + oneBase + ".pdf", onePdf.bytes)
