@@ -31,13 +31,12 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 
 /**
- * The tile grid at 320dp on the font scales the app draws it at, and the note reserve under a card's figure.
+ * The tile grid at 320dp on the font scales the app draws it at, and the note under a card's figure.
  *
- * Two cases that used to sit here checked that a pair of cards ends level with both notes inside them, at font scale 1.0 and 1.3.
- * They are gone because they measured nothing: run 48175810995 showed both pass on the built-in Row(Modifier.height(IntrinsicSize.Max))
- * exactly as they did on the custom row that was tried in its place, and the 1.3 case fails identically either way, so its cause is
- * inside CollapsibleCard and not in the row. What is left is what a run can tell apart: the note's reserved slot at font scale 1.5
- * (39sp of line height is 58.5px there, and a slot rounded down to 58px is a clipped note) and the width a lone trailing tile takes.
+ * Four cases, and they stay four. Font scale 1.0 is the default scale the requirement is stated at, so a pair of cards ending level
+ * with both notes drawn is asserted there whatever one night's run happens to catch: a run that showed the row change catching nothing
+ * says nothing about whether the requirement is asserted at the default scale. 1.3 is a live defect, and it is still live with the
+ * built-in row in place. 1.5 is the branch that draws one tile per row, and the trailing case is the width a lone tile keeps.
  *
  * The tiles are real CollapsibleCards with the real note style, on a 320dp screen at density 1, the geometry the emulator reports.
  */
@@ -126,6 +125,30 @@ class PairRowTest {
             }
             check(lr.lineCount <= 3) { cardTag + ": the note took " + lr.lineCount + " lines, the cap is 3" }
         }
+    }
+
+    /** Both cards of a pair sit on the same top and bottom edge and are the same width: level, not merely side by side. */
+    private fun assertLevel(first: String, second: String) {
+        val a = cardBounds(first)
+        val b = cardBounds(second)
+        check(abs(a.top - b.top) <= 0.5f && abs(a.bottom - b.bottom) <= 0.5f) {
+            first + " and " + second + " are not level: " + a + " against " + b
+        }
+        check(abs(a.width - b.width) <= 0.5f) { first + " and " + second + " are not the same width: " + a + " against " + b }
+    }
+
+    @Test fun twoTilesAtFontScaleOneAreLevelWithBothNotesDrawn() {
+        render(fontScale = 1.0f, tileCount = 2)
+        assertLevel("card_a", "card_b")
+        assertNoteDrawnInFull("card_a")
+        assertNoteDrawnInFull("card_b")
+    }
+
+    @Test fun twoTilesAtFontScaleOnePointThreeAreLevelWithBothNotesDrawn() {
+        render(fontScale = 1.3f, tileCount = 2)
+        assertLevel("card_a", "card_b")
+        assertNoteDrawnInFull("card_a")
+        assertNoteDrawnInFull("card_b")
     }
 
     @Test fun aTrailingSingleTileKeepsThePairedWidthAndItsNoteIsDrawn() {
