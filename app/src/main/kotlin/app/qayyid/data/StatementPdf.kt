@@ -674,7 +674,7 @@ object StatementPdf {
             var ty = y + 2f
             ty += block(partyName, M.toFloat(), CW - 40, tp(14f, ink, true), right = false, atY = ty) + 1f
             if (!partyPhone.isNullOrBlank()) ty += block(partyPhone, M.toFloat(), CW - 40, tp(10.5f, grey), ltr = true, right = false, atY = ty)
-            ty += block(StatementExport.partyWord(side, personal) + " · العملة: " + content.baseName, M.toFloat(), CW - 40, tp(10.5f, grey), right = false, atY = ty)
+            ty += block(StatementExport.partyWord(side, personal) + " · " + content.baseLine, M.toFloat(), CW - 40, tp(10.5f, grey), right = false, atY = ty)
             if (period != null) ty += block(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), M.toFloat(), CW - 40, tp(10f, grey), right = false, atY = ty)
             y = ty + 10f
         }
