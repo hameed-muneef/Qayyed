@@ -193,13 +193,21 @@ class ScreensTest {
             check(n.boundsInRoot.width > 0f && n.boundsInRoot.height > 0f) {
                 "a note is not drawn: the card is on screen and the note's bounds are empty" + where
             }
-            // The height is the only way a soft-wrapped note can be cut, and a note whose lines do not fit the slot sets
-            // didOverflowHeight. hasVisualOverflow is not that test: its width half compares the paragraph's width to the integer size
-            // the text reports, and an RTL note that does not fill its column always differs there. Run 2926a2e measured it: the note
-            // is one line box 0..13 in a 39px slot, softWrap=true, line0Ellipsized=false, line0Right=106.0 at the column edge,
-            // didOverflowHeight=false, didOverflowWidth=true. Nothing was cut; the flag was the width half and nothing else.
+            // The height is the way a soft-wrapped note can be cut, and a note whose lines do not fit the slot sets didOverflowHeight.
+            // hasVisualOverflow is not that test: its width half compares the paragraph's width to the integer size the text reports.
+            // Run 2926a2e measured this note at one line box 0..13 in a 39px slot, softWrap=true, line0Ellipsized=false, line0Left=15.85,
+            // line0Right=106.0 at the column edge, didOverflowHeight=false, didOverflowWidth=true. Nothing was cut. That the difference
+            // is an RTL line not filling its column is an inference from those numbers, not a measured fact; what is measured is that no
+            // line carried an ellipsis and nothing overflowed in height.
             check(!lr.didOverflowHeight) {
                 "a note is clipped: " + lr.lineCount + " line(s) drawn, didOverflowHeight=" + lr.didOverflowHeight + ", text=" + lr.layoutInput.text + where
+            }
+            // The horizontal guard the height cannot give: a soft-wrapped note cannot be chopped sideways, but a line the layout
+            // ellipsized is a note the owner reads as cut. Every drawn line is checked and the message names the line.
+            for (i in 0 until lr.lineCount) {
+                check(!lr.isLineEllipsized(i)) {
+                    "a note has an ellipsized line: line " + i + " of " + lr.lineCount + " (0-based), text=" + lr.layoutInput.text + where
+                }
             }
             check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
         }
