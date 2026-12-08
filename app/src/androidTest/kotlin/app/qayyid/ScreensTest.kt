@@ -158,21 +158,27 @@ class ScreensTest {
             val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
             n.config.getOrNull(key)?.action?.invoke(layouts)
             val lr = layouts.firstOrNull() ?: continue
-            check(!lr.hasVisualOverflow) {
-                // Name the card and the cap: which tagged ancestor the note sits in, the size the text was laid out at, the
-                // constraints it was given, and where the node is, so a failure says who handed it too little height.
-                var anc: androidx.compose.ui.semantics.SemanticsNode? = n.parent
-                var card = "none"
-                while (anc != null) {
-                    val tag = anc.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
-                    if (tag != null && tag.startsWith("card_")) { card = tag; break }
-                    anc = anc.parent
-                }
-                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text +
-                    " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
-                    " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot
+            // Name the card and the cap: which tagged ancestor the note sits in, the size the text was laid out at, the constraints
+            // it was given, and where the node is, so a failure says who handed it too little height.
+            var anc: androidx.compose.ui.semantics.SemanticsNode? = n.parent
+            var card = "none"
+            while (anc != null) {
+                val tag = anc.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                if (tag != null && tag.startsWith("card_")) { card = tag; break }
+                anc = anc.parent
             }
-            check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text }
+            val where = " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
+                " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot
+            // A note a card clipped to nothing reports empty bounds exactly as a note that was never placed does, so this is a failure
+            // and not a skip: the note is in the tree on a card that is on screen, and the eye cannot see it. The message says which
+            // card and that the note was not drawn.
+            check(n.boundsInRoot.width > 0f && n.boundsInRoot.height > 0f) {
+                "a note is not drawn: the card is on screen and the note's bounds are empty" + where
+            }
+            check(!lr.hasVisualOverflow) {
+                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text + where
+            }
+            check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
         }
     }
 

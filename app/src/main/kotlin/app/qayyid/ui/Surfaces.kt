@@ -100,7 +100,15 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 /** Item descriptor for an intact 2-column square tile grid; details open cleanly in a modal bottom sheet. */
 /** The note under a card's figure: the one style it is drawn with and the one line count it may take. */
 private const val NOTE_LINES = 3
-private val NoteStyle = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 13.sp)
+private val NoteStyle = androidx.compose.ui.text.TextStyle(
+    fontSize = 10.sp,
+    fontWeight = FontWeight.Medium,
+    lineHeight = 13.sp,
+    // No font padding: the paragraph a font lays out otherwise carries the font's own space above the first line and below the last
+    // (Tajawal adds 3.9px at 10sp), so three lines of a 13sp line height measured 42.9px inside a 39px slot and the third line was
+    // cut. Without it the paragraph is exactly the three line boxes the style declares, which is what the slot reserves.
+    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+)
 
 class SquareTileItem(
     val key: String,
@@ -377,8 +385,9 @@ fun CollapsibleCard(
                     minLines = NOTE_LINES,
                     maxLines = NOTE_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    // minLines does not reach the pair row's intrinsic measurement, so the height is also set exactly, because an exact height has an exact intrinsic height and a minimum does not: NOTE_LINES
-                    // of the style's own line height, from the same object the text draws with, so there is one number and no second one.
+                    // minLines does not reach the pair row's intrinsic measurement, so the height is also set exactly, because an exact
+                    // height has an exact intrinsic height and a minimum does not: NOTE_LINES of the style's own line height, from the
+                    // same object the text draws with, so there is one number and no second one.
                     modifier = Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { (NoteStyle.lineHeight * NOTE_LINES).toDp() }).testTag("summary_note"),
                 )
             }
