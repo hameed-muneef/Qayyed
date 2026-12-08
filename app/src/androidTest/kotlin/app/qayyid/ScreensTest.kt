@@ -159,7 +159,18 @@ class ScreensTest {
             n.config.getOrNull(key)?.action?.invoke(layouts)
             val lr = layouts.firstOrNull() ?: continue
             check(!lr.hasVisualOverflow) {
-                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text
+                // Name the card and the cap: which tagged ancestor the note sits in, the size the text was laid out at, the
+                // constraints it was given, and where the node is, so a failure says who handed it too little height.
+                var anc: androidx.compose.ui.semantics.SemanticsNode? = n.parent
+                var card = "none"
+                while (anc != null) {
+                    val tag = anc.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+                    if (tag != null && tag.startsWith("card_")) { card = tag; break }
+                    anc = anc.parent
+                }
+                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text +
+                    " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
+                    " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot
             }
             check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text }
         }
@@ -1682,7 +1693,7 @@ class ScreensTest {
                 app.qayyid.data.SessionRates.base = "YER"
                 app.qayyid.data.SessionRates.putRate("USD", 500_000_000L)
             }
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_ledger"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTagScroll("cash_card_ledger"); settle()
             click("cash_card_ledger"); waitTag("cashbook_search"); settle()
             shot("one_currency_row_with_no_rate")
             fun shown(needle: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(needle, substring = true), useUnmergedTree = true)

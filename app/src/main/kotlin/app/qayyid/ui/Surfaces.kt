@@ -377,9 +377,9 @@ fun CollapsibleCard(
                     minLines = NOTE_LINES,
                     maxLines = NOTE_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    // minLines does not reach the pair row's intrinsic measurement, so the height is also a plain minimum: NOTE_LINES
+                    // minLines does not reach the pair row's intrinsic measurement, so the height is also set exactly, because an exact height has an exact intrinsic height and a minimum does not: NOTE_LINES
                     // of the style's own line height, from the same object the text draws with, so there is one number and no second one.
-                    modifier = Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { (NoteStyle.lineHeight * NOTE_LINES).toDp() }).testTag("summary_note"),
+                    modifier = Modifier.height(with(androidx.compose.ui.platform.LocalDensity.current) { (NoteStyle.lineHeight * NOTE_LINES).toDp() }).testTag("summary_note"),
                 )
             }
             if (!subtitle.isNullOrBlank()) {
