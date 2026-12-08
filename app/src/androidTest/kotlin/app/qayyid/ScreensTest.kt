@@ -146,71 +146,93 @@ class ScreensTest {
     /**
      * No note on screen is cut.
      *
-     * A semantics assertion reads the text as the app wrote it, so a note clipped to nothing still passes it: only the text layout
-     * says how many lines were drawn and whether the text overflowed. This reads that layout for every note on screen and fails on a
-     * clip, so the three-line cap cannot quietly eat a currency's name.
+     * A semantics assertion reads the text as the app wrote it, so a note clipped to nothing still passes it: only the text layout says
+     * how many lines were drawn and whether the text overflowed. This reads that layout for every note and fails on a clip, so the
+     * three-line cap cannot quietly eat a currency's name.
+     *
+     * The clipped-rect trap, named so it is not relearned (Compose 1.7.x; the same trap already sits at ScreensTest:916):
+     * SemanticsNode.boundsInRoot is the rect AFTER every ancestor's clip. A card that runs past the bottom of the list therefore reports
+     * a height cut to the viewport, and a note below the fold reports empty bounds, although neither the card nor the note is cut by
+     * anything. Run 48169649148 read card_payable that way: a 150px card at y 429 ends at 579, the Home tab bar's 68dp (Screens.kt:311)
+     * puts the list viewport's bottom at 548, and 548-429=119 was read as the card's height while a note at y 570 was read as missing.
+     * So the card is scrolled into view first, and the note is placed in its card's own coordinate space, where no ancestor clip applies.
      */
     private fun assertNoNoteIsClipped() {
-        val nodes = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
-        check(nodes.isNotEmpty()) { "there is no summary note on screen to check" }
-        for (n in nodes) {
-            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-            val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
-            n.config.getOrNull(key)?.action?.invoke(layouts)
-            val lr = layouts.firstOrNull() ?: continue
-            // Name the card and the cap: which tagged ancestor the note sits in, the size the text was laid out at, the constraints
-            // it was given, and where the node is, so a failure says who handed it too little height.
-            var anc: androidx.compose.ui.semantics.SemanticsNode? = n.parent
-            var card = "none"
-            while (anc != null) {
-                val tag = anc.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
-                if (tag != null && tag.startsWith("card_")) { card = tag; break }
-                anc = anc.parent
-            }
-            // The paragraph's own numbers: whether the overflow is height or width, what the layout was allowed (maxLines, minLines,
-            // overflow mode), the line height the style actually asked for in px, and where each line it laid out begins and ends.
-            // A note clipped to 39px with three lines to show cannot be settled by arithmetic about the font; this prints the line
-            // boxes themselves, so the shortfall is a number in the next run's message.
-            val lines = (0 until lr.lineCount).joinToString(",") {
-                lr.getLineTop(it).toString() + ".." + lr.getLineBottom(it)
-            }
-            val where = " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
-                " nodeSize=" + n.size + " positionInRoot=" + n.positionInRoot +
-                " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot +
-                " didOverflowHeight=" + lr.didOverflowHeight + " didOverflowWidth=" + lr.didOverflowWidth +
-                " softWrap=" + lr.layoutInput.softWrap +
-                " line0Ellipsized=" + (lr.lineCount > 0 && lr.isLineEllipsized(0)) +
-                " line0Left=" + (if (lr.lineCount > 0) lr.getLineLeft(0) else 0f) +
-                " line0Right=" + (if (lr.lineCount > 0) lr.getLineRight(0) else 0f) +
-                " maxLines=" + lr.layoutInput.maxLines +
-                " overflowMode=" + lr.layoutInput.overflow +
-                " fontSize=" + lr.layoutInput.style.fontSize + " lineHeight=" + lr.layoutInput.style.lineHeight +
-                " platformStyle=" + lr.layoutInput.style.platformStyle +
-                " paraHeight=" + lr.multiParagraph.height + " lineBoxes=" + lines
-            // A note a card clipped to nothing reports empty bounds exactly as a note that was never placed does, so this is a failure
-            // and not a skip: the note is in the tree on a card that is on screen, and the eye cannot see it. The message says which
-            // card and that the note was not drawn.
-            check(n.boundsInRoot.width > 0f && n.boundsInRoot.height > 0f) {
-                "a note is not drawn: the card is on screen and the note's bounds are empty" + where
-            }
-            // The height is the way a soft-wrapped note can be cut, and a note whose lines do not fit the slot sets didOverflowHeight.
-            // hasVisualOverflow is not that test: its width half compares the paragraph's width to the integer size the text reports.
-            // Run 2926a2e measured this note at one line box 0..13 in a 39px slot, softWrap=true, line0Ellipsized=false, line0Left=15.85,
-            // line0Right=106.0 at the column edge, didOverflowHeight=false, didOverflowWidth=true. Nothing was cut. That the difference
-            // is an RTL line not filling its column is an inference from those numbers, not a measured fact; what is measured is that no
-            // line carried an ellipsis and nothing overflowed in height.
-            check(!lr.didOverflowHeight) {
-                "a note is clipped: " + lr.lineCount + " line(s) drawn, didOverflowHeight=" + lr.didOverflowHeight + ", text=" + lr.layoutInput.text + where
-            }
-            // The horizontal guard the height cannot give: a soft-wrapped note cannot be chopped sideways, but a line the layout
-            // ellipsized is a note the owner reads as cut. Every drawn line is checked and the message names the line.
-            for (i in 0 until lr.lineCount) {
-                check(!lr.isLineEllipsized(i)) {
-                    "a note has an ellipsized line: line " + i + " of " + lr.lineCount + " (0-based), text=" + lr.layoutInput.text + where
+        val seen = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
+        check(seen.isNotEmpty()) { "there is no summary note on screen to check" }
+        val cards = seen.mapNotNull { noteCardTag(it) }.distinct()
+        check(cards.isNotEmpty()) { "no note sits under a card_ tag, so there is no card to measure it against" }
+        for (cardTag in cards) {
+            // Best effort, like every other scroll in this file: a scroll that does not move is not the failure under test.
+            runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).performScrollTo() }
+            settle()
+            val card = rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode()
+            val cardSize = card.layoutInfo.coordinates.size
+            val cardFullyVisible = card.boundsInRoot.height >= cardSize.height - 0.5f && card.boundsInRoot.width >= cardSize.width - 0.5f
+            val notes = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
+                .filter { noteCardTag(it) == cardTag }
+            check(notes.isNotEmpty()) { cardTag + ": the note was in the tree before the scroll and not after, which is this test's own scroll" }
+            for (n in notes) {
+                val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+                n.config.getOrNull(key)?.action?.invoke(layouts)
+                val lr = layouts.firstOrNull() ?: continue
+                // The note in its card's own space, unclipped: a card below the fold cannot report a short card or a missing note here.
+                val inCard = runCatching {
+                    card.layoutInfo.coordinates.localBoundingBoxOf(n.layoutInfo.coordinates, clipBounds = false)
+                }.getOrNull() ?: error("the note cannot be placed inside " + cardTag + ", so its card is not an ancestor of it")
+                // The paragraph's own numbers, with the measured sizes next to the clipped rects: whether the overflow is height or width,
+                // what the layout was allowed (maxLines, overflow mode), the line height the style asked for, and every line box it drew.
+                val lines = (0 until lr.lineCount).joinToString(",") {
+                    lr.getLineTop(it).toString() + ".." + lr.getLineBottom(it)
                 }
+                val where = " | card=" + cardTag + " cardMeasured=" + cardSize + " cardBounds=" + card.boundsInRoot +
+                    " cardFullyVisible=" + cardFullyVisible + " noteInCard=" + inCard +
+                    " noteMeasured=" + n.layoutInfo.coordinates.size + " noteBounds=" + n.boundsInRoot +
+                    " positionInRoot=" + n.positionInRoot + " layoutSize=" + lr.size +
+                    " constraints=" + lr.layoutInput.constraints +
+                    " didOverflowHeight=" + lr.didOverflowHeight + " didOverflowWidth=" + lr.didOverflowWidth +
+                    " softWrap=" + lr.layoutInput.softWrap +
+                    " line0Ellipsized=" + (lr.lineCount > 0 && lr.isLineEllipsized(0)) +
+                    " line0Left=" + (if (lr.lineCount > 0) lr.getLineLeft(0) else 0f) +
+                    " line0Right=" + (if (lr.lineCount > 0) lr.getLineRight(0) else 0f) +
+                    " maxLines=" + lr.layoutInput.maxLines + " overflowMode=" + lr.layoutInput.overflow +
+                    " fontSize=" + lr.layoutInput.style.fontSize + " lineHeight=" + lr.layoutInput.style.lineHeight +
+                    " platformStyle=" + lr.layoutInput.style.platformStyle +
+                    " paraHeight=" + lr.multiParagraph.height + " lineBoxes=" + lines
+                check(inCard.top >= -0.5f && inCard.bottom <= cardSize.height + 0.5f && inCard.left >= -0.5f && inCard.right <= cardSize.width + 0.5f) {
+                    "a note is outside its card: the note sits at " + inCard + " in a card measured " + cardSize + where
+                }
+                // The height is the way a soft-wrapped note can be cut, and a note whose lines do not fit the slot sets didOverflowHeight.
+                // hasVisualOverflow is not that test: its width half compares the paragraph's width to the integer size the text reports.
+                // Run 2926a2e measured this note at one line box 0..13 in a 39px slot, softWrap=true, line0Ellipsized=false, line0Left=15.85,
+                // line0Right=106.0 at the column edge, didOverflowHeight=false, didOverflowWidth=true. Nothing was cut. That the difference
+                // is an RTL line not filling its column is an inference from those numbers, not a measured fact; what is measured is that no
+                // line carried an ellipsis and nothing overflowed in height.
+                check(!lr.didOverflowHeight) {
+                    "a note is clipped: " + lr.lineCount + " line(s) drawn, didOverflowHeight=" + lr.didOverflowHeight + ", text=" + lr.layoutInput.text + where
+                }
+                // The horizontal guard the height cannot give: a soft-wrapped note cannot be chopped sideways, but a line the layout
+                // ellipsized is a note the owner reads as cut. Every drawn line is checked and the message names the line.
+                for (i in 0 until lr.lineCount) {
+                    check(!lr.isLineEllipsized(i)) {
+                        "a note has an ellipsized line: line " + i + " of " + lr.lineCount + " (0-based), text=" + lr.layoutInput.text + where
+                    }
+                }
+                check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
             }
-            check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
         }
+    }
+
+    /** The card_ tag above a note, or null when no tagged card sits above it. */
+    private fun noteCardTag(n: androidx.compose.ui.semantics.SemanticsNode): String? {
+        var p = n.parent
+        while (p != null) {
+            val tag = p.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+            if (tag != null && tag.startsWith("card_")) return tag
+            p = p.parent
+        }
+        return null
     }
 
     /**
