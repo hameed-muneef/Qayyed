@@ -29,8 +29,9 @@ object XlsxStatement {
     /** "#,##0.##" text of a minor-unit amount, to size the columns so nothing shows as ###. */
     private fun shown(minor: Long): String {
         val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
-        val whole = t.substring(0, dot).reversed().chunked(3).joinToString(",").reversed()
-        return (if (minor < 0) "-" else "") + whole + t.substring(dot)
+        // A whole amount comes back with no decimal point at all, so there is nothing after it to keep.
+        val whole = (if (dot < 0) t else t.substring(0, dot)).reversed().chunked(3).joinToString(",").reversed()
+        return (if (minor < 0) "-" else "") + whole + (if (dot < 0) "" else t.substring(dot))
     }
 
     /**
@@ -470,7 +471,8 @@ object XlsxStatement {
      * the style it gets keeps the fill and border of the cell it replaces (3 plain, 4 total, 7 zebra).
      */
     internal fun numStyle(style: Int, minor: Long): Int =
-        if (minor % 100L == 0L) when (style) { 3 -> 16; 4 -> 17; 7 -> 18; else -> style } else style
+        if (app.qayyid.domain.hasFraction(minor)) style
+        else when (style) { 3 -> 16; 4 -> 17; 7 -> 18; else -> style }
 
     /** Escapes for XML 1.0 text/attributes and drops what the spec forbids: C0 controls (except tab, LF, CR), lone surrogates, U+FFFE and U+FFFF. */
     internal fun esc(t: String): String = buildString {

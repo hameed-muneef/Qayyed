@@ -15,7 +15,7 @@ value class Minor(val units: Long) {
             val m = Regex("""^(\d{1,15})(?:\.(\d{1,2}))?$""").matchEntire(text.trim()) ?: return null
             val whole = m.groupValues[1].toLong()
             val frac = m.groupValues[2].padEnd(2, '0').ifEmpty { "00" }.toLong()
-            return Minor(Math.addExact(Math.multiplyExact(whole, 100L), frac))
+            return Minor(Math.addExact(Math.multiplyExact(whole, MINOR_SCALE), frac))
         }
     }
 
@@ -35,9 +35,20 @@ value class Minor(val units: Long) {
 fun amountText(minor: Long, grouped: Boolean = true): String {
     val neg = minor < 0
     // Negate the small quotient and remainder, not the whole value, so Long.MIN_VALUE cannot overflow.
-    val whole = if (neg) -(minor / 100) else minor / 100
-    val frac = if (neg) -(minor % 100) else minor % 100
+    val whole = if (neg) -(minor / MINOR_SCALE) else minor / MINOR_SCALE
+    val frac = if (neg) -(minor % MINOR_SCALE) else minor % MINOR_SCALE
     val body = if (grouped) whole.toString().reversed().chunked(3).joinToString(",").reversed() else whole.toString()
     val sign = if (neg) "-" else ""
-    return sign + body + (if (frac == 0L) "" else "." + frac.toString().padStart(2, '0'))
+    return sign + body + (if (frac == 0L) "" else "." + frac.toString().padStart(MINOR_DIGITS, '0'))
 }
+
+/** Whether an amount carries a real fraction, so a caller that shows or formats it can pick the shape without knowing
+ *  how many minor digits there are. */
+fun hasFraction(minor: Long): Boolean = minor % MINOR_SCALE != 0L
+
+/**
+ * The one place the number of minor digits lives: owner decision D-1 fixes the exponent at two for every currency, so
+ * there is no per-currency table to consult. A future change lands here and nowhere else.
+ */
+private const val MINOR_DIGITS = 2
+private const val MINOR_SCALE = 100L

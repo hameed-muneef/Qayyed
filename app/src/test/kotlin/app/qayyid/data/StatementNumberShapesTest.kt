@@ -9,7 +9,7 @@ import kotlin.math.abs
 
 /**
  * The two shapes an amount is written in, and the rule that picks between them: a machine shape (CSV cells, Excel
- * cells) that is plain, ungrouped and always two decimals, and a readable shape (text file, PDF, reminders) that groups
+ * cells) that is plain and ungrouped, and a readable shape (text file, PDF, reminders) that groups
  * thousands, carries the currency's short form and drops ".00" on a whole amount. The rule is written once, at
  * StatementCsv.amount. These tests hold the two forms to the same number, so neither can drift into saying something
  * else about the same money.
@@ -30,15 +30,19 @@ class StatementNumberShapesTest {
 
     private val amounts = listOf(0L, 50L, 100L, 1_250L, 12_345L, 3_000_000L, 999_999_999L, -12_345L)
 
-    @Test fun theMachineShapeIsPlainAndAlwaysTwoDecimals() {
+    @Test fun theMachineShapeIsPlainAndCarriesNoZeroFraction() {
         for (x in amounts) {
             val s = StatementCsv.amount(x)
             assertTrue("$x -> $s: no grouping", !s.contains(","))
-            assertTrue("$x -> $s: exactly two decimals", Regex("""-?\d+\.\d{2}""").matches(s))
             assertFalse("$x -> $s: no currency", s.contains(rial))
+            // The owner's rule: the fraction appears only when it is real, and then with both digits.
+            if (x % 100L == 0L) assertFalse("$x -> $s: a whole amount carries no decimal point", s.contains("."))
+            else assertTrue("$x -> $s: a real fraction keeps two digits", Regex("""-?\d+\.\d{2}""").matches(s))
             assertEquals("$x must read back as itself", x, minorOf(s, ""))
         }
         assertEquals("30000", StatementCsv.amount(3_000_000L))
+        assertEquals("123.45", StatementCsv.amount(12_345L))
+        assertEquals("0.50", StatementCsv.amount(50L))
     }
 
     @Test fun theReadableShapeGroupsAndDropsTheWholeAmountsZeroes() {

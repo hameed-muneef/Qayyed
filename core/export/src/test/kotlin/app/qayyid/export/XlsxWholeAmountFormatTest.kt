@@ -1,5 +1,6 @@
 package app.qayyid.export
 
+import app.qayyid.domain.Side
 import java.io.ByteArrayInputStream
 import java.util.zip.ZipInputStream
 import kotlin.test.Test
@@ -65,5 +66,41 @@ class XlsxWholeAmountFormatTest {
         val styled = Regex("""<c r="[A-Z]+\d+" s="(\d+)"><v>-?\d+(?:\.\d+)?</v></c>""").findAll(sheet).map { it.groupValues[1].toInt() }.toSet()
         assertTrue(styled.isNotEmpty(), "the sheet has numeric cells")
         for (s in styled) assertFalse(formatOf(styles, s).contains('.'), "style $s prints a decimal part on a whole amount")
+    }
+
+    private fun rowsOf(sheet: String): List<String> =
+        Regex("""<row[^>]*>(.*?)</row>""").findAll(sheet).map { it.groupValues[1] }.toList()
+
+    private fun moneyCells(row: String, styles: String): List<String> =
+        Regex("""<c r="[A-Z]+\d+"[^>]*>.*?</c>""").findAll(row).filter { c ->
+            val st = Regex("""s="(\d+)"""").find(c.value)?.groupValues?.get(1)?.toInt()
+            st != null && formatOf(styles, st).startsWith("#,##0")
+        }.map { it.value }.toList()
+
+    @Test fun everyMoneyCellIsANumberAndNoMoneyCellHidesTextBehindAFormat() {
+        val rows = listOf(
+            XlsxStatement.Row("2026-01-01", "D-000001", "دين عنده", 1_200_000, 1_200_000),
+            XlsxStatement.Row("2026-01-02", "P-000002", "دفع لي", -200_000, 1_000_000),
+        )
+        val parts = unzip(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29",
+            Unsigned.CUSTOMER_OWED_SUMMARY, rows, 1_000_000, openingMinor = 300_000,
+            periodLine = "الفترة: 1/1/2026 - 31/1/2026", walletMinor = 500_000))
+        val sheet = parts.getValue("xl/worksheets/sheet1.xml")
+        val styles = parts.getValue("xl/styles.xml")
+
+        val all = rowsOf(sheet).flatMap { moneyCells(it, styles) }
+        assertTrue("the sheet carries money cells", all.size >= 6)
+        for (cell in all) {
+            assertFalse("a money cell must not be text: $cell", cell.contains("t=\""))
+            assertTrue("a money cell must hold a number: $cell", cell.contains("<v>"))
+        }
+
+        // The labelled lines, not only the data rows: the opening line, the two column totals, and both bottom lines.
+        val bottomLabels = StatementTotals.bottom(1_000_000, 500_000, Side.RECEIVABLE).map { it.label }
+        val labelled = listOf(StatementCsv.OPENING_LABEL, "إجمالي دين", "إجمالي دفع") + bottomLabels
+        for (label in labelled) {
+            val row = rowsOf(sheet).firstOrNull { it.contains(label) } ?: error("no row carries $label")
+            assertTrue("the $label row carries a money cell", moneyCells(row, styles).isNotEmpty())
+        }
     }
 }

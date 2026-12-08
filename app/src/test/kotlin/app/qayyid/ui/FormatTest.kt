@@ -95,4 +95,17 @@ class FormatTest {
         assertEquals(123_400L, parseAmount("1\u066C234"))                               // 1٬234
         assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667")) // ١٢٣٤٬٥٦٧ = 1,234,567
     }
+
+    @Test fun whatTheFieldShowsReadsBackAsTheSameAmount() {
+        // The amount field hands parseAmount the digits the person typed, never a grouped figure, so these are the values
+        // whose shown form is the same digits and the round trip has to hold for them exactly.
+        for (v in listOf(0L, 5L, 50L, 100L, 1_250L, 12_345L, 99_999L)) {
+            val shown = bare(formatMinor(v))
+            assertEquals("$v shown as \"$shown\" must read back as itself", v, parseAmount(shown))
+        }
+        // Above that the figure is grouped for reading. The field is not where a grouped figure goes back in, and the
+        // ASCII comma stays a refusal: a field nobody sanitised carries that mark, and reading it as money hides the bug.
+        assertEquals("1,000", bare(formatMinor(100_000L)))
+        assertNull(parseAmount("1,000"))
+    }
 }
