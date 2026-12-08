@@ -175,8 +175,13 @@ class ScreensTest {
                 lr.getLineTop(it).toString() + ".." + lr.getLineBottom(it)
             }
             val where = " | card=" + card + " layoutSize=" + lr.size + " constraints=" + lr.layoutInput.constraints +
+                " nodeSize=" + n.size + " positionInRoot=" + n.positionInRoot +
                 " noteBounds=" + n.boundsInRoot + " cardBounds=" + anc?.boundsInRoot +
                 " didOverflowHeight=" + lr.didOverflowHeight + " didOverflowWidth=" + lr.didOverflowWidth +
+                " softWrap=" + lr.layoutInput.softWrap +
+                " line0Ellipsized=" + (lr.lineCount > 0 && lr.isLineEllipsized(0)) +
+                " line0Left=" + (if (lr.lineCount > 0) lr.getLineLeft(0) else 0f) +
+                " line0Right=" + (if (lr.lineCount > 0) lr.getLineRight(0) else 0f) +
                 " maxLines=" + lr.layoutInput.maxLines +
                 " overflowMode=" + lr.layoutInput.overflow +
                 " fontSize=" + lr.layoutInput.style.fontSize + " lineHeight=" + lr.layoutInput.style.lineHeight +
@@ -188,6 +193,9 @@ class ScreensTest {
             check(n.boundsInRoot.width > 0f && n.boundsInRoot.height > 0f) {
                 "a note is not drawn: the card is on screen and the note's bounds are empty" + where
             }
+            // The width half of hasVisualOverflow stays in the check until isLineEllipsized says whether the single line is being cut
+            // horizontally, which the owner would see as «تقدير بعملة ريا…», or whether the flag is only the paragraph's measured width
+            // differing from the integer size the text reports.
             check(!lr.hasVisualOverflow) {
                 "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text + where
             }
