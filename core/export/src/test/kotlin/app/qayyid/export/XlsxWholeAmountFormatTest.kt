@@ -89,10 +89,10 @@ class XlsxWholeAmountFormatTest {
         val styles = parts.getValue("xl/styles.xml")
 
         val all = rowsOf(sheet).flatMap { moneyCells(it, styles) }
-        assertTrue("the sheet carries money cells", all.size >= 6)
+        assertTrue(all.size >= 6, "the sheet carries money cells")
         for (cell in all) {
-            assertFalse("a money cell must not be text: $cell", cell.contains("t=\""))
-            assertTrue("a money cell must hold a number: $cell", cell.contains("<v>"))
+            assertFalse(cell.contains("t=\""), "a money cell must not be text: $cell")
+            assertTrue(cell.contains("<v>"), "a money cell must hold a number: $cell")
         }
 
         // The labelled lines, not only the data rows: the opening line, the two column totals, and both bottom lines.
@@ -100,7 +100,7 @@ class XlsxWholeAmountFormatTest {
         val labelled = listOf(StatementCsv.OPENING_LABEL, "إجمالي دين", "إجمالي دفع") + bottomLabels
         for (label in labelled) {
             val row = rowsOf(sheet).firstOrNull { it.contains(label) } ?: error("no row carries $label")
-            assertTrue("the $label row carries a money cell", moneyCells(row, styles).isNotEmpty())
+            assertTrue(moneyCells(row, styles).isNotEmpty(), "the $label row carries a money cell")
         }
     }
 }
