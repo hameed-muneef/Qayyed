@@ -285,8 +285,13 @@ fun CollapsibleCard(
         isHero -> if (t.isDark) Color(0x4793F0CE) else Color(0x30FFFFFF)
         else -> t.border
     }
+    // A card that carries a note reserves that note's height before anything else is measured. The note is the one part of the card
+    // that must never be cut - it is where the rule about a currency with no rate is written - and the pair row sets both cards to
+    // the taller one's height, so a card with a shorter neighbour could have its note squeezed to a clipped single line. The reserve
+    // is one line per line the note actually carries, so it follows the wording instead of a number kept in step by hand.
+    val noteLines = summaryNote?.let { note -> note.count { it == '\n' } + 1 } ?: 0
     val cardMod = modifier
-        .defaultMinSize(minHeight = 150.dp)
+        .defaultMinSize(minHeight = 150.dp + (noteLines * 13).dp)
         .fillMaxHeight()
         .then(
             if (isHero) {

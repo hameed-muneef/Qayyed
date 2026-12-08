@@ -1306,6 +1306,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     shape = RoundedCornerShape(10.dp),
                     colors = qChipColors(),
                     border = qChipBorder(sel),
+                    // Each party list keeps its own status filter across tab switches, so a caller (a test, a saved preset) has to be
+                    // able to name the chip it wants instead of assuming the list shows everything.
+                    modifier = Modifier.testTag("filter_" + id),
                 )
             }
         }
