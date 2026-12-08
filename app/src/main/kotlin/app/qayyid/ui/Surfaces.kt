@@ -369,6 +369,7 @@ fun CollapsibleCard(
                     fontWeight = FontWeight.Medium,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("summary_note"),
                 )
             }
             if (!subtitle.isNullOrBlank()) {

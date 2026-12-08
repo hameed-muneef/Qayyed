@@ -144,6 +144,28 @@ class ScreensTest {
     }
 
     /**
+     * No note on screen is cut.
+     *
+     * A semantics assertion reads the text as the app wrote it, so a note clipped to nothing still passes it: only the text layout
+     * says how many lines were drawn and whether the text overflowed. This reads that layout for every note on screen and fails on a
+     * clip, so the three-line cap cannot quietly eat a currency's name.
+     */
+    private fun assertNoNoteIsClipped() {
+        val nodes = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
+        check(nodes.isNotEmpty()) { "there is no summary note on screen to check" }
+        for (n in nodes) {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            val key = androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+            n.config.getOrNull(key)?.action?.invoke(layouts)
+            val lr = layouts.firstOrNull() ?: continue
+            check(!lr.hasVisualOverflow) {
+                "a note is clipped: " + lr.lineCount + " line(s) drawn, overflow=" + lr.hasVisualOverflow + ", text=" + lr.layoutInput.text
+            }
+            check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text }
+        }
+    }
+
+    /**
      * Closes the soft keyboard if one is up, and nothing else: a no-op when no keyboard is showing. Never Back, which is the
      * screen's own back and finishes the activity. A keyboard left up squeezes the window until a lazy row cannot be placed, and
      * the swipes that try to place it then walk the app out to the launcher: that is how run 48083523829 lost the creditors tab.
@@ -1676,11 +1698,13 @@ class ScreensTest {
             check(card.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
                 "the card note does not name the Saudi riyal in words: " + card
             }
+            assertNoNoteIsClipped()
             homeCardIntoView("card_net"); settle()
             val net = textsUnder("card_net")
             check(net.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
                 "the net card does not say a currency was left out of it: " + net
             }
+            assertNoNoteIsClipped()
             shot("one_cur_note_names")
         } finally {
             runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
