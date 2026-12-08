@@ -266,10 +266,13 @@ class QayyidApp : Application() {
         // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
         app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
         val st = Store(d, m)
-        // Rates used to live in prefs, which are not in the backup, so a restore wiped them. They live in the book now;
-        // this moves any that are still in prefs exactly once, and clears them so the next start does not try again.
-        // Prefs rates belong to the business book (they pre-date modes).
-        if (m == Mode.BUSINESS) runCatching { if (st.importFxFromPrefs(prefs)) prefs.clearFx() } // flag first, then the prefs; a crash between them only retires them next time
+        // Exchange rates are not stored any more: the one-currency sheet asks for them every time. Two things happen on
+        // every open, in this order. First the old prefs copy is retired (it pre-dates modes and belongs to the business
+        // book). Then any rate rows the book still carries are deleted, naming the codes: a book restored from a legacy
+        // backup is cleaned here on the next open instead of resurrecting stale rates, and a book with no rates costs a
+        // keyed read and writes nothing at all.
+        if (m == Mode.BUSINESS) runCatching { prefs.clearFx() }
+        runCatching { st.clearStoredRates() }
         return st.also { st0.store = it }
     }
 

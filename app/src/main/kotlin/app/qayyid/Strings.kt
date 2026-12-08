@@ -761,6 +761,10 @@ object S {
     const val personalBackupPromptLine2 = "يمكنك اختيار مجلد لحفظ النسخ، ثم تشغيل النسخ التلقائي الآن أو لاحقًا من الإعدادات."
     const val personalBackupPromptPickFolder = "اختيار مجلد"
     const val personalBackupPromptLater = "لاحقًا"
+    /** Per-currency totals on the estimate card, and the note that no rate is stored anywhere. */
+    const val estPerCurrency = "كل عملة لوحدها"
+    const val estPerCurrencyNote = "بدون تحويل: كل عملة معروضة بمبلغها، ومافيش جمع بين العملات."
+    const val ratesNotStored = "أسعار الصرف لم تُعد تُحفظ: تتكتب في «عرض بعملة واحدة» في كل مرة، وتبقى لهذه الجلسة فقط."
     /** One-currency view: a display mode for the session only. */
     const val oneCurrencyOn = "عرض بعملة واحدة"
     fun oneCurrencyIn(name: String) = "بعملة " + name

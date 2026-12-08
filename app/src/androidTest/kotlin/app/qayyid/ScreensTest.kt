@@ -1583,6 +1583,8 @@ class ScreensTest {
         try {
             val application = ctx as QayyidApp
             val st = application.store()
+            // Rates are not stored any more, so a session rate from an earlier test must not leak into this one.
+            app.qayyid.data.SessionRates.clear()
             val cid = (st.addParty("سالم", null, true, false) as DomainResult.Ok).value
             check(st.addDebt(cid, Side.RECEIVABLE, "USD", 100_000L, null) is DomainResult.Ok) { "the USD sale was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
@@ -1593,9 +1595,12 @@ class ScreensTest {
             }
             shot("cur_no_rate")
 
-            // A display currency and a rate: the amounts carry their equivalent.
+            // A display currency and a rate typed for this session: the amounts carry their equivalent. Nothing is stored: the
+            // rate exists only in SessionRates, and the book itself must still hold no rate at all.
             check(st.setFxBase("YER") is DomainResult.Ok) { "the display currency was refused" }
-            check(st.setFxRate("USD", 530_000_000L, LocalClock.today().toString()) is DomainResult.Ok) { "the rate was refused" }
+            app.qayyid.data.SessionRates.base = "YER"
+            app.qayyid.data.SessionRates.putRate("USD", 530_000_000L)
+            check(st.fxRates().isEmpty()) { "a rate reached the book: " + st.fxRates() }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("≈", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                 "no equivalent appeared after a rate was set"
@@ -1614,47 +1619,12 @@ class ScreensTest {
             check(onScreen("cur_refusal")) { "the refusal dialog carried no message" }
             shot("currency_refusal")
             click("cur_refusal_ok")
-            // The display currency screen: the note, and a rate over the ceiling says so instead of staying silent.
+            // The display currency screen: the currency is still chosen here, and no rate is edited or stored any more.
             click("back"); waitTag("settings_rates"); click("settings_rates")
-            waitTag("rate_USD")
+            waitTag("rates_not_stored")
             shot("display_currency_screen")
-            rule.onNodeWithTag("rate_USD").performTextClearance()
-            type("rate_USD", "99999999999")
-            // The IME shrinks the visible area and the save row sits below it: hide it before tapping, as the license screen does.
-            // Without this the tap is injected where the button would be, the keyboard takes it, and the app never sees a save.
-            hideKeyboard()
-            check(onScreen("rate_save_USD")) { "the save row is not on screen with the keyboard hidden" }
-            click("rate_save_USD")
-            // Over the ceiling is its own message, not silence and not "not a number".
-            var said = false
-            for (i in 0 until 100) {
-                val hit = runCatching {
-                    rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.rateTooHigh, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
-                }.getOrDefault(false)
-                if (hit) { said = true; break }
-                Thread.sleep(100)
-            }
-            if (!said) {
-                // evidence first: what was on screen, what the field held, and whether the save button was enabled
-                try { shot("rate_too_high_NOT_SHOWN") } catch (_: Throwable) {}
-                val texts = runCatching { rule.onAllNodes(androidx.compose.ui.test.hasText(""), useUnmergedTree = true).fetchSemanticsNodes().flatMap { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Text).orEmpty().map { t -> t.text } } }.getOrDefault(emptyList())
-                val saveDisabled = runCatching { rule.onNodeWithTag("rate_save_USD").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) }.getOrNull()
-                val field = runCatching { fieldText("rate_USD") }.getOrNull()
-                throw IllegalStateException("a rate over the ceiling was accepted without saying anything. field=" + field + " saveDisabled=" + saveDisabled + " texts=" + texts.take(40))
-            }
-            shot("rate_too_high")
-            // Arabic-Indic digits in the rate field: the same mapping the cash amount field uses. ١٢٣ first, so the check is
-            // not passing on a rate that was already stored, then ٥٣٠, which is the case main asked for.
-            rule.onNodeWithTag("rate_USD").performTextClearance()
-            type("rate_USD", "\u0661\u0662\u0663"); hideKeyboard(); click("rate_save_USD")
-            var stored: Long? = null
-            for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 123_000_000L) break; Thread.sleep(100) }
-            check(stored == 123_000_000L) { "Arabic-Indic ١٢٣ did not store 123, the stored rate is " + stored }
-            rule.onNodeWithTag("rate_USD").performTextClearance()
-            type("rate_USD", "\u0665\u0663\u0660"); hideKeyboard(); click("rate_save_USD")
-            for (i in 0 until 50) { stored = st.fxRates()["USD"]; if (stored == 530_000_000L) break; Thread.sleep(100) }
-            check(stored == 530_000_000L) { "Arabic-Indic ٥٣٠ did not store 530, the stored rate is " + stored }
-            shot("rate_arabic_digits")
+            check(!onScreen("rate_USD")) { "a rate field is still on the currency screen" }
+            check(st.fxRates().isEmpty()) { "the currency screen stored a rate: " + st.fxRates() }
         } finally { runCatching { sc.close() } }
     }
 

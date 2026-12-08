@@ -443,17 +443,14 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         lateinit var s: Snapshot
         db.runInTransaction {
             val all = dao.allCurrencies()
-            val fx = dao.allFxRates()
             s = Snapshot(dao.business(), all.filter { it.enabled }.map { it.code },
                 dao.allParties(), dao.allEntries(), dao.allAllocations(),
                 allCurrencies = all,
-                fxBase = dao.business()?.fxBase.orEmpty(),
-                fxRates = fx.associate { it.code to it.scaledRate },
-                fxDates = fx.associate { it.code to it.rateDate })
+                fxBase = dao.business()?.fxBase.orEmpty())
         }
-        // One place feeds the formatting wrapper, so every screen that shows an equivalent reads the same rates as the
-        // snapshot it is drawing. Display only: nothing here is written anywhere.
-        DisplayRates.set(s.displayBase, s.fxRates)
+        // The formatting wrapper needs only the book's display currency. The rates it converts with are the ones typed in
+        // this session (SessionRates), never a stored row: the snapshot no longer carries any.
+        DisplayRates.set(s.displayBase)
         return s
     }
 
@@ -477,6 +474,9 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     }
 
     fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
+    /** The every-open rate cleanup: see [LedgerRepository.clearStoredRates]. Returns how many records went. */
+    fun clearStoredRates(): Int = repo.clearStoredRates()
+
     fun fxRates(): Map<String, Long> = repo.fxRates()
     fun fxDates(): Map<String, String> = repo.fxDates()
     fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date, countryCurrency())

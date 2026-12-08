@@ -176,6 +176,21 @@ class LedgerRepository(
 
     // ---- display currency and rates (display only: these never touch an entry) ----
 
+    /**
+     * Deletes every stored rate record, naming the codes it removes, and returns how many went.
+     *
+     * Rates are not stored any more: the one-currency sheet asks for them every time. This runs on every open, so a book
+     * restored from a legacy backup is cleaned on the next open rather than resurrecting stale rates. A book with no rates
+     * is a strict no-op: the keyed read comes back empty and nothing is written at all. The delete names fx_rate and the
+     * codes it removes, so it cannot reach a ledger row, and it never scans the ledger.
+     */
+    fun clearStoredRates(): Int {
+        val codes = dao.fxRateCodes()
+        if (codes.isEmpty()) return 0
+        dao.deleteFxRatesNamed(codes)
+        return codes.size
+    }
+
     fun fxRates(): Map<String, Long> = dao.allFxRates().associate { it.code to it.scaledRate }
     fun fxDates(): Map<String, String> = dao.allFxRates().associate { it.code to it.rateDate }
 

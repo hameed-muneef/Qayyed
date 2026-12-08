@@ -373,7 +373,9 @@ fun NavGlyph(kind: String, color: Color, selected: Boolean) {
         "about" -> listOf("M12 11 V16")
         else -> emptyList()
     }
-    androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+    // A Canvas draws in absolute coordinates and is never mirrored by the layout direction: each arrow comes from the debt's own
+    // side, so the pair reads the same in Arabic and in any other direction. The tag names the glyph so a test can prove it.
+    androidx.compose.foundation.Canvas(Modifier.size(24.dp).androidx.compose.ui.platform.testTag("glyph_$kind")) {
         val k = size.width / 24f
         val st = androidx.compose.ui.graphics.drawscope.Stroke(width = (if (selected) 2f else 1.7f) * k, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
         fun circle(cx: Float, cy: Float, r: Float, fill: Boolean = false) =

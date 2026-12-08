@@ -200,7 +200,10 @@ class BackupService(private val db: QayyidDatabase) {
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
                             "reference_counter" -> d.insertCounter(Rows.counter(row))
                             "audit_log" -> d.insertAudit(Rows.audit(row))
-                            "fx_rate" -> d.putFxRate(Rows.fxRate(row))
+                            // Rates are not stored any more, so a legacy file's rate rows are not written at all: the record is
+                            // still read, counted and digested (the file is verified as it was written), and only the insert is
+                            // skipped. This names the record it drops and touches no other table.
+                            "fx_rate" -> Unit
                             "box" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file"); d.insertBox(Rows.box(row)) }
                             "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }

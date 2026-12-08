@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
 import app.qayyid.data.LocalClock
+import app.qayyid.data.SessionRates
 import app.qayyid.data.Snapshot
 import app.qayyid.domain.FxEstimate
 import app.qayyid.domain.Side
@@ -69,12 +70,17 @@ fun EstimateCard(
     modifier: Modifier = Modifier,
 ) {
     val t = LocalTokens.current
-    // The real base, even when no balance is held in it (the total is then built from the others' rates). Rates set against another base read as missing.
-    val base = baseCurrency(snap)
-    val rates = curs.filter { it != base }.mapNotNull { c -> snap.fxRates[c]?.let { c to it } }.toMap()
+    // Rates are never stored: the only ones that can reach this card are the ones typed in this session. With the
+    // one-currency view off there is nothing to convert with, so each currency shows its own total and none is added up
+    // across currencies - the card never invents a single number out of a rate nobody entered.
+    val sessionBase = SessionRates.base
+    val base = sessionBase ?: baseCurrency(snap)
+    val rates = SessionRates.rates
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
-    val missing = (r.missing + p.missing + curs.filter { it != base && it !in rates }).distinct()
+    val missing = if (sessionBase != null) (r.missing + p.missing).distinct() else emptyList()
+    val perCurrency = (rec.map { it.first } + pay.map { it.first }).distinct().sorted()
+        .map { c -> c to (rec.filter { it.first == c }.sumOf { it.second } - pay.filter { it.first == c }.sumOf { it.second }) }
     val rowBgs = if (t.isDark) {
         listOf(
             Color(0xFF34D399).copy(alpha = 0.09f),
@@ -110,7 +116,7 @@ fun EstimateCard(
     var localExpanded by remember { mutableStateOf(false) }
     val isExpanded = expanded ?: localExpanded
     val toggleFn = onToggle ?: { localExpanded = !localExpanded }
-    val netEst = r.totalMinor - p.totalMinor
+    val netEst = if (sessionBase != null) r.totalMinor - p.totalMinor else 0L
     val amethystGrad = if (t.isDark) {
         listOf(Color(0xFF2F2654), Color(0xFF3D316B), Color(0xFF2D2C5A))
     } else {
@@ -118,13 +124,14 @@ fun EstimateCard(
     }
     CollapsibleCard(
         title = S.estTotal,
-        subtitle = S.currencyName(base),
+        subtitle = if (sessionBase != null) S.currencyName(base) else S.estPerCurrency,
         glyph = "⇄",
         glyphBg = Color(0x29FFFFFF),
         glyphColor = Color.White,
         sheetGlyphBg = t.lavTint,
         sheetGlyphColor = t.lav,
-        summaryText = formatMinor(netEst) + " " + S.currencyShort(base),
+        summaryText = if (sessionBase != null) formatMinor(netEst) + " " + S.currencyShort(base)
+        else perCurrency.joinToString(" · ") { formatMinor(it.second) + " " + S.currencyShort(it.first) },
         summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
         heroGradient = amethystGrad,
         borderColor = Color(0x42D4C4FF),
@@ -132,13 +139,15 @@ fun EstimateCard(
         onToggle = toggleFn,
         modifier = modifier.testTag("card_estimate"),
     ) {
-        Text(S.estNote, color = t.textSecondary, fontSize = 11.sp)
+        Text(if (sessionBase != null) S.estNote else S.estPerCurrencyNote, color = t.textSecondary, fontSize = 11.sp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            listOf(
+            // Off: one row per currency, each in its own money. On: the three totals converted into the session's currency.
+            val rows = if (sessionBase != null) listOf(
                 Pair(S.totalCustomerDebt, r.totalMinor),
                 Pair(S.totalSupplierDebt, p.totalMinor),
                 Pair(S.netLabel, netEst)
-            ).forEachIndexed { i, (l, v) ->
+            ) else perCurrency.map { (c, v) -> S.currencyName(c) to v }
+            rows.forEachIndexed { i, (l, v) ->
                 Row(
                     Modifier.fillMaxWidth()
                         .background(rowBgs[i], RoundedCornerShape(13.dp))
@@ -195,7 +204,8 @@ fun RatesScreen(
             HeroCard {
                 Text(S.displayCurrencyNote, color = heroMuted(), fontSize = 13.sp)
             }
-            // The display currency. A change rewrites or drops the saved rates, so it asks first.
+            // The display currency: the currency the book counts in. It is not a rate, so it is still chosen here; changing
+            // it no longer rewrites anything, because there are no stored rates to rewrite.
             GroupCard {
                 Text(S.displayCurrencyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
@@ -209,7 +219,7 @@ fun RatesScreen(
             }
             pendingBase?.let { c ->
                 QayyidDialog(
-                    onDismiss = { pendingBase = null }, title = S.baseChangeTitle, content = { Text(S.baseChangeMsg) },
+                    onDismiss = { pendingBase = null }, title = S.displayCurrencyTitle, content = { Text(S.displayCurrencyNote) },
                     confirmButton = {
                         androidx.compose.material3.TextButton(onClick = { onPickDisplay(c); pendingBase = null }, modifier = Modifier.testTag("display_confirm")) {
                             Text(S.baseChangeConfirm, color = t.navy)
@@ -222,17 +232,11 @@ fun RatesScreen(
                     },
                 )
             }
-            if (allCurs.size < 2) GroupCard { Text(S.rateOnlyOne, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_only_one")) }
-            curs.forEach { c ->
-                key(c, base) { RateRow(c, base, snap.fxRates[c], snap.fxDates[c], onSetRate, onRemoveRate) }
+            // Rates are no longer stored or edited here: they change, so they are typed in the one-currency view and kept
+            // for that session only. This screen manages the currencies themselves (enabled list, decimals) and nothing else.
+            GroupCard {
+                Text(S.ratesNotStored, color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("rates_not_stored"))
             }
-            // Named, not guessed: a currency with no rate shows no equivalent, and this says which ones those are.
-            val missing = curs.filter { snap.fxRates[it] == null }
-            if (missing.isNotEmpty()) {
-                Text(S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) }, color = t.textSecondary, fontSize = 12.sp,
-                    modifier = Modifier.testTag("rates_missing"))
-            }
-            GroupCard { Text(S.displayRateNote, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("rates_note")) }
         }
     }
 }

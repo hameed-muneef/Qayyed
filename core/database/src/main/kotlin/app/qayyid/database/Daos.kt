@@ -24,6 +24,10 @@ interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun putFxRate(r: FxRateEntity)
     @Query("DELETE FROM fx_rate WHERE code = :code") fun deleteFxRate(code: String)
     @Query("DELETE FROM fx_rate") fun clearFxRates()
+    /** The codes the book still holds a rate for. A keyed read: an empty table answers without a scan. */
+    @Query("SELECT code FROM fx_rate") fun fxRateCodes(): List<String>
+    /** Deletes the named rate records and nothing else: the predicate names what it removes. */
+    @Query("DELETE FROM fx_rate WHERE code IN (:codes)") fun deleteFxRatesNamed(codes: List<String>)
     @Insert fun insertParty(p: PartyEntity)
     @Query("SELECT * FROM party WHERE id = :id") fun party(id: String): PartyEntity?
     @Query("UPDATE party SET archived_at = :at WHERE id = :id") fun archiveParty(id: String, at: Long)

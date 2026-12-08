@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
+import app.qayyid.data.SessionRates
 import app.qayyid.domain.FxEstimate
 
 /**
@@ -34,25 +35,25 @@ import app.qayyid.domain.FxEstimate
  * never reaches the ledger - this object only decides how numbers are drawn.
  */
 object OneCurrencyView {
-    var base by mutableStateOf<String?>(null)
+    var base: String? get() = SessionRates.base; set(v) { SessionRates.base = v }
 
     /**
      * The rates the person typed in this session, and nothing else: the book's fx_rate table is neither read nor written by this view.
      * Open the sheet and the fields are empty; close the app and they are gone.
      */
-    var rates by mutableStateOf<Map<String, Long>>(emptyMap())
+    var rates: Map<String, Long> get() = SessionRates.rates; set(v) { SessionRates.rates = v }
 
-    fun putRate(code: String, scaled: Long) { rates = rates + (code to scaled) }
+    fun putRate(code: String, scaled: Long) = SessionRates.putRate(code, scaled)
 
-    fun removeRate(code: String) { rates = rates - code }
+    fun removeRate(code: String) = SessionRates.removeRate(code)
 
-    fun clear() { base = null; rates = emptyMap() }
+    fun clear() = SessionRates.clear()
 
     /**
      * Cancelling the sheet keeps what he already typed, because the mode stays on and the amounts on screen depend on those rates.
      * It only wipes them when nothing was confirmed: then there is no view to keep them for.
      */
-    fun cancel() { if (base == null) clear() }
+    fun cancel() = SessionRates.cancel()
 }
 
 /** One amount in [base], or null when no rate was typed for that currency: never a guess, and never zero in its place. */
