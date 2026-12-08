@@ -785,10 +785,11 @@ object S {
      * the consequence. The name is the app's own [currencyName], the words the sheet and the statement use, so two currencies that
      * share a short word («ريال») can never be read as one another.
      *
-     * Isolated right to left with RLI … PDI, the same mechanism the amounts use with LRI: the whole sentence stays one unit in an
-     * Arabic line instead of being reordered around the numbers beside it.
+     * No isolate marks: the sentence is Arabic only, so it already reads right to left as one unit, and a right-to-left isolate whose
+     * closing mark can be lost in the semantics text is a screen-reader hazard for nothing. Run 48095551470 showed exactly that: the
+     * app emitted U+2067 … U+2069, and the semantics text carried the opening mark and not the closing one.
      */
-    fun noRateFor(name: String) = "\u2067" + name + ": " + noRateTail + "\u2069"
+    fun noRateFor(name: String) = name + ": " + noRateTail
     const val noRateTail = "بدون سعر صرف، غير محسوب في الإجمالي"
     /** The short form, for a table row or a currency bar that already carries its own currency. */
     const val noRateShort = "بدون سعر صرف"
