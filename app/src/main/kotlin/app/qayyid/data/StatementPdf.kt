@@ -580,7 +580,7 @@ object StatementPdf {
         val pages = renderOneCurrency(count, content, snap.business?.name, party.name, party.phone, side, today, period, personal, 0)
         renderOneCurrency(out, content, snap.business?.name, party.name, party.phone, side, today, period, personal, pages)
         return StatementFile(
-            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
+            StatementExport.named(StatementCsv.fileName(party.name, base, today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
             out.toByteArray(),
         )
     }

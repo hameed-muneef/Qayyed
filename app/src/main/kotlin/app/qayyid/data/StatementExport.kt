@@ -396,7 +396,7 @@ object StatementExport {
         val party = snap.party(partyId) ?: return null
         val doc = convertedDocument(snap, partyId, side, currencies, base, rates, today, period) ?: return null
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)), period),
+            named(StatementCsv.fileName(party.name, base, today, reserve = periodReserve(period)), period),
             app.qayyid.export.StatementConverted.csv(doc),
         )
     }
@@ -414,7 +414,7 @@ object StatementExport {
             logoPng = StatementBranding.logoPng,
         )
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period),
+            named(StatementCsv.fileName(party.name, base, today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period),
             bytes,
         )
     }
@@ -455,7 +455,7 @@ object StatementExport {
         sb.appendLine(doc.ratesLine())
         for (r in doc.ratesUsed) sb.appendLine(doc.rateLine(r))
         return StatementFile(
-            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)).removeSuffix(".csv") + ".txt", period),
+            named(StatementCsv.fileName(party.name, base, today, reserve = periodReserve(period)).removeSuffix(".csv") + ".txt", period),
             sb.toString().toByteArray(Charsets.UTF_8),
         )
     }

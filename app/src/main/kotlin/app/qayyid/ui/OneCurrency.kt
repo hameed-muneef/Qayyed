@@ -91,13 +91,19 @@ fun rowsInBase(items: List<app.qayyid.data.CashItem>, base: String): Pair<List<a
     return out to missing.toList()
 }
 
-/** The control: one tap opens the sheet, and the chip says which currency the numbers are in while the view is on. */
+/**
+ * The control: one tap opens the sheet, and the chip says which currency the numbers are in while the view is on.
+ *
+ * [bare] draws the chip alone, with no full-width row and no outer padding, for a caller that places it with other
+ * controls in a block of its own (the cashbook puts it with the period and currency bar).
+ */
 @Composable
-fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency") {
+fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency", bare: Boolean = false) {
     val t = LocalTokens.current
     var open by remember { mutableStateOf(false) }
     val base = OneCurrencyView.base
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.Start) {
+    val outer = if (bare) Modifier else Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)
+    Row(outer, horizontalArrangement = Arrangement.Start) {
         Row(
             Modifier.background(if (base != null) t.lavTint else t.surface, RoundedCornerShape(10.dp))
                 .border(1.dp, if (base != null) t.navy else t.border, RoundedCornerShape(10.dp))

@@ -782,7 +782,7 @@ object S {
     const val statementRealCurrencies = "العملات كما هي"
     const val statementEstimateOneCurrency = "تقدير بعملة واحدة"
     const val statementRatesOn = "الأسعار المستخدمة بتاريخ …"
-    const val statementNoRate = "لم تُحوَّل (بلا سعر)"
+    const val statementNoRate = "لم تُحوَّل (بلا سعر):"
 }
 
 /**

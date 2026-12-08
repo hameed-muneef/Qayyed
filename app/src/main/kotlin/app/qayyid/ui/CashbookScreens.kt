@@ -1807,20 +1807,16 @@ fun CashbookScreen(
 
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
         TopBar(S.cashbookTitle, onBack)
-        // A button in the cashbox itself, visible without opening anything: it sits in the header, above the tiles, and the list
-        // below keeps its weight so nothing is pushed out of the layout.
-        OneCurrencyChip(curs, "one_currency_cash")
-        if (oneMissing.isNotEmpty()) Text(
-            S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
-            color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
-        )
+        // The one-currency control is not a strip of its own above the list: a strip here cost the list height and squeezed the
+        // day headers at the largest font. It sits with the period and currency bar in the first item instead.
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Compact Scope Bar: Period + Currency
+            // Compact Scope Bar: Period + Currency, and the one-currency control on the same block
             item {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         CashSegmentedTrack(
@@ -1848,6 +1844,12 @@ fun CashbookScreen(
                             CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
                         }
                     }
+                }
+                OneCurrencyChip(curs, "one_currency_cash", bare = true)
+                if (oneMissing.isNotEmpty()) Text(
+                    S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
+                    color = c.text2, fontSize = 11.sp,
+                )
                 }
             }
 

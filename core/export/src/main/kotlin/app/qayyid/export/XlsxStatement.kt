@@ -255,15 +255,16 @@ object XlsxStatement {
             }
         }
         val lastData = r
-        // The two column totals are formulas over exactly the cells above them, and the cached value beside each is the
-        // sum of those same cells, so the number the file shows and the number the formula produces cannot disagree.
+        // The two column totals are plain numbers, not formulas, the way the closing figure is: a reader opens the file and
+        // reads the figure itself, and nothing here is left for Excel to recalculate. Each is the sum of exactly the cells
+        // above it, so the total and the column it sits under are the same arithmetic.
         val debts = dataRows.sumOf { it.debtMinor ?: 0L }
         val payments = dataRows.sumOf { it.paymentMinor ?: 0L }
         for (t in totalRows) {
             row(24) {
                 str("A", "", 9) + str("B", "", 9) + str("C", t.label, 9) +
-                    (t.paymentMinor?.let { formula("D", "SUM(D$firstData:D$lastData)", payments, 4) } ?: str("D", "", 9)) +
-                    (t.debtMinor?.let { formula("E", "SUM(E$firstData:E$lastData)", debts, 4) } ?: str("E", "", 9)) +
+                    (t.paymentMinor?.let { num("D", payments, 4) } ?: str("D", "", 9)) +
+                    (t.debtMinor?.let { num("E", debts, 4) } ?: str("E", "", 9)) +
                     (t.balanceMinor?.let { num("F", it, 4) } ?: str("F", "", 9)) +
                     str("G", t.word ?: "", 9) +
                     (t.cancelMinor?.let { num("H", it, 4) } ?: str("H", "", 9))

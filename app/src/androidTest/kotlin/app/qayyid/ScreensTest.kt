@@ -1504,10 +1504,9 @@ class ScreensTest {
         try {
             val qapp = ctx as QayyidApp
             val st = qapp.store()
-            // The display currency is the book's, and the rate is written into the book, so this is the same path a
-            // merchant's own rate takes.
+            // The display currency is the book's. The rate is not: nothing is stored any more, so the equivalent comes from a
+            // rate typed for this session, which is the only place a rate can come from now.
             check(st.setDefaultCurrency("USD") is app.qayyid.domain.Result.Ok) { "default currency refused" }
-            check(st.setFxRate("USD", 500_000_000L, java.time.LocalDate.now().toString()) is app.qayyid.domain.Result.Ok) { "rate refused" }
             val cb = qapp.cashbook
             cb.addEntry(app.qayyid.data.CashKind.EXPENSE, "بضاعة", "USD", 500L, java.time.LocalDate.now().toString(), "صرف")
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
@@ -1515,6 +1514,10 @@ class ScreensTest {
             // was never set.
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            // The rate the sheet would ask for, typed here the way the sheet types it: this session only, nothing stored.
+            app.qayyid.ui.OneCurrencyView.base = "YER"
+            app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            settle()
             shot("cashbook_unsigned_equivalent")
             // The expense tile is a merged node: the line it draws lives in its own configuration and its semantics children
             // are legitimately empty, so "the expense card is empty" was measuring the wrong thing and said nothing about the
@@ -2316,11 +2319,13 @@ class ScreensTest {
         val qApp = seedShop()
         val sc = unlocked()
         try {
-            click("tab_4"); click("menu_rates"); waitTag("rates_note"); shot("rates_empty")
-            // The screen lists a row per currency that is NOT the one being displayed, and the display currency is whatever
-            // the book says. Asking about YER was wrong: it is a foreign currency here, so a row for it is correct.
+            // There is no rate screen any more: a rate is asked for in the one-currency sheet, it starts empty, and nothing
+            // typed there is written to the book. The sheet still never asks for a rate for the currency on screen.
+            click("tab_4"); click("menu_cashbook"); waitTag("one_currency_cash"); shot("cash_one_currency_chip")
+            click("one_currency_cash"); waitTag("one_currency_apply"); shot("one_currency_sheet_empty")
             val shownBase = qApp.store().snapshot().business?.fxBase.orEmpty()
             org.junit.Assert.assertFalse("a rate row exists for the currency being displayed (" + shownBase + ")", onScreen("rate_" + shownBase))
+            click("one_currency_off"); settle()
             click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
             // base currency chips: the heading shows, a tap asks first, cancel changes nothing
@@ -2884,6 +2889,21 @@ class ScreensTest {
         val pdf = app.qayyid.data.StatementPdf.file(snap, cust.id, Side.RECEIVABLE, cur, today)
         check(pdf != null && pdf.bytes.size > 1000 && pdf.fileName.endsWith(".pdf")) { "no pdf" }
         saveFile("statement_short.pdf", pdf.bytes)
+        // The converted statement as a real PDF, produced on the device and pulled with the screenshots: both tables, the
+        // estimate labelled, every line of table one converted (the wallet line included), then the rates and their date.
+        val oneCurs = snap.balances(cust.id, Side.RECEIVABLE).map { it.first }.distinct()
+        val oneBase = if (oneCurs.contains("USD")) "YER" else "USD"
+        val oneRates = oneCurs.filter { it != oneBase }.associateWith { 500_000_000L }
+        val onePdf = app.qayyid.data.StatementPdf.fileOneCurrency(snap, cust.id, Side.RECEIVABLE, oneCurs, oneBase, oneRates, today)
+        check(onePdf != null && onePdf.bytes.size > 1000) { "no converted statement pdf" }
+        saveFile("converted_statement_" + oneBase + ".pdf", onePdf.bytes)
+        val oneF = File(ctx.cacheDir, "stmt_one.pdf").also { it.writeBytes(onePdf.bytes) }
+        android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(oneF, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
+            for (i in 0 until minOf(r.pageCount, 2)) r.openPage(i).use { pg ->
+                val b = Bitmap.createBitmap(pg.width * 2, pg.height * 2, Bitmap.Config.ARGB_8888); b.eraseColor(android.graphics.Color.WHITE)
+                pg.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); saveBitmap("pdf_converted_p${i + 1}", b)
+            }
+        }
         val f = File(ctx.cacheDir, "stmt.pdf").also { it.writeBytes(pdf.bytes) }
         android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { r ->
             for (i in 0 until minOf(r.pageCount, 2)) r.openPage(i).use { pg ->
