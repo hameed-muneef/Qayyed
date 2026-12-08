@@ -998,7 +998,10 @@ fun CashbookScreen(
     // In the one-currency view the lists read every currency's rows for the period, converted or not: a row with no rate keeps its own
     // figure and is marked, so nothing the person entered leaves the list. The money totals stay on the converted rows only.
     val oneLedger = remember(allItems, oneBase, fromIso, toIso) {
-        if (oneBase == null) null else allItems.filter { it.dateIso >= fromIso && it.dateIso <= toIso }
+        // The period's bounds are nullable: "all" has no start, so each end is checked only when it exists.
+        if (oneBase == null) null else allItems.filter { e ->
+            (fromIso == null || e.dateIso >= fromIso) && (toIso == null || e.dateIso <= toIso)
+        }
     }
     val ledgerSource = oneLedger ?: summary.items
     val incItems = remember(ledgerSource) { ledgerSource.filter { it.kind == CashKind.INCOME } }
