@@ -1138,13 +1138,6 @@ fun CashbookScreen(
                 modifier = mod.testTag("cash_card_balance"),
                 pageTag = "page_cash_card_balance",
             ) {
-                // The one-currency control sits in the balance card's own page: this screen is a grid of square tiles, and a second
-                // child inside a tile replaced the card instead of sitting above it (the tile showed the chip and the card vanished).
-                OneCurrencyChip(curs, "one_currency_cash")
-                if (oneMissing.isNotEmpty()) Text(
-                    S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
-                    color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
-                )
                 CashSummaryHeroCard(
                     c = c,
                     currency = activeCur,
@@ -1814,6 +1807,13 @@ fun CashbookScreen(
 
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.bg, c.bgEnd)))) {
         TopBar(S.cashbookTitle, onBack)
+        // A button in the cashbox itself, visible without opening anything: it sits in the header, above the tiles, and the list
+        // below keeps its weight so nothing is pushed out of the layout.
+        OneCurrencyChip(curs, "one_currency_cash")
+        if (oneMissing.isNotEmpty()) Text(
+            S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
+            color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
+        )
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 36.dp),
