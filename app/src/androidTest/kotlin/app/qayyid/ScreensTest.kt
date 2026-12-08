@@ -144,6 +144,17 @@ class ScreensTest {
     }
 
     /**
+     * Closes the soft keyboard if one is up, and nothing else: a no-op when no keyboard is showing. Never Back, which is the
+     * screen's own back and finishes the activity. A keyboard left up squeezes the window until a lazy row cannot be placed, and
+     * the swipes that try to place it then walk the app out to the launcher: that is how run 48083523829 lost the creditors tab.
+     */
+    private fun closeKeyboard() {
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+            .onFailure { android.util.Log.w("QAYYID_TEST", "closeKeyboard: no keyboard could be closed: " + it.javaClass.simpleName) }
+        settle()
+    }
+
+    /**
      * Every case hands the device back as it found it. A case that sets a large system font and then fails before its own
      * reset would otherwise leave the whole rest of the run at that font: two other cases then failed on layouts they never
      * asked for, which reads as app defects and is not.
@@ -178,6 +189,11 @@ class ScreensTest {
         // grants the notification permission, and a slow grant would be reported as the UI having stopped moving.
         startWatchdog()
         Step.begin("the fresh start of the test")
+        // The soft keyboard is the one piece of a case that outlives its activity, and it was left up by a typing step: it squeezed
+        // the next case's window until a party row could not be placed, and the app was swiped out to the launcher. Closed here,
+        // while the window still exists, before the leftover activities go away.
+        runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+            .onFailure { android.util.Log.w("QAYYID_TEST", "fresh start: no keyboard to close: " + it.javaClass.simpleName) }
         val finished = finishEveryActivity()
         val font = shOut("settings get system font_scale").trim()
         if (font.isNotEmpty() && font != "null" && font != "1.0") sh("settings put system font_scale 1.0")
@@ -1578,11 +1594,42 @@ class ScreensTest {
             check(shown("بضاعة مستوردة")) { "the row in the currency with no rate is not in the ledger at all" }
             // Its own figure, in its own currency: 12,345.00 SAR, drawn the way the app draws money. Not converted, and not a zero.
             check(shown("12,345")) { "the row in the currency with no rate does not state its own figure" }
-            val mark = app.qayyid.S.oneCurrencyMissing + " " + app.qayyid.S.currencyName("SAR")
+            val mark = app.qayyid.S.noRateNote
             check(shown(mark)) { "the row does not say it was not converted: " + mark }
             check(shown("بضاعة محلية")) { "the row that could be converted left the list" }
         } finally {
             runCatching { rule.runOnIdle { app.qayyid.data.SessionRates.clear() } }
+            runCatching { sc.close() }
+        }
+    }
+
+    /**
+     * The cashbook net carries the same estimate marker as the cards, and only while the view is on.
+     *
+     * The marker is the only thing telling the person the net is a converted estimate rather than a figure written in the book:
+     * a refactor that drops it leaves every other assertion green, so it is pinned here in both states.
+     */
+    @Test fun theCashbookNetCarriesTheEstimateMarker() = runPart("one_currency_cashbook_marker") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            val off = textsUnder("cash_card_balance")
+            check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) {
+                "the cashbook net is marked as an estimate with the view off: " + off
+            }
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
+            settle()
+            val on = textsUnder("cash_card_balance")
+            check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) {
+                "the cashbook net is not marked as an estimate with the view on: " + on
+            }
+            shot("one_cur_cashbook_marker")
+        } finally {
+            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
             runCatching { sc.close() }
         }
     }
@@ -1607,9 +1654,9 @@ class ScreensTest {
         val c1 = st.snapshot().parties.first { it.name == "علي محمد" }.id
         val c3 = st.snapshot().parties.first { it.name == "مريم علي" }.id
         val s1 = st.snapshot().parties.first { it.name == "مورد الدفعة" }.id
-        // A currency with a rate typed for it, and the currency with the longest name in the app left without one: the two cases a
-        // total has to get right. The longest name is the point of the second: a note that fits «ريال سعودي» can still cut
-        // «درهم إماراتي», and a name cut in the middle is not a name.
+        // A currency with a rate typed for it, and a second currency left without one: the two cases a total has to get right.
+        // The note that says a currency was left out does not name it, so the case that matters is that the note is drawn at all,
+        // on every figure that was converted.
         check(st.addDebt(c1, Side.RECEIVABLE, "USD", 20_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "USD debt refused" }
         check(st.addDebt(c3, Side.RECEIVABLE, "AED", 40_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "AED debt refused" }
         check(st.addDebt(s1, Side.PAYABLE, "AED", 40_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "AED payable refused" }
@@ -1644,9 +1691,7 @@ class ScreensTest {
             val on = textsUnder("card_receivable")
             check(on.any { it.contains("261,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
-            check(on.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
-                "the card does not name the currency it could not convert: " + on
-            }
+            check(on.any { it.contains(S.noRateNote) }) { "the card does not say a currency was left out of the total: " + on }
             check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
             // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
             rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
@@ -1663,21 +1708,20 @@ class ScreensTest {
             check(fieldText("rate_USD") == "500") { "the sheet does not show the typed rate: it reads '" + fieldText("rate_USD") + "'" }
             shot("one_cur_home_rates")
             pressBack(); settle()
+            closeKeyboard()
             click("tab_1"); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
-                "the debtors total does not name the currency it could not convert: " + debtorsOn
-            }
+            check(debtorsOn.any { it.contains(S.noRateNote) }) { "the debtors total does not say a currency was left out: " + debtorsOn }
+            closeKeyboard()
             click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
-                "the creditors total does not name the currency it could not convert: " + creditorsOn
-            }
+            check(creditorsOn.any { it.contains(S.noRateNote) }) { "the creditors total does not say a currency was left out: " + creditorsOn }
+            check(creditorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the creditors total is not marked as an estimate: " + creditorsOn }
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.

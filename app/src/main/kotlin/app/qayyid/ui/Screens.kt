@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -265,6 +266,9 @@ fun MainScaffold(
     // tab is gone cannot be left showing it.
     val tabs = tabsFor(cashMode)
     val currentTab = tabs.getOrElse(tab) { MainTab.HOME }
+    // A search field with focus means the keyboard is up and the person is hunting a row, not adding one. The floating
+    // "new transaction" button would then sit on top of the list's total line, so it steps aside until the focus clears.
+    var listSearchFocused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(t.bg, t.bgEnd)))) {
         Box(Modifier.weight(1f)) {
             when (currentTab) {
@@ -279,12 +283,14 @@ fun MainScaffold(
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
                 )
-                MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL)
-                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty)
+                MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
+                    onSearchFocus = { listSearchFocused = it })
+                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty,
+                    onSearchFocus = { listSearchFocused = it })
                 MainTab.COLLECTION -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
@@ -1183,13 +1189,16 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
 }
 
 @Composable
-fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit, personal: Boolean = false) {
+fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: (String, Side) -> Unit, personal: Boolean = false,
+    /** Told whether the search field has focus, so the floating "new transaction" button can step aside while the keyboard is up. */
+    onSearchFocus: (Boolean) -> Unit = {}) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val remindAfterDays = remember(ctx) { (ctx.applicationContext as app.qayyid.QayyidApp).prefs.remindAfterDays }
     val todayD = app.qayyid.data.LocalClock.today()
     val customers = side == Side.RECEIVABLE
     var query by remember { mutableStateOf("") }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { onSearchFocus(false) } }
     var filter by remember(side) { mutableStateOf("all") } // all, debt, overdue, settled
     var sort by remember(side) { mutableStateOf("recent") } // recent, amount, name
     val all = snap.partiesOf(side)
@@ -1240,7 +1249,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.border, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
-            modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search"))
+            modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search").onFocusChanged { onSearchFocus(it.isFocused) })
         if (snap.activeCurrencies().isNotEmpty()) {
             OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors")
         }
@@ -1351,8 +1360,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                         }
                         if (missing.isNotEmpty()) Text(
-                            S.oneCurrencyMissing + " " + missing.joinToString("، ") { S.currencyName(it) },
-                            color = t.textSecondary, fontSize = 11.sp, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            S.noRateNote,
+                            color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     } else {
                     if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)

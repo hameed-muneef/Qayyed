@@ -781,6 +781,13 @@ object S {
     const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
 
     /**
+     * The missing-rate note on screen, in the owner's words of 2026-12-08: «بدون سعر صرف، غير محسوب في الإجمالي». The currency is
+     * not named, because the heading above the figure already says which one is being shown. Statements keep
+     * [oneCurrencyMissing] with the currency's name, which is a different sentence in a different place.
+     */
+    const val noRateNote = "بدون سعر صرف، غير محسوب في الإجمالي"
+
+    /**
      * The one-currency statement and export: the two tables in the document and the rates line at its end.
      *
      * The owner's words, given on 2026-12-08 through the peer, kept exactly as he wrote them. The rates line ends with
