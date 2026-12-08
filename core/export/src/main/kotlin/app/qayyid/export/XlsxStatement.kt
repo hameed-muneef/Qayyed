@@ -175,6 +175,138 @@ object XlsxStatement {
         return out.toByteArray()
     }
 
+    /**
+     * The one-currency statement as one sheet: the real-currencies table first, then the converted table, then the
+     * currencies that had no rate and the rates that were used.
+     *
+     * Both tables come from [StatementConverted.table], the same printed rows the page and the CSV carry, and the two
+     * column totals are SUM formulas over exactly the cells above them, so a reader who adds the column up in Excel
+     * reaches the figure the file states. The real table has no line that adds two currencies together: a total across
+     * currencies needs a rate, and a rate is what the converted table below it is for.
+     */
+    fun buildConverted(
+        shopName: String?,
+        partyName: String,
+        partyRole: String,
+        createdDate: String,
+        doc: StatementConverted.Doc,
+        periodLine: String? = null,
+        partyPhone: String? = null,
+        logoPng: ByteArray? = null,
+    ): ByteArray {
+        val table = StatementConverted.table(doc)
+        val hasOpening = doc.openingDate != null
+        val dataRows = table.drop(if (hasOpening) 1 else 0).takeWhile { !it.total }
+        val totalRows = table.dropWhile { !it.total }
+        val frozenRows = 6 + (if (periodLine == null) 0 else 1)
+        var wide = 17
+        for (x in dataRows) wide = maxOf(wide, shown(x.debtMinor ?: 0L).length + 4, shown(x.paymentMinor ?: 0L).length + 4, shown(x.balanceMinor ?: 0L).length + 4)
+        for (x in doc.real) wide = maxOf(wide, shown(x.minor).length + 4)
+        for (x in totalRows) wide = maxOf(wide, shown(x.balanceMinor ?: 0L).length + 4, shown(x.debtMinor ?: 0L).length + 4, shown(x.paymentMinor ?: 0L).length + 4)
+        val sheet = StringBuilder()
+        sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+        sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
+        sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
+        // The header block stays on screen while the two tables scroll under it.
+        sheet.append("""<sheetViews><sheetView rightToLeft="1" showGridLines="0" workbookViewId="0"><pane ySplit="$frozenRows" topLeftCell="A${frozenRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""")
+        sheet.append("""<cols><col min="1" max="1" width="17" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="32" customWidth="1"/><col min="4" max="6" width="$wide" customWidth="1"/><col min="7" max="7" width="22" customWidth="1"/><col min="8" max="8" width="13" customWidth="1"/><col min="9" max="9" width="34" customWidth="1"/></cols>""")
+        sheet.append("<sheetData>")
+        var r = 0
+        fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
+        fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
+        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="$style"><v>${plain(minor)}</v></c>"""
+        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="$style"><f>$f</f><v>${plain(v)}</v></c>"""
+
+        row(26) { str("B", "كشف حساب", 1) }
+        row(22) { str("B", shopName ?: "", 5) }
+        row(22) { str("A", "تاريخ الإنشاء", 5) + dateCell("B", r, createdDate, 13) }
+        row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 10) else "") }
+        row { str("A", "العملة", 5) + str("B", doc.baseName, 0) }
+        if (periodLine != null) row { str("A", periodLine) }
+        r++ // blank line
+        check(r == frozenRows) { "the header block ends at row $r, the frozen pane was drawn below row $frozenRows" }
+
+        // Table one: the real currencies, one line per currency, and no line that adds two of them together.
+        row(24) { str("A", doc.labels.realTitle, 1) }
+        row(24) { str("A", "العملة", 2) + str("B", "البيان", 2) + str("C", Unsigned.BALANCE_COLUMN, 2) }
+        for (line in doc.real) row { str("A", line.currencyName, 9) + str("B", line.label, 9) + num("C", line.minor, 4) }
+        r++ // blank line between the two tables
+
+        // Table two: the same rows in the display currency, labelled as an estimate, with the rates at the end.
+        row(24) { str("A", doc.labels.estimateTitle, 1) }
+        row { str("A", doc.baseName, 5) }
+        row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", doc.paymentLabel, 2) + str("E", doc.debtLabel, 2) + str("F", Unsigned.BALANCE_COLUMN, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
+        val headerRow = r
+        if (hasOpening) {
+            val o = table.first()
+            row { dateCell("A", r, o.isoDate, 12) + str("B", "", 8) + str("C", o.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", o.balanceMinor ?: 0L, 3) + str("G", o.word ?: "", 9) + str("H", "", 9) + str("I", "", 14) }
+        }
+        val firstData = if (dataRows.isEmpty()) headerRow else r + 1
+        dataRows.forEachIndexed { i, x ->
+            val z = i % 2 == 1
+            val tx = if (z) 6 else 8; val nm = if (z) 7 else 3
+            row {
+                dateCell("A", r, x.isoDate, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
+                    (x.paymentMinor?.let { num("D", it, nm) } ?: str("D", "", tx)) +
+                    (x.debtMinor?.let { num("E", it, nm) } ?: str("E", "", tx)) +
+                    num("F", Unsigned.magnitude(x.balanceMinor ?: 0L), nm) + str("G", x.word ?: "", tx) +
+                    (x.cancelMinor?.let { num("H", it, nm) } ?: str("H", "", tx)) +
+                    str("I", x.note, if (z) 15 else 14)
+            }
+        }
+        val lastData = r
+        // The two column totals are formulas over exactly the cells above them, and the cached value beside each is the
+        // sum of those same cells, so the number the file shows and the number the formula produces cannot disagree.
+        val debts = dataRows.sumOf { it.debtMinor ?: 0L }
+        val payments = dataRows.sumOf { it.paymentMinor ?: 0L }
+        for (t in totalRows) {
+            row(24) {
+                str("A", "", 9) + str("B", "", 9) + str("C", t.label, 9) +
+                    (t.paymentMinor?.let { formula("D", "SUM(D$firstData:D$lastData)", payments, 4) } ?: str("D", "", 9)) +
+                    (t.debtMinor?.let { formula("E", "SUM(E$firstData:E$lastData)", debts, 4) } ?: str("E", "", 9)) +
+                    (t.balanceMinor?.let { num("F", it, 4) } ?: str("F", "", 9)) +
+                    str("G", t.word ?: "", 9) +
+                    (t.cancelMinor?.let { num("H", it, 4) } ?: str("H", "", 9))
+            }
+        }
+
+        // The end of the document: the currencies the estimate could not convert, then the rates and the day they were
+        // typed, so a reader can reproduce every figure in table two from table one.
+        r++ // blank line
+        if (doc.unconverted.isNotEmpty()) {
+            for (u in doc.unconverted) row { str("A", doc.noRateLine(u), 5) }
+            r++
+        }
+        row(24) { str("A", doc.ratesLine(), 1) }
+        for (rate in doc.ratesUsed) row { str("A", doc.rateLine(rate), 0) }
+
+        sheet.append("</sheetData>")
+        sheet.append("""<pageSetup orientation="portrait" paperSize="9" fitToWidth="1" fitToHeight="0"/>""")
+        if (logoPng != null) sheet.append("""<drawing r:id="rId1"/>""")
+        sheet.append("</worksheet>")
+
+        val sheetName = "كشف حساب"
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { z ->
+            fun put(name: String, text: String) { z.putNextEntry(ZipEntry(name)); z.write(text.toByteArray(Charsets.UTF_8)); z.closeEntry() }
+            val png = if (logoPng != null) """<Default Extension="png" ContentType="image/png"/>""" else ""
+            val drawingType = if (logoPng != null) """<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>""" else ""
+            put("[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>$png<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>$drawingType</Types>""")
+            put("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
+            put("xl/workbook.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${esc(sheetName)}" sheetId="1" r:id="rId1"/></sheets></workbook>""")
+            put("xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""")
+            put("xl/styles.xml", STYLES)
+            put("xl/worksheets/sheet1.xml", sheet.toString())
+            if (logoPng != null) {
+                put("xl/worksheets/_rels/sheet1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>""")
+                put("xl/drawings/_rels/drawing1.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>""")
+                put("xl/drawings/drawing1.xml", LOGO_ANCHOR)
+                z.putNextEntry(ZipEntry("xl/media/image1.png")); z.write(logoPng); z.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
     class CurrencySection(
         val currencyCode: String,
         val currencyName: String,

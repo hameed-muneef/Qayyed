@@ -1492,15 +1492,31 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         // The statement carries the book's own words: the personal book names the debt on the party line instead of a customer
         // or a supplier. The mode is read here, at the entry point, so the export code stays a pure function of what it is given.
         val personalBook = isPersonalBook()
-        fun buildStatementFileFor(cur: String, fmt: String, isAll: Boolean, per: app.qayyid.domain.StatementPeriod.Period?): app.qayyid.data.StatementFile? = when (fmt) {
-            "xlsx" -> if (isAll) app.qayyid.data.StatementExport.xlsxCombined(snap, p.id, side, curs, todayIso, per, personalBook)
-                else app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per, personalBook)
-            "csv" -> if (isAll) app.qayyid.data.StatementExport.csvCombined(snap, p.id, side, curs, todayIso, per)
-                else app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per)
-            "txt" -> if (isAll) app.qayyid.data.StatementExport.txtCombined(snap, p.id, side, curs, todayIso, per, personalBook)
-                else app.qayyid.data.StatementExport.txt(snap, p.id, side, cur, todayIso, per, personalBook)
-            else -> if (isAll) app.qayyid.data.StatementPdf.fileCombined(snap, p.id, side, curs, todayIso, per, personalBook)
-                else app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per, personalBook)
+        fun buildStatementFileFor(cur: String, fmt: String, isAll: Boolean, per: app.qayyid.domain.StatementPeriod.Period?): app.qayyid.data.StatementFile? {
+            // With the one-currency view on, every format is the two-table document: the real currencies as they are, then
+            // the same rows in the display currency as an estimate. It covers every currency at once, so the ALL or single
+            // choice does not apply here, and the conversion uses the rates typed in this session only: nothing is read
+            // from the book and nothing is written back.
+            val oneBase = OneCurrencyView.base
+            if (oneBase != null) {
+                val oneRates = OneCurrencyView.rates
+                return when (fmt) {
+                    "xlsx" -> app.qayyid.data.StatementExport.xlsxOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
+                    "csv" -> app.qayyid.data.StatementExport.csvOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per)
+                    "txt" -> app.qayyid.data.StatementExport.txtOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
+                    else -> app.qayyid.data.StatementPdf.fileOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
+                }
+            }
+            return when (fmt) {
+                "xlsx" -> if (isAll) app.qayyid.data.StatementExport.xlsxCombined(snap, p.id, side, curs, todayIso, per, personalBook)
+                    else app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per, personalBook)
+                "csv" -> if (isAll) app.qayyid.data.StatementExport.csvCombined(snap, p.id, side, curs, todayIso, per)
+                    else app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per)
+                "txt" -> if (isAll) app.qayyid.data.StatementExport.txtCombined(snap, p.id, side, curs, todayIso, per, personalBook)
+                    else app.qayyid.data.StatementExport.txt(snap, p.id, side, cur, todayIso, per, personalBook)
+                else -> if (isAll) app.qayyid.data.StatementPdf.fileCombined(snap, p.id, side, curs, todayIso, per, personalBook)
+                    else app.qayyid.data.StatementPdf.file(snap, p.id, side, cur, todayIso, per, personalBook)
+            }
         }
 
         shareCur?.let { cur ->

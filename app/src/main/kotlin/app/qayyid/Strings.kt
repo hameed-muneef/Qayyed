@@ -771,6 +771,18 @@ object S {
     const val oneCurrencyApply = "تم"
     const val oneCurrencyOff = "إلغاء العرض"
     const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
+
+    /**
+     * The one-currency statement and export: the two tables in the document and the rates line at its end.
+     *
+     * The owner's words, given on 2026-12-08 through the peer, kept exactly as he wrote them. The rates line ends with
+     * an ellipsis and the date follows it, so it is a prefix: [statementRatesOn] + " " + the formatted date. The no-rate
+     * marker is the prefix too: [statementNoRate] + " " + the currency's name.
+     */
+    const val statementRealCurrencies = "العملات كما هي"
+    const val statementEstimateOneCurrency = "تقدير بعملة واحدة"
+    const val statementRatesOn = "الأسعار المستخدمة بتاريخ …"
+    const val statementNoRate = "لم تُحوَّل (بلا سعر)"
 }
 
 /**

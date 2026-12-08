@@ -335,4 +335,129 @@ object StatementExport {
             sb.toString().toByteArray(Charsets.UTF_8),
         )
     }
+
+    /**
+     * The four words the one-currency document adds, each held once in [S]: a change there reaches every format.
+     */
+    private fun convertedLabels() = app.qayyid.export.StatementConverted.Labels(
+        realTitle = S.statementRealCurrencies,
+        estimateTitle = S.statementEstimateOneCurrency,
+        ratesOn = S.statementRatesOn,
+        noRate = S.statementNoRate,
+    )
+
+    /**
+     * One currency's slice of a statement, in that currency, as the one-currency document needs it: its own opening and
+     * closing figures, its rows, and the wallet the customer holds in it. Nothing is converted here.
+     */
+    fun convertedSections(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, period: StatementPeriod.Period?,
+    ): List<app.qayyid.export.StatementConverted.Section> {
+        val w = StatementCsv.wording(side)
+        return currencies.mapNotNull { cur ->
+            val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }.sortedWith(rowOrder)
+            if (all.isEmpty()) return@mapNotNull null
+            val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
+            val opening = if (period == null) 0L else openingBefore(snap, partyId, side, cur, period)
+            val reversed = reversedAsOf(all, period)
+            val byIdAll = all.associateBy { it.id }
+            var running = opening
+            val xr = rows.map { e ->
+                running += e.effectMinor
+                app.qayyid.export.XlsxStatement.Row(e.entryDate, e.reference, rowLabel(e, byIdAll, w, reversed), e.effectMinor, running,
+                    cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
+            }
+            app.qayyid.export.StatementConverted.Section(
+                currencyCode = cur, currencyName = S.currencyName(cur), openingMinor = opening, rows = xr, closingMinor = running,
+                walletMinor = walletAt(snap, partyId, side, cur, period), openingDate = period?.from,
+            )
+        }
+    }
+
+    /**
+     * The one-currency document for one party and side: the real currencies, then the same rows in [base], converted with
+     * the rates the person typed for this session and nothing else. Null when the party has no rows at all.
+     */
+    fun convertedDocument(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
+        rates: Map<String, Long>, today: String, period: StatementPeriod.Period?,
+    ): app.qayyid.export.StatementConverted.Doc? {
+        val sections = convertedSections(snap, partyId, side, currencies, period)
+        if (sections.isEmpty()) return null
+        val w = StatementCsv.wording(side)
+        return app.qayyid.export.StatementConverted.document(sections, base, rates, today, convertedLabels(), side, w.debt, w.payment)
+    }
+
+    /** The one-currency document as CSV: both tables, then the currencies with no rate, then the rates and their date. */
+    fun csvOneCurrency(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
+        rates: Map<String, Long>, today: String, period: StatementPeriod.Period? = null,
+    ): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val doc = convertedDocument(snap, partyId, side, currencies, base, rates, today, period) ?: return null
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)), period),
+            app.qayyid.export.StatementConverted.csv(doc),
+        )
+    }
+
+    /** The one-currency document as Excel: the same two tables, with the column totals as real SUM formulas. */
+    fun xlsxOneCurrency(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
+        rates: Map<String, Long>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false,
+    ): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val doc = convertedDocument(snap, partyId, side, currencies, base, rates, today, period) ?: return null
+        val bytes = app.qayyid.export.XlsxStatement.buildConverted(
+            shopName = snap.business?.name, partyName = party.name, partyRole = partyWord(side, personal),
+            createdDate = today, doc = doc, periodLine = period?.let { periodLine(it) }, partyPhone = party.phone,
+            logoPng = StatementBranding.logoPng,
+        )
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period) + 1).removeSuffix(".csv") + ".xlsx", period),
+            bytes,
+        )
+    }
+
+    /** The one-currency document as plain text: the same two tables and the same closing lines as the other formats. */
+    fun txtOneCurrency(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
+        rates: Map<String, Long>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false,
+    ): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val doc = convertedDocument(snap, partyId, side, currencies, base, rates, today, period) ?: return null
+        val short = S.currencyShort(base)
+        val sb = StringBuilder()
+        sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
+        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("العملة: " + doc.baseName)
+        sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
+        sb.appendLine("التاريخ: " + StatementCsv.dateText(today))
+        sb.appendLine("────────────────────────")
+        sb.appendLine(doc.labels.realTitle)
+        for (r in doc.real) sb.appendLine("• ${r.currencyName} | ${r.label} | " + plain(r.minor, S.currencyShort(r.currencyCode)))
+        sb.appendLine("────────────────────────")
+        sb.appendLine(doc.labels.estimateTitle)
+        for (t in app.qayyid.export.StatementConverted.table(doc)) {
+            val debt = t.debtMinor; val pay = t.paymentMinor; val cancel = t.cancelMinor; val balance = t.balanceMinor
+            val move = when {
+                debt != null -> doc.debtLabel + " " + plain(debt, short)
+                pay != null -> doc.paymentLabel + " " + plain(pay, short)
+                cancel != null -> app.qayyid.export.Unsigned.CANCEL_COLUMN + " " + plain(cancel, short)
+                else -> ""
+            }
+            val word = t.word?.let { "$it " } ?: ""
+            val bal = balance?.let { word + plain(it, short) } ?: ""
+            sb.appendLine(listOf(t.date, t.label, move, bal).filter { it.isNotEmpty() }.joinToString(" | "))
+        }
+        for (u in doc.unconverted) sb.appendLine(doc.noRateLine(u))
+        sb.appendLine("────────────────────────")
+        sb.appendLine(doc.ratesLine())
+        for (r in doc.ratesUsed) sb.appendLine(doc.rateLine(r))
+        return StatementFile(
+            named(StatementCsv.fileName(party.name, "ALL", today, reserve = periodReserve(period)).removeSuffix(".csv") + ".txt", period),
+            sb.toString().toByteArray(Charsets.UTF_8),
+        )
+    }
+
 }

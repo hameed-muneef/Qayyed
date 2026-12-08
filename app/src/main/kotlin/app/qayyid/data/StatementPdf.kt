@@ -556,4 +556,185 @@ object StatementPdf {
         doc.close()
         return pageNo
     }
+    /** The three columns of table one: the currency, its own figure, and the word that says what the figure is. */
+    private val realWidths = intArrayOf(200, 160, 163) // sums to CW (523)
+
+    /**
+     * The one-currency statement as a page: the real currencies first, then the same rows in the display currency, then the
+     * currencies that had no rate and the rates that were used.
+     *
+     * Every cell this draws comes from [app.qayyid.export.StatementConverted.pdfCells], the same printed rows the sheet and
+     * the CSV carry, so the page cannot disagree with them about a row, a total, or which currency was left out. The
+     * figures keep the page's own grouped shape ([money]).
+     */
+    fun fileOneCurrency(
+        snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
+        rates: Map<String, Long>, today: String,
+        period: app.qayyid.domain.StatementPeriod.Period? = null, personal: Boolean = false,
+    ): StatementFile? {
+        val party = snap.party(partyId) ?: return null
+        val doc = StatementExport.convertedDocument(snap, partyId, side, currencies, base, rates, today, period) ?: return null
+        val content = app.qayyid.export.StatementConverted.pdfCells(doc, ::money)
+        val out = java.io.ByteArrayOutputStream()
+        val count = java.io.ByteArrayOutputStream()
+        val pages = renderOneCurrency(count, content, snap.business?.name, party.name, party.phone, side, today, period, personal, 0)
+        renderOneCurrency(out, content, snap.business?.name, party.name, party.phone, side, today, period, personal, pages)
+        return StatementFile(
+            StatementExport.named(StatementCsv.fileName(party.name, "ALL", today, reserve = StatementExport.periodReserve(period)).removeSuffix(".csv") + ".pdf", period),
+            out.toByteArray(),
+        )
+    }
+
+    private fun renderOneCurrency(
+        out: OutputStream,
+        content: app.qayyid.export.StatementConverted.PdfCells,
+        shopName: String?,
+        partyName: String,
+        partyPhone: String?,
+        side: Side,
+        today: String,
+        period: app.qayyid.domain.StatementPeriod.Period?,
+        personal: Boolean,
+        totalPages: Int,
+    ): Int {
+        val ink = Color.rgb(0x0F, 0x17, 0x2A); val grey = Color.rgb(0x55, 0x5E, 0x70)
+        val navy = Color.rgb(0x0F, 0x17, 0x2A); val hair = Color.rgb(0xE5, 0xE7, 0xEB)
+        val tone = if (side == Side.RECEIVABLE) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
+        val doc = PdfDocument()
+        var pageNo = 0
+        var page: PdfDocument.Page? = null
+        var c: Canvas? = null
+        var y = 0f
+        val bottom = H - M - 34f
+        // The table being drawn: its widths, its header row and which of its columns hold numbers. A page break inside a
+        // table repeats that table's header, so a column never appears on a page without the word that names it.
+        var widths = realWidths
+        var headerCells = content.realHeader
+        var numeric = { i: Int -> i == 2 }
+        var zebra = 0
+        val paints = HashMap<Triple<Float, Int, Boolean>, TextPaint>()
+        fun tp(size: Float, color: Int, bold: Boolean = false) = paints.getOrPut(Triple(size, color, bold)) {
+            TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = size; this.color = color
+                typeface = if (bold) (StatementBranding.bold ?: Typeface.DEFAULT_BOLD) else (StatementBranding.regular ?: Typeface.DEFAULT)
+            }
+        }
+        fun layoutOf(s: String, width: Int, p: TextPaint, ltr: Boolean, right: Boolean = true): StaticLayout {
+            val al = if (right == ltr) Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+            return StaticLayout.Builder.obtain(s, 0, s.length, p, width).setAlignment(al)
+                .setTextDirection(if (ltr) TextDirectionHeuristics.LTR else TextDirectionHeuristics.RTL).setMaxLines(3).setEllipsize(android.text.TextUtils.TruncateAt.END).build()
+        }
+        fun block(s: String, x0: Float, width: Int, p: TextPaint, ltr: Boolean = false, right: Boolean = true, atY: Float = y): Float {
+            val lay = layoutOf(s, width, p, ltr, right)
+            c!!.save(); c!!.translate(x0, atY); lay.draw(c); c!!.restore()
+            return lay.height.toFloat()
+        }
+        val fill = Paint().apply { style = Paint.Style.FILL; isAntiAlias = true }
+        fun rect(x: Float, y0: Float, w: Float, h: Float, color: Int, r: Float = 0f) {
+            fill.color = color
+            if (r > 0) c!!.drawRoundRect(RectF(x, y0, x + w, y0 + h), r, r, fill) else c!!.drawRect(x, y0, x + w, y0 + h, fill)
+        }
+        fun hline(y0: Float, color: Int) { c!!.drawLine(M.toFloat(), y0, (W - M).toFloat(), y0, Paint().apply { this.color = color; strokeWidth = 0.7f }) }
+        fun colX(i: Int): Float { var x = (W - M).toFloat(); for (k in 0..i) x -= widths[k]; return x }
+        fun cellsHeight(cells: Array<String>, bold: Boolean, size: Float): Float =
+            cells.indices.maxOf { layoutOf(cells[it], widths[it] - 12, tp(size, ink, bold), ltr = false).height }.toFloat() + 12f
+        fun tableHeader() {
+            val h = cellsHeight(headerCells, true, 9.5f)
+            rect(M.toFloat(), y, CW.toFloat(), h, navy)
+            val hp = tp(9.5f, Color.WHITE, true)
+            for (i in headerCells.indices) block(headerCells[i], colX(i) + 6, widths[i] - 12, hp, atY = y + 6)
+            y += h
+        }
+        fun footer() {
+            val fy = (H - M).toFloat() - 14
+            hline(fy - 8, hair)
+            val iconSz = 12f
+            StatementBranding.logo?.let { c!!.drawBitmap(it, null, RectF(W - M - iconSz, fy - 1, W - M.toFloat(), fy - 1 + iconSz * it.height / it.width), null) }
+            val fp = tp(8.5f, grey)
+            block(FOOTER, M + 90f, CW - 90 - iconSz.toInt() - 6, fp, atY = fy)
+            val pg = "صفحة $pageNo من ${if (totalPages > 0) totalPages else pageNo}"
+            block(pg, M.toFloat(), 84, fp, right = false, atY = fy)
+        }
+        fun header() {
+            y = M.toFloat()
+            val logo = StatementBranding.logo
+            val ls = 34f
+            if (logo != null) c!!.drawBitmap(logo, null, RectF(W - M - ls, y, W - M.toFloat(), y + ls * logo.height / logo.width), null)
+            val tr = W - M - (if (logo != null) ls + 8 else 0f)
+            val nameH = block(S.appName, tr - 170, 170, tp(20f, ink, true))
+            block(S.statementWord, tr - 170, 170, tp(11f, grey), atY = y + nameH + 1)
+            var ly = y + 2
+            if (!shopName.isNullOrBlank()) ly += block(shopName, M.toFloat(), 200, tp(12f, ink, true), right = false, atY = ly) + 2
+            block("تاريخ الإنشاء: " + StatementCsv.dateText(today), M.toFloat(), 200, tp(10f, grey), right = false, atY = ly)
+            y += 48f
+            val gp = Paint().apply { shader = LinearGradient(M.toFloat(), 0f, (W - M).toFloat(), 0f, Color.rgb(0x6B, 0x17, 0xCD), Color.rgb(0x14, 0xB8, 0xA6), Shader.TileMode.CLAMP); strokeWidth = 2f; alpha = 170 }
+            c!!.drawLine(M.toFloat(), y, (W - M).toFloat(), y, gp)
+            y += 14f
+            // The party, the currency the estimate is in, and the period: the three things that say what this document is.
+            var ty = y + 2f
+            ty += block(partyName, M.toFloat(), CW - 40, tp(14f, ink, true), right = false, atY = ty) + 1f
+            if (!partyPhone.isNullOrBlank()) ty += block(partyPhone, M.toFloat(), CW - 40, tp(10.5f, grey), ltr = true, right = false, atY = ty)
+            ty += block(StatementExport.partyWord(side, personal) + " · العملة: " + content.baseName, M.toFloat(), CW - 40, tp(10.5f, grey), right = false, atY = ty)
+            if (period != null) ty += block(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), M.toFloat(), CW - 40, tp(10f, grey), right = false, atY = ty)
+            y = ty + 10f
+        }
+        fun newPage(withTableHeader: Boolean = true) {
+            page?.let { footer(); doc.finishPage(it) }
+            pageNo++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, pageNo).create())
+            c = page!!.canvas
+            if (pageNo == 1) header() else y = M.toFloat()
+            if (withTableHeader) tableHeader()
+        }
+        /** One printed line, from the cells [app.qayyid.export.StatementConverted] hands the page. */
+        fun tableRow(r: app.qayyid.export.StatementConverted.PdfRow) {
+            val lays = r.cells.indices.map { i -> layoutOf(r.cells[i], widths[i] - 12, tp(10f, if (numeric(i)) tone else ink), ltr = numeric(i)) }
+            val figH = lays.maxOf { it.height }.toFloat()
+            val noteLay = if (r.note.isEmpty()) null else noteLayoutOf(NOTE_PREFIX + r.note, (colX(2) + widths[2] - colX(widths.size - 1)).toInt() - 12, tp(9f, grey))
+            val h = figH + (noteLay?.let { it.height + 4f } ?: 0f) + 12f
+            if (y + h > bottom && y > M + 40f) newPage()
+            rect(M.toFloat(), y, CW.toFloat(), h, if (r.total) Color.rgb(0xEE, 0xF2, 0xF7) else if (zebra % 2 == 0) Color.WHITE else Color.rgb(0xF9, 0xFA, 0xFB))
+            for (i in r.cells.indices) if (r.cells[i].isNotEmpty()) { c!!.save(); c!!.translate(colX(i) + 6, y + 6); lays[i].draw(c); c!!.restore() }
+            noteLay?.let { c!!.save(); c!!.translate(colX(widths.size - 1) + 6, y + 6 + figH + 4f); it.draw(c); c!!.restore() }
+            hline(y + h, hair)
+            y += h; zebra++
+        }
+
+        newPage(withTableHeader = false)
+        // Table one: the real currencies, each in its own currency, and no line that adds two of them together.
+        block(content.realTitle, M.toFloat(), CW, tp(12f, ink, true), right = false)
+        y += 18f
+        tableHeader()
+        for (r in content.realRows) tableRow(r)
+
+        // Table two: the same rows in one currency, an estimate, with the rates at the end of the document.
+        y += 14f
+        widths = colW
+        headerCells = content.convertedHeader
+        numeric = { i: Int -> i == 1 || (i >= 3 && i <= 5) || i == 7 }
+        zebra = 0
+        block(content.estimateTitle, M.toFloat(), CW, tp(12f, ink, true), right = false)
+        y += 16f
+        y += block(content.baseLine, M.toFloat(), CW, tp(10f, grey), right = false) + 4f
+        tableHeader()
+        for (r in content.convertedRows) tableRow(r)
+
+        // The end of the document: what could not be converted, named, then the rates and the day they were typed.
+        y += 14f
+        for (line in content.unconverted) {
+            if (y + 16f > bottom) newPage(withTableHeader = false)
+            y += block(line, M.toFloat(), CW, tp(10f, tone, true), right = false) + 4f
+        }
+        if (y + 18f > bottom) newPage(withTableHeader = false)
+        y += block(content.ratesLine, M.toFloat(), CW, tp(10.5f, ink, true), right = false) + 4f
+        for (line in content.rateLines) {
+            if (y + 14f > bottom) newPage(withTableHeader = false)
+            y += block(line, M.toFloat(), CW, tp(10f, grey), right = false) + 2f
+        }
+        page?.let { footer(); doc.finishPage(it) }
+        if (totalPages > 0) doc.writeTo(out)
+        doc.close()
+        return pageNo
+    }
+
 }
