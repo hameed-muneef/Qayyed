@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -97,6 +98,10 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 }
 
 /** Item descriptor for an intact 2-column square tile grid; details open cleanly in a modal bottom sheet. */
+/** The note under a card's figure: the one style it is drawn with and the one line count it may take. */
+private const val NOTE_LINES = 3
+private val NoteStyle = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, lineHeight = 13.sp)
+
 class SquareTileItem(
     val key: String,
     val expanded: Boolean,
@@ -368,12 +373,13 @@ fun CollapsibleCard(
                 Text(
                     summaryNote,
                     color = subColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
-                    minLines = 3,
-                    maxLines = 3,
+                    style = NoteStyle,
+                    minLines = NOTE_LINES,
+                    maxLines = NOTE_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("summary_note"),
+                    // minLines does not reach the pair row's intrinsic measurement, so the height is also a plain minimum: NOTE_LINES
+                    // of the style's own line height, from the same object the text draws with, so there is one number and no second one.
+                    modifier = Modifier.heightIn(min = with(androidx.compose.ui.platform.LocalDensity.current) { (NoteStyle.lineHeight * NOTE_LINES).toDp() }).testTag("summary_note"),
                 )
             }
             if (!subtitle.isNullOrBlank()) {
