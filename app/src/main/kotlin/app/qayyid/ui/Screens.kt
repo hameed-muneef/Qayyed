@@ -203,6 +203,11 @@ enum class MainTab(val glyph: String) {
     MORE("more"),
 }
 
+/** The glyph a tab shows in this book. The business book keeps its truck for suppliers; the personal book's «لهم دين» is people, not
+ *  deliveries, so it shows a person with an arrow. Every other tab, and every business tab, is the glyph it always was. */
+fun MainTab.glyphFor(mode: Mode): String =
+    if (this == MainTab.SUPPLIERS && mode == Mode.PERSONAL) "personArrow" else glyph
+
 /** The tab's own label in this book. The personal book names the two party tabs for the debt: «عليهم دين» and «لهم دين». Everything
  *  else is the same word in both books. */
 fun MainTab.label(mode: Mode): String = when (this) {
@@ -295,7 +300,7 @@ fun MainScaffold(
                 val selected = currentTab == item
                 NavigationBarItem(
                     selected = selected, onClick = { onTab(i) },
-                    icon = { NavGlyph(item.glyph, if (selected) t.navActive else t.navInactive, selected) },
+                    icon = { NavGlyph(item.glyphFor(cashMode), if (selected) t.navActive else t.navInactive, selected) },
                     label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
                     modifier = Modifier.testTag("tab_" + i),
