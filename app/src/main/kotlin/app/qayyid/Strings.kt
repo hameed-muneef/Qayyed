@@ -90,7 +90,6 @@ object S {
     const val estSetRate = "حدّد سعر الصرف"
     const val rateSave = "حفظ السعر"
     const val rateInvalid = "اكتب رقمًا أكبر من صفر"
-    const val rateOnlyOne = "تظهر الأسعار عندما تستخدم أكثر من عملة"
     const val rateSetOn = "تاريخ السعر"
     const val rateNone = "لم يُحدد بعد"
     const val rateAbout = "السعر يُستخدم للتقدير فقط. لا يغيّر أي رصيد ولا أي عملية."
@@ -223,10 +222,8 @@ object S {
     const val currencyLockedCountry = "لا يمكن إيقاف هذه العملة لأنها عملة بلدك."
     const val displayCurrencyTitle = "عملة العرض"
     const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض. لا يتغيّر أي رصيد ولا أي حركة."
-    const val displayRateNote = "السعر يُستخدم للعرض فقط. لا يتغيّر أي رصيد ولا أي حركة ولا يدخل أي كشف أو ملف."
     const val rateTooHigh = "السعر أكبر من الحد المسموح"
     /** Shown before a restore of a file written before the rates moved into the book. */
-    const val restoreNoRates = "هذه النسخة لا تحتوي أسعار صرف. أسعار الصرف الحالية على هذا الهاتف ستُحذف عند الاسترجاع."
     const val baseTitle = "العملة الأساسية"
     const val baseNote = "تُحسب بها الأرقام التقديرية في الرئيسية"
     const val baseChangeTitle = "تغيير العملة الأساسية؟"

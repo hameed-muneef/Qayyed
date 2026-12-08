@@ -187,15 +187,6 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
 }
 
 /**
- * The sentence a restore from an older file shows before the confirm, or null when the file carries rates.
- *
- * The sentence is the whole reason a clearing restore is agreed to instead of a merge, so the choice lives in one
- * function that a test can assert rather than inside a screen the test cannot reach without the system file picker.
- */
-fun restoreRatesWarning(formatVersion: Int): String? =
-    if (formatVersion < Qyb.RATES_FROM_VERSION) S.restoreNoRates else null
-
-/**
  * The sentence a restore shows when the file predates the shared box (format below 5) and this phone has a box: the
  * restore replaces the whole book, the box is not in the file, so it is gone and has to be set up again.
  */
@@ -224,17 +215,7 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
         Text(S.partiesCount(summary.counts["party"] ?: 0L) + " · " + S.entriesCount(summary.counts["ledger_entry"] ?: 0L), color = t.text, fontSize = 20.sp,
             fontWeight = FontWeight.Bold, modifier = Modifier.testTag("restore_counts"))
         Spacer(Modifier.height(4.dp))
-        // The rates are part of the book now, so the count is shown with the other counts: a restore that brings fewer
-        // rates than the phone holds is visible here, before the confirm, not only a restore that clears them.
-        Text(S.ratesTitle + " · " + (summary.counts["fx_rate"] ?: 0L), color = t.text, fontSize = 14.sp,
-            modifier = Modifier.testTag("restore_rate_count"))
-        Spacer(Modifier.height(4.dp))
         Text(S.verifiedBadge, color = heroTeal())
-    }
-    // A file written before the rates moved into the book carries none, and the current rates are in the book:
-    // restoring replaces it, so they go. Said before the confirm, in the owner's words.
-    restoreRatesWarning(summary.formatVersion)?.let {
-        Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_rates"))
     }
     restoreBoxWarning(summary.formatVersion, hasBox)?.let {
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
