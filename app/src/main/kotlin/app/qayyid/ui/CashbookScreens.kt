@@ -1121,11 +1121,6 @@ fun CashbookScreen(
     val cashTiles = listOf(
         // 1. Balance Overview Tile
         SquareTileItem("cash_balance", openBalance) { mod ->
-            OneCurrencyChip(curs, "one_currency_cash")
-            if (oneMissing.isNotEmpty()) Text(
-                S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
-                color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
-            )
             CollapsibleCard(
                 title = S.cashBalanceTitle,
                 subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · ${summary.items.size} حركة",
@@ -1143,6 +1138,13 @@ fun CashbookScreen(
                 modifier = mod.testTag("cash_card_balance"),
                 pageTag = "page_cash_card_balance",
             ) {
+                // The one-currency control sits in the balance card's own page: this screen is a grid of square tiles, and a second
+                // child inside a tile replaced the card instead of sitting above it (the tile showed the chip and the card vanished).
+                OneCurrencyChip(curs, "one_currency_cash")
+                if (oneMissing.isNotEmpty()) Text(
+                    S.oneCurrencyMissing + " " + oneMissing.joinToString("، ") { S.currencyName(it) },
+                    color = c.text2, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp),
+                )
                 CashSummaryHeroCard(
                     c = c,
                     currency = activeCur,
