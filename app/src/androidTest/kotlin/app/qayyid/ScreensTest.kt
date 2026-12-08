@@ -1605,10 +1605,14 @@ class ScreensTest {
         val qApp = seedShop()
         val st = qApp.store()
         val c1 = st.snapshot().parties.first { it.name == "علي محمد" }.id
+        val c3 = st.snapshot().parties.first { it.name == "مريم علي" }.id
         val s1 = st.snapshot().parties.first { it.name == "مورد الدفعة" }.id
-        // A currency with a rate typed for it, and the seeded SAR left without one: the two cases a total has to get right.
+        // A currency with a rate typed for it, and the currency with the longest name in the app left without one: the two cases a
+        // total has to get right. The longest name is the point of the second: a note that fits «ريال سعودي» can still cut
+        // «درهم إماراتي», and a name cut in the middle is not a name.
         check(st.addDebt(c1, Side.RECEIVABLE, "USD", 20_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "USD debt refused" }
-        check(st.addDebt(s1, Side.PAYABLE, "SAR", 30_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "SAR payable refused" }
+        check(st.addDebt(c3, Side.RECEIVABLE, "AED", 40_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "AED debt refused" }
+        check(st.addDebt(s1, Side.PAYABLE, "AED", 40_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "AED payable refused" }
         val sc = unlocked()
         try {
             // View off: the book's own currency only, exactly as before this change, and no estimate marker anywhere.
@@ -1620,7 +1624,7 @@ class ScreensTest {
             homeCardIntoView("card_receivable"); settle()
             val off = textsUnder("card_receivable")
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
-            check(off.none { it.contains("226,000") }) { "the card added currencies up with the view off: " + off }
+            check(off.none { it.contains("261,000") }) { "the card added currencies up with the view off: " + off }
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
             click("tab_1"); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_off")
@@ -1628,17 +1632,19 @@ class ScreensTest {
             check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
                 "with the view off the debtors total has to show each currency on its own: " + debtorsOff
             }
-            // View on: one number in the chosen currency. 126,000 YER plus 200.00 USD at the typed 500 is 226,000 YER.
+            // View on: one number in the chosen currency. 126,000 YER, plus 200.00 USD at the typed 500, plus 350.00 SAR at the
+            // typed 100, is 261,000 YER. The 400.00 AED has no rate and stays out of it, named under the figure.
             click("tab_0"); waitTag("card_receivable")
             rule.runOnIdle {
                 app.qayyid.ui.OneCurrencyView.base = "YER"
                 app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+                app.qayyid.ui.OneCurrencyView.putRate("SAR", 100_000_000L)
             }
             settle(); homeCardIntoView("card_receivable"); settle()
             val on = textsUnder("card_receivable")
-            check(on.any { it.contains("226,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
+            check(on.any { it.contains("261,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
-            check(on.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+            check(on.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
                 "the card does not name the currency it could not convert: " + on
             }
             check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
@@ -1660,9 +1666,9 @@ class ScreensTest {
             click("tab_1"); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
-            check(debtorsOn.any { it.contains("226,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
+            check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+            check(debtorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
                 "the debtors total does not name the currency it could not convert: " + debtorsOn
             }
             // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
@@ -1670,13 +1676,13 @@ class ScreensTest {
             shot("one_cur_debtors_search")
             val searched = textsUnder("tab_total")
             check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
-            check(searched.none { it.contains("226,000") }) { "the total still counts the parties the search hid: " + searched }
+            check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
             // No back press here: performTextInput opens no soft keyboard, so a back press is the screen's own back and it left the app.
             click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("SAR")) }) {
+            check(creditorsOn.any { it.contains(S.oneCurrencyMissing) && it.contains(S.currencyName("AED")) }) {
                 "the creditors total does not name the currency it could not convert: " + creditorsOn
             }
         } finally {
