@@ -1332,7 +1332,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             }
         }
         val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
+        // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
+        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (shown.isEmpty()) {
                 item {
                     Card {

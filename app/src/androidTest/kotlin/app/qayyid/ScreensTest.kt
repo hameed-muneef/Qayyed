@@ -171,8 +171,33 @@ class ScreensTest {
      * the swipes that try to place it then walk the app out to the launcher: that is how run 48083523829 lost the creditors tab.
      */
     private fun closeKeyboard() {
+        // Best effort only; no caller assumes it worked. Espresso.closeSoftKeyboard is a no-op for a Compose text field and a key
+        // event is a no-op on most keyboards. The guard is the @Before gate, and the tab taps no longer go through the input
+        // dispatcher at all (see clickTab).
         runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
-            .onFailure { android.util.Log.w("QAYYID_TEST", "closeKeyboard: no keyboard could be closed: " + it.javaClass.simpleName) }
+        settle()
+    }
+
+    /** True when a soft keyboard is showing, false when it is not, null when the framework would not say. */
+    private fun imeShown(): Boolean? = try {
+        val out = shOut("dumpsys input_method")
+        when (Regex("mInputShown=(\\w+)").find(out)?.groupValues?.get(1)?.lowercase()) {
+            "true" -> true
+            "false" -> false
+            else -> null
+        }
+    } catch (_: Throwable) { null }
+
+    /**
+     * Taps a tab through its own click action instead of a coordinate tap.
+     *
+     * A coordinate tap goes through the input dispatcher, so anything covering the tab (a soft keyboard, a scrim) takes the tap and the
+     * screen never changes, which then reads as a missing row thirty seconds later. The semantics action depends on nothing outside the
+     * app: if the tab is there, its own click runs.
+     */
+    private fun clickTab(i: Int) {
+        waitTag("tab_" + i)
+        rule.onNodeWithTag("tab_" + i).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
     }
 
@@ -217,6 +242,21 @@ class ScreensTest {
         runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
             .onFailure { android.util.Log.w("QAYYID_TEST", "fresh start: no keyboard to close: " + it.javaClass.simpleName) }
         val finished = finishEveryActivity()
+        // A keyboard left up by the previous case would swallow this case's first tap, and a key event is not a reliable way to find
+        // out whether one is there. The framework is asked directly, and the answer has three states: shown, not shown, and could not
+        // be read. Unknown is never treated as not shown: a renamed or reformatted field must fail here, by name, instead of turning
+        // into a 30-second timeout in the middle of a case. Back is safe at this point because every activity is already finished, so
+        // the IME is the only thing that can take it.
+        when (imeShown()) {
+            true -> {
+                InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                Thread.sleep(400)
+                check(imeShown() == false) { "a soft keyboard was showing when the case started and Back did not dismiss it" }
+            }
+            false -> Unit
+            null -> error("could not read mInputShown from dumpsys input_method: the field this gate depends on is gone or renamed")
+        }
         val font = shOut("settings get system font_scale").trim()
         if (font.isNotEmpty() && font != "null" && font != "1.0") sh("settings put system font_scale 1.0")
         resetDisplaySize()
@@ -1695,13 +1735,13 @@ class ScreensTest {
             }
             settle(); homeCardIntoView("card_receivable"); settle()
             val card = textsUnder("card_receivable")
-            check(card.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
+            check(card.any { it.contains(S.noRateFor(S.currencyShort("SAR"))) }) {
                 "the card note does not name the Saudi riyal in words: " + card
             }
             assertNoNoteIsClipped()
             homeCardIntoView("card_net"); settle()
             val net = textsUnder("card_net")
-            check(net.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
+            check(net.any { it.contains(S.noRateFor(S.currencyShort("SAR"))) }) {
                 "the net card does not say a currency was left out of it: " + net
             }
             assertNoNoteIsClipped()
@@ -1769,7 +1809,7 @@ class ScreensTest {
             val on = textsUnder("card_receivable")
             check(on.any { it.contains("261,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
-            check(on.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the card does not say which currency was left out and why: " + on }
+            check(on.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the card does not say which currency was left out and why: " + on }
             check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
             // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
             rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
@@ -1786,24 +1826,22 @@ class ScreensTest {
             check(fieldText("rate_USD") == "500") { "the sheet does not show the typed rate: it reads '" + fieldText("rate_USD") + "'" }
             shot("one_cur_home_rates")
             pressBack(); settle()
-            closeKeyboard()
-            click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); waitTagScroll("party_علي محمد"); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            closeKeyboard()
-            click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
+            check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
+            clickTab(2); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
+            check(creditorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
             check(creditorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the creditors total is not marked as an estimate: " + creditorsOn }
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            click("tab_1"); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); waitTagScroll("party_علي محمد"); settle()
             // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
