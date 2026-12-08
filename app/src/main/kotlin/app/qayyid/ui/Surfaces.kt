@@ -285,27 +285,6 @@ fun CollapsibleCard(
         isHero -> if (t.isDark) Color(0x4793F0CE) else Color(0x30FFFFFF)
         else -> t.border
     }
-    // The note is the one part of the card that must never be cut: it is where the rule about a currency with no rate is written.
-    // The pair row takes its height from intrinsic measurement, and a weighted child's intrinsic height is measured before its real
-    // width is known, so the note used to measure as one line, wrap to two or three at layout, and be left with one line of height.
-    // So its height is measured here with the style it draws with, at the width it really gets, and set on the slot as an explicit
-    // height: an exact height has an exact intrinsic height, the row's max is then right, and the card cannot squeeze the note.
-    // The width is a plain expression, not a subcomposed one: BoxWithConstraints is a SubcomposeLayout, and asking a SubcomposeLayout
-    // for an intrinsic height inside a Row that measures by IntrinsicSize.Max throws at runtime.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val noteMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val noteStyle = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium)
-    val noteWidth = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 44.dp) / 2 - 32.dp
-    val noteHeight = summaryNote?.let { note ->
-        val r = noteMeasurer.measure(
-            text = androidx.compose.ui.text.AnnotatedString(note),
-            style = noteStyle,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis,
-            constraints = androidx.compose.ui.unit.Constraints(maxWidth = with(density) { noteWidth.roundToPx().coerceAtLeast(1) }),
-        )
-        with(density) { r.size.height.toDp() }
-    }
     val cardMod = modifier
         .defaultMinSize(minHeight = 150.dp)
         .fillMaxHeight()
@@ -383,13 +362,18 @@ fun CollapsibleCard(
                 // The lines under the figure that say what it is and what it leaves out, in small print: the same wording the rows
                 // use. Three of them, because the estimate line and the name of a currency that could not be converted are two
                 // different facts and the second one is the whole rule: a two-line cap cut «ريال سعودي» down to «ريال…» on a card.
+                // minLines with maxLines: the note always takes the height of the three lines it is allowed, so the pair row's
+                // intrinsic height cannot squeeze it to one clipped line whatever the width, the font scale or the screen. The note
+                // only exists in the one-currency view, so the reserved height is confined to that mode.
                 Text(
                     summaryNote,
                     color = subColor,
-                    style = noteStyle,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    minLines = 3,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.height(noteHeight!!).testTag("summary_note"),
+                    modifier = Modifier.testTag("summary_note"),
                 )
             }
             if (!subtitle.isNullOrBlank()) {
