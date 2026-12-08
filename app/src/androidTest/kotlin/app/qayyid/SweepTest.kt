@@ -111,18 +111,18 @@ class SweepTest {
         check(got == expected) { what + ": expected " + expected + ", the screen shows " + got }
     }
     /**
-     * Every number in a text, parsed: "1,250" is 1250, and 1250 is never found inside 11250. A comma only joins digits
-     * when it groups them in threes, so two whole figures in neighbouring CSV cells ("1250,,1250") come back as two
-     * numbers: with a plain digit-and-comma run the empty cells between them merged the two into 12501250 and the figure
-     * went missing from the list. It only passed before because a ".00" happened to break the run.
+     * Every number in a text as the screen shows it, where a comma groups thousands: "1,250" is 1250, and 1250 is never
+     * found inside 11250. A file is read by [csvNumbers] instead: in a CSV a comma is a cell boundary, so "500,750" in two
+     * neighbouring cells is two figures, not five hundred and seventy-five thousand.
      */
     private fun numbers(text: String): List<java.math.BigDecimal> =
         Regex("""\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?""").findAll(plain(text)).map { it.value.replace(",", "").toBigDecimal() }.toList()
     private fun numbers(texts: List<String>) = texts.flatMap { numbers(it) }
     private fun has(nums: List<java.math.BigDecimal>, v: Long) = nums.any { it.compareTo(java.math.BigDecimal(v)) == 0 }
-    private fun needNumbers(where: String, text: String, vararg want: Long) {
-        val got = numbers(text)
-        for (w in want) check(has(got, w)) { where + " lacks the number " + w + ": " + text.take(500) }
+    /** The figures of a CSV file, read cell by cell: a figure counts where a cell holds it, never inside a longer run. */
+    private fun needNumbers(where: String, csv: String, vararg want: Long) {
+        val got = csvNumbers(csv)
+        for (w in want) check(has(got, w)) { where + " lacks the number " + w + ": " + csv.take(500) }
     }
     /** The cells of a CSV text, quotes honoured, as parsed numbers. */
     private fun csvNumbers(text: String): List<java.math.BigDecimal> {
