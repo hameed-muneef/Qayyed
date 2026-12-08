@@ -477,7 +477,8 @@ fun HomeScreen(
                         heroSheet = true,
                         expanded = openNet,
                         onToggle = { openNet = !openNet },
-                        modifier = mod.testTag("card_net"),
+                        topAligned = true,
+modifier = mod.testTag("card_net"),
                         pageTag = "page_card_net",
                     ) {
                         net.forEachIndexed { i, (c, v) ->
@@ -533,7 +534,8 @@ fun HomeScreen(
                     borderColor = Color(0x428CE6CE),
                     expanded = openRec,
                     onToggle = { openRec = !openRec },
-                    modifier = mod.testTag("card_receivable"),
+                    topAligned = true,
+modifier = mod.testTag("card_receivable"),
                     pageTag = "page_card_receivable",
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
@@ -580,7 +582,8 @@ fun HomeScreen(
                     borderColor = Color(0x42F3B3AD),
                     expanded = openPay,
                     onToggle = { openPay = !openPay },
-                    modifier = mod.testTag("card_payable"),
+                    topAligned = true,
+modifier = mod.testTag("card_payable"),
                     pageTag = "page_card_payable",
                 ) {
                     val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
@@ -612,6 +615,7 @@ fun HomeScreen(
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
+                    topAligned = true,
                     expanded = openMonth,
                     onToggle = { openMonth = !openMonth },
                     modifier = mod,
@@ -655,7 +659,8 @@ fun HomeScreen(
                         borderColor = Color(0x428BE0D2),
                         expanded = openCash,
                         onToggle = { openCash = !openCash },
-                        modifier = mod.testTag("home_cashbook"),
+                        topAligned = true,
+modifier = mod.testTag("home_cashbook"),
                     ) {
                         if (cashUnreadable) {
                             BigButton(cashUnreadableTitle, "home_cash_unreadable", Modifier.fillMaxWidth().padding(16.dp)) { openCash = false; onOpenCashbook() }
@@ -693,6 +698,7 @@ fun HomeScreen(
                         sheetGlyphColor = t.navy,
                         heroGradient = cyanGrad,
                         borderColor = Color(0x42A3DCF5),
+                        topAligned = true,
                         expanded = openWeek,
                         onToggle = { openWeek = !openWeek },
                         modifier = mod,
@@ -1360,7 +1366,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                         }
                         if (missing.isNotEmpty()) Text(
-                            S.noRateNote,
+                            S.noRateShort,
                             color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
                     } else {

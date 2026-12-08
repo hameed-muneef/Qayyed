@@ -258,6 +258,8 @@ fun CollapsibleCard(
     summaryText: String? = null,
     summaryColor: Color? = null,
     summaryNote: String? = null,
+    /** Content starts at the top instead of spreading to the bottom: two tiles in one row then put their figures at one height. */
+    topAligned: Boolean = false,
     tint: Color? = null,
     borderColor: Color? = null,
     heroGradient: List<Color>? = null,
@@ -315,7 +317,7 @@ fun CollapsibleCard(
             .clickable(onClick = onToggle)
             .then(if (headerTag != null) Modifier.testTag(headerTag) else Modifier)
             .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = if (topAligned) Arrangement.Top else Arrangement.SpaceBetween,
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             if (glyph != null) {

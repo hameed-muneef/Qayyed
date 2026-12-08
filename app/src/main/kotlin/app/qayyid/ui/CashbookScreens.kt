@@ -856,7 +856,7 @@ private fun CashDateGroupedLedger(
                             val unconverted = base != null && item.currency != base
                             val subLine = listOfNotNull(
                                 if (item.cancelled) S.cancelled else null,
-                                if (unconverted) S.noRateNote else null,
+                                if (unconverted) S.noRateShort else null,
                                 item.partyName, sourceMeta, item.note,
                             ).joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
@@ -1870,7 +1870,7 @@ fun CashbookScreen(
                 }
                 OneCurrencyChip(curs, "one_currency_cash", bare = true)
                 if (oneMissing.isNotEmpty()) Text(
-                    S.noRateNote,
+                    S.noRateShort,
                     color = c.text2, fontSize = 11.sp, maxLines = 3,
                 )
                 }

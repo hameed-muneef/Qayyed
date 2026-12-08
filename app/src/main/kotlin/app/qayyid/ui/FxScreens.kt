@@ -137,7 +137,8 @@ fun EstimateCard(
         borderColor = Color(0x42D4C4FF),
         expanded = isExpanded,
         onToggle = toggleFn,
-        modifier = modifier.testTag("card_estimate"),
+        topAligned = true,
+modifier = modifier.testTag("card_estimate"),
     ) {
         Text(if (sessionBase != null) S.estNote else S.estPerCurrencyNote, color = t.textSecondary, fontSize = 11.sp)
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {

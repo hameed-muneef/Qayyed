@@ -1613,7 +1613,7 @@ class ScreensTest {
             check(shown("بضاعة مستوردة")) { "the row in the currency with no rate is not in the ledger at all" }
             // Its own figure, in its own currency: 12,345.00 SAR, drawn the way the app draws money. Not converted, and not a zero.
             check(shown("12,345")) { "the row in the currency with no rate does not state its own figure" }
-            val mark = app.qayyid.S.noRateNote
+            val mark = app.qayyid.S.noRateShort
             check(shown(mark)) { "the row does not say it was not converted: " + mark }
             check(shown("بضاعة محلية")) { "the row that could be converted left the list" }
         } finally {
@@ -1647,6 +1647,41 @@ class ScreensTest {
                 "the cashbook net is not marked as an estimate with the view on: " + on
             }
             shot("one_cur_cashbook_marker")
+        } finally {
+            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
+            runCatching { sc.close() }
+        }
+    }
+
+    /**
+     * The note names the currency in words, and it reaches the net.
+     *
+     * Two currencies can share a short word: with the book shown in Yemeni riyals, a Saudi riyal wallet left out of the total would
+     * read «ريال» and say nothing. The name is the app's own currency name, the one the sheet and the statement use. The second half
+     * of the case is the net: the figure the person looks at first must say when a currency was left out of it, exactly as the debt
+     * figures do.
+     */
+    @Test fun theNoteNamesTheCurrencyInWordsAndReachesTheNet() = runPart("one_currency_note_names") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            // A rate for the dollar only, so the Saudi riyal is the one currency left without a rate, and it is a receivable with
+            // nothing against it: it is left out of both the receivable total and the net.
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
+            settle(); homeCardIntoView("card_receivable"); settle()
+            val card = textsUnder("card_receivable")
+            check(card.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
+                "the card note does not name the Saudi riyal in words: " + card
+            }
+            homeCardIntoView("card_net"); settle()
+            val net = textsUnder("card_net")
+            check(net.any { it.contains(S.noRateFor(S.currencyName("SAR"))) }) {
+                "the net card does not say a currency was left out of it: " + net
+            }
+            shot("one_cur_note_names")
         } finally {
             runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
             runCatching { sc.close() }
@@ -1710,7 +1745,7 @@ class ScreensTest {
             val on = textsUnder("card_receivable")
             check(on.any { it.contains("261,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
-            check(on.any { it.contains(S.noRateNote) }) { "the card does not say a currency was left out of the total: " + on }
+            check(on.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the card does not say which currency was left out and why: " + on }
             check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
             // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
             rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
@@ -1733,13 +1768,13 @@ class ScreensTest {
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.noRateNote) }) { "the debtors total does not say a currency was left out: " + debtorsOn }
+            check(debtorsOn.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
             closeKeyboard()
             click("tab_2"); waitTagScroll("party_مورد الدفعة"); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.noRateNote) }) { "the creditors total does not say a currency was left out: " + creditorsOn }
+            check(creditorsOn.any { it.contains(S.noRateFor(S.currencyName("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
             check(creditorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the creditors total is not marked as an estimate: " + creditorsOn }
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing

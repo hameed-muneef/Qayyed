@@ -781,11 +781,17 @@ object S {
     const val oneCurrencyMissing = "لم تُحوَّل (بلا سعر):"
 
     /**
-     * The missing-rate note on screen, in the owner's words of 2026-12-08: «بدون سعر صرف، غير محسوب في الإجمالي». The currency is
-     * not named, because the heading above the figure already says which one is being shown. Statements keep
-     * [oneCurrencyMissing] with the currency's name, which is a different sentence in a different place.
+     * The missing-rate note on the app's figures, in the owner's words of 2026-12-08: the currency's full name, then the reason and
+     * the consequence. The name is the app's own [currencyName], the words the sheet and the statement use, so two currencies that
+     * share a short word («ريال») can never be read as one another.
+     *
+     * Isolated right to left with RLI … PDI, the same mechanism the amounts use with LRI: the whole sentence stays one unit in an
+     * Arabic line instead of being reordered around the numbers beside it.
      */
-    const val noRateNote = "بدون سعر صرف، غير محسوب في الإجمالي"
+    fun noRateFor(name: String) = "\u2067" + name + ": " + noRateTail + "\u2069"
+    const val noRateTail = "بدون سعر صرف، غير محسوب في الإجمالي"
+    /** The short form, for a table row or a currency bar that already carries its own currency. */
+    const val noRateShort = "بدون سعر صرف"
 
     /**
      * The one-currency statement and export: the two tables in the document and the rates line at its end.

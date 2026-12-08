@@ -81,7 +81,7 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, Lis
  * the same order, that a party row already uses. Null when every currency was converted, so nothing is drawn at all.
  */
 fun missingNote(missing: List<String>?): String? =
-    if (missing.isNullOrEmpty()) null else S.noRateNote
+    if (missing.isNullOrEmpty()) null else S.noRateFor(missing.joinToString("، ") { S.currencyName(it) })
 
 /**
  * The lines a converted figure carries under it, in one string: first that it is an estimate in the currency being shown, then,
