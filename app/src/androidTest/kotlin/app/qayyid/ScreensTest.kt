@@ -1681,6 +1681,11 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
             click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            // The two rows below are bare, and a bare row is only right because the header states the direction: both currencies are
+            // debts here, so the header has to name the debt side. Without this, a header that named the credit side would pass both
+            // "the figure alone" checks, which is exactly what they cannot see on their own.
+            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance") }
+            check(!textsUnder("profile_balance").contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
             checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row: the figure alone under the card header")
@@ -1703,6 +1708,8 @@ class ScreensTest {
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            // Same header assertion after the base-currency change: the direction is the card's, not the display currency's.
+            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "after the base change the profile card header does not state the debt side: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row after the base change: the figure alone under the card header")
             checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row after the base change: the figure alone under the card header")

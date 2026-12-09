@@ -281,6 +281,15 @@ class SweepTest {
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
             closeSheet("page_card_receivable")
             click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
+            // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so
+            // the card has to say what remains owed on him. Without this, a card that named the credit side would still pass the two
+            // bare rows, which is what "the figure alone" checks on its own can never catch.
+            check(textsUnder("profile_balance").contains("باقي الدين عنده")) {
+                "s04: the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance")
+            }
+            check(!textsUnder("profile_balance").contains("باقي رصيده")) {
+                "s04: the profile card names the credit side over two debts: " + textsUnder("profile_balance")
+            }
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
             expectTexts("bal_YER", listOf("1,250", YER), "YER row: the figure alone under the card header")
             expectTexts("bal_SAR", listOf("200", SAR), "SAR row after a 100 payment on 300: the figure alone under the card header")
@@ -382,6 +391,11 @@ class SweepTest {
             fresh(); addCustomerViaUi("عميل الكسور")
             click_tile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("12.5"); shot("s09_a_typed")
             click("save"); waitTag("saved_title"); shot("s09_b_saved"); click("done"); waitTag("profile_balance")
+            // The row this case reads is bare, so the direction it must not state has to be stated by the header: one debt and no
+            // credit, so the card names the debt side. Before this, the row check could only say which words were ABSENT.
+            check(textsUnder("profile_balance").contains("باقي الدين عنده")) {
+                "s09: the profile card header does not state the debt side the bare row relies on: " + textsUnder("profile_balance")
+            }
             val st = (ctx as QayyidApp).store()
             val pid = st.snapshot().parties.first().id
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 1_250L) { "12.5 became " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + " minor" }

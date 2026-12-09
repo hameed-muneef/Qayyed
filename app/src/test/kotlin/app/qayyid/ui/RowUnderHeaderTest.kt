@@ -52,6 +52,33 @@ class RowUnderHeaderTest {
             rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
     }
 
+    @Test fun aZeroRowIsBareUnderEitherHeader() {
+        // One state, one rendering: a second currency at exactly zero. rowWord is null at zero, so the row used to draw the figure
+        // with the space its missing word left behind under a credit header (" 0.00") and bare under a debt one. The owner has not
+        // decided what a zero should SAY yet, so this pins only what is decided: whatever the header, a zero row is the figure.
+        val underDebt = rowUnderHeaderText(customers = true, headerOwed = true, side = Side.RECEIVABLE, minor = 0L)
+        val underCredit = rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = 0L)
+        assertEquals(figure(0L), underDebt)
+        assertEquals(figure(0L), underCredit)
+        assertEquals(underDebt, underCredit)
+        // A supplier's zero, which keeps its word on every other row, carries none here and no stray space either.
+        assertEquals(figure(0L), rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 0L))
+        assertEquals(figure(0L), rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 0L))
+    }
+
+    @Test fun theRowWordsAreTheOwnersOwnWords() {
+        // The words are pinned as literals here, not through the constants the code reads. Every other case in this file builds its
+        // expectation from Unsigned.ROW_OWED and ROW_CREDIT, so a constant that changed to the wrong word would pass them all; this
+        // case is the one that would fail. The strings are the ones already in the tree, exactly as they are.
+        assertEquals("دين عنده " + figure(125_000L),
+            rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = 125_000L))
+        assertEquals("رصيد " + figure(20_000L),
+            rowUnderHeaderText(customers = true, headerOwed = true, side = Side.RECEIVABLE, minor = -20_000L))
+        // and the header's own two words, as literals
+        assertEquals("باقي الدين عنده", S.remainingWord(true, 125_000L))
+        assertEquals("باقي رصيده", S.remainingWord(true, -20_000L))
+    }
+
     @Test fun theHeaderStatesTheDirection() {
         assertEquals("باقي الدين عنده", S.remainingWord(true, 75_000L))
         assertEquals(S.remainingCustomerCredit, S.remainingWord(true, -25_000L))
