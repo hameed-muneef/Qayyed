@@ -72,7 +72,7 @@ fun dayNetText(minor: Long, currency: String): String =
     netText(minor, currency, app.qayyid.S.cashDaySurplus, app.qayyid.S.cashDayDeficit)
 
 /**
- * The word a balance carries where it sits on a row of a list: "مستحق" when the amount is still owed, "رصيد" when it
+ * The word a balance carries where it sits on a row of a list: "دين عنده" when the amount is still owed, "رصيد" when it
  * stands in the party's favour, and nothing at all at zero. The long words (مستحق على العميل, رصيدك عند المورد) belong to
  * the statement summary, not to a list row.
  */

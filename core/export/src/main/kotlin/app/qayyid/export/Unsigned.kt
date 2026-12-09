@@ -12,7 +12,7 @@ import app.qayyid.domain.Side
  * says "his" or "mine". A zero balance carries no word. Customer and supplier words never cross.
  */
 object Unsigned {
-    const val CUSTOMER_OWES = "مستحق على العميل"
+    const val CUSTOMER_OWES = "دين عنده"
     const val CUSTOMER_CREDIT = "رصيد للعميل"
     const val SUPPLIER_OWED = "عليك للمورد"
     const val SUPPLIER_CREDIT = "لك عند المورد"
@@ -26,7 +26,7 @@ object Unsigned {
     const val SUPPLIER_CREDIT_SUMMARY = "رصيدك عند المورد"
 
     /** The short word a single row carries beside its running balance: a row says only that an amount is owed or held. */
-    const val ROW_OWED = "مستحق"
+    const val ROW_OWED = "دين عنده"
     const val ROW_CREDIT = "رصيد"
     /** The same on a supplier's page, where the shop owner is the reader: what he owes him, and what he holds for him. */
     const val SUPPLIER_ROW_OWED = "عليك"

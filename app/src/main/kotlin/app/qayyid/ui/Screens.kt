@@ -1738,7 +1738,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         if (bal.isEmpty()) Text(formatMinor(0), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
                             // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
-                            // "مستحق 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
+                            // "دين عنده 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
                             val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }

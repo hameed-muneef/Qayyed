@@ -88,7 +88,7 @@ object StatementExport {
     fun plain(minor: Long, curShort: String): String =
         app.qayyid.domain.amountText(app.qayyid.export.Unsigned.magnitude(minor)) + " " + curShort
 
-    /** A balance by word and amount, never by sign: "مستحق 30,000 ر.ي" for a customer, "عليك 30,000 ر.ي" for a supplier. */
+    /** A balance by word and amount, never by sign: "دين عنده 30,000 ر.ي" for a customer, "عليك 30,000 ر.ي" for a supplier. */
     fun balanceText(side: Side, minor: Long, curShort: String): String =
         app.qayyid.export.Unsigned.rowWord(side, minor)?.let { "$it ${plain(minor, curShort)}" } ?: plain(0L, curShort)
 

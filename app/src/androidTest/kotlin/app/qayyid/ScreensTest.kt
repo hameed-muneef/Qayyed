@@ -1657,8 +1657,8 @@ class ScreensTest {
             click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
-            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row")
+            checkTextsUnder("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 1,250", YER_SHORT), "the YER row")
+            checkTextsUnder("bal_SAR", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 300", SAR_SHORT), "the SAR row")
             check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
@@ -1678,8 +1678,8 @@ class ScreensTest {
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
-            checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row after the base change")
+            checkTextsUnder("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 1,250", YER_SHORT), "the YER row after the base change")
+            checkTextsUnder("bal_SAR", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 300", SAR_SHORT), "the SAR row after the base change")
         } finally { runCatching { sc.close() } }
     }
 

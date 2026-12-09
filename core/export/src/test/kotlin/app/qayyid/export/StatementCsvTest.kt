@@ -135,8 +135,8 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(10_000), "2026-01-01")
         l.recordPayment(customerYer, Minor(2_500), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
-        assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100", "", "100", "مستحق", "", ""), rows[1])
-        assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25", "75", "مستحق", "", ""), rows[2])
+        assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100", "", "100", Unsigned.ROW_OWED, "", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25", "75", Unsigned.ROW_OWED, "", ""), rows[2])
         assertEquals("75", Minor(l.balance(customerYer)).display())
     }
 
@@ -252,7 +252,7 @@ class StatementCsvTest {
         l.recordDebt(customerYer, Minor(4_000), "2026-02-01").ok()
         val rows = StatementCsv.exportAccount(l, customerYer, from = "2026-01-01", to = "2026-01-31").rows()
         assertEquals(5, rows.size) // header + opening + the two entries on the boundaries + the closing line
-        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "10", "مستحق", "", ""), rows[1]) // opening
+        assertEquals(listOf("1/1/2026", "الرصيد السابق", "ريال يمني", "", "", "10", Unsigned.ROW_OWED, "", ""), rows[1]) // opening
         assertEquals("60", rows[3][5])
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows.last()[1])
         assertEquals("60", rows.last()[5])

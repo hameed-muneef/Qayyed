@@ -35,12 +35,12 @@ class StatementLabelSpanTest {
     }
 
     @Test fun aCancellationTotalKeepsItsWordCell() {
-        val cells = row("", "", "إلغاء دين", "", "", "700", "مستحق", "")
+        val cells = row("", "", "إلغاء دين", "", "", "700", Unsigned.ROW_OWED, "")
         assertEquals(0..4, StatementConverted.labelSpan(cells, 2), "the word cell is not empty, so the span stops before it")
     }
 
     @Test fun theSpanNeverCoversACellThatHoldsSomething() {
-        val cells = row("6/12/2026", "D-000003", "دين عنده", "", "12,000", "12,000", "مستحق", "")
+        val cells = row("6/12/2026", "D-000003", "دين عنده", "", "12,000", "12,000", Unsigned.ROW_OWED, "")
         val span = StatementConverted.labelSpan(cells, 2)
         assertEquals(2..3, span, "only the empty payment cell, never the date, the reference or a figure")
         for (i in span) assertTrue(i == 2 || cells[i].isEmpty(), "cell $i is not empty and must not be inside the span")
