@@ -127,6 +127,12 @@ class PairRowTest {
             // leaves the font scale out keeps the slot at 39px while a line grows to 20px, and that is a clip with no clipped text in
             // it, which the overflow flag alone reported as "1 line drawn" and nothing else.
             val lineBox = if (lr.lineCount > 0) lr.getLineBottom(0) - lr.getLineTop(0) else 0f
+            // Written on every pass, not only on failure: what the overflow flag was actually reading (the layout's own size against
+            // the paragraph, or the paragraph reporting that it exceeded) has to be a fact from the artifact, not an inference.
+            android.util.Log.w("QayyidNoteSlot", cardTag + " fontScale=" + lastFontScale + " slot=" + n.size.height +
+                " lrSize=" + lr.size + " paraHeight=" + lr.multiParagraph.height + " lineCount=" + lr.lineCount +
+                " lineBox=" + lineBox + " didExceedMaxLines=" + lr.multiParagraph.didExceedMaxLines +
+                " didOverflowHeight=" + lr.didOverflowHeight)
             if (lineBox > 0f) {
                 val threeLines = lineBox * 3f
                 check(n.size.height + 0.5f >= threeLines) {
@@ -136,6 +142,20 @@ class PairRowTest {
                 check(n.size.height <= threeLines + lineBox + 0.5f) {
                     cardTag + ": the note's slot is more than three lines plus one, so it is reserving the wrong height: slot " +
                         n.size.height + ", one line " + lineBox
+                }
+            }
+            // And the exact number the slot has to be at each scale, so a font scale that quietly stops being applied fails here and
+            // not only in the drawn-box check: 39px at 1.0, 51px at 1.3, 60px at 1.5, three lines of 13, 17 and 20.
+            val expectedSlot = when (lastFontScale) {
+                1.0f -> 39
+                1.3f -> 51
+                1.5f -> 60
+                else -> null
+            }
+            if (expectedSlot != null) {
+                check(abs(n.size.height - expectedSlot) <= 0.5f) {
+                    cardTag + ": at font scale " + lastFontScale + " the note's slot should be " + expectedSlot +
+                        "px, three lines of its own line height, and it is " + n.size.height
                 }
             }
             check(lr.lineCount <= 3) { cardTag + ": the note took " + lr.lineCount + " lines, the cap is 3" }
