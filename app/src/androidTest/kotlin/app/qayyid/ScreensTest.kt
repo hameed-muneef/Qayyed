@@ -1040,6 +1040,13 @@ class ScreensTest {
         }
         reveal(tag, PARTY_LIST)
         settle()
+        // A row composed below the fold is placed by the list and still not on screen: the reveal above returns without scrolling for it, both
+        // rows then read offset 0.0, and the case has no two places to compare (run 48293768447, API 30, list 132 px, باسم at 440.0 below a 436
+        // bottom). So a row that is not laid out inside the list's viewport is asked for again through the list itself, which is what moves it.
+        if (scrollable && !insideListViewport(tag)) {
+            runCatching { boundedUi("scroll " + label + " into the list viewport") { rule.onNodeWithTag(PARTY_LIST).performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } }
+            settle()
+        }
         val node = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
             ?: throw AssertionError("the party list does not hold " + label + " (" + tag + ") after being asked to scroll to it; rows " +
                 "composed under the list now: " + placedPartyRows() + "; list=" + layoutRectOfTag(PARTY_LIST) + "; step: " + Step.name)
@@ -1053,6 +1060,18 @@ class ScreensTest {
 
     /** One row's place in the list: the scroll offset it needs, its top in the root, and whether the list could scroll at all. */
     private class ListPlace(val offset: Float, val top: Float, val scrollable: Boolean)
+
+    /**
+     * Whether a node is laid out, in full, inside the list's own viewport.
+     *
+     * Existence and "inside the window" are not the same fact: a lazy list composes the row below the fold, it is placed by the framework and it
+     * sits inside the window, so every check that stops at the window says it is on screen while the list is showing nothing of it.
+     */
+    private fun insideListViewport(tag: String): Boolean = runCatching {
+        val list = laidOutRect(rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode())
+        val r = laidOutRect(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().first())
+        r.top >= list.top - 0.5f && r.bottom <= list.bottom + 0.5f
+    }.getOrDefault(false)
 
     /** Every party row composed under the list, with its top: the evidence a "the list does not hold it" message needs. */
     private fun placedPartyRows(): String = runCatching {
@@ -2399,14 +2418,16 @@ class ScreensTest {
             check(beforeSearch.any { it.contains("261,000") }) { "the debtors total before the search is not the whole book: " + beforeSearch }
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
-            val shownRows = placedPartyRows()
-            check(shownRows.contains("party_علي محمد")) { "the search left no row for علي محمد: " + shownRows }
-            check(!shownRows.contains("party_مريم علي")) { "the search left a party it does not match: " + shownRows }
-            // Keyboard down and the list back at its top: the total has to count only what the search left.
+            // Keyboard down and the list back at its top before anything is read: with the keyboard up the list composes nothing but itself, so a
+            // read straight after the typing comes back with the list's tag and no row (run 48293768447) and with no total either (run 48256290201).
             runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
             settle()
             runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
             settle()
+            val shownRows = placedPartyRows()
+            check(shownRows.contains("party_علي محمد")) { "the search left no row for علي محمد: " + shownRows }
+            check(!shownRows.contains("party_مريم علي")) { "the search left a party it does not match: " + shownRows }
+            // The total has to count only what the search left.
             val searched = textsUnder("tab_total")
             check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
             check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
