@@ -183,7 +183,7 @@ class DatabaseKeyRecoveryTest {
     }
 
     /**
-     * The dead end Fateh found: the process died after the staged key became active but before the restore was verified. The rollback
+     * The dead end: the process died after the staged key became active but before the restore was verified. The rollback
      * puts the old database back, so the new key must come back out with it; otherwise the new key sits on a database it cannot open,
      * nothing can classify the failure, and the person gets "cannot open" with no restore and no start over.
      */

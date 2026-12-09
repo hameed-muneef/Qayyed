@@ -65,7 +65,7 @@ class DbSlotTest {
     }
 
     @Test fun startOverDropsTheStagedKeySoALaterRestoreCannotMoveItOverTheFreshOne() {
-        // Fateh's route: a leftover staged key plus an ordinary restore later = the leftover moved over the fresh active key. Start over abandons
+        // The route that breaks it: a leftover staged key plus an ordinary restore later = the leftover moved over the fresh active key. Start over abandons
         // the staged copy, so its key goes with it.
         install(b, "biz"); keys(b).stageNew()
         assertTrue("the staged key is there before start over", k("db_key.new").exists())

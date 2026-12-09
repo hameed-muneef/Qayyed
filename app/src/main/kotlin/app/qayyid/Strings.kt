@@ -683,7 +683,7 @@ object S {
     const val editLogAfter = "بعد"
     const val editLogEmpty = "لا توجد تعديلات بعد."
 
-    // Wallet (Fateh's prepaid balance, no screen yet)
+    // Wallet: the prepaid balance, no screen yet
     const val walletBalance = "الرصيد المقدم"
     const val walletDeposit = "إيداع في المحفظة"
     /** The totals screen's own line for the money the shop is holding for its customers. Never part of what they owe it. */

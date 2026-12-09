@@ -113,7 +113,7 @@ class ModeKeysTest {
     }
 
     // Changed by the owner's decision (Hameed, Telegram 66779515, "خليها شغالة"): both modes default to reminders on. This test used to
-    // assert the opposite for personal, on Fateh's and main's recommendation that a personal book starts quiet.
+    // assert the opposite for personal: a personal book starts quiet.
     @Test fun bothModesDefaultToRemindersOnAfterTheOwnersDecision() {
         assertEquals("business defaults to reminders on, as it always did", true, business.remindersOn)
         assertEquals("a personal book defaults to reminders on too, by the owner's decision", true, personal.remindersOn)

@@ -91,7 +91,7 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
         e.putString("fx_rates_base", base).putLong("fx_$cur", scaled).putString("fx_date_$cur", date).apply()
     }
     /** Collection reminders on or off. Default on (assumption); on Android 13+ the system also asks for notification permission. */
-    // The reminder switch, the days and the schedule failure are PER MODE (Fateh's ruling): the two books are independent, and an owner
+    // The reminder switch, the days and the schedule failure are PER MODE: the two books are independent, and an owner
     // who wants no personal reminders must not have to turn off business ones. Business keeps its old names; personal defaults to OFF,
     // because a personal book that starts sending reminders the owner never asked for is worse than one that starts quiet.
     /**

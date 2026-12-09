@@ -559,6 +559,32 @@ class ScreensTest {
         }
     }
 
+    /**
+     * The switch chip is on this screen, exactly once, and names [book] when one is given.
+     *
+     * [where] is the screen in words, so a failure says which step of the route walk it was on instead of only "the chip". The count
+     * is asserted because the chip is ONE control: two of them would be a second switch in the same header.
+     */
+    private fun chipIsOffered(where: String, book: String? = null) {
+        waitTag("mode_switch", 15_000)
+        if (book != null) waitChipNames(book)
+        val found = rule.onAllNodesWithTag("mode_switch").fetchSemanticsNodes()
+        check(found.size == 1) { where + ": the switch chip is on screen " + found.size + " times, and it is one control, so exactly once is the only right count" }
+    }
+
+    /**
+     * The switch chip is not in the tree on this screen at all, read from the unmerged tree so a tag inside a merged node cannot hide
+     * from the count.
+     *
+     * The settle comes first on purpose: an assertion that the chip is ABSENT has to be about a screen that finished drawing, not about
+     * one that had not started. Idle means the composition is done, so the absence is the screen's and not the wait's.
+     */
+    private fun chipIsNotOffered(where: String) {
+        settle()
+        val found = rule.onAllNodesWithTag("mode_switch", useUnmergedTree = true).fetchSemanticsNodes()
+        check(found.isEmpty()) { where + ": the switch chip is on a screen that must not offer it (" + found.size + " node(s))" }
+    }
+
     /** After the HOME key: waits until another app (the launcher) is the active window. */
     private fun waitLauncher(ms: Long = 10_000) {
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -3634,6 +3660,119 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
         } finally { keyPath.delete(); runCatching { sc.close() } }
+    }
+
+    /**
+     * The mode switch is offered by the header of every screen of an open book, and by no other screen.
+     *
+     * The list is read from the code, not from a person's memory of it: MainActivity's chipRouteAllowed decides per route, and this walk
+     * visits each route it allows and each one it refuses, asserting the chip against the screen's OWN tag (so a screen that failed to
+     * open cannot pass as a screen without a chip). The lock screen is not a route at all, it replaces the stack, so it is read first, with
+     * the pad still up.
+     *
+     * One route the walk cannot visit: EditLog. Nothing in the app opens it. MoreScreen lists cashbook, backup, rates, license, security,
+     * settings and about, and MainActivity's onMore still answers the "editlog" key, but no control sends it, so the route is unreachable
+     * from the UI today. It is reported as unreachable rather than skipped quietly.
+     */
+    @Test fun theSwitchChipIsOnEveryBookScreenAndOnNoneOfTheRest() = runPart("chip_routes") {
+        val qApp = seedShop()
+        // The other book has to exist already, or the last step would be a create rather than a switch; the switch itself, the create and
+        // the refusal each have their own cases.
+        qApp.createMode(app.qayyid.data.Mode.PERSONAL)
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            // The lock screen, before the PIN goes in.
+            waitTag("pin_title"); chipIsNotOffered("the lock screen")
+            pad("1234"); waitGone("pin_title", 10_000); waitTag("card_receivable"); settle()
+            chipIsOffered("Home", app.qayyid.S.modeBusiness)
+
+            // New transaction: excluded. It is the whole screen and there is no book header behind it.
+            click("new_tx"); waitTag("person_search"); chipIsNotOffered("the new transaction screen")
+            pressBack(); waitTag("new_tx")
+
+            // A customer's profile: excluded, it types a wallet deposit in place with no guard to route the switch through.
+            click("tab_1"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            chipIsNotOffered("a party profile")
+
+            // The entry form under it keeps the chip: GuardedExit routes the switch through the form's own leave guard.
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
+            chipIsOffered("the entry form")
+            pressBack(); waitTag("profile_balance")
+
+            // An entry's details, and the allocation screen under it: both excluded.
+            openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
+            chipIsNotOffered("an entry's details")
+            click("allocate_payment")
+            // The allocation screen draws its bar before its rows arrive, so the wait is on the ROUTE: the details screen behind it is gone
+            // and the allocation screen's own title is on the bar. Waiting for its list instead would fail a screen that is merely slow.
+            rule.waitUntil(20_000) {
+                rule.onAllNodesWithTag("cancel_entry").fetchSemanticsNodes().isEmpty() &&
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.allocTitle, substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            chipIsNotOffered("the allocation screen")
+            pressBack(); waitTag("cancel_entry"); pressBack(); waitTag("profile_balance")
+
+            // The new party form keeps it, for the same guard as the entry form.
+            pressBack(); waitTagScroll("party_سالم أحمد", PARTY_LIST); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            chipIsOffered("the new party form")
+            pressBack(); waitTag("add_party"); pressBack(); waitTag("new_tx")
+
+            // The More menu's pages. Each one is named by a tag of its own before the chip is judged.
+            click("tab_4"); waitTag("menu_settings")
+            click("menu_settings"); waitTag("country_change"); chipIsNotOffered("settings")
+            click("settings_currencies"); waitTag("currency_add"); chipIsNotOffered("the currencies screen")
+            pressBack(); waitTag("settings_rates")
+            click("settings_rates"); waitTag("display_SAR"); chipIsNotOffered("the rates screen")
+            pressBack(); waitTag("settings_box")
+            click("settings_box"); waitTag("box_off"); chipIsNotOffered("the shared box screen")
+            pressBack(); waitTag("settings_box"); pressBack(); waitTag("menu_settings")
+            click("menu_backup"); waitTag("backup_now"); chipIsNotOffered("backup")
+            pressBack(); waitTag("menu_security")
+            click("menu_security"); waitTag("pin_state"); chipIsNotOffered("security")
+            pressBack(); waitTag("menu_license")
+            click("menu_license"); waitTag("license_status"); chipIsNotOffered("the license screen")
+            pressBack(); waitTag("menu_about")
+            click("menu_about"); waitTag("about_tagline"); chipIsOffered("about"); shot("chip_on_about_business")
+            pressBack(); waitTag("menu_cashbook")
+            click("menu_cashbook"); waitTag("cash_card_balance"); chipIsOffered("the cashbook")
+            click("cashbook_add_income"); waitTag("cash_amount_input"); chipIsOffered("the cash entry form")
+            pressBack(); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_cashbook")
+
+            // And the other book's own header, which is what the switch is for.
+            click("tab_0"); waitTag("card_receivable")
+            click("mode_switch"); rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            // A book that was just made is asked about its backup once, and that prompt is a dialog: it is put off before the header is read.
+            if (runCatching { waitTag("backup_prompt_later", 8_000) }.isSuccess) click("backup_prompt_later")
+            waitChipNames("الوضع الشخصي")
+            chipIsOffered("the personal book's home", app.qayyid.S.modePersonal)
+            shot("chip_on_home_personal")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The first-run screens never offer the switch, and they cannot be walked in the case above: they only exist on a phone with no book,
+     * while that walk needs a seeded one. So the same assertion is read here, on the other side of the first launch: the welcome screen, the
+     * restore screen it opens, the book choice, and the name screen that makes the book.
+     */
+    @Test fun theSwitchChipIsNotOnTheFirstRunScreens() = runPart("chip_first_run") {
+        // The clean phone freshApp() makes, without its onboarding: this case has to stand on the screens that onboarding clicks through.
+        app.qayyid.data.SessionRates.clear()
+        val qApp = ctx as QayyidApp
+        qApp.closeForSwap()
+        qApp.prefs.sp.edit().clear().putBoolean("secure_screen", false).putBoolean("backup_prompt_seen", true).commit()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        listOf("", "-wal", "-shm", "-journal").forEach { s -> File(ctx.getDatabasePath(QayyidApp.DB_NAME).path + s).delete() }
+        listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(ctx.noBackupFilesDir, it).delete() }
+        File(ctx.filesDir, "qayyid_cashbook.json").delete()
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("start"); chipIsNotOffered("the welcome screen")
+            click("welcome_restore"); waitTag("choose_file"); chipIsNotOffered("the restore screen")
+            pressBack(); waitTag("start")
+            click("start"); waitTag("mode_choice_business"); chipIsNotOffered("the book choice")
+            click("mode_choice_business"); waitTag("shop_name"); chipIsNotOffered("the book's name screen")
+            shot("chip_absent_on_the_name_screen")
+        } finally { runCatching { sc.close() } }
     }
 
     /**
