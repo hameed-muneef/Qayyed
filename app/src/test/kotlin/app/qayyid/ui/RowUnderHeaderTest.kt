@@ -66,6 +66,16 @@ class RowUnderHeaderTest {
         assertEquals(figure(0L), rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 0L))
     }
 
+    @Test fun aZeroRowInTheOneCurrencyListCarriesNoWordAndNoStraySpace() {
+        // The one-currency list row when a party's currencies cancel to exactly zero: the word is empty, so the row is the figure
+        // alone. It used to be " 0" - the space a missing word left behind - while the same zero on the balance card was "0".
+        val zero = rowWithWord(balanceWords(Side.RECEIVABLE, 0L), formatMinor(0L))
+        assertEquals(formatMinor(0L), zero)
+        assertFalse("a zero row must not start with the space a missing word left behind: \"" + zero + "\"", zero.startsWith(" "))
+        // A non-zero row is unchanged: the word, then the figure.
+        assertEquals("دين عنده " + formatMinor(125_000L), rowWithWord(balanceWords(Side.RECEIVABLE, 125_000L), formatMinor(125_000L)))
+    }
+
     @Test fun theRowWordsAreTheOwnersOwnWords() {
         // The words are pinned as literals here, not through the constants the code reads. Every other case in this file builds its
         // expectation from Unsigned.ROW_OWED and ROW_CREDIT, so a constant that changed to the wrong word would pass them all; this
@@ -74,9 +84,17 @@ class RowUnderHeaderTest {
             rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = 125_000L))
         assertEquals("رصيد " + figure(20_000L),
             rowUnderHeaderText(customers = true, headerOwed = true, side = Side.RECEIVABLE, minor = -20_000L))
-        // and the header's own two words, as literals
+        // The supplier's two row words, which are pinned only through the constants everywhere else in this file.
+        assertEquals("عليك " + figure(125_000L),
+            rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 125_000L))
+        assertEquals("لك " + figure(20_000L),
+            rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
+        // and the header's own words, as literals: the customer's two, and the supplier's, which is the same whichever way the
+        // balance stands and is read here through the call the card actually makes.
         assertEquals("باقي الدين عنده", S.remainingWord(true, 125_000L))
         assertEquals("باقي رصيده", S.remainingWord(true, -20_000L))
+        assertEquals("الدين باقي له عندي", S.remainingWord(false, 125_000L))
+        assertEquals("الدين باقي له عندي", S.remainingWord(false, -20_000L))
     }
 
     @Test fun theHeaderStatesTheDirection() {

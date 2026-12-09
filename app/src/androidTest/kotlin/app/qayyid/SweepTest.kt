@@ -396,6 +396,9 @@ class SweepTest {
             check(textsUnder("profile_balance").contains("باقي الدين عنده")) {
                 "s09: the profile card header does not state the debt side the bare row relies on: " + textsUnder("profile_balance")
             }
+            check(!textsUnder("profile_balance").contains("باقي رصيده")) {
+                "s09: the profile card names the credit side over a debt: " + textsUnder("profile_balance")
+            }
             val st = (ctx as QayyidApp).store()
             val pid = st.snapshot().parties.first().id
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 1_250L) { "12.5 became " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + " minor" }

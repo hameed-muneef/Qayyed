@@ -1710,6 +1710,7 @@ class ScreensTest {
             backToHome(); click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             // Same header assertion after the base-currency change: the direction is the card's, not the display currency's.
             check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "after the base change the profile card header does not state the debt side: " + textsUnder("profile_balance") }
+            check(!textsUnder("profile_balance").contains("باقي رصيده")) { "after the base change the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row after the base change: the figure alone under the card header")
             checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row after the base change: the figure alone under the card header")
@@ -3738,12 +3739,16 @@ class ScreensTest {
             click("menu_security"); waitTag("pin_state"); chipIsNotOffered("security")
             pressBack(); waitTag("menu_license")
             click("menu_license"); waitTag("license_status"); chipIsNotOffered("the license screen")
-            pressBack(); waitTag("menu_about")
-            click("menu_about"); waitTag("about_tagline"); chipIsOffered("about"); shot("chip_on_about_business")
-            pressBack(); waitTag("menu_cashbook")
+            pressBack(); waitTag("menu_license")
             click("menu_cashbook"); waitTag("cash_card_balance"); chipIsOffered("the cashbook")
             click("cashbook_add_income"); waitTag("cash_amount_input"); chipIsOffered("the cash entry form")
             pressBack(); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_cashbook")
+            // About is the LAST tile in the More grid, and on a 320dp screen with the chip's own row above it, it sits below the fold:
+            // a lazy grid has not composed it, so waiting for its tag fails on a screen that is working. Run 48338801485 failed here on
+            // both legs for exactly that reason (the dump showed six of the seven tiles). It is brought into view the way a person does.
+            reveal("menu_about"); waitTag("menu_about")
+            click("menu_about"); waitTag("about_tagline"); chipIsOffered("about"); shot("chip_on_about_business")
+            pressBack(); waitTag("menu_about")
 
             // And the other book's own header, which is what the switch is for.
             click("tab_0"); waitTag("card_receivable")
@@ -3779,6 +3784,44 @@ class ScreensTest {
             click("start"); waitTag("mode_choice_business"); chipIsNotOffered("the book choice")
             click("mode_choice_business"); waitTag("shop_name"); chipIsNotOffered("the book's name screen")
             shot("chip_absent_on_the_name_screen")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The switch asks before it throws a form's typing away, and the question it asks is the form's own.
+     *
+     * The chip is offered on the entry form because GuardedExit routes it through rememberLeaveGuard. Without that, one tap in the header
+     * would clear the stack and lose the amount. This was the half of the mode verification with no test behind it: the guard had only ever
+     * been exercised through the back arrow. Both answers are checked, because only one of them is the switch: "keep editing" leaves the
+     * typing where it was and the book unchanged, and "leave" really switches.
+     */
+    @Test fun theSwitchAsksBeforeItThrowsAwayTypedAmount() = runPart("mode_switch_guard") {
+        val qApp = seedShop()
+        qApp.createMode(app.qayyid.data.Mode.PERSONAL) // so the confirmed switch has somewhere to go without making a book
+        val sc = unlocked()
+        try {
+            click("tab_1"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
+            amount("12.5")
+            // The keyboard is closed first: the guard is about the typing, not about the IME, and a squeezed window is its own source of noise.
+            hideKeyboard()
+            // The switch, not the back arrow: the chip sits in the header the form's guard wraps.
+            click("mode_switch")
+            waitTag("leave_unsaved")
+            check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "the switch happened before the question was answered" }
+            shot("switch_guard_asks")
+            // Keep editing: the question closes, the amount is still typed, and the book has not moved.
+            click("keep_editing")
+            waitGone("leave_unsaved")
+            check(amountText() == "12.5") { "keep editing lost the typed amount: the field holds \"" + amountText() + "\"" }
+            check(qApp.mode() == app.qayyid.data.Mode.BUSINESS) { "keep editing switched the book" }
+            // And leave: the same question, answered the other way, does switch.
+            click("mode_switch"); waitTag("leave_unsaved"); shot("switch_guard_confirm")
+            click("leave_unsaved")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            // A book that was just made is asked about its backup once, and that prompt is a dialog: it is put off before the header is read.
+            if (runCatching { waitTag("backup_prompt_later", 8_000) }.isSuccess) click("backup_prompt_later")
+            waitChipNames("الوضع الشخصي")
         } finally { runCatching { sc.close() } }
     }
 

@@ -73,10 +73,19 @@ fun dayNetText(minor: Long, currency: String): String =
 
 /**
  * The word a balance carries where it sits on a row of a list: "دين عنده" when the amount is still owed, "رصيد" when it
- * stands in the party's favour, and nothing at all at zero. The long words (مستحق على العميل, رصيدك عند المورد) belong to
- * the statement summary, not to a list row.
+ * stands in the party's favour, and nothing at all at zero. The long words («باقي الدين عنده», «رصيدك عند المورد») belong to
+ * the statement's summary line and to the balance card's header, not to a list row.
  */
 fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
+
+/**
+ * A row built from the word that is there and the figure, with the word left out when there is none.
+ *
+ * A zero balance carries no word, and the row must not keep the space where that word would have been: " 0 ر.ي" reads as though
+ * something were missing, and the same zero drawn elsewhere is "0 ر.ي". Built from the parts that exist, a missing word cannot
+ * leave a space behind.
+ */
+fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figure else word + " " + figure
 
 /**
  * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the

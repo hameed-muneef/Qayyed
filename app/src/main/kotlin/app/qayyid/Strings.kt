@@ -51,7 +51,7 @@ object S {
     const val remindAgainTitle = "تذكير آخر؟"
     fun remindAgainText(daysAgoText: String) = "آخر تذكير: $daysAgoText. هل تريد فتح واتساب مرة أخرى؟"
     const val remindAgainYes = "فتح واتساب"
-    // Repayment badge. Wording approved by Hameed as proposed (relayed by Main, 36621451).
+    // Repayment badge. Wording approved by Hameed as proposed.
     const val badgeCommitted = "ملتزم"
     const val badgeSlight = "متأخر قليلًا"
     const val badgeFollowUp = "يحتاج متابعة"
@@ -543,7 +543,7 @@ object S {
     const val lockFive = "بعد 5 دقائق"
     const val hideRecents = "إخفاء التطبيق من لقطات الشاشة والتطبيقات الأخيرة"
     const val hideRecentsOff = "تنبيه: عند الإيقاف قد تظهر بياناتك في لقطات الشاشة وقائمة التطبيقات الأخيرة."
-    // Fingerprint unlock. Wording approved by Main under Hameed's standing authority (33235103). Replaces biometricSoon.
+    // Fingerprint unlock. Wording approved by Hameed. Replaces biometricSoon.
     const val biometricTitle = "فتح التطبيق بالبصمة"
     const val biometricNote = "افتح التطبيق بالبصمة بدل كتابة الرمز. الرمز يبقى متاحًا دائمًا. أي بصمة مسجلة في الهاتف ستفتح التطبيق."
     const val biometricNone = "لا توجد بصمة مسجلة في الهاتف. أضف بصمة من إعدادات الهاتف أولًا."

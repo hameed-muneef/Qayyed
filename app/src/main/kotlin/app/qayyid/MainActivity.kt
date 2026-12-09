@@ -399,7 +399,7 @@ fun QayyidRoot(
                     stack.clear(); stack.add(landOn); tab = 0
                     app.writeModePref(target)
                 WriteTrace.log("switchMode[" + target.key + "] open and pref written, attempt=" + mine)
-                    // No re-lock on a switch: the owner's decision (Hameed, Telegram 66783363, "مفتوح"), which reverses the default that a book
+                    // No re-lock on a switch: the owner's decision (Hameed, "مفتوح"), which reverses the default that a book
                     // change re-prompts. The PIN is install-level, so it was never a second secret; the session carries across the switch, and
                     // the automatic re-lock after the idle timeout is unchanged.
                 }

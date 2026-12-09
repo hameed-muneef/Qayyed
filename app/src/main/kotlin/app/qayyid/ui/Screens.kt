@@ -1394,7 +1394,10 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                         val (sum, missing) = totalInBase(bal, oneBase)
                         if (bal.isEmpty()) Text(S.settled, color = t.textSecondary, fontSize = 13.sp)
                         else {
-                            val shown = balanceWords(side, sum) + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase)
+                            // Built from the word that is there: a cancelling zero carries none, and the row must not keep the space where
+                            // the word would have been. The colour and the weight are untouched - what a settled row should look like is the
+                            // owner's call, not this line's.
+                            val shown = rowWithWord(balanceWords(side, sum), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
                             if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                             else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                         }

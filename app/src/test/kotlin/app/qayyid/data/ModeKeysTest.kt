@@ -112,7 +112,7 @@ class ModeKeysTest {
         assertNull(personal.lastWhatsappReminder("party-1"))
     }
 
-    // Changed by the owner's decision (Hameed, Telegram 66779515, "خليها شغالة"): both modes default to reminders on. This test used to
+    // Changed by the owner's decision (Hameed, "خليها شغالة"): both modes default to reminders on. This test used to
     // assert the opposite for personal: a personal book starts quiet.
     @Test fun bothModesDefaultToRemindersOnAfterTheOwnersDecision() {
         assertEquals("business defaults to reminders on, as it always did", true, business.remindersOn)

@@ -95,7 +95,7 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     // who wants no personal reminders must not have to turn off business ones. Business keeps its old names; personal defaults to OFF,
     // because a personal book that starts sending reminders the owner never asked for is worse than one that starts quiet.
     /**
-     * ON in both modes. The owner's decision (Hameed, Telegram 66779515, "خليها شغالة"), which overrides the recommendation that a personal
+     * ON in both modes. The owner's decision (Hameed, "خليها شغالة"), which overrides the recommendation that a personal
      * book starts quiet: a personal book that exists gets the same daily reminder the business book has, under its own switch and its own
      * notification, and the owner can turn it off in Settings like any other switch.
      */
