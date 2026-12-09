@@ -121,9 +121,12 @@ fun rowsInBase(items: List<app.qayyid.data.CashItem>, base: String): Pair<List<a
  *
  * [bare] draws the chip alone, with no full-width row and no outer padding, for a caller that places it with other
  * controls in a block of its own (the cashbook puts it with the period and currency bar).
+ *
+ * [compact] is for that block when it shares one line with a total and a note: smaller text and padding, so the whole line
+ * stays about one text line tall and a small screen still shows a row underneath it.
  */
 @Composable
-fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency", bare: Boolean = false) {
+fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency", bare: Boolean = false, compact: Boolean = false) {
     val t = LocalTokens.current
     var open by remember { mutableStateOf(false) }
     val base = OneCurrencyView.base
@@ -132,11 +135,11 @@ fun OneCurrencyChip(currencies: List<String>, tag: String = "one_currency", bare
         Row(
             Modifier.background(if (base != null) t.lavTint else t.surface, RoundedCornerShape(10.dp))
                 .border(1.dp, if (base != null) t.navy else t.border, RoundedCornerShape(10.dp))
-                .clickable { open = true }.padding(horizontal = 12.dp, vertical = 7.dp).testTag(tag),
+                .clickable { open = true }.padding(horizontal = if (compact) 7.dp else 12.dp, vertical = if (compact) 2.dp else 7.dp).testTag(tag),
         ) {
             Text(
                 if (base == null) S.oneCurrencyOn else S.oneCurrencyIn(S.currencyName(base)),
-                color = if (base != null) t.navy else t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                color = if (base != null) t.navy else t.textSecondary, fontSize = if (compact) 10.sp else 12.sp, fontWeight = FontWeight.SemiBold,
             )
         }
     }

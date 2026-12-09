@@ -1249,6 +1249,11 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     Column(Modifier.fillMaxSize()) {
         TopBar(if (personal) (if (customers) P.debtors else P.creditors) else if (customers) S.customers else S.suppliers, null)
         if (all.isEmpty()) {
+            // The one-currency control is a mode indicator, not a data row: it stays on an empty list, above the empty-state message, because a
+            // person who turned the view on has to see that it is on, and be able to turn it off, before there is anything to count.
+            if (snap.activeCurrencies().isNotEmpty()) {
+                OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors")
+            }
             EmptyState(if (personal) (if (customers) P.emptyDebtors else P.emptyCreditors) else if (customers) S.emptyCustomers else S.emptySuppliers, if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party") { onAdd(side) }
             return@Column
         }
@@ -1323,29 +1328,39 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
         // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // The one-currency control, the total and the notes that explain it are the first items of the list, so they scroll away with the rows.
-            // Above the list they were part of the fixed chrome, and that chrome grows by a chip, a total line and two notes when the view is on:
-            // 50 px, which came straight out of the list's own height. On a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36,
-            // a list nobody can read. The search field and the filter and sort rows stay above the list because they are controls and have to stay
-            // reachable. The rule itself is unchanged: same numbers, same wording, same note for a currency with no rate.
-            if (snap.activeCurrencies().isNotEmpty()) {
-                item(key = "one_currency_chip") {
-                    OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors", bare = true)
-                }
-            }
-            if (tabTotals.isNotEmpty()) {
-                item(key = "tab_total") {
+        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // With the one-currency view on, the control, the total and the notes that explain it are ONE compact line at the top of the list, and
+            // they scroll away with the rows. Above the list they were part of the fixed chrome, which grows by a chip, a total line and two notes
+            // when the view is on; on a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36. As two stacked items of the list they
+            // still took the whole of a 108 px viewport, so no party row reached the screen. One line is what a small screen can pay for the block:
+            // the search field and the filter and sort rows stay above the list because they are controls and have to stay reachable. The rule is
+            // unchanged: same numbers, same wording, same note for a currency with no rate.
+            if (snap.activeCurrencies().isNotEmpty() || tabTotals.isNotEmpty()) {
+                item(key = "one_currency_line") {
                     val oneBase = OneCurrencyView.base
-                    Column(Modifier.fillMaxWidth().testTag("tab_total"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        if (oneBase != null) {
-                            val (sum, missing) = totalInBase(tabTotals, oneBase)
-                            Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            estimateNotes(oneBase, missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                        } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                tabTotals.forEach { (c, v) -> Text(formatMoney(v, c), color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                    Row(
+                        Modifier.fillMaxWidth().testTag("tab_total"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (snap.activeCurrencies().isNotEmpty()) {
+                            OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors", bare = true, compact = true)
+                        }
+                        if (tabTotals.isNotEmpty()) {
+                            if (oneBase != null) {
+                                val (sum, missing) = totalInBase(tabTotals, oneBase)
+                                Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                // Both notes keep their wording and their order, joined on the one line. The line is the last thing on the row, so a
+                                // screen too narrow for both cuts the end of the second note and never the estimate marker that starts the first.
+                                estimateNotes(oneBase, missing)?.let {
+                                    Text(it.replace("\n", " · "), color = t.textSecondary, fontSize = 10.sp, maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                }
+                            } else {
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    tabTotals.forEach { (c, v) -> Text(formatMoney(v, c), color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                                }
                             }
                         }
                     }
@@ -1400,7 +1415,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 }
                 if (bigText) {
                     // Very large system text: name and amounts do not fit side by side (the name was squeezed to nothing), so the amounts go under the name.
-                    Column(Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }.padding(horizontal = 16.dp, vertical = 14.dp).testTag("party_${p.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("party_${p.name}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)
                             nameBlock(Modifier.weight(1f))
@@ -1410,7 +1425,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     }
                 } else Row(
                     Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, side) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp).testTag("party_${p.name}"),
+                        .padding(horizontal = 16.dp, vertical = 12.dp).testTag("party_${p.name}"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBadge(p.name.take(1), if (customers) t.tealTint else t.lavTint, if (customers) t.teal else t.lav, 44)

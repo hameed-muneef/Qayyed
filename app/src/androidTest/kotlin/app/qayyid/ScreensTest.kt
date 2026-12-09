@@ -28,6 +28,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -1716,16 +1717,56 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
-    /** The list's viewport and the party rows fully inside it, top first: the numbers a "the list is a strip" failure has to carry. */
+    /**
+     * A node's rect as it was laid out, before any ancestor clip.
+     *
+     * boundsInRoot is the rect AFTER clipping, so a row showing a sliver at the fold still reports a top above the fold and a bottom below it.
+     * A guard that asks whether a row is inside the viewport cannot be built on the clipped rect: it would pass on slivers.
+     */
+    private fun laidOutRect(node: androidx.compose.ui.semantics.SemanticsNode): androidx.compose.ui.geometry.Rect {
+        val pos = node.layoutInfo.coordinates.positionInRoot()
+        val size = node.layoutInfo.coordinates.size
+        return androidx.compose.ui.geometry.Rect(pos.x, pos.y, pos.x + size.width, pos.y + size.height)
+    }
+
+    /** The list's viewport and the party rows laid out fully inside it, top first: the numbers a "the list is a strip" failure has to carry. */
     private fun partyRowsInsideList(): Pair<androidx.compose.ui.geometry.Rect, List<String>> {
-        val list = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode().boundsInRoot
-        val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_") { node ->
-            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("party_") == true
+        val list = laidOutRect(rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode())
+        // The list's own tag starts with "party_" too, so it is excluded by name: a rect that IS the viewport can never be a row inside it, and
+        // counting it made the row count one higher than the rows on screen.
+        val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_ and is not the list") { node ->
+            val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+            tag != null && tag.startsWith("party_") && tag != PARTY_LIST
         }).fetchSemanticsNodes()
-            .filter { it.boundsInRoot.top >= list.top && it.boundsInRoot.bottom <= list.bottom }
-            .sortedBy { it.boundsInRoot.top }
-            .map { it.config[SemanticsProperties.TestTag] }
+            .map { it to laidOutRect(it) }
+            .filter { (_, r) -> r.top >= list.top && r.bottom <= list.bottom }
+            .sortedBy { (_, r) -> r.top }
+            .map { (node, _) -> node.config[SemanticsProperties.TestTag] }
         return list to rows
+    }
+
+    /**
+     * Fails unless at least one party row is laid out, in full, inside the list's viewport with the list at its top.
+     *
+     * One row, not three: three was our own assumption about a 320x640 screen, not something the owner asked for. On that screen the fixed
+     * chrome (header, search field, filter row, sort row) plus the two buttons and the bottom bar leave the list about 108 px, and what the
+     * screen owes a person there is that a customer is on it without scrolling. That is one full row.
+     *
+     * The rects are the laid-out ones (see laidOutRect), so a row showing a sliver at the fold does not count as visible. That is the hole the
+     * first version of this guard had: on API 30 it passed with the list 132 px tall and no row inside it, because it measured a clipped rect
+     * and because the row-height check used that clipped height.
+     */
+    private fun checkAFullPartyRowAtTheListTop(label: String) {
+        // The header line is the list's first item, so the list is put back at its top first: the first party row is the one this measures.
+        runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+        settle()
+        val (list, inside) = partyRowsInsideList()
+        val rowH = runCatching { laidOutRect(rule.onNodeWithTag("party_أحمد").fetchSemanticsNode()).height }.getOrNull() ?: -1f
+        check(inside.isNotEmpty()) {
+            label + ": the list is " + list.height + " px tall at its top and no party row is laid out fully inside it; a row is " + rowH +
+                " px, the one-currency line is " + layoutRectOfTag("tab_total") + ", list=" + list + ", rows laid out inside=" + inside +
+                ", root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
+        }
     }
 
     /**
@@ -1736,30 +1777,33 @@ class ScreensTest {
      */
     private fun checkThreePartyRows(label: String) {
         reveal("party_أحمد", PARTY_LIST); settle()
-        val rowH = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.height
+        val rowH = laidOutRect(rule.onNodeWithTag("party_أحمد").fetchSemanticsNode()).height
+        // The list lays its rows out 12.dp apart (Screens.kt), so the gap is converted from dp here rather than written as a px constant: 12 px was
+        // right only at density 1, which is what both sizes in these cases happen to use.
+        val gap = with(rule.density) { 12.dp.toPx() }
         val (list, _) = partyRowsInsideList()
-        val three = 3f * rowH + 2f * 12f
+        val three = 3f * rowH + 2f * gap
         check(list.height >= three) {
-            label + ": the party list is " + list.height + " px tall and three rows need " + three + " px (" + rowH + " px each, 12 px apart); list=" +
+            label + ": the party list is " + list.height + " px tall and three rows need " + three + " px (" + rowH + " px each, " + gap + " px apart); list=" +
                 list + ", root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
         reveal("party_مريم", PARTY_LIST); settle()
         val (after, inside) = partyRowsInsideList()
         check(inside.size >= 3) {
-            label + ": after asking the list for the last party only " + inside.size + " row(s) are inside the viewport " + after + ": " + inside +
+            label + ": after asking the list for the last party only " + inside.size + " row(s) are laid out fully inside the viewport " + after + ": " + inside +
                 "; step: " + Step.name
         }
     }
 
     /**
-     * With the one-currency view on, the party list has to show three rows rather than a strip.
+     * With the one-currency view on, the party list has to show a whole party row, not a strip.
      *
      * This is the regression guard for the layout defect run 48250848041 found. The one-currency chip, the total and the two notes that explain
      * it sat above the list, and on a 320x640 screen their 50 px came out of the list's own height: with the view on the list measured 12 px on
      * API 30 and 0 px on API 36, and at 12 px no row reached the screen. API 30 passed that run only because twelve pixels of viewport are still
-     * scrollable, which is not the same thing as a usable screen. The chrome that grows with the view is now the first items of the list.
+     * scrollable, which is not the same thing as a usable screen. The block is now one compact line and the first item of the list.
      */
-    @Test fun thePartyListShowsThreeRowsWithTheOneCurrencyViewOn() = runPart("party_rows_one_currency") {
+    @Test fun thePartyListShowsAFullPartyRowWithTheOneCurrencyViewOn() = runPart("party_rows_one_currency") {
         var sc = freshApp()
         try {
             val st = (ctx as QayyidApp).store()
@@ -1775,7 +1819,7 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             click("tab_1"); waitTag(PARTY_LIST); settle()
             shot("party_rows_one_currency")
-            checkThreePartyRows("320x640 with the one-currency view on")
+            checkAFullPartyRowAtTheListTop("320x640 with the one-currency view on")
         } finally { runCatching { sc.close() } }
     }
 
@@ -1786,6 +1830,30 @@ class ScreensTest {
      * at a size a real phone has. The display is set with wm size and put back in the finally and again in the @After, so a case that throws
      * cannot leave the device laid out for a phone that is not there.
      */
+    /**
+     * An empty customer list with the one-currency view on still shows the control, above the empty-state message.
+     *
+     * The control is a mode indicator, not a data row (the owner's decision): a person who turned the view on has to see that it is on, and
+     * be able to turn it off, before there is anything to count. The empty state used to return before the control was drawn.
+     */
+    @Test fun anEmptyPartyListKeepsTheOneCurrencyControlAboveTheEmptyMessage() = runPart("party_empty_one_currency") {
+        var sc = freshApp()
+        try {
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+            }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("add_first"); settle()
+            click("tab_1"); waitTag("add_party"); settle()
+            shot("party_empty_one_currency")
+            val chip = rule.onAllNodesWithTag("one_currency_debtors").fetchSemanticsNodes()
+            check(chip.isNotEmpty()) { "the empty customer list has no one-currency control; step: " + Step.name }
+            val empty = rule.onNodeWithTag("add_party").fetchSemanticsNode()
+            check(laidOutRect(chip.first()).bottom <= laidOutRect(empty).top) {
+                "the one-currency control is not above the empty-state action: control=" + laidOutRect(chip.first()) + ", action=" + laidOutRect(empty)
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun thePartyListShowsThreeRowsAtPhoneSizeWithTheOneCurrencyViewOn() = runPart("party_rows_phone") {
         var sc = freshApp()
         try {
@@ -2324,10 +2392,21 @@ class ScreensTest {
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
             clickTab(1); allParties(); waitTag(PARTY_LIST); settle()
-            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number. Read with the list at
-            // its top, because the total is the first item of the list now.
+            // The total is an item of the list now, and typing leaves the soft keyboard up, which takes the room that item was using: a read after
+            // the typing comes back with nothing (run 48256290201). So the total is read here, with the list at its top and the keyboard down, and
+            // what the search leaves on screen is read from the rows themselves.
+            val beforeSearch = textsUnder("tab_total")
+            check(beforeSearch.any { it.contains("261,000") }) { "the debtors total before the search is not the whole book: " + beforeSearch }
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
+            val shownRows = placedPartyRows()
+            check(shownRows.contains("party_علي محمد")) { "the search left no row for علي محمد: " + shownRows }
+            check(!shownRows.contains("party_مريم علي")) { "the search left a party it does not match: " + shownRows }
+            // Keyboard down and the list back at its top: the total has to count only what the search left.
+            runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+            settle()
+            runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+            settle()
             val searched = textsUnder("tab_total")
             check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
             check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
