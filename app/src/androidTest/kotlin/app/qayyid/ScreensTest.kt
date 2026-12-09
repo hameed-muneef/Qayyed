@@ -903,6 +903,8 @@ class ScreensTest {
         val target = androidx.compose.ui.test.hasTestTag(tag)
         var listSaid: String? = null
         var stackSaid: String? = null
+        var moves = 0
+        var swipeSaid: String? = null
         if (listTag != null) {
             var list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
             if (list.isEmpty()) throw AssertionError("reveal " + tag + ": the list " + listTag + " is not in the tree; step: " + Step.name)
@@ -965,13 +967,19 @@ class ScreensTest {
                 val bounds = runCatching { verticals[0].boundsInRoot.toString() }.getOrDefault("?")
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " FALLBACK to a vertical scroll: one scrollable on screen, bounds=" + bounds)
                 val one = rule.onAllNodes(hasVerticalRange)[0]
-                var moves = 0
+                // Each swipe is best-effort, and until now a swipe that threw said nothing at all: the runCatching kept the throw to
+                // itself, so the give-up could report that twenty-four moves changed nothing while the real story was one gesture that
+                // never reached Compose. The first throw is now written with the thread that made it, the same line the list path writes
+                // (ScreensTest.kt:939), and it goes into the give-up message with the move count. Nothing else changes: the loop still
+                // moves the same distance, still stops at the same count, and still gives up the same way.
                 while (moves < 12 && !placed(tag)) {
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
+                        .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
                 }
                 while (moves < 24 && !placed(tag)) {
                     runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
+                        .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
                 }
                 if (placed(tag)) {
@@ -992,9 +1000,27 @@ class ScreensTest {
             }
         val message = "reveal could not reach " + tag + ": " + whyNotPlaced(tag) + "; scrollables on screen: " + found +
             (if (listSaid != null) "; the list said: " + listSaid else "") +
-            (if (stackSaid != null) "; the stack: " + stackSaid else "")
+            (if (stackSaid != null) "; the stack: " + stackSaid else "") +
+            (if (moves > 0) "; the moves: " + moves + " swipe(s)" else "") +
+            (if (swipeSaid != null) "; a swipe threw: " + swipeSaid else "")
         if (strict || listTag != null) throw AssertionError(message)
         android.util.Log.w("QAYYID_CLICK", message)
+    }
+
+    /**
+     * The first swipe that threw in the fallback loop, named with the thread that made it and its whole stack.
+     *
+     * A swipe is wrapped in runCatching because one failing gesture should not end the sweep, and the price of that was silence: the
+     * give-up could say the list never moved and nothing said whether the gesture itself threw. The list path learned the same lesson
+     * at ScreensTest.kt:939. The thread line is the point of it: Compose names two thread ids in its own refusal and never names the call
+     * that entered observeReads, so the thread and the frames are what a later read needs.
+     */
+    private fun saySwipeThrew(tag: String, e: Throwable): String {
+        val t = Thread.currentThread()
+        val line = "reveal " + tag + " swipe threw on thread name=" + t.name + " javaId=" + t.id +
+            " osTid=" + android.os.Process.myTid() + ":" + android.util.Log.getStackTraceString(e)
+        android.util.Log.w("QAYYID_CLICK", line)
+        return line
     }
 
     /**
