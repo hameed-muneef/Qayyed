@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
@@ -139,10 +140,92 @@ class ScreensTest {
         waitGone(gone); settle()
     }
 
-    private fun settle() {
-        rule.waitForIdle()
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    /**
+     * The longest any one wait in this file is given.
+     *
+     * The wait has no timeout of its own: `waitForIdle` returns when Compose reports idle and blocks for as long as that takes
+     * (compose-ui-test 1.7.4: EspressoLink.runUntilIdle -> Espresso.onIdle), so when a screen never goes idle the only wall left is
+     * the runner's own 900 s (app/build.gradle.kts:76, timeout_msec). Two runs paid fifteen minutes each for that, and the report
+     * named the suite rather than the step. A normal settle is well under a second, so anything near this bound is already a stuck
+     * screen: 20 s keeps a hang at seconds of the job and still fails the case at the step it died on.
+     */
+    private val IDLE_LIMIT_MS = 20_000L
+
+    /** The UI never went idle. Its own type, so a caller that treats a failed scroll as "not placed" can never swallow this. */
+    private class UiNeverIdle(message: String) : AssertionError(message)
+
+    /**
+     * After one give-up the process is suspect: a wait that never returned still holds its thread and its grip on Espresso's idle
+     * loop. Later waits still run, but they get this much instead of the full bound, so a wedged run fails fast on every case that
+     * follows instead of paying the full bound on each. 5 s is still far above a normal settle, so a case whose screen recovers
+     * still passes.
+     */
+    private val IDLE_LIMIT_AFTER_GIVE_UP_MS = 5_000L
+    @Volatile private var gaveUpAt: String? = null
+
+    /**
+     * Runs one blocking UI wait on its own thread and gives up after [limitMs].
+     *
+     * A give-up is a failure, never a pass, and it is never retried: the case ends here, the step is named, the party list's last
+     * measured height and the keyboard's state go with it, and the main thread's stack is written to the artifact folder. The wait
+     * runs off the test thread because that is the only way to get the test thread back - a call that never returns cannot be timed
+     * out from inside itself. Nothing in the wait requires the test thread: Compose's own check is that the call is not on the main
+     * thread (EspressoLink.runUntilIdle: check(!isOnUiThread())), and Espresso.onIdle is documented for a non-UI thread.
+     *
+     * One consequence worth knowing: a wedged wait keeps its thread for the life of the process, so the cases after it in the same
+     * run may time out here too. That is still the right trade: the first give-up names the step, and every later case fails in
+     * seconds instead of costing the job.
+     */
+    private fun <T> boundedUi(what: String, limitMs: Long = IDLE_LIMIT_MS, block: () -> T): T {
+        Step.begin(what)
+        val already = gaveUpAt
+        val limit = if (already != null) minOf(limitMs, IDLE_LIMIT_AFTER_GIVE_UP_MS) else limitMs
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "ui-wait").apply { isDaemon = true } }
+        try {
+            return worker.submit(java.util.concurrent.Callable { block() }).get(limit, java.util.concurrent.TimeUnit.MILLISECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            val main = android.os.Looper.getMainLooper().thread
+            val stack = main.stackTrace.joinToString("\n") { "    at " + it }
+            if (already == null) gaveUpAt = what
+            val msg = "the UI never went idle within " + limit + "ms at '" + what + "': the screen is stuck, so this case fails here " +
+                "on purpose and not because a step was slow." +
+                (if (already != null) " An earlier step in this run already gave up at '" + already + "', so every wait after it is" +
+                    " limited to " + IDLE_LIMIT_AFTER_GIVE_UP_MS + "ms." else "") +
+                " " + listStateForTheHang() +
+                " main thread " + main.name + " (" + main.state + "):\n" + stack
+            android.util.Log.e("QAYYID_HANG", msg)
+            runCatching { saveFile("HANG_" + slug(what) + ".txt", msg.toByteArray()) }
+            throw UiNeverIdle(msg)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            worker.shutdownNow()
+        }
     }
+
+    /** Waits for the UI to be idle, bounded: the body is the old settle(), unchanged, run through [boundedUi]. */
+    private fun settle() {
+        val step = Step.name
+        boundedUi("settle (" + step + ")") {
+            rule.waitForIdle()
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        }
+    }
+
+    /** The last party list height measured here: a live read needs the tree, and reading the tree waits for the idle that never came. */
+    @Volatile private var lastListHeightPx: String = "not measured in this case"
+    @Volatile private var lastListHeightAt: String = "nowhere yet"
+
+    /** The last height measured off a tagged list, with where it was measured: a give-up can report it without touching the tree. */
+    private fun rememberListHeight(r: androidx.compose.ui.geometry.Rect?, at: String) {
+        lastListHeightPx = if (r == null) "not in the tree" else r.height.toString()
+        lastListHeightAt = at
+    }
+
+    /** What a give-up can say without the tree: the last height measured, and the keyboard's state from dumpsys, which needs no idle. */
+    private fun listStateForTheHang(): String =
+        "last measured list height " + lastListHeightPx + " px (at '" + lastListHeightAt + "'), " +
+            "keyboard up now: " + runCatching { imeShown()?.toString() ?: "unknown" }.getOrDefault("unreadable") + "."
 
     /**
      * No note on screen is cut.
@@ -346,6 +429,18 @@ class ScreensTest {
      * from an earlier case, so the body has to begin immediately after it with nothing in between.
      */
     @org.junit.Before fun grantNotificationsThenStartFromAFreshLaunch() {
+        // The one-currency display lives in a process-wide object (SessionRates, reached through OneCurrencyView), not in the book, so a
+        // case that turns it on and then dies before its teardown hands it to the next case. That is what the refresh case read: its
+        // receivable card showed 161,000 YER instead of the seeded 126,000, and 161,000 is 126,000 plus 350.00 SAR at the 100 YER rate
+        // the one-currency totals case types. Cleared here, at the start of every case, and NOT through runOnIdle: a wedged screen cannot
+        // reach the main thread, and that is exactly the state this has to survive. A case that wants the view sets it after this runs.
+        val oneBaseLeft = app.qayyid.data.SessionRates.base
+        val oneRatesLeft = app.qayyid.data.SessionRates.rates
+        if (oneBaseLeft != null || oneRatesLeft.isNotEmpty()) {
+            app.qayyid.data.SessionRates.clear()
+            android.util.Log.w("QAYYID_TEST", "fresh start: cleared the one-currency display an earlier case left on: base=" + oneBaseLeft +
+                " rates=" + oneRatesLeft + "; now base=" + app.qayyid.data.SessionRates.base + " rates=" + app.qayyid.data.SessionRates.rates)
+        }
         if (android.os.Build.VERSION.SDK_INT >= 33)
             InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
         // The watchdog starts after the grant, never before it: its 120 s clock would otherwise be running while the system
@@ -767,15 +862,41 @@ class ScreensTest {
         val target = androidx.compose.ui.test.hasTestTag(tag)
         var listSaid: String? = null
         if (listTag != null) {
-            val list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
+            var list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
             if (list.isEmpty()) throw AssertionError("reveal " + tag + ": the list " + listTag + " is not in the tree; step: " + Step.name)
+            // A list one row tall cannot be scrolled to a row and back. In run 48210472099 the party list measured a strip: 38 px on API 36
+            // and 62 px on API 30, same top edge, different bottom. The app root is ime-padded (MainActivity.kt:184), so a window still laid
+            // out with the keyboard's space taken out leaves this list almost nothing. Asking that list to scroll to a row it cannot fit
+            // leaves the frame clock asking for another frame and Compose never idle; that run cost 900 s in one test.
+            // So: if the list is too short to hold a row, close the keyboard first, re-read, and log both heights. It decides nothing about the
+            // cause: a list that grows says the inset was the room, a list that stays short says something above it holds the room.
+            rememberListHeight(list.first().boundsInRoot, "reveal " + tag + " in " + listTag)
+            if (list.first().boundsInRoot.height < 160f) {
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " is " + list.first().boundsInRoot.height + " px tall, closing the keyboard first")
+                runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
+                settle()
+                list = runCatching { rule.onAllNodesWithTag(listTag).fetchSemanticsNodes() }.getOrDefault(list)
+                if (list.isNotEmpty()) rememberListHeight(list.first().boundsInRoot, "reveal " + tag + " in " + listTag + " after closing the keyboard")
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " is now " + (list.firstOrNull()?.boundsInRoot?.height ?: -1f) + " px tall")
+            }
             val bounds = list.first().boundsInRoot.toString()
-            val attempt = runCatching { rule.onNodeWithTag(listTag).performScrollToNode(target); settle() }
+            // ScrollToNode waits for idle between its own steps, and that is where a stuck screen held a whole test for 900 s. It runs
+            // under the same bound as every other wait, and a screen that never goes idle is never reported as "the list did not place
+            // it": the give-up is rethrown as itself, with the step and the heights in its message.
+            val attempt: Throwable? = try {
+                boundedUi("reveal " + tag + " in " + listTag) { rule.onNodeWithTag(listTag).performScrollToNode(target) }
+                settle()
+                null
+            } catch (e: UiNeverIdle) {
+                throw e
+            } catch (e: Throwable) {
+                e
+            }
             if (placed(tag)) {
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by " + listTag + " scroll-to-node, list bounds=" + bounds)
                 return
             }
-            listSaid = attempt.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(300) }
+            listSaid = attempt?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(300) }
                 ?: "no exception, and the tag is still not placed"
             android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " scroll-to-node did not place it (bounds=" + bounds + "): " + listSaid)
         } else {
@@ -852,6 +973,97 @@ class ScreensTest {
             }
         } catch (_: Throwable) {}
     }
+
+    /**
+     * How much room the party list has: measured and logged before and after closing the keyboard, and the keyboard closed when the
+     * list is a strip.
+     *
+     * The list measured 38 px on API 36 and 62 px on API 30, the same top, 24 px more at the bottom, with the keyboard confirmed gone
+     * about a second before each measurement (logcat: API 30 IME off 02:39:07.964, measured 02:39:08.925; API 36 off 02:41:25.598,
+     * measured 02:41:27.021). The cause is NOT established and this asserts none. Two candidates are open: the app root's imePadding
+     * (MainActivity.kt:184) not being released once the keyboard is down, or something in the stack above the list (the search field
+     * and the two chip rows, Screens.kt, which sit between the header and the list). These readings are what decides it on the next
+     * run: a list that is short with the keyboard up and taller once it is down points at the inset; a list that stays short with the
+     * keyboard down points above the list. Nothing here changes the app, and nothing here decides the question.
+     */
+    private fun partyListRoom(label: String): androidx.compose.ui.geometry.Rect? {
+        val before = layoutRectOfTag(PARTY_LIST)
+        val imeBefore = runCatching { imeShown() }.getOrNull()
+        rememberListHeight(before, label + " before")
+        android.util.Log.w("QAYYID_LIST", label + ": party list " + before + " (" + (before?.height ?: -1f) + "px) keyboard up=" +
+            imeBefore + " root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull())
+        if (before == null || before.height >= PARTY_LIST_MIN_PX) {
+            saveRoom(label, before, imeBefore, null, null)
+            return before
+        }
+        closeKeyboard()
+        val after = layoutRectOfTag(PARTY_LIST)
+        val imeAfter = runCatching { imeShown() }.getOrNull()
+        rememberListHeight(after, label + " after closing the keyboard")
+        android.util.Log.w("QAYYID_LIST", label + ": party list after closing the keyboard " + after + " (" + (after?.height ?: -1f) +
+            "px) keyboard up=" + imeAfter + ", was " + before.height + "px with keyboard up=" + imeBefore)
+        saveRoom(label, before, imeBefore, after, imeAfter)
+        return after
+    }
+
+    /** The same readings in the artifact folder, so the leg's numbers survive the log. */
+    private fun saveRoom(label: String, before: androidx.compose.ui.geometry.Rect?, imeBefore: Boolean?,
+                         after: androidx.compose.ui.geometry.Rect?, imeAfter: Boolean?) {
+        val line = "label=" + label + " beforePx=" + (before?.height ?: -1f) + " beforeTop=" + (before?.top ?: -1f) +
+            " keyboardBefore=" + imeBefore + " afterPx=" + (after?.height ?: -1f) + " afterTop=" + (after?.top ?: -1f) +
+            " keyboardAfter=" + imeAfter + " thresholdPx=" + PARTY_LIST_MIN_PX + " step=" + Step.name
+        runCatching { saveFile("party_list_room_" + slug(label) + ".txt", (line + "\n").toByteArray()) }
+    }
+
+    /** Under this the list is a strip: a party row is about a hundred pixels, so nothing useful fits in less than this. */
+    private val PARTY_LIST_MIN_PX = 160f
+
+    /**
+     * Where [tag] sits in the party list's order, read from the top of the list every time.
+     *
+     * A viewport that holds one row never composes two, so two tops cannot be compared: the old version of the ordering case read one
+     * composed row's top against a row that was not in the tree, and the comparison it claimed to make was never made. So the list is
+     * asked for the row instead (ScrollToNode: the list does its own scrolling), and the offset it settles at is that row's place in
+     * the order - 0 for the first row, one row down for the second. When the viewport holds both rows the list cannot scroll, both
+     * offsets stay 0, and the tops are the comparison that is available there; [ListPlace.scrollable] says which reading applies.
+     */
+    private fun placeInList(tag: String, label: String): ListPlace {
+        val list = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode()
+        val scrollable = (list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue() ?: 0f) > 0f
+        if (scrollable) {
+            // Back to the top first, so the two readings start from the same place and the offset is the row's own.
+            runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+            settle()
+        }
+        reveal(tag, PARTY_LIST)
+        settle()
+        val node = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+            ?: throw AssertionError("the party list does not hold " + label + " (" + tag + ") after being asked to scroll to it; rows " +
+                "composed under the list now: " + placedPartyRows() + "; list=" + layoutRectOfTag(PARTY_LIST) + "; step: " + Step.name)
+        val offset = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value() ?: 0f
+        val top = node.layoutInfo.coordinates.positionInRoot().y
+        android.util.Log.w("QAYYID_LIST", "order: " + label + " offset=" + offset + " top=" + top + " scrollable=" + scrollable +
+            " list=" + layoutRectOfTag(PARTY_LIST))
+        return ListPlace(offset, top, scrollable)
+    }
+
+    /** One row's place in the list: the scroll offset it needs, its top in the root, and whether the list could scroll at all. */
+    private class ListPlace(val offset: Float, val top: Float, val scrollable: Boolean)
+
+    /** Every party row composed under the list, with its top: the evidence a "the list does not hold it" message needs. */
+    private fun placedPartyRows(): String = runCatching {
+        val seen = LinkedHashMap<String, String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            val tag = n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.TestTag)
+            if (tag != null && tag.startsWith("party_")) {
+                seen[tag] = runCatching { n.layoutInfo.coordinates.positionInRoot().y.toString() }.getOrDefault("unplaced")
+            }
+            n.children.forEach { walk(it) }
+        }
+        rule.onAllNodesWithTag(PARTY_LIST, useUnmergedTree = true).fetchSemanticsNodes().forEach { walk(it) }
+        if (seen.isEmpty()) "no party row is composed" else seen.entries.joinToString(", ") { it.key + " at " + it.value }
+    }.getOrDefault("unreadable")
 
     /** The node exists AND at least part of it is on screen: a lazy list also composes items it has not placed, whose bounds are meaningless. */
     private fun placed(tag: String): Boolean {
@@ -1049,6 +1261,10 @@ class ScreensTest {
      * settings are cleared, then onboarding is done. Lands on the empty Home. Each test resets, so the order tests run in cannot matter.
      */
     private fun freshApp(): ActivityScenario<MainActivity> {
+        // A fresh app is a fresh session: the one-currency view and its typed rates are in memory only, so a case that starts from a
+        // clean book must not inherit the view the case before it was looking at. Called directly, never through runOnIdle: a wedged
+        // screen cannot reach the main thread, and that is exactly the state this has to survive.
+        app.qayyid.data.SessionRates.clear()
         dir.listFiles()?.forEach { it.delete() }
         val application = ctx as QayyidApp
         application.closeForSwap()
@@ -1451,6 +1667,13 @@ class ScreensTest {
      * Ahmed's latest date is 30 days back, and a debt dated 60 days back was written after it. The account's newest-inserted
      * row is therefore the 60-day one, and reading that row put Ahmed below Basem, whose only debt is dated 45 days back.
      * Under the one order the ledger and the statement use, Ahmed's latest date is 30 days back and he belongs above Basem.
+     *
+     * The list measures as a strip on both legs (38 px API 36, 62 px API 30), so the viewport holds one row and only one row is ever
+     * composed. Two tops therefore cannot both be read, and the old version of this case compared a composed row against a row that was
+     * not in the tree: the comparison it claimed to make was never made, and it passed on the old sweep by luck. Now each row's place
+     * in the order is read from the top of the list (placeInList), which needs one row at a time and can only come out in the right
+     * order if the list really is ordered that way. The strip itself is measured on each side of closing the keyboard and stays an open
+     * question: this case records it and decides nothing about it.
      */
     @Test fun thePartyListOrdersByTheLatestDateNotByTheNewestRow() {
         var sc = freshApp()
@@ -1468,12 +1691,23 @@ class ScreensTest {
             // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
             check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_أحمد", PARTY_LIST); waitTagScroll("party_باسم", PARTY_LIST); settle()
+            click("tab_1"); waitTag(PARTY_LIST)
+            // The room the list has, logged on both sides of the keyboard closing: the evidence the strip question needs, and no
+            // assertion about its cause.
+            val room = partyListRoom("party_order")
+            check(room != null) { "the party list " + PARTY_LIST + " is not in the tree, so its order cannot be read; step: " + Step.name }
             shot("party_list_latest_date")
-            val topA = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.top
-            val topB = rule.onNodeWithTag("party_باسم").fetchSemanticsNode().boundsInRoot.top
-            check(topA < topB) {
-                "the account whose latest date is 30 days back sits below one dated 45 days back: أحمد at " + topA + ", باسم at " + topB
+            val ahmed = placeInList("party_أحمد", "أحمد")
+            val basem = placeInList("party_باسم", "باسم")
+            // One row in the viewport: the offsets are the two places in the order. Both rows on screen at once: the list cannot
+            // scroll, and the tops are the comparison that exists there.
+            val byOffset = ahmed.scrollable || basem.scrollable
+            val ordered = if (byOffset) ahmed.offset < basem.offset else ahmed.top < basem.top
+            check(ordered) {
+                "the account whose latest date is 30 days back does not sit above one dated 45 days back: " +
+                    (if (byOffset) "the list settles at offset " + ahmed.offset + " for أحمد and " + basem.offset + " for باسم, where 0 is the top of the list"
+                     else "أحمد is at " + ahmed.top + " and باسم at " + basem.top) +
+                    "; list=" + layoutRectOfTag(PARTY_LIST) + " (" + (layoutRectOfTag(PARTY_LIST)?.height ?: -1f) + "px), rows composed=" + placedPartyRows()
             }
         } finally { runCatching { sc.close() } }
     }
@@ -1779,7 +2013,7 @@ class ScreensTest {
         } finally {
             // The view is process-wide Compose state, so leaving it on would convert (and, for a currency with no rate, drop)
             // the rows every later case in this run reads: one of them then searched a ledger that had gone empty.
-            rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() }
+            app.qayyid.ui.OneCurrencyView.clear()
             runCatching { sc.close() }
         }
     }
@@ -1816,7 +2050,7 @@ class ScreensTest {
             check(shown(mark)) { "the row does not say it was not converted: " + mark }
             check(shown("بضاعة محلية")) { "the row that could be converted left the list" }
         } finally {
-            runCatching { rule.runOnIdle { app.qayyid.data.SessionRates.clear() } }
+            app.qayyid.data.SessionRates.clear()
             runCatching { sc.close() }
         }
     }
@@ -1847,7 +2081,7 @@ class ScreensTest {
             }
             shot("one_cur_cashbook_marker")
         } finally {
-            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
+            app.qayyid.ui.OneCurrencyView.clear()
             runCatching { sc.close() }
         }
     }
@@ -1884,7 +2118,7 @@ class ScreensTest {
             assertNoNoteIsClipped()
             shot("one_cur_note_names")
         } finally {
-            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
+            app.qayyid.ui.OneCurrencyView.clear()
             runCatching { sc.close() }
         }
     }
@@ -1995,7 +2229,7 @@ class ScreensTest {
             check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
         } finally {
             // The view is process-wide Compose state: leaving it on would convert every later case in this run.
-            runCatching { rule.runOnIdle { app.qayyid.ui.OneCurrencyView.clear() } }
+            app.qayyid.ui.OneCurrencyView.clear()
             runCatching { sc.close() }
         }
     }
@@ -2087,7 +2321,7 @@ class ScreensTest {
         } finally {
             // The view this case turns on is process-wide, so it is turned off again: left on with a base and no rate for
             // some currency, it makes every later case read a ledger with those rows missing.
-            runCatching { rule.runOnIdle { app.qayyid.data.SessionRates.clear() } }
+            app.qayyid.data.SessionRates.clear()
             runCatching { sc.close() }
         }
     }
@@ -2420,6 +2654,17 @@ class ScreensTest {
 
     /** Runs one part and leaves evidence behind when it fails, so a failing row in the table names the step it died on. */
     private fun runPart(name: String, body: () -> Unit) {
+        // Session state outlives a case. The one-currency view and the rates typed for it are process-global (OneCurrencyView delegates
+        // to SessionRates), so a case that sets them and fails before clearing them leaves the next case drawing converted figures: in
+        // run 48210472099 oneCurrencyAddsUpOnHomeAndTheDebtTabs hung with the view on, and the next case read 161,000 where its own
+        // seeded book says 126,000. Reset here, for every case, and say in the log when something had been left behind. Called directly,
+        // never through runOnIdle, for the same reason: a wedged screen never reaches the main thread.
+        val leftoverBase = app.qayyid.data.SessionRates.base
+        val leftoverRates = app.qayyid.data.SessionRates.rates
+        if (leftoverBase != null || leftoverRates.isNotEmpty()) {
+            android.util.Log.w("QAYYID_STATE", "case " + name + " started with the one-currency view left on: base=" + leftoverBase + " rates=" + leftoverRates)
+        }
+        app.qayyid.data.SessionRates.clear()
         try { body() } catch (e: Throwable) {
             try { shot("FAILED_" + name) } catch (_: Throwable) {}
             try { dumpTree("tree_" + name) } catch (_: Throwable) {}
