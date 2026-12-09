@@ -1257,9 +1257,6 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.border, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("search").onFocusChanged { onSearchFocus(it.isFocused) })
-        if (snap.activeCurrencies().isNotEmpty()) {
-            OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors")
-        }
         // The tab's total, built from the same figures its rows carry: what the parties on this side still owe, per currency, never
         // one party's credit netted against another's debt. With the one-currency view on it is one number in the chosen currency, and
         // a currency with no rate is named beside it and left out of the sum, exactly as a row does it.
@@ -1273,21 +1270,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 if (total > 0L) add(c to total)
             }
         }
-        if (tabTotals.isNotEmpty()) {
-            val oneBase = OneCurrencyView.base
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp).testTag("tab_total"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (oneBase != null) {
-                    val (sum, missing) = totalInBase(tabTotals, oneBase)
-                    Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    estimateNotes(oneBase, missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        tabTotals.forEach { (c, v) -> Text(formatMoney(v, c), color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
-                    }
-                }
-            }
-        }
+        // The total and the one-currency control that explains it are items at the top of the list, added below: above the list their height came
+        // straight out of the list's own, and with the view on that left the list 12 px on API 30 and 0 px on API 36.
         LazyRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1340,6 +1324,33 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
         // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
         LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // The one-currency control, the total and the notes that explain it are the first items of the list, so they scroll away with the rows.
+            // Above the list they were part of the fixed chrome, and that chrome grows by a chip, a total line and two notes when the view is on:
+            // 50 px, which came straight out of the list's own height. On a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36,
+            // a list nobody can read. The search field and the filter and sort rows stay above the list because they are controls and have to stay
+            // reachable. The rule itself is unchanged: same numbers, same wording, same note for a currency with no rate.
+            if (snap.activeCurrencies().isNotEmpty()) {
+                item(key = "one_currency_chip") {
+                    OneCurrencyChip(snap.activeCurrencies(), if (customers) "one_currency_debtors" else "one_currency_creditors", bare = true)
+                }
+            }
+            if (tabTotals.isNotEmpty()) {
+                item(key = "tab_total") {
+                    val oneBase = OneCurrencyView.base
+                    Column(Modifier.fillMaxWidth().testTag("tab_total"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        if (oneBase != null) {
+                            val (sum, missing) = totalInBase(tabTotals, oneBase)
+                            Text(S.debtTabTotal + " " + formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase), color = t.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            estimateNotes(oneBase, missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(S.debtTabTotal, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                tabTotals.forEach { (c, v) -> Text(formatMoney(v, c), color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
+                            }
+                        }
+                    }
+                }
+            }
             if (shown.isEmpty()) {
                 item {
                     Card {

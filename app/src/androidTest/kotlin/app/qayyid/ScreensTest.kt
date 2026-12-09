@@ -1024,8 +1024,10 @@ class ScreensTest {
      * A viewport that holds one row never composes two, so two tops cannot be compared: the old version of the ordering case read one
      * composed row's top against a row that was not in the tree, and the comparison it claimed to make was never made. So the list is
      * asked for the row instead (ScrollToNode: the list does its own scrolling), and the offset it settles at is that row's place in
-     * the order - 0 for the first row, one row down for the second. When the viewport holds both rows the list cannot scroll, both
-     * offsets stay 0, and the tops are the comparison that is available there; [ListPlace.scrollable] says which reading applies.
+     * the order. The chip and the total are the first items of the list, so 0 is the top of the list rather than the first party row; both
+     * rows are still read from that same top, so the order of the two offsets is what the comparison reads. When the viewport holds both
+     * rows the list cannot scroll, both offsets stay 0, and the tops are the comparison that is available there; [ListPlace.scrollable]
+     * says which reading applies.
      */
     private fun placeInList(tag: String, label: String): ListPlace {
         val list = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode()
@@ -1672,8 +1674,10 @@ class ScreensTest {
      * composed. Two tops therefore cannot both be read, and the old version of this case compared a composed row against a row that was
      * not in the tree: the comparison it claimed to make was never made, and it passed on the old sweep by luck. Now each row's place
      * in the order is read from the top of the list (placeInList), which needs one row at a time and can only come out in the right
-     * order if the list really is ordered that way. The strip itself is measured on each side of closing the keyboard and stays an open
-     * question: this case records it and decides nothing about it.
+     * order if the list really is ordered that way. The offsets it reads now start below the chip and the total, which are the first items
+     * of the list, so the numbers are larger than they were and 0 no longer means the first party row; the comparison between the two rows
+     * is unchanged. The strip itself is measured on each side of closing the keyboard and stays an open question: this case records it and
+     * decides nothing about it.
      */
     @Test fun thePartyListOrdersByTheLatestDateNotByTheNewestRow() {
         var sc = freshApp()
@@ -1710,6 +1714,100 @@ class ScreensTest {
                     "; list=" + layoutRectOfTag(PARTY_LIST) + " (" + (layoutRectOfTag(PARTY_LIST)?.height ?: -1f) + "px), rows composed=" + placedPartyRows()
             }
         } finally { runCatching { sc.close() } }
+    }
+
+    /** The list's viewport and the party rows fully inside it, top first: the numbers a "the list is a strip" failure has to carry. */
+    private fun partyRowsInsideList(): Pair<androidx.compose.ui.geometry.Rect, List<String>> {
+        val list = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode().boundsInRoot
+        val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_") { node ->
+            node.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("party_") == true
+        }).fetchSemanticsNodes()
+            .filter { it.boundsInRoot.top >= list.top && it.boundsInRoot.bottom <= list.bottom }
+            .sortedBy { it.boundsInRoot.top }
+            .map { it.config[SemanticsProperties.TestTag] }
+        return list to rows
+    }
+
+    /**
+     * Fails unless the party list is tall enough for three rows, and again unless three rows are inside it once it is asked for the last one.
+     *
+     * Three rows is the number the owner asked for: a list that shows one row is a list nobody reads. The second half is what a row count
+     * alone cannot say - a viewport can be tall and still compose nothing if the rows are not where the list is looking.
+     */
+    private fun checkThreePartyRows(label: String) {
+        reveal("party_أحمد", PARTY_LIST); settle()
+        val rowH = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.height
+        val (list, _) = partyRowsInsideList()
+        val three = 3f * rowH + 2f * 12f
+        check(list.height >= three) {
+            label + ": the party list is " + list.height + " px tall and three rows need " + three + " px (" + rowH + " px each, 12 px apart); list=" +
+                list + ", root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
+        }
+        reveal("party_مريم", PARTY_LIST); settle()
+        val (after, inside) = partyRowsInsideList()
+        check(inside.size >= 3) {
+            label + ": after asking the list for the last party only " + inside.size + " row(s) are inside the viewport " + after + ": " + inside +
+                "; step: " + Step.name
+        }
+    }
+
+    /**
+     * With the one-currency view on, the party list has to show three rows rather than a strip.
+     *
+     * This is the regression guard for the layout defect run 48250848041 found. The one-currency chip, the total and the two notes that explain
+     * it sat above the list, and on a 320x640 screen their 50 px came out of the list's own height: with the view on the list measured 12 px on
+     * API 30 and 0 px on API 36, and at 12 px no row reached the screen. API 30 passed that run only because twelve pixels of viewport are still
+     * scrollable, which is not the same thing as a usable screen. The chrome that grows with the view is now the first items of the list.
+     */
+    @Test fun thePartyListShowsThreeRowsWithTheOneCurrencyViewOn() = runPart("party_rows_one_currency") {
+        var sc = freshApp()
+        try {
+            val st = (ctx as QayyidApp).store()
+            val today = java.time.LocalDate.now()
+            for (n in listOf("أحمد", "باسم", "سالم", "مريم")) {
+                val id = (st.addParty(n, null, true, false) as app.qayyid.domain.Result.Ok).value
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(1).toString()) is app.qayyid.domain.Result.Ok) { "the debt for " + n + " was refused" }
+            }
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTag(PARTY_LIST); settle()
+            shot("party_rows_one_currency")
+            checkThreePartyRows("320x640 with the one-currency view on")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The same screen at a phone size: 411x891 at density 1, one-currency view on, three rows visible.
+     *
+     * The 320x640 emulator is a small screen and the defect was worst there. This case answers the other question, whether the list is usable
+     * at a size a real phone has. The display is set with wm size and put back in the finally and again in the @After, so a case that throws
+     * cannot leave the device laid out for a phone that is not there.
+     */
+    @Test fun thePartyListShowsThreeRowsAtPhoneSizeWithTheOneCurrencyViewOn() = runPart("party_rows_phone") {
+        var sc = freshApp()
+        try {
+            val st = (ctx as QayyidApp).store()
+            val today = java.time.LocalDate.now()
+            for (n in listOf("أحمد", "باسم", "سالم", "مريم")) {
+                val id = (st.addParty(n, null, true, false) as app.qayyid.domain.Result.Ok).value
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(1).toString()) is app.qayyid.domain.Result.Ok) { "the debt for " + n + " was refused" }
+            }
+            rule.runOnIdle {
+                app.qayyid.ui.OneCurrencyView.base = "YER"
+                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
+            }
+            sh("wm size 411x891"); Thread.sleep(1500)
+            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
+            click("tab_1"); waitTag(PARTY_LIST); settle()
+            shot("party_rows_phone")
+            checkThreePartyRows("411x891 with the one-currency view on")
+        } finally {
+            runCatching { sh("wm size reset") }; Thread.sleep(800)
+            runCatching { sc.close() }
+        }
     }
 
     /**
@@ -2162,9 +2260,12 @@ class ScreensTest {
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
             check(off.none { it.contains("261,000") }) { "the card added currencies up with the view off: " + off }
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
-            click("tab_1"); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
-            shot("one_cur_debtors_off")
+            // The total is the first item of the list now, so it is read with the list at its top; scrolling to a row first would take it out of
+            // composition and the read would come back empty.
+            click("tab_1"); allParties(); waitTag(PARTY_LIST); settle()
             val debtorsOff = textsUnder("tab_total")
+            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
+            shot("one_cur_debtors_off")
             check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
                 "with the view off the debtors total has to show each currency on its own: " + debtorsOff
             }
@@ -2205,23 +2306,26 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            clickTab(1); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
-            shot("one_cur_debtors_on")
+            clickTab(1); allParties(); waitTag(PARTY_LIST); settle()
             val debtorsOn = textsUnder("tab_total")
+            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
+            shot("one_cur_debtors_on")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            clickTab(2); allParties(); waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
-            shot("one_cur_creditors_on")
+            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
             val creditorsOn = textsUnder("tab_total")
+            waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
+            shot("one_cur_creditors_on")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
             check(creditorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
             check(creditorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the creditors total is not marked as an estimate: " + creditorsOn }
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            clickTab(1); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
-            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
+            clickTab(1); allParties(); waitTag(PARTY_LIST); settle()
+            // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number. Read with the list at
+            // its top, because the total is the first item of the list now.
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
             val searched = textsUnder("tab_total")
