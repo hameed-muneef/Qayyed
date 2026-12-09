@@ -1711,11 +1711,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 // word, or a credit would read as a debt under a header that says debt. Supplier rows are untouched, because
                 // their header does not carry the direction at all.
                 val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
-                fun rowUnderHeader(v: Long): String {
-                    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(v))
-                    val bare = !customers || ((v >= 0L) == headerOwed)
-                    return if (bare) figure else balanceWords(side, v) + " " + figure
-                }
+                fun rowUnderHeader(v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v)
                 val primaryBalText = cardState.primary?.let { (c, v) ->
                     listOf(rowUnderHeader(v), S.currencyShort(c))
                         .filter { it.isNotEmpty() }.joinToString(" ")

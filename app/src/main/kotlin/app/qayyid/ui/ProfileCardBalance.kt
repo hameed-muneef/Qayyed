@@ -1,5 +1,7 @@
 package app.qayyid.ui
 
+import app.qayyid.domain.Side
+
 /**
  * What the collapsed balance card shows for a party's per-currency balances (already sorted by currency code).
  *
@@ -20,3 +22,17 @@ internal fun balanceCardState(bal: List<Pair<String, Long>>): BalanceCardState =
             .maxByOrNull { app.qayyid.export.Unsigned.magnitude(it.second) }
             ?: bal.firstOrNull(),
     )
+
+/**
+ * The text of one row drawn under the balance card's header.
+ *
+ * The header carries the direction now, so a row that agrees with it is the figure alone. A row that stands the other way
+ * keeps its word: with two currencies a customer can owe one and hold a credit in the other, and a bare credit under a debt
+ * header would read as money owed. Supplier rows always keep their word, because a supplier's header does not carry the
+ * direction at all. [headerOwed] is the direction the header states.
+ */
+internal fun rowUnderHeaderText(customers: Boolean, headerOwed: Boolean, side: Side, minor: Long): String {
+    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(minor))
+    val bare = customers && ((minor >= 0L) == headerOwed)
+    return if (bare) figure else (app.qayyid.export.Unsigned.rowWord(side, minor) ?: "") + " " + figure
+}
