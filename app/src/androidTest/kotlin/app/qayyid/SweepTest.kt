@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -183,6 +184,17 @@ class SweepTest {
         }
     }
 
+    /**
+     * A list row that can sit below the fold: scroll the list to it first, then wait.
+     *
+     * A bare waitTag on a row only passes when the list happened to compose it, which is luck rather than the state the case built.
+     */
+    private fun revealRow(listTag: String, rowTag: String) {
+        if (!has(rowTag)) runCatching { rule.onNodeWithTag(listTag).performScrollToNode(androidx.compose.ui.test.hasTestTag(rowTag)) }
+        settle()
+        waitTag(rowTag)
+    }
+
     private fun addCustomerViaUi(name: String) {
         click("add_first"); waitTag("party_name"); type("party_name", name); click("save"); waitTag("profile_balance")
     }
@@ -280,7 +292,7 @@ class SweepTest {
             val openCard = textsUnder("page_card_receivable")
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
             closeSheet("page_card_receivable")
-            click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
+            click("tab_1"); revealRow("party_list", "party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so
             // the card has to say what remains owed on him. Without this, a card that named the credit side would still pass the two
             // bare rows, which is what "the figure alone" checks on its own can never catch.

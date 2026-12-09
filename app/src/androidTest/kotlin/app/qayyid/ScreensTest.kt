@@ -412,6 +412,20 @@ class ScreensTest {
     }
 
     /**
+     * No case hands its books to the next one, and the phone goes back to one book.
+     *
+     * A personal book left behind decides the next case's setup: in run 48346059414 the guard case failed in its own setup with a database
+     * whose key file was gone, which aSwitchThatCannotMakeTheBookChangesNothingAndCanBeRetried left behind at ScreensTest.kt:3670 by deleting
+     * the key of the book its own switch had just made. Removing the book and putting the mode pointer back to the business book is the state
+     * a phone is in until someone asks for a second book, and it is the state every case's setup is written against.
+     */
+    @After fun noSecondBookIsHandedToTheNextCase() {
+        val qApp = runCatching { ctx.applicationContext as app.qayyid.QayyidApp }.getOrNull() ?: return
+        runCatching { removePersonalBook(qApp) }
+        runCatching { qApp.writeModePref(app.qayyid.data.Mode.BUSINESS) }
+    }
+
+    /**
      * Every case starts from a fresh launch of the app, never from the screen the case before it left behind.
      *
      * A case that ends with the lock screen up (a real failure) used to hand that window to the next case, which then
@@ -2798,7 +2812,9 @@ class ScreensTest {
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
         openTile(S.log)
-        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; waitTag("entry_P-000001")
+        // The row is below the fold, and a wait alone only passes because the list happened to compose it: the reveal comes first, which is
+        // what the scroll in this line used to do after the wait had already decided the case.
+        waitTagScroll("entry_P-000001")
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
@@ -2806,10 +2822,10 @@ class ScreensTest {
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
         openTile(S.log)
-        waitTag("entry_P-000001"); try { rule.onNodeWithTag("entry_P-000001").performScrollTo() } catch (_: Throwable) {}; settle(); shot("profile_timeline")
+        waitTagScroll("entry_P-000001"); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
-        click("tab_1"); waitTag("party_علي محمد"); shot("customer_list")
+        click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("customer_list")
         click("tab_2"); waitTag("add_party"); shot("supplier_list_empty")
 
 
@@ -3521,6 +3537,22 @@ class ScreensTest {
         } finally { sc.close() }
     }
 
+    /**
+     * The second book, ready for a case that needs it to exist.
+     *
+     * createMode is all-or-nothing and refuses a database whose key file is gone ("database exists but its key file is missing"), which
+     * is the state an earlier case can leave behind when its removal half-finished. Run 48346059414 hit exactly that in a case's setup.
+     * So a book that exists but cannot be opened is removed here the same way removePersonalBook removes one, and then made fresh; a
+     * book that opens is left exactly as it is.
+     */
+    private fun personalBookReady(qApp: app.qayyid.QayyidApp) {
+        if (qApp.modeExists(app.qayyid.data.Mode.PERSONAL)) {
+            val opens = runCatching { qApp.store(app.qayyid.data.Mode.PERSONAL).snapshot() }.isSuccess
+            if (!opens) removePersonalBook(qApp)
+        }
+        if (!qApp.modeExists(app.qayyid.data.Mode.PERSONAL)) qApp.createMode(app.qayyid.data.Mode.PERSONAL)
+    }
+
     /** Settings, reminders half: the reminders switch, the country row, and the daily notification itself (posted once, quiet the same day). */
     /** Deletes the personal book and its key: a phone that has only the business book. */
     private fun removePersonalBook(qApp: app.qayyid.QayyidApp) {
@@ -3536,7 +3568,7 @@ class ScreensTest {
      */
     @Test fun theHeaderNamesTheBookAndOneTapSwitchesIt() = runPart("mode_header") {
         val qApp = seedShop()
-        qApp.createMode(app.qayyid.data.Mode.PERSONAL) // the second book already exists
+        personalBookReady(qApp) // the second book, made here so this case alone behaves the same
         val sc = unlocked()
         try {
             waitTag("mode_switch")
@@ -3686,7 +3718,7 @@ class ScreensTest {
         val qApp = seedShop()
         // The other book has to exist already, or the last step would be a create rather than a switch; the switch itself, the create and
         // the refusal each have their own cases.
-        qApp.createMode(app.qayyid.data.Mode.PERSONAL)
+        personalBookReady(qApp)
         val sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             // The lock screen, before the PIN goes in.
@@ -3748,7 +3780,9 @@ class ScreensTest {
             // both legs for exactly that reason (the dump showed six of the seven tiles). It is brought into view the way a person does.
             reveal("menu_about"); waitTag("menu_about")
             click("menu_about"); waitTag("about_tagline"); chipIsOffered("about"); shot("chip_on_about_business")
-            pressBack(); waitTag("menu_about")
+            // Back lands on the More menu with its grid where it was left, which is at the bottom: About is composed, the tiles above it
+            // may not be, so nothing here waits for a tile. The bottom bar is on every screen of the book, and the next step uses it.
+            pressBack(); settle()
 
             // And the other book's own header, which is what the switch is for.
             click("tab_0"); waitTag("card_receivable")
@@ -3797,7 +3831,7 @@ class ScreensTest {
      */
     @Test fun theSwitchAsksBeforeItThrowsAwayTypedAmount() = runPart("mode_switch_guard") {
         val qApp = seedShop()
-        qApp.createMode(app.qayyid.data.Mode.PERSONAL) // so the confirmed switch has somewhere to go without making a book
+        personalBookReady(qApp) // so the confirmed switch has somewhere to go without making a book
         val sc = unlocked()
         try {
             click("tab_1"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
