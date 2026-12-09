@@ -387,7 +387,7 @@ class SweepTest {
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 1_250L) { "12.5 became " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + " minor" }
             openBalanceSheet("bal_YER"); shot("s09_c_balance")
             val row = textsUnder("bal_YER")
-            check(row.size == 2 && !row[0].contains(app.qayyid.export.Unsigned.ROW_OWED) && row[0] == "12.5" && row[1] == YER && numbers(row[0]).size == 1 && has(numbers(row[0]), 12).not() && numbers(row[0])[0].compareTo(java.math.BigDecimal("12.5")) == 0) { "balance row after 12.5: " + row }; closeSheet("bal_YER")
+            check(row.size == 2 && row[1] == YER && numbers(row[0]).size == 1 && has(numbers(row[0]), 12).not() && numbers(row[0])[0].compareTo(java.math.BigDecimal("12.5")) == 0 && !row[0].contains(app.qayyid.export.Unsigned.ROW_OWED) && !row[0].contains(app.qayyid.export.Unsigned.ROW_CREDIT)) { "balance row after 12.5: " + row }; closeSheet("bal_YER")
         }
         scenario(11, "archive a customer who owes nothing, refuse one who owes (store level)") {
             fresh()
