@@ -1557,7 +1557,7 @@ class ScreensTest {
             amount("-50"); shot("bound_negative_typed")
             checkAmount("50", "a pasted sign")
             click("save"); waitTag("saved_title"); shot("bound_negative_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق 50 " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " 50 " + YER_SHORT)) {
                 "the saved balance is not exactly 50 " + YER_SHORT + ": " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 5_000L) { "the saved amount is not 50.00" }
@@ -1567,7 +1567,7 @@ class ScreensTest {
             amount("99999999999.99"); shot("bound_max_typed")
             checkAmount("99999999999.99", "eleven digits and two decimals")
             click("save"); waitTag("saved_title"); shot("bound_max_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق 100,000,000,049.99 " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " 100,000,000,049.99 " + YER_SHORT)) {
                 "the saved balance is not exactly 100,000,000,049.99: " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 10_000_000_004_999L) { "the eleven-digit amount did not save as 99,999,999,999.99" }
@@ -1577,7 +1577,7 @@ class ScreensTest {
             amount("100000000000"); shot("bound_cap_typed")
             checkAmount("100000000000", "exactly the cap")
             click("save"); waitTag("saved_title"); shot("bound_cap_saved")
-            check(textsUnder("saved_balance") == listOf("الرصيد الآن: مستحق " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
+            check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
                 "the saved balance is not exactly " + SHOWN_AFTER_THREE + ": " + textsUnder("saved_balance")
             }
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "exactly the cap did not save" }

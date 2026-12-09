@@ -111,6 +111,17 @@ class SweepTest {
         check(got == expected) { what + ": expected " + expected + ", the screen shows " + got }
     }
     /**
+     * Does this text say the party owes? The owed label on its own, or the label followed by the figure it belongs to.
+     *
+     * A substring check cannot answer that any more: the credit label is «باقي الدين عنده», which contains the owed word
+     * «دين عنده» inside it, so contains() read a correct credit card as a debt (run 48306616574, S02). The label has to start
+     * the text, which the credit label does not.
+     */
+    private fun saysOwed(text: String): Boolean {
+        val t = text.trim()
+        return t == app.qayyid.export.Unsigned.ROW_OWED || t.startsWith(app.qayyid.export.Unsigned.ROW_OWED + " ")
+    }
+    /**
      * Every number in a text as the screen shows it, where a comma groups thousands: "1,250" is 1250, and 1250 is never
      * found inside 11250. A file is read by [csvNumbers] instead: in a CSV a comma is a cell boundary, so "500,750" in two
      * neighbouring cells is two figures, not five hundred and seventy-five thousand.
@@ -211,7 +222,7 @@ class SweepTest {
             val collapsed = textsUnder("profile_balance")
             check(collapsed.any { it.contains("رصيد") && has(numbers(it), 250) }) { "collapsed card does not read credit 250: " + collapsed }
             check(!has(numbers(collapsed), 1250) && !has(numbers(collapsed), 1000)) { "collapsed card shows a figure that is not the credit: " + collapsed }
-            check(collapsed.none { it.contains(app.qayyid.export.Unsigned.ROW_OWED) }) { "collapsed card says owed on a credit: " + collapsed }
+            check(collapsed.none { saysOwed(it) }) { "collapsed card says owed on a credit: " + collapsed }
             openBalanceSheet("bal_YER"); shot("s02_b_open_card")
             expectTexts("bal_YER", listOf("رصيد 250", YER), "credit row on the open card")
             closeSheet("bal_YER")
