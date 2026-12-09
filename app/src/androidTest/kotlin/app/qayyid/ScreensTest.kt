@@ -711,6 +711,14 @@ class ScreensTest {
             val v = containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             if (v == null) "no vertical range" else "value=" + v.value() + " max=" + v.maxValue()
         } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
+        // Only a container that can move vertically is swept. A container with no vertical range is a horizontal row (the party
+        // filter chips, the tab strip, a chip row inside a card), and a swipe inside one is a tap to its own detector: Compose does
+        // not cancel a press that stays inside the bounds, so a sweep over the chips changed the party filter and hid the row the
+        // caller was waiting for (run 48193772816, API 36: the tree at the timeout showed filter_overdue selected and the supplier
+        // row absent after reveal had swept the chip row, and the taps it did make were all confirmed at the tap).
+        fun canScrollVertically(c: Int): Boolean = try {
+            containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
+        } catch (t: Throwable) { false }
         if (placed(tag)) return
         val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
         var n = stableScrollableCount()
@@ -720,6 +728,10 @@ class ScreensTest {
             for (c in 0 until n) {
                 // the set can shrink under us when a page finishes closing
                 if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
+                if (!canScrollVertically(c)) {
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " skipping container " + c + " (no vertical range, so a swipe in it would be a tap)")
+                    continue
+                }
                 var moves = 0
                 // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
                 // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
@@ -2451,15 +2463,19 @@ class ScreensTest {
         // rows that were reported Ok and never persisted, or rows present with SAR not enabled. This file tells them apart.
         val seeded = st.snapshot()
         val bySideAndCurrency = seeded.entries.groupBy { it.currency + " " + it.side }
-        saveFile("seed_store.txt", (
-            "enabled currencies: " + seeded.currencies + "\n" +
-                "currencies with rows: " + seeded.inUseCurrencies + "\n" +
-                "activeCurrencies (what Home gates the estimate card on): " + seeded.activeCurrencies() + "\n" +
-                "entries: " + seeded.entries.size + "\n" +
-                bySideAndCurrency.keys.sorted().joinToString("\n") { k ->
-                    val rows = bySideAndCurrency.getValue(k)
-                    k + ": " + rows.size + " row(s), effectMinor " + rows.sumOf { it.effectMinor }
-                }).toByteArray())
+        val seedDump = "enabled currencies: " + seeded.currencies + "\n" +
+            "currencies with rows: " + seeded.inUseCurrencies + "\n" +
+            "activeCurrencies (what Home gates the estimate card on): " + seeded.activeCurrencies() + "\n" +
+            "entries: " + seeded.entries.size + "\n" +
+            bySideAndCurrency.keys.sorted().joinToString("\n") { k ->
+                val rows = bySideAndCurrency.getValue(k)
+                k + ": " + rows.size + " row(s), effectMinor " + rows.sumOf { it.effectMinor }
+            }
+        saveFile("seed_store.txt", seedDump.toByteArray())
+        // The same text to logcat, a line at a time. The file stays on the device and the report artifact carries only the log, so
+        // without this the two legs of a run cannot be put side by side; that is how a one-currency book on one API level went
+        // unexplained for two runs.
+        for (line in seedDump.lines()) android.util.Log.w("QayyidSeedStore", line)
         return qApp
     }
 
@@ -2799,8 +2815,16 @@ class ScreensTest {
             // Home only draws the estimate card when the book holds two currencies or more (Screens.kt, the "home_est" tile is added
             // under if (curs.size >= 2)). Run 48180937196 lost this line on API 30 with the list scrolled to its own end and the card
             // absent, so the state that decides it is asserted here, by name, before the wait that depends on it.
-            val bookCurs = qApp.store().snapshot().currencies
-            check(bookCurs.size >= 2) { "Home can only show the estimate card when the book holds two currencies or more, and this book reports " + bookCurs }
+            val bookSnap = qApp.store().snapshot()
+            val bookCurs = bookSnap.currencies
+            val bookActive = bookSnap.activeCurrencies()
+            // The gate on Home is curs.size >= 2, where curs comes from activeCurrencies(): the ENABLED rows that HOLD ENTRIES, not the
+            // enabled rows. A book can hold two enabled currencies and still gate the card off, which is what happened on API 30 in run
+            // 48193772816: this line passed on enabled rows and the card never appeared, so the line now names the list the gate reads.
+            check(bookActive.size >= 2) {
+                "Home draws the estimate card only when two or more currencies hold entries, and this book reports activeCurrencies " +
+                    bookActive + " against enabled rows " + bookCurs
+            }
             click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
             // base currency chips: the heading shows, a tap asks first, cancel changes nothing

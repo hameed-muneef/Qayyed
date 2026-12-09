@@ -52,6 +52,25 @@ class ImportRefusalReportTest {
         assertEquals("nothing was imported", 0, dbB.ledgerDao().allEntries().size)
     }
 
+    /**
+     * The database itself will not hold an entry in a currency this book has no enabled row for (the entry_shape trigger in
+     * QayyidDatabase). The shared-box import writes the file's rows straight through the DAO, so this is the case that would
+     * otherwise land money in a currency no screen counts: the file is refused whole and the book is left as it was.
+     */
+    @Test fun anEntryInACurrencyThisBookDoesNotHaveIsRefusedWhole() {
+        val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
+        // A write enables the currency it is written in, so this row is legal on the phone that made it.
+        a.recordDebt(cust, Side.RECEIVABLE, "SAR", Minor(45_000), "2026-12-01"); now += 1000
+        assertEquals("the writing book holds SAR", "SAR", dbA.ledgerDao().currency("SAR")?.code)
+        val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        // This phone has never had SAR: no row at all, so the imported entry has no enabled currency to land on.
+        assertEquals("the importing book has no SAR row", null, dbB.ledgerDao().currency("SAR"))
+        val o = b.importBox(file, box, "dev-b", "هاتف ب", now)
+        assertEquals("the refusal the merchant reads is the ledger one", LedgerRepository.Refusal.LEDGER, o.refusal)
+        assertEquals("no entry landed", 0, dbB.ledgerDao().allEntries().size)
+        assertEquals("and the customer in the same file did not land either", 0, dbB.ledgerDao().allParties().size)
+    }
+
     @Test fun aBugDuringImportIsItsOwnOutcomeNotADatabaseRefusal() {
         val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
         a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
