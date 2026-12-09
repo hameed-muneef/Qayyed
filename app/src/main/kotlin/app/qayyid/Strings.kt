@@ -601,7 +601,7 @@ object S {
     const val shareWarnText = "سيُرسل كشف الحساب إلى هذا الشخص عبر واتساب. بعد الإرسال تصبح نسخة الملف خارج قيّد. واتساب تطبيق مستقل له سياسة خصوصية خاصة به."
     const val reminderWhatsapp = "إرسال تذكير عبر واتساب"
     fun customerReminderText(name: String, amount: String, currency: String) =
-        "السلام عليكم $name، تذكير ودّي بأن المبلغ المستحق $amount${if (currency.isBlank()) "" else " $currency"}. شكرًا لك."
+        "السلام عليكم $name، تذكير بأن المبلغ المستحق $amount${if (currency.isBlank()) "" else " $currency"}. شكرًا لك."
     fun supplierShareText(name: String) = "السلام عليكم $name، مرفق كشف الحساب بيننا. شكرًا لك."
     fun customerShareText(name: String) = "السلام عليكم $name، مرفق كشف حسابك. شكرًا لك."
     const val noWhatsappShare = "لا يوجد تطبيق واتساب على هذا الهاتف. يمكنك حفظ الكشف وإرساله بطريقة أخرى."

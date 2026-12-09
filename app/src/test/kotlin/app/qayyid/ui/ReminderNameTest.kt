@@ -28,7 +28,7 @@ class ReminderNameTest {
         // The whole sentence, built by the same function the reminder sheet and the link ask: the name sits inside the
         // isolate and the amount and currency stay outside it, in their own order.
         assertEquals(
-            "السلام عليكم \u2066Ahmed Ali\u2069، تذكير ودّي بأن المبلغ المستحق 5,000 ر.ي. شكرًا لك.",
+            "السلام عليكم \u2066Ahmed Ali\u2069، تذكير بأن المبلغ المستحق 5,000 ر.ي. شكرًا لك.",
             reminderMessageText("Ahmed Ali", 500_000, "YER"),
         )
     }
@@ -59,7 +59,7 @@ class ReminderNameTest {
         assertEquals("and the money the shop holds for him is carried apart", 40_000L, item.heldMinor)
 
         val message = reminderMessageText(item.name, item.openMinor, item.currency)
-        assertEquals("السلام عليكم علي، تذكير ودّي بأن المبلغ المستحق 500 ر.ي. شكرًا لك.", message)
+        assertEquals("السلام عليكم علي، تذكير بأن المبلغ المستحق 500 ر.ي. شكرًا لك.", message)
         assertFalse("the held credit is his money, not a discount: $message", message.contains("400"))
         assertFalse("nor is the balance netted into it: $message", message.contains("100"))
     }
