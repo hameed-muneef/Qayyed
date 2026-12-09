@@ -1705,18 +1705,26 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val cardState = balanceCardState(bal)
-                // The word carries the direction, so the figure never does: the same short words the open card draws
-                // below, and no sign, because the app prints none in front of a figure. A zero balance carries no word,
-                // so a card with nothing owed still reads "0" and the currency code it always carried.
+                // The header carries the direction, so a row under it is the amount and its currency and nothing else: no word,
+                // because the header already said it. The exception is a row that stands the other way from the header, which
+                // only happens with two currencies (a customer can owe one and hold a credit in the other): that row keeps its
+                // word, or a credit would read as a debt under a header that says debt. Supplier rows are untouched, because
+                // their header does not carry the direction at all.
+                val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
+                fun rowUnderHeader(v: Long): String {
+                    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(v))
+                    val bare = !customers || ((v >= 0L) == headerOwed)
+                    return if (bare) figure else balanceWords(side, v) + " " + figure
+                }
                 val primaryBalText = cardState.primary?.let { (c, v) ->
-                    listOf(balanceWords(side, v), formatMinor(app.qayyid.export.Unsigned.magnitude(v)), S.currencyShort(c))
+                    listOf(rowUnderHeader(v), S.currencyShort(c))
                         .filter { it.isNotEmpty() }.joinToString(" ")
                 } ?: formatMinor(0)
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
-                    title = S.remainingWord(customers),
+                    title = S.remainingWord(customers, cardState.primary?.second ?: 0L),
                     subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
@@ -1737,9 +1745,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         val figureColor = if (nothingOwed) t.textSecondary else accent
                         if (bal.isEmpty()) Text(formatMinor(0), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
-                            // The word carries the direction, so the figure never does: "عليك 1,250" on a supplier's page,
-                            // "دين عنده 1,250" on a customer's, "لك"/"رصيد" when the balance stands the other way.
-                            val shown = balanceWords(side, v) + " " + formatMinor(app.qayyid.export.Unsigned.magnitude(v))
+                            // Same rule as the collapsed card: the header says the direction, so the row is the figure alone,
+                            // unless the row stands the other way from the header and has to say so itself.
+                            val shown = rowUnderHeader(v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }

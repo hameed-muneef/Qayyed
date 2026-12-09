@@ -197,8 +197,15 @@ class SweepTest {
             fresh(); addCustomerViaUi("عميل الاختبار"); shot("s01_a_new_customer")
             record("تسجيل حركة", "profile_debt", "1250"); shot("s01_b_debt_1250_saved")
             record("تسجيل حركة", "profile_payment", "500"); shot("s01_c_payment_500_saved")
+            // The direction lives in the header now that the rows under it are bare, so this case reads the header for the word
+            // and the row for the figure: a debt card says "باقي الدين عنده" and its row carries 750 and the currency alone.
+            val collapsedDebt = textsUnder("profile_balance")
+            check(collapsedDebt.contains(app.qayyid.S.remainingWord(true, 75_000L))) { "the card header does not name the debt: " + collapsedDebt }
+            check(collapsedDebt.none { saysOwed(it) }) { "the collapsed card repeats the header's word on a row: " + collapsedDebt }
+            check(collapsedDebt.any { it == "750 " + YER }) { "the collapsed card is not the figure alone under the header: " + collapsedDebt }
             openBalanceSheet("bal_YER"); shot("s01_d_balance_open")
-            expectTexts("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 750", YER), "owed row after debt 1,250 and payment 500")
+            expectTexts("bal_YER", listOf("750", YER), "owed row after debt 1,250 and payment 500: the figure alone under the header")
+            check(textsUnder("bal_YER").none { saysOwed(it) }) { "the open card repeats the header's word on a row: " + textsUnder("bal_YER") }
             closeSheet("bal_YER")
             val st = (ctx as QayyidApp).store()
             val pid = st.snapshot().parties.first().id
@@ -220,11 +227,15 @@ class SweepTest {
             record("تسجيل حركة", "profile_debt", "1000")
             record("تسجيل حركة", "profile_payment", "1250"); shot("s02_a_overpaid")
             val collapsed = textsUnder("profile_balance")
-            check(collapsed.any { it.contains("رصيد") && has(numbers(it), 250) }) { "collapsed card does not read credit 250: " + collapsed }
+            // Direction is the header's job now, so the header is what this case asserts: a credit card says «باقي رصيده» and
+            // not the debt header, its row is the figure and the currency alone, and no row carries the owed word.
+            check(collapsed.contains(app.qayyid.S.remainingWord(true, -25_000L))) { "collapsed card header does not name a credit: " + collapsed }
+            check(!collapsed.contains(app.qayyid.S.remainingWord(true, 25_000L))) { "collapsed card header names a debt on a credit: " + collapsed }
+            check(collapsed.any { it == "250 " + YER }) { "collapsed card row is not the figure alone: " + collapsed }
             check(!has(numbers(collapsed), 1250) && !has(numbers(collapsed), 1000)) { "collapsed card shows a figure that is not the credit: " + collapsed }
             check(collapsed.none { saysOwed(it) }) { "collapsed card says owed on a credit: " + collapsed }
             openBalanceSheet("bal_YER"); shot("s02_b_open_card")
-            expectTexts("bal_YER", listOf("رصيد 250", YER), "credit row on the open card")
+            expectTexts("bal_YER", listOf("250", YER), "credit row on the open card: the figure alone under the header")
             closeSheet("bal_YER")
             val st = (ctx as QayyidApp).store()
             val pid = st.snapshot().parties.first().id
@@ -271,8 +282,8 @@ class SweepTest {
             closeSheet("page_card_receivable")
             click("tab_1"); waitTag("party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
-            expectTexts("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 1,250", YER), "YER row")
-            expectTexts("bal_SAR", listOf(app.qayyid.export.Unsigned.ROW_OWED + " 200", SAR), "SAR row after a 100 payment on 300")
+            expectTexts("bal_YER", listOf("1,250", YER), "YER row: the figure alone under the card header")
+            expectTexts("bal_SAR", listOf("200", SAR), "SAR row after a 100 payment on 300: the figure alone under the card header")
             closeSheet("bal_YER")
             val f = StatementExport.csvCombined(st.snapshot(), pid, Side.RECEIVABLE, listOf("YER", "SAR"), daysAgo(0))!!
             val csvText = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s04_combined.csv", f.bytes)
@@ -376,7 +387,7 @@ class SweepTest {
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == 1_250L) { "12.5 became " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + " minor" }
             openBalanceSheet("bal_YER"); shot("s09_c_balance")
             val row = textsUnder("bal_YER")
-            check(row.size == 2 && row[0].contains(app.qayyid.export.Unsigned.ROW_OWED) && row[1] == YER && numbers(row[0]).size == 1 && has(numbers(row[0]), 12).not() && numbers(row[0])[0].compareTo(java.math.BigDecimal("12.5")) == 0) { "balance row after 12.5: " + row }; closeSheet("bal_YER")
+            check(row.size == 2 && !row[0].contains(app.qayyid.export.Unsigned.ROW_OWED) && row[0] == "12.5" && row[1] == YER && numbers(row[0]).size == 1 && has(numbers(row[0]), 12).not() && numbers(row[0])[0].compareTo(java.math.BigDecimal("12.5")) == 0) { "balance row after 12.5: " + row }; closeSheet("bal_YER")
         }
         scenario(11, "archive a customer who owes nothing, refuse one who owes (store level)") {
             fresh()

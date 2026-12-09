@@ -570,6 +570,19 @@ object S {
     fun paymentWord(customer: Boolean) = if (customer) "دفع لي" else "ما دفعته له"
     fun remainingWord(customer: Boolean) = if (customer) "باقي الدين عنده" else "الدين باقي له عندي"
 
+    /** The header of a customer's balance card when the balance stands in the customer's favour. One constant, one edit. */
+    const val remainingCustomerCredit = "باقي رصيده"
+
+    /**
+     * The same header for a card whose balance can stand either way. The direction lives here now that the rows under it carry
+     * only the amount and its currency, so the header has to say which way the balance stands.
+     */
+    fun remainingWord(customer: Boolean, netMinor: Long) = when {
+        !customer -> remainingWord(false)
+        netMinor < 0L -> remainingCustomerCredit
+        else -> remainingWord(true)
+    }
+
     val countries = listOf(
         Triple("YE", "اليمن", "YER"), Triple("EG", "مصر", "EGP"),
         Triple("SA", "السعودية", "SAR"), Triple("AE", "الإمارات", "AED"),
