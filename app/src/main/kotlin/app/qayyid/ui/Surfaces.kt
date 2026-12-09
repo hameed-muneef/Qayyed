@@ -387,12 +387,18 @@ fun CollapsibleCard(
                     overflow = TextOverflow.Ellipsis,
                     // minLines does not reach the pair row's intrinsic measurement, so the height is also set exactly, because an exact
                     // height has an exact intrinsic height and a minimum does not: NOTE_LINES of the style's own line height, from the
-                    // same object the text draws with, so there is one number and no second one. Computed in pixels and rounded up:
-                    // at font scale 1.3 three 13sp lines are 50.7px and at 1.5 they are 58.5px, and converting to dp and rounding to a
-                    // whole pixel lost the fraction, which is a slot shorter than the paragraph it reserves.
+                    // same object the text draws with, so there is one number and no second one.
+                    //
+                    // One line is converted, then multiplied by three. Converting the total instead is what made the slot 39px at every
+                    // font scale (measured on the device, run 48187082844: (13.sp * 3).toPx() is 39.0 at font scale 1.5): with
+                    // non-linear font scaling active, TextUnit.toDp() runs the sp value through the font scale table (FontScaling.android
+                    // .kt in compose-ui 1.7.5), and the table compresses large sp values, so 39sp comes back as 39dp while the three
+                    // 13sp lines the text really draws come to 20px each. Each line is also rounded up on its own, the way the text
+                    // engine rounds each line box: 13px at 1.0, 17px at 1.3, 20px at 1.5, so the slot is 39, 51 and 60.
                     modifier = Modifier.height(
                         with(androidx.compose.ui.platform.LocalDensity.current) {
-                            val reservePx = kotlin.math.ceil((NoteStyle.lineHeight * NOTE_LINES).toPx()).toInt()
+                            val linePx = NoteStyle.lineHeight.toPx()
+                            val reservePx = kotlin.math.ceil(linePx).toInt() * NOTE_LINES
                             val reserveDp = reservePx.toDp()
                             // TEMPORARY DIAGNOSTIC, removed once the 1.3 clamp is explained: the reserve in dp and the px it really
                             // becomes, because this is where a fraction of a pixel turns into a clipped note.
@@ -401,7 +407,8 @@ fun CollapsibleCard(
                                     "QayyidNoteReserve",
                                     "fontScale=" + fontScale + " density=" + density + " reserveDp=" + reserveDp +
                                         " requestedPx=" + reservePx + " appliedPx=" + reserveDp.roundToPx() +
-                                        " lineHeightPx=" + (NoteStyle.lineHeight * NOTE_LINES).toPx(),
+                                        " linePx=" + linePx + " slotPx=" + reservePx +
+                                        " rawToPx=" + (NoteStyle.lineHeight * NOTE_LINES).toPx(),
                                 )
                             }
                             reserveDp

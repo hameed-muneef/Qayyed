@@ -123,6 +123,21 @@ class PairRowTest {
             for (i in 0 until lr.lineCount) {
                 check(!lr.isLineEllipsized(i)) { cardTag + ": note line " + i + " of " + lr.lineCount + " (0-based) is ellipsized" }
             }
+            // The slot has to hold the three lines the note may draw, measured against the line boxes it really drew: a reserve that
+            // leaves the font scale out keeps the slot at 39px while a line grows to 20px, and that is a clip with no clipped text in
+            // it, which the overflow flag alone reported as "1 line drawn" and nothing else.
+            val lineBox = if (lr.lineCount > 0) lr.getLineBottom(0) - lr.getLineTop(0) else 0f
+            if (lineBox > 0f) {
+                val threeLines = lineBox * 3f
+                check(n.size.height + 0.5f >= threeLines) {
+                    cardTag + ": the note's slot is shorter than the three lines it may draw: slot " + n.size.height +
+                        ", one line " + lineBox + ", three lines " + threeLines
+                }
+                check(n.size.height <= threeLines + lineBox + 0.5f) {
+                    cardTag + ": the note's slot is more than three lines plus one, so it is reserving the wrong height: slot " +
+                        n.size.height + ", one line " + lineBox
+                }
+            }
             check(lr.lineCount <= 3) { cardTag + ": the note took " + lr.lineCount + " lines, the cap is 3" }
         }
     }

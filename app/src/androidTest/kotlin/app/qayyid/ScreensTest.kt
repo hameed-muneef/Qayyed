@@ -268,24 +268,32 @@ class ScreensTest {
      */
     private fun allParties() {
         waitTag("filter_all")
-        android.util.Log.w("QAYYID_CLICK", "allParties before: selected=" + selectedFilterIds())
+        val before = selectedFilterIds()
+        android.util.Log.w("QAYYID_CLICK", "allParties before: selected=" + before)
         rule.onNodeWithTag("filter_all").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
-        android.util.Log.w("QAYYID_CLICK", "allParties after: selected=" + selectedFilterIds())
+        val after = selectedFilterIds()
+        android.util.Log.w("QAYYID_CLICK", "allParties after: selected=" + after)
+        // Assert the thing just done, not the thing that depends on it: a row that never arrives is thirty seconds away and reads as a
+        // missing row, while a filter that did not change is one line here, at the tap that did not take.
+        check(after == "all") { "filter_all was not selected after the tap: the app reports " + after + ", before the tap " + before }
+    }
+
+    /** Selected state of a tagged node, merged tree first: the chips and tabs report Selected on the node that carries the tag. */
+    private fun selectedOf(tag: String): Boolean? {
+        val node = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
+            ?: rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+            ?: return null
+        return node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
     }
 
     /** Which status chip the list on screen says is selected, read from the tree: "none" means no chip reported itself selected. */
-    private fun selectedFilterIds(): String = listOf("all", "debt", "overdue", "settled").mapNotNull { id ->
-        val n = rule.onAllNodesWithTag("filter_" + id).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
-        if (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true) id else null
-    }.joinToString(",").ifEmpty { "none" }
+    private fun selectedFilterIds(): String = listOf("all", "debt", "overdue", "settled")
+        .filter { selectedOf("filter_" + it) == true }.joinToString(",").ifEmpty { "none" }
 
     /** Which tab the app says it is on, read the same way, so "the click did not switch" and "it switched back" stop looking alike. */
-    private fun selectedTabTags(): String = (0..4).mapNotNull { i ->
-        val tag = "tab_" + i
-        val n = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull() ?: return@mapNotNull null
-        if (n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true) tag else null
-    }.joinToString(",").ifEmpty { "none" }
+    private fun selectedTabTags(): String = (0..4)
+        .filter { selectedOf("tab_" + it) == true }.map { "tab_" + it }.joinToString(",").ifEmpty { "none" }
 
     /**
      * Taps a tab through its own click action instead of a coordinate tap.
@@ -298,10 +306,14 @@ class ScreensTest {
         waitTag("tab_" + i)
         // This is a semantic action, not a simulated touch: it runs the tab's own click and never goes through the input dispatcher.
         // So a pass here is not proof that the tab is tappable while a keyboard is up - it is proof that the screen behind the tab works.
-        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") before: selected=" + selectedTabTags())
+        val before = selectedTabTags()
+        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") before: selected=" + before)
         rule.onNodeWithTag("tab_" + i).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         settle()
-        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") after: selected=" + selectedTabTags())
+        val after = selectedTabTags()
+        android.util.Log.w("QAYYID_CLICK", "clickTab(" + i + ") after: selected=" + after)
+        // The tap's own effect, asserted at the tap: run 48180937196 waited thirty seconds for a row on a tab the app had not switched to.
+        check(after == "tab_" + i) { "tab_" + i + " was not selected after the tap: the app reports " + after + ", before the tap " + before }
     }
 
     /**
@@ -2426,6 +2438,28 @@ class ScreensTest {
         check(st.addDebt(c2, Side.RECEIVABLE, "YER", 900_000, null, daysAgo(120)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         check(st.addDebt(c2, Side.RECEIVABLE, "SAR", 45_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         check(st.addPayment(c2, Side.RECEIVABLE, "SAR", 10_000, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+        // The SAR rows are only half of what makes this a two-currency book. Every money surface reads the ENABLED currency rows
+        // (Store.kt, activeCurrencies: the enabled rows that hold entries), so a currency with rows that was never enabled counts for
+        // nothing, and Home then draws no estimate card. Which currencies a book starts with comes from the device, so the seed used
+        // to produce a two-currency Home on one API level and a one-currency Home on another from identical code. Enabling SAR here
+        // is what makes the seeded book the same book everywhere; a currency the book already holds rows in is always allowed, so
+        // this does not depend on the plan.
+        val sarOn = st.setCurrencyEnabled("SAR", true, 0, st.snapshot().countryCurrencyCode)
+        check(sarOn is app.qayyid.domain.Result.Ok) { "seed could not enable SAR, so the book would read as one currency: " + sarOn }
+        // What the store actually holds after seeding, per leg, as evidence rather than as a screen reading. A book that shows one
+        // currency can be three different things and they look identical in a screenshot: rows in SAR that the screen does not show,
+        // rows that were reported Ok and never persisted, or rows present with SAR not enabled. This file tells them apart.
+        val seeded = st.snapshot()
+        val bySideAndCurrency = seeded.entries.groupBy { it.currency + " " + it.side }
+        saveFile("seed_store.txt", (
+            "enabled currencies: " + seeded.currencies + "\n" +
+                "currencies with rows: " + seeded.inUseCurrencies + "\n" +
+                "activeCurrencies (what Home gates the estimate card on): " + seeded.activeCurrencies() + "\n" +
+                "entries: " + seeded.entries.size + "\n" +
+                bySideAndCurrency.keys.sorted().joinToString("\n") { k ->
+                    val rows = bySideAndCurrency.getValue(k)
+                    k + ": " + rows.size + " row(s), effectMinor " + rows.sumOf { it.effectMinor }
+                }).toByteArray())
         return qApp
     }
 
@@ -2762,6 +2796,11 @@ class ScreensTest {
                 org.junit.Assert.assertTrue("the sheet asks for a rate for the other currencies, asked for: " + asked, asked.isNotEmpty())
             }
             click("one_currency_off"); settle()
+            // Home only draws the estimate card when the book holds two currencies or more (Screens.kt, the "home_est" tile is added
+            // under if (curs.size >= 2)). Run 48180937196 lost this line on API 30 with the list scrolled to its own end and the card
+            // absent, so the state that decides it is asserted here, by name, before the wait that depends on it.
+            val bookCurs = qApp.store().snapshot().currencies
+            check(bookCurs.size >= 2) { "Home can only show the estimate card when the book holds two currencies or more, and this book reports " + bookCurs }
             click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
             // base currency chips: the heading shows, a tap asks first, cancel changes nothing
