@@ -902,6 +902,7 @@ class ScreensTest {
         if (placed(tag)) return
         val target = androidx.compose.ui.test.hasTestTag(tag)
         var listSaid: String? = null
+        var stackSaid: String? = null
         if (listTag != null) {
             var list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
             if (list.isEmpty()) throw AssertionError("reveal " + tag + ": the list " + listTag + " is not in the tree; step: " + Step.name)
@@ -925,7 +926,20 @@ class ScreensTest {
             // under the same bound as every other wait, and a screen that never goes idle is never reported as "the list did not place
             // it": the give-up is rethrown as itself, with the step and the heights in its message.
             val attempt: Throwable? = try {
-                boundedUi("reveal " + tag + " in " + listTag) { rule.onNodeWithTag(listTag).performScrollToNode(target) }
+                boundedUi("reveal " + tag + " in " + listTag) {
+                    // What a give-up cannot say: the 300 characters kept below are the exception's message, and Compose's message names the
+                    // two thread ids but not the call that entered observeReads. The stack and the throwing thread's identity are therefore
+                    // written here, while the exception is still on the thread that threw it. The exception is rethrown unchanged, so the
+                    // give-up path and every outcome that depends on it stay exactly as they were.
+                    runCatching { rule.onNodeWithTag(listTag).performScrollToNode(target) }
+                        .onFailure { e ->
+                            val t = Thread.currentThread()
+                            android.util.Log.w("QAYYID_CLICK", "reveal " + tag + " " + listTag + " threw on thread name=" + t.name +
+                                " javaId=" + t.id + " osTid=" + android.os.Process.myTid() + ":" +
+                                android.util.Log.getStackTraceString(e))
+                        }
+                        .getOrThrow()
+                }
                 settle()
                 null
             } catch (e: UiNeverIdle) {
@@ -939,6 +953,7 @@ class ScreensTest {
             }
             listSaid = attempt?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(300) }
                 ?: "no exception, and the tag is still not placed"
+            if (attempt != null) stackSaid = android.util.Log.getStackTraceString(attempt)
             android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " scroll-to-node did not place it (bounds=" + bounds + "): " + listSaid)
         } else {
             // No named list: one vertical scrollable, chosen by what it is. Two or more and which one to move would be a guess.
@@ -976,7 +991,8 @@ class ScreensTest {
                 "bounds=" + n.boundsInRoot + " vertical=" + (r?.let { "value=" + it.value() + " max=" + it.maxValue() } ?: "none")
             }
         val message = "reveal could not reach " + tag + ": " + whyNotPlaced(tag) + "; scrollables on screen: " + found +
-            (if (listSaid != null) "; the list said: " + listSaid else "")
+            (if (listSaid != null) "; the list said: " + listSaid else "") +
+            (if (stackSaid != null) "; the stack: " + stackSaid else "")
         if (strict || listTag != null) throw AssertionError(message)
         android.util.Log.w("QAYYID_CLICK", message)
     }
