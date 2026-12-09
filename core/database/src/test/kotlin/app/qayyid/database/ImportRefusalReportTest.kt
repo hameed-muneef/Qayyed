@@ -59,8 +59,11 @@ class ImportRefusalReportTest {
      */
     @Test fun anEntryInACurrencyThisBookDoesNotHaveIsRefusedWhole() {
         val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
-        // A write enables the currency it is written in, so this row is legal on the phone that made it.
-        a.recordDebt(cust, Side.RECEIVABLE, "SAR", Minor(45_000), "2026-12-01"); now += 1000
+        // A write enables the currency it is written in, but only through useCurrency: that is the flag the app's own save path
+        // passes (Store.addDebt, Store.kt:526). The repository's recordDebt defaults it to false, and without it the debt is
+        // refused for the currency the book does not have yet, which is what this line proves before anything else runs.
+        val wrote = a.recordDebt(cust, Side.RECEIVABLE, "SAR", Minor(45_000), "2026-12-01", useCurrency = true)
+        assertTrue("the SAR debt was refused: " + wrote, wrote is Result.Ok); now += 1000
         assertEquals("the writing book holds SAR", "SAR", dbA.ledgerDao().currency("SAR")?.code)
         val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
         // This phone has never had SAR: no row at all, so the imported entry has no enabled currency to land on.

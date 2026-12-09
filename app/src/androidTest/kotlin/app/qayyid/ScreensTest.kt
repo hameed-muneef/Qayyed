@@ -533,6 +533,30 @@ class ScreensTest {
     }
     private val SH_TIMEOUT_SECONDS = 30L
 
+    /**
+     * The live book at the moment a wait failed: the same fields the seed dump prints, read from the store rather than at seed time.
+     * Written to logcat a line at a time and to a file beside the tree dump, so a leg that fails carries the numbers with it.
+     */
+    private fun dumpStore(name: String) {
+        val qApp = ctx as app.qayyid.QayyidApp
+        val s = qApp.store().snapshot()
+        val bySideAndCurrency = s.entries.groupBy { it.currency + " " + it.side }
+        val text = "enabled currencies: " + s.currencies + "\n" +
+            "currencies with rows: " + s.inUseCurrencies + "\n" +
+            "activeCurrencies: " + s.activeCurrencies() + "\n" +
+            "display currency: " + s.displayBase + "\n" +
+            "session base: " + app.qayyid.data.SessionRates.base + "\n" +
+            "session rates: " + app.qayyid.data.SessionRates.rates + "\n" +
+            "one-currency view: " + app.qayyid.ui.OneCurrencyView.base + "\n" +
+            "entries: " + s.entries.size + "\n" +
+            bySideAndCurrency.keys.sorted().joinToString("\n") { k ->
+                val rows = bySideAndCurrency.getValue(k)
+                k + ": " + rows.size + " row(s), effectMinor " + rows.sumOf { it.effectMinor }
+            }
+        for (line in text.lines()) android.util.Log.w("QayyidStoreAtFailure", line)
+        saveFile(name + "_store.txt", text.toByteArray())
+    }
+
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
         try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
@@ -541,6 +565,9 @@ class ScreensTest {
             val safe = slug(tag)
             try { shot("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
             try { dumpTree("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
+            // The store's own numbers at this instant, not at seed time: if the book is the same on both legs and the thing that is
+            // missing is a tile, the number that matters is what the store reports now.
+            try { dumpStore("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
             try { saveFile("WAIT_TIMEOUT_" + safe + "_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -711,11 +738,16 @@ class ScreensTest {
             val v = containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             if (v == null) "no vertical range" else "value=" + v.value() + " max=" + v.maxValue()
         } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
-        // Only a container that can move vertically is swept. A container with no vertical range is a horizontal row (the party
-        // filter chips, the tab strip, a chip row inside a card), and a swipe inside one is a tap to its own detector: Compose does
-        // not cancel a press that stays inside the bounds, so a sweep over the chips changed the party filter and hid the row the
-        // caller was waiting for (run 48193772816, API 36: the tree at the timeout showed filter_overdue selected and the supplier
-        // row absent after reveal had swept the chip row, and the taps it did make were all confirmed at the tap).
+        // A container with no vertical range is a horizontal row (the party filter chips, the tab strip, a chip row inside a card),
+        // and a swipe inside one is a tap to its own detector: Compose does not cancel a press that stays inside the bounds, so a
+        // sweep over the chips changed the party filter and hid the row the caller was waiting for (run 48193772816, API 36: the tree
+        // at the timeout showed filter_overdue selected and the supplier row absent after reveal had swept the chip row, and the taps
+        // it did make were all confirmed at the tap).
+        //
+        // But the range is read at the moment of the swipe, not once at discovery: a list can report no range until it is laid out, and
+        // skipping it then throws away the very list being searched (run 48199848921, the customers list). So: read it here, and if it
+        // is still none, settle once and read it again. Only a container that has no vertical range after that is skipped, which is
+        // what a chip row always is.
         fun canScrollVertically(c: Int): Boolean = try {
             containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
         } catch (t: Throwable) { false }
@@ -729,8 +761,14 @@ class ScreensTest {
                 // the set can shrink under us when a page finishes closing
                 if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
                 if (!canScrollVertically(c)) {
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " skipping container " + c + " (no vertical range, so a swipe in it would be a tap)")
-                    continue
+                    settle()
+                    if (!canScrollVertically(c)) {
+                        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " skipping container " + c +
+                            " (no vertical range after a settle, so a swipe in it would be a tap)")
+                        continue
+                    }
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c +
+                        " had no vertical range until a settle, so it is swept")
                 }
                 var moves = 0
                 // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
@@ -2466,6 +2504,14 @@ class ScreensTest {
         val seedDump = "enabled currencies: " + seeded.currencies + "\n" +
             "currencies with rows: " + seeded.inUseCurrencies + "\n" +
             "activeCurrencies (what Home gates the estimate card on): " + seeded.activeCurrencies() + "\n" +
+            // The three fields that separate "the books are the same and the screen disagrees" from "the books differ". Rates are
+            // never stored (SessionRates is in memory for one session), and there is no estimate setting at all, so the card's only
+            // inputs are activeCurrencies and the session rates; printing both makes that a fact from the artifact.
+            "display currency: " + seeded.displayBase + "\n" +
+            "session base: " + app.qayyid.data.SessionRates.base + "\n" +
+            "session rates: " + app.qayyid.data.SessionRates.rates + "\n" +
+            "one-currency view: " + app.qayyid.ui.OneCurrencyView.base + "\n" +
+            "remindAfterDays: " + qApp.prefs.remindAfterDays + "\n" +
             "entries: " + seeded.entries.size + "\n" +
             bySideAndCurrency.keys.sorted().joinToString("\n") { k ->
                 val rows = bySideAndCurrency.getValue(k)
