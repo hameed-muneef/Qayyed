@@ -1,6 +1,6 @@
 # License design: one-time, device-bound activation keys
 
-Status: **the model in section 1 is a fixed spec** (owner decision, Telegram 32693977). Details in sections 2 to 9 are my design proposals that implement it. Monthly and yearly licenses, a 14-day Pro trial and a 7-day grace period are decided as a test start (D-12); **final prices**, server hosting and the distribution channel are not decided (OD-9, OD-13, OD-24); trial mechanism is D-18. Nothing is implemented. This replaces the earlier receipt-upload and admin-approval flow.
+Status: **the model in section 1 is a fixed spec** (owner decision). Details in sections 2 to 9 are my design proposals that implement it. Monthly and yearly licenses, a 14-day Pro trial and a 7-day grace period are decided as a test start (D-12); **final prices**, server hosting and the distribution channel are not decided (OD-9, OD-13, OD-24); trial mechanism is D-18. Nothing is implemented. This replaces the earlier receipt-upload and admin-approval flow.
 
 ## 1. Fixed spec (owner)
 1. Each key is used **once only**.

@@ -34,7 +34,7 @@ class Tokens(
 )
 
 /**
- * Palette taken from the official logo (owner's Telegram 34560886): violet #6B17CD (wordmark), blue #294AF1 (pen), deep navy #031231 (dark logo ground).
+ * Palette taken from the official logo (the owner's choice): violet #6B17CD (wordmark), blue #294AF1 (pen), deep navy #031231 (dark logo ground).
  * Text pairs are checked for WCAG AA (4.5:1) against their surfaces: violet on white 8.0, secondary text on tints 5.3, money green 5.4 and rust 5.2 on their tints.
  * Money colours keep their meaning (green = owed to me, rust = I owe): only darkened until they pass AA. `navy` is the primary action colour (violet).
  */

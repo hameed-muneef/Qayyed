@@ -108,7 +108,7 @@ class LedgerRepository(
         Result.Ok(Unit)
     }
 
-    /** Using a currency in a transaction switches it on (owner, Telegram 33058559). Which currencies a plan may use is a licence matter, not a ledger one. */
+    /** Using a currency in a transaction switches it on (owner). Which currencies a plan may use is a licence matter, not a ledger one. */
     fun useCurrency(code: String): Result<Unit> = tx {
         useCurrencyInTx(code)
         Result.Ok(Unit)

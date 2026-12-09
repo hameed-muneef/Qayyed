@@ -5,7 +5,7 @@ Scope: what exists in the repository `hameed-muneef/Qayyed`, used **as a referen
 ## Repository inspection (done 2026-11-29)
 - `main` contains only a one-line `README.md` ("# Qayyed"), commit `cf1434e`. No tags. No CI workflows (`.github/` absent).
 - The previous product was a **React + Vite + Tailwind + Dexie (IndexedDB) PWA**, not an Android app, kept on branch `feature/qayyed-pwa-mvp` (PR #1). No Android build configuration exists anywhere (no Gradle, no manifest).
-- Per product-owner instruction (Telegram 32555540) PR #1 was closed unmerged and that branch deleted on 2026-11-29. Final head: `2eeb7eddcc331d8b1e7b52ea1e6ae5aaa6aee01f` (restorable from the closed PR page or by recreating a branch from this SHA).
+- Per product-owner instruction, PR #1 was closed unmerged and that branch deleted on 2026-11-29. Final head: `2eeb7eddcc331d8b1e7b52ea1e6ae5aaa6aee01f` (restorable from the closed PR page or by recreating a branch from this SHA).
 - No uncommitted user changes were present when the new branch was created.
 
 ## What the legacy product did (for requirements reference)

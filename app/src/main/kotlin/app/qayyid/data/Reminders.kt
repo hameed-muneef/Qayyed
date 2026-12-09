@@ -18,7 +18,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** One source for "today" and the fire time: the phone's local time zone (decision relayed with the reminders module). */
+/** One source for "today" and the fire time: the phone's local time zone (owner decision). */
 object LocalClock {
     val zone: ZoneId get() = ZoneId.systemDefault()
     fun today(): LocalDate = LocalDate.now(zone)

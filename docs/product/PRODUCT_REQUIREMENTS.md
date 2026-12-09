@@ -1,6 +1,6 @@
 # Product requirements - QAYYID (قَيِّد)
 
-Tagline: "حسابك محفوظ، وحقك مضمون". Source of truth for fixed decisions: the product owner's master prompt (Telegram 32550973 to 32550990, 2026-11-29). Items beyond it are marked [ASSUMPTION]/[OPEN]; see OPEN_DECISIONS.md.
+Tagline: "حسابك محفوظ، وحقك مضمون". Source of truth for fixed decisions: the product owner's master prompt (2026-11-29). Items beyond it are marked [ASSUMPTION]/[OPEN]; see OPEN_DECISIONS.md.
 
 ## 1. Vision
 A merchant's trusted digital notebook: offline-first debt and bookkeeping for small and medium merchants (Yemen, Egypt, Saudi Arabia, UAE, other Arabic markets). Central question the app answers instantly, offline: **how much do customers owe me, and how much do I owe suppliers, per currency?**
@@ -45,7 +45,7 @@ Multi-device sync; accounts; web client; multiple branches/employees (BUSINESS, 
 | NFR-7 | Reasonable memory on low-end devices; images downscaled; no loading of full histories. |
 | NFR-8 | No unnecessary permissions; no financial data in logs/crash reports; no network traffic except approved destinations (license service). |
 
-## 6. Subscription tiers (owner decisions, Telegram 32693977 and 32701615)
+## 6. Subscription tiers (owner decisions)
 | Tier | Content |
 |---|---|
 | FREE | Up to 30 customers, one currency, basic ledger (debts, payments, allocation, reversal, basic statements), CSV export. Restore from a backup file. |
@@ -54,7 +54,7 @@ Multi-device sync; accounts; web client; multiple branches/employees (BUSINESS, 
 
 Free currency (decided, D-15): the currency of the merchant's country. Country setting: OD-36 (proposal: onboarding, changeable with a warning).
 
-Always free in every plan and state: CSV export, RESTORE from any backup file or Drive copy, reading all data. Creating a backup (manual file, share sheet, Drive; automatic or not) is a paid feature from the Billing release (relayed decision, batch 19, replaces D-5 for backup; wording of the paid tier is a Billing-release decision). The owner said more features may be considered later.
+Always free in every plan and state: CSV export, RESTORE from any backup file or Drive copy, reading all data. Creating a backup (manual file, share sheet, Drive; automatic or not) is a paid feature from the Billing release (owner decision, replaces D-5 for backup; wording of the paid tier is a Billing-release decision). The owner said more features may be considered later.
 
 **After expiry (decided):** data stays readable; restore and CSV export always available, backups already stored are kept, creating new backups stops; the ledger is never disabled and balances are never hidden. Recording payments and settling debts for **existing** customers stays allowed even above 30 customers. Only creating **new** customers beyond the free limit and adding a **new** currency are blocked. A currency that was already used is never deleted or hidden; its records stay visible and can be settled. Pro features stop (reports, advanced PDF, collection tools, formatted Excel).
 

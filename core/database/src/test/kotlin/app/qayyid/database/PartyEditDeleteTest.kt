@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Editing and deleting a customer, played through the merchant situations the owner named (Telegram 51972617):
+ * Editing and deleting a customer, played through the merchant situations the owner named:
  * a customer deleted while having history, a customer with a zero balance, and a customer who still owes money.
  */
 @RunWith(RobolectricTestRunner::class)

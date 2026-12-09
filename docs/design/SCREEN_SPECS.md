@@ -42,17 +42,17 @@ Five templates (debt reminder, payment confirmation, statement notification, pay
 ## 6. Not designed yet (Stage B follow-ups)
 Landscape/tablet; attachment viewer; PIN/lock screen visuals; restore wizard step visuals; license import by file/code; admin dashboard (separate product); onboarding for existing PWA users (none assumed, OD-25); accessibility review with TalkBack on a device.
 
-## 7. Copy update (owner, Telegram 32999100)
+## 7. Copy update (owner)
 Customer side: debt = "دين عنده", payment = "دفع لي", remaining = "الدين باقي عنده". Supplier side (mirrored by me in the same style, not given by the owner except the payment label): debt = "دين له عندي", payment = "ما دفعته له" (owner), remaining = "الدين باقي له عندي" (owner). Implemented in `Strings.kt` (`debtWord`, `paymentWord`, `remainingWord`). Home buttons use the customer wording; the add screen switches to the supplier wording when the supplier chip is chosen. Still draft until native review (OD-21).
 
-## 8. Exchange-rate estimate (owner request, Telegram 33014479)
+## 8. Exchange-rate estimate (owner request)
 Shown only when 2 or more currencies are in use. Display only: it never changes a balance or an entry.
 - Rates screen (More > Exchange rates): for each non-base currency one field "1 <currency> = ___ <base>", with the date it was last set. Editable any time. Base currency picker, default = the shop's country currency.
 - Home: one extra card "الإجمالي التقديري" under the per-currency cards, labeled "تقدير بسعر الصرف الذي أدخلته" with the base currency. Per-currency totals stay visible above it. A currency with no rate is left out and the card says so.
 - Example to test: 10,000 YER + 200 USD at 1 USD = 500 YER shows 110,000 YER.
 - Math: integer minor units, rate stored as an integer scaled by 10^6, round half away from zero once per currency, then add.
 
-## 9. New transaction flow (owner, Telegram 33042889, 33044961, 33047908; agreed in chat, layout A vs B still open)
+## 9. New transaction flow (owner; layout A vs B still open)
 A button "＋ عملية جديدة" always visible on Home opens a short flow:
 1. Customer or supplier (two choices).
 2. Two actions that fit: customer = "دين عنده" / "دفع لي"; supplier = "دين له عندي" / "ما دفعته له".

@@ -121,7 +121,7 @@ Files: `prototype/ledger_prototype.sql`, `prototype/ledger_prototype_test.py`, `
 - Audit hash chain (Python model of ADR-008): altered and removed records are detected; **truncating the tail is not detected** without an externally stored head hash. Hence the head hash must be recorded in backups and statements (done in the backup manifest design).
 - Timing on 10,000 parties and 100,000 entries, one sandbox CPU, plain SQLite: dashboard totals (grouped SUM over all entries) about 93 ms; one party's statement lines 0.2 ms using `ix_entry_acct`; recent 20 transactions 0.2 ms once `ix_entry_date` was added (without it the plan was a scan plus temp sort); name `LIKE '%..%'` search 1 ms; overdue list over 30k rows about 25 ms. Phones are slower than this sandbox by an unmeasured factor, so the grouped SUM is a likely candidate for the cached `account_balance` table (ADR-009). To be re-measured on a low-end Android device.
 
-## Owner decisions applied (Telegram 32693977)
+## Owner decisions applied
 - Max 2 decimals for all currencies, stored as integer minor units (exponent 2). Display hides `.00`. Per-currency display precision is a later setting and never changes stored values (D-1, D-2).
 - Editable after posting: note and entry date, each edit writing an audit record (old value, new value, time) (D-3). Entry date edit changes only the merchant-visible date, never `created_at`; statements and balances as of a date must be recomputed from the current dates, and the audit trail keeps the old one.
 - Not editable after posting: amount, currency, party (and direction). Correct by reversal, then a new entry (D-4). The prototype already enforces this for financial columns. The prototype does not yet cover date/note edit audit; that is a Stage D test.

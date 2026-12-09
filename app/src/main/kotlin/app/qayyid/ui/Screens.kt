@@ -761,7 +761,7 @@ private fun Pair2(stack: Boolean, content: @Composable (Modifier) -> Unit) {
     else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { content(Modifier.weight(1f)) }
 }
 
-/** Debt age instead of "overdue" (owner, Telegram 33059627): no due dates; how long money has been owed. */
+/** Debt age instead of "overdue" (owner): no due dates; how long money has been owed. */
 @Composable
 fun AgingCard(
     snap: Snapshot,
@@ -2669,7 +2669,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val qapp = rctx.applicationContext as app.qayyid.QayyidApp
     val todayD = app.qayyid.data.LocalClock.today()
     val items = remember(snap, todayD) { snap.collection(todayD) }
-    // The approved collection filter (owner, Telegram 51931886). Status and sort are the always-visible choices; the rest
+    // The approved collection filter (owner). Status and sort are the always-visible choices; the rest
     // of the approved options live behind the filter tile and reuse the same CollectionFilter, so the screen and the
     // engine can never disagree about what a filter means.
     // The whole filter is one encoded value, so a saved preset can be applied as easily as a chip: the screen and the

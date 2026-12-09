@@ -1,8 +1,8 @@
 package app.qayyid.domain
 
 /**
- * Collection-list filtering and ordering, the specification the owner approved in full
- * (Telegram 51931830 / 51938686 batch, 03:23). Pure Kotlin: no Android, no database, no clock.
+ * Collection-list filtering and ordering, the specification the owner approved in full.
+ * Pure Kotlin: no Android, no database, no clock.
  *
  * The list is one row per (customer, currency) account, so a customer who owes in two currencies is two rows and is
  * filtered and sorted on each account separately. Nothing here sums across currencies (NFR-1).

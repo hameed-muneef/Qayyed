@@ -25,7 +25,7 @@ import java.time.LocalTime
  * folder cannot be written. The destination keeps the newest [AutoBackup.KEEP] of our own files; anything else in
  * the folder is never touched.
  *
- * Unattended by design (owner's answer relayed with the item): the secret is the scheduled-backup recovery key,
+ * Unattended by design (owner's answer): the secret is the scheduled-backup recovery key,
  * stored wrapped by an Android Keystore key; a run never asks for a password. A run that fails records its failure
  * in prefs instead of throwing, so the alarm chain stays alive and the settings screen can show what happened.
  */

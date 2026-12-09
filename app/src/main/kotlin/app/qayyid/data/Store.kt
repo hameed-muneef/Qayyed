@@ -320,7 +320,7 @@ class Snapshot(
     )
 
     /**
-     * Customers who still owe money, oldest unpaid debt first (owner: collection by debt age, Telegram 33059627; no due dates).
+     * Customers who still owe money, oldest unpaid debt first (owner: collection by debt age; no due dates).
      * Same estimate as [aging]: payments are taken off the oldest debts first.
      */
     fun collection(today: java.time.LocalDate): List<CollectionItem> =

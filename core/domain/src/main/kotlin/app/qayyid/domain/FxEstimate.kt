@@ -5,7 +5,7 @@ import java.math.BigInteger
 import java.math.RoundingMode
 
 /**
- * Display-only exchange-rate estimate (owner, Telegram 33014479; spec SCREEN_SPECS section 8).
+ * Display-only exchange-rate estimate (owner; spec SCREEN_SPECS section 8).
  * It never touches the ledger. Rates are integers scaled by 10^6: "1 USD = 500 YER" is stored as 500_000_000.
  * Amounts are integer minor units, the same exponent for every currency (D-1). Rounding: half away from zero, once per currency.
  */

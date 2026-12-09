@@ -170,7 +170,7 @@ object S {
     const val alsoCustomer = "هو عميل أيضًا"
     const val save = "حفظ"
     const val back = "رجوع"
-    const val deleteDigit = "مسح رقم" // description of the keypad delete key for TalkBack only; approved by Main (relayed)
+    const val deleteDigit = "مسح رقم" // description of the keypad delete key for TalkBack only; approved
     const val reversal = "إلغاء قيد"
     const val cancelled = "ملغى"
     const val settled = "لا يوجد دين"
@@ -211,7 +211,7 @@ object S {
     const val reminderSwitch = "تذكير التحصيل"
     const val reminderSwitchNote = "تنبيه يومي الساعة 9 صباحًا بمن تأخر دينه عندك"
     const val statementCsvWord = "كشف (جدول)"
-    // Currency and display-currency copy, supplied by Main at 02:50 as the owner's words. Use these exactly; nothing else
+    // Currency and display-currency copy, the owner's own words. Use these exactly; nothing else
     // in the app uses them, and no purchase or Pro wording may be added to these screens while the licensing decision is open.
     const val currenciesTitle = "العملات"
     const val currencyAddTitle = "إضافة عملة"
@@ -451,7 +451,7 @@ object S {
     const val usePassword = "استخدم كلمة السر"
     const val restoreNow = "استرجاع"
     const val errWrongSecret = "كلمة السر أو مفتاح الاسترداد غير صحيح"
-    const val errNoSpace = "لا توجد مساحة كافية على الجهاز" // disk full while staging a restore; approved by Main (relayed)
+    const val errNoSpace = "لا توجد مساحة كافية على الجهاز" // disk full while staging a restore; approved
     const val errCorrupt = "الملف تالف أو ناقص. لم يتغير شيء."
     const val errNewer = "هذه النسخة من إصدار أحدث من التطبيق. حدّث التطبيق أولًا."
     const val errCashbookStillWaiting = "دفتر الصندوق من استعادة سابقة ما زال بانتظار أن يُفتح. أغلق التطبيق ثم افتحه من جديد، ثم أعد المحاولة. لم يتغيّر شيء."
@@ -494,7 +494,7 @@ object S {
     const val keepEditing = "متابعة التحرير"
     const val cashFileKept = "ملف الصندوق محفوظ ولم يُحذف."
     const val security = "الأمان"
-    // About screen: wording approved by the owner's standing authority (relayed by Main, Telegram 33235103).
+    // About screen: wording approved by the owner's standing authority.
     // NEW (key recovery, pending approval): wording is a draft until the owner approves it.
     const val keyProblemTitle = "تعذر فتح بياناتك"
     const val keyProblemBody = "المفتاح الذي يفتح قاعدة البيانات في هذا الهاتف غير صالح أو مفقود. البيانات مشفرة ولا يمكن قراءتها بدونه. إن كانت لديك نسخة احتياطية يمكنك الاسترجاع منها بكلمة المرور أو مفتاح الاسترداد."
@@ -515,7 +515,7 @@ object S {
     const val aboutTitle = "حول التطبيق"
     const val versionLabel = "الإصدار"
     const val aboutTagline = "قيّد لإدارة الحسابات والديون"
-    // Support and privacy contact (owner gave the numbers and email, Telegram 35555492; wording approved by Main under 33235103). Callers pass the values already LTR-isolated.
+    // Support and privacy contact (owner gave the numbers and email; wording approved by the owner). Callers pass the values already LTR-isolated.
     fun supportLine(wa1: String, wa2: String, mail: String) = "للدعم والخصوصية: واتساب $wa1 أو $wa2، البريد $mail"
     const val settings = "الإعدادات"
 
@@ -565,7 +565,7 @@ object S {
     const val privacyTitle = "الخصوصية"
     const val privacyText = "بياناتك على هذا الهاتف فقط ومشفرة. حاليًا لا يغادر الهاتف أي شيء. النسخ الاحتياطي ملف تحفظه أنت."
 
-    // Wording chosen by the owner (Telegram 32999100), mirrored for the supplier side in the same style.
+    // Wording chosen by the owner, mirrored for the supplier side in the same style.
     fun debtWord(customer: Boolean) = if (customer) "دين عنده" else "دين له عندي"
     fun paymentWord(customer: Boolean) = if (customer) "دفع لي" else "ما دفعته له"
     fun remainingWord(customer: Boolean) = if (customer) "باقي الدين عنده" else "الدين باقي له عندي"

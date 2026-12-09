@@ -12,8 +12,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The collection list as the app builds it from a real ledger, played through the merchant situations the owner named
- * (Telegram 51972617): part payment, overpayment, two months late, two payments on the same day, a customer deleted while
+ * The collection list as the app builds it from a real ledger, played through the merchant situations the owner named:
+ * part payment, overpayment, two months late, two payments on the same day, a customer deleted while
  * having history, a zero balance, and a customer with an old balance and a new one.
  */
 class CollectionRowsTest {

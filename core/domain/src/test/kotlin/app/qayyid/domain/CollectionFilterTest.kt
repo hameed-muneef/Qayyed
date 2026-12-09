@@ -136,7 +136,7 @@ class CollectionFilterTest {
 }
 
 /**
- * The real merchant situations the owner named (Telegram 51972617), each one played through the filter rather than only
+ * The real merchant situations the owner named, each one played through the filter rather than only
  * through a technical case. Every row here is what the app builds from a ledger, not an invented shape.
  */
 class CollectionFilterScenariosTest {

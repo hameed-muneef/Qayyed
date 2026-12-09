@@ -1,6 +1,6 @@
 package app.qayyid.domain
 
-/** Live person search (owner request, Telegram 33044961): by name or by any part of the phone number. */
+/** Live person search (owner request): by name or by any part of the phone number. */
 object PersonSearch {
     private val diacritics = Regex("[\u064B-\u0652\u0640\u0670]")
 

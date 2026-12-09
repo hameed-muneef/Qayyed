@@ -11,7 +11,7 @@ object RemindToday {
     const val MIN_DAYS = 5
     const val MAX_DAYS = 365
     const val STEP_DAYS = 5
-    /** Reminding again within this many days asks for a confirmation first (owner relayed, 3 days). */
+    /** Reminding again within this many days asks for a confirmation first (owner's choice, 3 days). */
     const val RECENT_DAYS = 3L
 
     class Row(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
