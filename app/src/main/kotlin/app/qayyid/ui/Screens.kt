@@ -744,7 +744,8 @@ modifier = mod.testTag("home_cashbook"),
             })
         }
 
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Tagged so a test can ask this exact list to scroll to one of its own tiles, instead of guessing which scrollable to move.
+        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
@@ -1337,7 +1338,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         val bigText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
         // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
-        LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
+        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 8.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (shown.isEmpty()) {
                 item {
                     Card {

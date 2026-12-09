@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
@@ -542,8 +543,8 @@ class ScreensTest {
         val s = qApp.store().snapshot()
         val bySideAndCurrency = s.entries.groupBy { it.currency + " " + it.side }
         val text = "enabled currencies: " + s.currencies + "\n" +
-            "currencies with rows: " + s.inUseCurrencies + "\n" +
-            "activeCurrencies: " + s.activeCurrencies() + "\n" +
+            "distinct currencies present in the entries, whatever their currency row says: " + s.inUseCurrencies + "\n" +
+            "activeCurrencies (enabled rows that hold entries, or the enabled list when none does): " + s.activeCurrencies() + "\n" +
             "display currency: " + s.displayBase + "\n" +
             "session base: " + app.qayyid.data.SessionRates.base + "\n" +
             "session rates: " + app.qayyid.data.SessionRates.rates + "\n" +
@@ -610,10 +611,10 @@ class ScreensTest {
      */
     private fun homeCardIntoView(tag: String) {
         fun note(why: String) = saveFile("home_card_" + tag + ".txt", (why + "\nstep=" + Step.name).toByteArray())
-        reveal(tag)
+        reveal(tag, HOME_TILES)
         if (!onScreen(tag)) {
             for (i in 0 until 4) {
-                rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                rule.onNodeWithTag(HOME_TILES)
                     .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
                 settle()
                 if (onScreen(tag)) { note("brought into view after " + (i + 1) + " swipe(s) down"); break }
@@ -714,8 +715,14 @@ class ScreensTest {
     }.getOrNull()
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
-    private fun waitTagScroll(tag: String) {
-        reveal(tag)
+    /** The Home tile list: the LazyColumn squareTileGrid fills. Named so a wait can ask that list, not whichever scrollable it finds. */
+    private val HOME_TILES = "home_tiles"
+
+    /** The customer and supplier list: one LazyColumn, named so a wait can ask it for a row instead of sweeping whatever scrollable it finds. */
+    private val PARTY_LIST = "party_list"
+
+    private fun waitTagScroll(tag: String, listTag: String? = null) {
+        reveal(tag, listTag)
         waitTag(tag)
     }
 
@@ -729,103 +736,88 @@ class ScreensTest {
      * of swipes cannot do either: it only moves the list, and it looks at the tree between moves. Nothing is thrown here; the
      * caller's waitTag or assertion fails with the tree, the screenshot and the step at the point of failure.
      */
-    private fun reveal(tag: String) {
+    /**
+     * Bring [tag] into view by asking the list that holds it to scroll to it.
+     *
+     * A lazy list composes only what is on screen, so a tile below the fold is not in the tree at all and a tap on it lands on
+     * nothing. Compose gives such a list an action for exactly this, ScrollToNode: the list does the scrolling, nothing has to guess
+     * which scrollable to move, and when the item is not in the list the call fails with the matcher in the message. That is the
+     * distinction the old sweep could never make, "the row was never added" against "we never reached it".
+     *
+     * [listTag] names the list to ask, and on Home that is home_tiles, the LazyColumn squareTileGrid fills (Screens.kt). When it is
+     * given, that node and nothing else is used: if it is not in the tree the call fails with the tag in the message, and no other
+     * scrollable is touched. Callers that pass no list tag keep a single fallback, one vertical scrollable found by what it is rather
+     * than by its index, and it is logged as a fallback so it is visible in the artifact of a passing run.
+     *
+     * What this replaces: a sweep that walked the scrollables by index, swiped each one up to sixteen times and read "container 0"
+     * again. On API 30 that produced value=2031 max=2031 at 00:59:20 and value=0.0 max=100.0 six seconds later for the same index,
+     * with nothing in the log to say which node each reading belonged to (run 48199848921). A reading that cannot be attributed to a
+     * node cannot settle anything, so the index path is gone.
+     *
+     * ScrollToNode is not used blind: it was taken out of the transaction search on API 36 once, because the interrogation never went
+     * idle after it. Here a list is asked once, its bounds are logged with the outcome, and the call is bounded by the caller's wait.
+     *
+     * [strict] decides what happens when the list does not produce the item: the callers that probe for something that may legitimately
+     * be absent keep the best-effort behaviour, and a caller that must have the item gets an assertion naming the matcher, the list and
+     * every scrollable on screen.
+     */
+    private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false) {
         Step.begin("reveal " + tag)
-        // A container that does not move under a swipe and one that moves and comes back look identical in a screenshot taken
-        // afterwards. This reads the container's own scroll range, so "the swipe did nothing" and "the list cannot scroll" stop
-        // being guesses. App-side and harness-side look the same until this number is read.
-        fun range(c: Int): String = try {
-            val v = containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
-            if (v == null) "no vertical range" else "value=" + v.value() + " max=" + v.maxValue()
-        } catch (t: Throwable) { "unreadable " + t.javaClass.simpleName }
-        // A container with no vertical range is a horizontal row (the party filter chips, the tab strip, a chip row inside a card),
-        // and a swipe inside one is a tap to its own detector: Compose does not cancel a press that stays inside the bounds, so a
-        // sweep over the chips changed the party filter and hid the row the caller was waiting for (run 48193772816, API 36: the tree
-        // at the timeout showed filter_overdue selected and the supplier row absent after reveal had swept the chip row, and the taps
-        // it did make were all confirmed at the tap).
-        //
-        // But the range is read at the moment of the swipe, not once at discovery: a list can report no range until it is laid out, and
-        // skipping it then throws away the very list being searched (run 48199848921, the customers list). So: read it here, and if it
-        // is still none, settle once and read it again. Only a container that has no vertical range after that is skipped, which is
-        // what a chip row always is.
-        fun canScrollVertically(c: Int): Boolean = try {
-            containersOf(c).fetchSemanticsNode().config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
-        } catch (t: Throwable) { false }
         if (placed(tag)) return
-        val containers = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())
-        var n = stableScrollableCount()
-        var sweep = 0
-        while (sweep < 3 && !placed(tag)) {
-            sweep++
-            for (c in 0 until n) {
-                // the set can shrink under us when a page finishes closing
-                if (runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(0) <= c) continue
-                if (!canScrollVertically(c)) {
-                    settle()
-                    if (!canScrollVertically(c)) {
-                        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " skipping container " + c +
-                            " (no vertical range after a settle, so a swipe in it would be a tap)")
-                        continue
-                    }
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c +
-                        " had no vertical range until a settle, so it is swept")
-                }
-                var moves = 0
-                // A fixed 120dp margin from each edge collapses on a short scrollable: the customers list is 272dp tall, so the
-                // swipe was 32dp of travel and twenty of them could not cross a 24-row list. The swipe is a fraction of the
-                // scrollable's own height instead, which is the same gesture on a tall list and an actually-moving one on a short list.
-                val started = range(c)
-                while (moves < 16 && !placed(tag)) {
-                    try {
-                        containers[c].performTouchInput {
-                            val span = bottom - top
-                            swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f)
-                        }
-                    } catch (t: Throwable) {
-                        android.util.Log.w("QAYYID_CLICK", "reveal: swipe up on container " + c + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(160))
-                    }
-                    settle()
-                    moves++
-                    if (moves == 1 || moves == 16) android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " after " + moves + " swipe(s) " + range(c) + " (started " + started + ") placed=" + placed(tag))
-                }
-                if (!placed(tag)) {
-                    // Not a gesture: the list's own scroll action. If this moves the range, the list can scroll and the swipe is the
-                    // problem; if it moves nothing, the page cannot scroll at all and that is the app's.
-                    val byAction = runCatching {
-                        containers[c].performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 600f) }
-                    }
-                    settle()
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " programmatic ScrollBy " + (if (byAction.isSuccess) "ran" else "threw " + byAction.exceptionOrNull()?.javaClass?.simpleName) + ", range now " + range(c))
-                    // A range that moves and then returns to where it started means the page is rebuilding its scroll state, which
-                    // is a different fault from a gesture that never arrived.
-                    Thread.sleep(1200)
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " container " + c + " one second after the ScrollBy " + range(c))
-                }
-                if (placed(tag)) return
-                // the item may be above where the list started: walk it back up before giving up on this container
-                while (moves < 26 && !placed(tag)) {
-                    runCatching { containers[c].performTouchInput {
-                        val span = bottom - top
-                        swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f)
-                    } }
-                    settle()
-                    moves++
-                }
-                if (placed(tag)) return
+        val target = androidx.compose.ui.test.hasTestTag(tag)
+        var listSaid: String? = null
+        if (listTag != null) {
+            val list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
+            if (list.isEmpty()) throw AssertionError("reveal " + tag + ": the list " + listTag + " is not in the tree; step: " + Step.name)
+            val bounds = list.first().boundsInRoot.toString()
+            val attempt = runCatching { rule.onNodeWithTag(listTag).performScrollToNode(target); settle() }
+            if (placed(tag)) {
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by " + listTag + " scroll-to-node, list bounds=" + bounds)
+                return
             }
-            // The count taken before the sweep is not the count during it: a page finishing its close leaves its own scrollable in
-            // the tree for a few frames, and the page underneath can gain its own a moment later. If the set changed, sweep again
-            // on the set that is actually there now instead of reporting the tile as unreachable.
-            val now = runCatching { containers.fetchSemanticsNodes().size }.getOrDefault(n)
-            if (now == n) break
-            android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " scrollable set changed " + n + " -> " + now + ", sweeping again")
-            n = now
+            listSaid = attempt.exceptionOrNull()?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(300) }
+                ?: "no exception, and the tag is still not placed"
+            android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " scroll-to-node did not place it (bounds=" + bounds + "): " + listSaid)
+        } else {
+            // No named list: one vertical scrollable, chosen by what it is. Two or more and which one to move would be a guess.
+            val hasVerticalRange = androidx.compose.ui.test.SemanticsMatcher("has a vertical scroll range") { node ->
+                node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
+            }
+            val verticals = runCatching { rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes() }.getOrDefault(emptyList())
+            if (verticals.size == 1) {
+                val bounds = runCatching { verticals[0].boundsInRoot.toString() }.getOrDefault("?")
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " FALLBACK to a vertical scroll: one scrollable on screen, bounds=" + bounds)
+                val one = rule.onAllNodes(hasVerticalRange)[0]
+                var moves = 0
+                while (moves < 12 && !placed(tag)) {
+                    runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
+                    settle(); moves++
+                }
+                while (moves < 24 && !placed(tag)) {
+                    runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
+                    settle(); moves++
+                }
+                if (placed(tag)) {
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + moves + " move(s), bounds=" + bounds)
+                    return
+                }
+            } else {
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " no fallback: " + verticals.size +
+                    " vertical scrollables on screen, so which one to move would be a guess")
+            }
         }
         logScrollRanges("gave_up_" + tag)
-        android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " is not placed after scrolling " + n + " container(s): " + whyNotPlaced(tag))
+        val found = runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes() }
+            .getOrDefault(emptyList())
+            .joinToString("; ") { n ->
+                val r = n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                "bounds=" + n.boundsInRoot + " vertical=" + (r?.let { "value=" + it.value() + " max=" + it.maxValue() } ?: "none")
+            }
+        val message = "reveal could not reach " + tag + ": " + whyNotPlaced(tag) + "; scrollables on screen: " + found +
+            (if (listSaid != null) "; the list said: " + listSaid else "")
+        if (strict || listTag != null) throw AssertionError(message)
+        android.util.Log.w("QAYYID_CLICK", message)
     }
-
-    private fun containersOf(c: Int) = rule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[c]
 
     /**
      * The four facts [placed] decides on, plus the root and the number of scrollables, for a tag the reveal gave up on.
@@ -844,26 +836,6 @@ class ScreensTest {
             " fraction=" + visibleFraction(tag) +
             " root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() +
             " scrollables=" + runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size }.getOrDefault(-1)
-    }
-
-    /**
-     * How many scrollables are on screen once the count stops changing.
-     *
-     * A page that is closing keeps its own scrollable in the tree for a few frames. The reveal read the count once, got that
-     * one node, spent twenty-six swipes on a list that was leaving, and reported the tile it wanted as unreachable: the real
-     * page was back underneath at the top the whole time, with the range readings 1126 of 1226 moving to 2035 of 2035 on a
-     * scroller that was not the page. Waiting for the set to settle costs a few hundred milliseconds and removes that whole
-     * class of wrong-node reveal.
-     */
-    private fun stableScrollableCount(): Int {
-        var last = -1
-        for (i in 0 until 10) {
-            val now = runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size }.getOrDefault(0)
-            if (now == last) return now
-            last = now
-            settle(); Thread.sleep(150)
-        }
-        return last
     }
 
     /**
@@ -1405,7 +1377,7 @@ class ScreensTest {
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_dark_font2")
             // the end of the Home list: the floating button must not cover any amount there
-            reveal("home_cashbook"); settle()
+            reveal("home_cashbook", HOME_TILES); settle()
             rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle()
             assertNoAmountUnderTheNewTransactionButton()
             shot("tile14_dark_font2_end_of_list")
@@ -1444,7 +1416,7 @@ class ScreensTest {
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
-            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row")
@@ -1459,14 +1431,14 @@ class ScreensTest {
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
-            click("back"); waitTagScroll("party_سالم")
+            click("back"); waitTagScroll("party_سالم", PARTY_LIST)
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
             waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            backToHome(); click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            backToHome(); click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("مستحق 1,250", YER_SHORT), "the YER row after the base change")
             checkTextsUnder("bal_SAR", listOf("مستحق 300", SAR_SHORT), "the SAR row after the base change")
@@ -1496,7 +1468,7 @@ class ScreensTest {
             // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
             check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_أحمد"); waitTagScroll("party_باسم"); settle()
+            click("tab_1"); waitTagScroll("party_أحمد", PARTY_LIST); waitTagScroll("party_باسم", PARTY_LIST); settle()
             shot("party_list_latest_date")
             val topA = rule.onNodeWithTag("party_أحمد").fetchSemanticsNode().boundsInRoot.top
             val topB = rule.onNodeWithTag("party_باسم").fetchSemanticsNode().boundsInRoot.top
@@ -1610,7 +1582,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
@@ -1956,7 +1928,7 @@ class ScreensTest {
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
             check(off.none { it.contains("261,000") }) { "the card added currencies up with the view off: " + off }
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
-            click("tab_1"); allParties(); waitTagScroll("party_علي محمد"); settle()
+            click("tab_1"); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
             shot("one_cur_debtors_off")
             val debtorsOff = textsUnder("tab_total")
             check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
@@ -1999,13 +1971,13 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            clickTab(1); allParties(); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
             shot("one_cur_debtors_on")
             val debtorsOn = textsUnder("tab_total")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            clickTab(2); allParties(); waitTagScroll("party_مورد الدفعة"); settle()
+            clickTab(2); allParties(); waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
             shot("one_cur_creditors_on")
             val creditorsOn = textsUnder("tab_total")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
@@ -2014,7 +1986,7 @@ class ScreensTest {
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            clickTab(1); allParties(); waitTagScroll("party_علي محمد"); settle()
+            clickTab(1); allParties(); waitTagScroll("party_علي محمد", PARTY_LIST); settle()
             // The total follows what is on screen: a search that leaves one customer leaves only his debt in the number.
             typeChecked("search", "محمد"); settle()
             shot("one_cur_debtors_search")
@@ -2041,7 +2013,7 @@ class ScreensTest {
             waitTag("card_receivable"); settle()
             click("tab_1"); waitTag("add_party"); settle(); shot("cust_list_top")
             val last = "party_عميل رقم 24 من قائمة طويلة"
-            waitTagScroll(last)
+            waitTagScroll(last, PARTY_LIST)
             shot("cust_list_last")
             check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
@@ -2247,10 +2219,10 @@ class ScreensTest {
             click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
-            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
-            pressBack(); waitTagScroll("party_سالم")             // profile -> customer list
+            pressBack(); waitTagScroll("party_سالم", PARTY_LIST)             // profile -> customer list
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
             click("tab_1"); waitTag("add_party"); click("add_party"); waitTag("party_name")
@@ -2271,7 +2243,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_سالم"); click("party_سالم"); waitTag("profile_balance")
+            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openTile(S.log)
             waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
             // the note: empty at first, edited, saved, and shown on the card
@@ -2501,8 +2473,14 @@ class ScreensTest {
         // rows that were reported Ok and never persisted, or rows present with SAR not enabled. This file tells them apart.
         val seeded = st.snapshot()
         val bySideAndCurrency = seeded.entries.groupBy { it.currency + " " + it.side }
-        val seedDump = "enabled currencies: " + seeded.currencies + "\n" +
-            "currencies with rows: " + seeded.inUseCurrencies + "\n" +
+        val seedDump = "book: " + (seeded.business?.name ?: "(none)") + " createdAt=" + (seeded.business?.createdAt ?: 0L) +
+            " country=" + (seeded.business?.country ?: "") +
+            // The row's own id is always 1 (one book per database), so name plus createdAt is what tells one book from another across runs.
+            "\n" +
+            "enabled currencies: " + seeded.currencies + "\n" +
+            // The label says what the list is, so nobody reads it as the currency rows: these are the currencies the entries themselves
+            // name, whatever their currency row says about being enabled.
+            "distinct currencies present in the entries, whatever their currency row says: " + seeded.inUseCurrencies + "\n" +
             "activeCurrencies (what Home gates the estimate card on): " + seeded.activeCurrencies() + "\n" +
             // The three fields that separate "the books are the same and the screen disagrees" from "the books differ". Rates are
             // never stored (SessionRates is in memory for one session), and there is no estimate setting at all, so the card's only
@@ -2708,7 +2686,7 @@ class ScreensTest {
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
-            click("tab_1"); waitTagScroll("party_علي محمد"); shot("rtl_parties")
+            click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("rtl_parties")
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
@@ -2871,7 +2849,7 @@ class ScreensTest {
                 "Home draws the estimate card only when two or more currencies hold entries, and this book reports activeCurrencies " +
                     bookActive + " against enabled rows " + bookCurs
             }
-            click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate"); settle(); shot("home_estimate")
+            click("back"); waitTag("tab_0"); click("tab_0"); waitTagScroll("card_estimate", HOME_TILES); settle(); shot("home_estimate")
             click("tab_4"); click("menu_settings"); waitTag("theme_dark")
             // base currency chips: the heading shows, a tap asks first, cancel changes nothing
             val chip = listOf("YER", "USD", "EGP").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
@@ -2882,6 +2860,62 @@ class ScreensTest {
             }
         } finally { sc.close() }
         baseCurrencyPrefs(qApp)
+    }
+
+    /**
+     * Records whether Home picks up an entry made while it is on screen. Documents current behaviour, and never fails on it.
+     *
+     * Every screen renders a snapshot the app holds in its own state, and that state is replaced only when a book opens, after a write
+     * made through the app's own helper, on a book switch and on a restore (MainActivity). A write made straight through the store is
+     * therefore not expected to reach a screen that is already composed, so this case asserts nothing about it: it records the card's
+     * text before and after the write to home_refresh.txt and to logcat, which is what a later reader needs to tell "the app does not
+     * propagate an out-of-band write" from "the screen lost a write it was given". The only assertion here is the case's own fixture.
+     */
+    @Test fun homePicksUpAnEntryMadeWhileItIsOpen() = runPart("home_refresh") {
+        val qApp = seedShop()
+        val sc = unlocked()
+        try {
+            homeCardIntoView("card_receivable"); settle()
+            val before = textsUnder("card_receivable")
+            check(before.any { it.contains("126,000") }) { "the receivable card does not show the seeded total before the write: " + before }
+            // One more receivable debt in the book's own currency, written while Home is on screen: 126,000 + 10,000 = 136,000.
+            val c1 = qApp.store().snapshot().parties.first { it.name == "علي محمد" }.id
+            val wrote = qApp.store().addDebt(c1, Side.RECEIVABLE, "YER", 1_000_000L, null, daysAgo(0))
+            check(wrote is app.qayyid.domain.Result.Ok) { "the debt written while Home was on screen was refused: " + wrote }
+            // Recorded, not asserted: five seconds is longer than a recomposition needs, so a card that still reads the old total here is
+            // the app holding its snapshot, which is what the code says it does.
+            val appeared = runCatching {
+                rule.waitUntil(5_000) {
+                    runCatching { textsUnder("card_receivable") }.getOrDefault(emptyList()).any { it.contains("136,000") }
+                }
+            }.isSuccess
+            settle()
+            val after = textsUnder("card_receivable")
+            val line = "appeared: " + appeared + " before: " + before + " after: " + after
+            saveFile("home_refresh.txt", (line + "\n").toByteArray())
+            android.util.Log.w("QayyidHomeRefresh", line)
+        } finally { sc.close() }
+    }
+
+    /**
+     * The Home list can be asked for a tile it has not composed yet, and the answer says which kind of failure it was.
+     *
+     * This is the instrument the estimate card needed all night. The seeded book holds entries in SAR and in YER, so the card's gate
+     * (two or more currencies holding entries) is true and the card has to be in the list. reveal asks home_tiles itself to scroll to
+     * it: if the list refuses, the row was never added and the message carries the matcher; if the row is in the list and still not
+     * placed, the message carries its bounds. Either way the failure is one line naming which, instead of a thirty-second timeout with
+     * a tree of a list that never moved.
+     */
+    @Test fun homeListScrollsToTheEstimateCard() = runPart("home_tiles") {
+        val qApp = seedShop()
+        val sc = unlocked()
+        try {
+            reveal("card_estimate", HOME_TILES, strict = true)
+            settle()
+            val texts = runCatching { textsUnder("card_estimate") }.getOrDefault(emptyList())
+            saveFile("home_tiles_estimate.txt", ("onScreen: " + onScreen("card_estimate") + "\ntexts: " + texts + "\n").toByteArray())
+            check(onScreen("card_estimate")) { "the Home list did not place the estimate card on a book holding entries in two currencies: " + texts }
+        } finally { sc.close() }
     }
 
     /** Settings: dark mode on the four first screens, font 1.6 and 2.0 (with a 1.0 control on the same nodes), and a roomier screen. */
@@ -2920,7 +2954,7 @@ class ScreensTest {
             click("tab_3"); settle(); shot("font2_dark_collection")
             click("tab_1"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-            waitTagScroll("party_علي محمد"); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
+            waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
             rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
             waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
             rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
@@ -3174,7 +3208,7 @@ class ScreensTest {
             sc.close()
             val again = unlocked()
             try {
-                reveal("home_backup") // the last tile in the Home list: it is not composed until the list is scrolled to it
+                reveal("home_backup", HOME_TILES) // the last tile in the Home list: it is not composed until the list is scrolled to it
                 waitTag("home_backup", 20_000)
                 check(rule.onAllNodesWithTag("backup_prompt_later").fetchSemanticsNodes().isEmpty()) { "the prompt came back after it was dismissed" }
             } finally { again.close() }
@@ -3290,7 +3324,7 @@ class ScreensTest {
         app.qayyid.data.SessionRates.clear()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_1"); waitTagScroll("party_علي محمد"); click("party_علي محمد"); waitTag("profile_balance")
+        click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance")
         openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
         // No cash / non-cash choice any more: every payment enters the cashbox.
         waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
@@ -3377,7 +3411,7 @@ class ScreensTest {
                     openPage(tag, label); shot("cardlook_${label}_page_$tag"); closePage(label, tag)
                     check(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) { "Home must be showing again after Back from $tag" }
                 }
-                reveal("home_cashbook"); settle(); shot("cardlook_${label}_home")
+                reveal("home_cashbook", HOME_TILES); settle(); shot("cardlook_${label}_home")
                 click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("cardlook_${label}_cashbook")
                 logScrollRanges(label + "_cashbook")
                 for ((tag, nm) in listOf("cash_card_balance" to "balance", "cash_card_incomes" to "incomes", "cash_card_expenses" to "expenses")) {
