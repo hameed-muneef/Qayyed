@@ -849,6 +849,8 @@ object P {
     /** A personal balance of exactly zero stands neither way: the owner's word for it (10 Dec). The business book's zero is
      *  unchanged: a customer settled to zero keeps the debt header over a bare 0, which he confirmed the same morning. */
     const val settledAccount = "الحساب مصفى"
+    /** The personal statement's wallet line: his words (10 Dec), not the business book's «رصيد المحفظة عنده». */
+    const val walletBalance = "رصيد المحفظة"
     const val receivableTitle = "لك ديون"
     const val payableTitle = "عليك ديون"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"

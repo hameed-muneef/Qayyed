@@ -91,6 +91,12 @@ object Unsigned : StatementWords {
         else -> CUSTOMER_OWED_SUMMARY
     }
 
+    override fun debtLabel(side: Side): String = StatementCsv.wording(side).debt
+
+    override fun paymentLabel(side: Side): String = StatementCsv.wording(side).payment
+
+    override val walletLabel: String = StatementCsv.WALLET_LABEL
+
     /** The figure without its sign. */
     fun magnitude(minor: Long): Long = if (minor < 0L) -minor else minor
 

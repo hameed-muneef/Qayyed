@@ -18,6 +18,14 @@ import app.qayyid.export.StatementWords
  * settled to zero keeps the debt header over a bare 0.
  */
 object PersonalWords : StatementWords {
+    /** A movement row says only what it is: «دين» or «دفعة», the neutral column words, never the business book's verbs. */
+    override fun debtLabel(side: Side): String = app.qayyid.export.Unsigned.DEBT_COLUMN
+
+    override fun paymentLabel(side: Side): String = app.qayyid.export.Unsigned.PAYMENT_COLUMN
+
+    /** The owner's word (10 Dec): the personal book's party holds a balance, not a customer's wallet. */
+    override val walletLabel: String = app.qayyid.P.walletBalance
+
     override fun rowWord(side: Side, minor: Long): String? = directionWord(side, minor)
 
     override fun balanceWord(side: Side, minor: Long): String? = directionWord(side, minor)

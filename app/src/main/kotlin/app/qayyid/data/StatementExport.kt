@@ -121,6 +121,16 @@ object StatementExport {
     fun words(personal: Boolean): app.qayyid.export.StatementWords =
         if (personal) PersonalWords else app.qayyid.export.Unsigned
 
+    /**
+     * The three words a statement's rows and bottom block are labelled with, in the book's own vocabulary. Every writer here
+     * and the PDF page ask this, so a personal statement cannot label a row with the business book's verbs while its closing
+     * line is in the personal pair.
+     */
+    fun wordingFor(side: Side, personal: Boolean): app.qayyid.export.StatementCsv.Wording {
+        val w = words(personal)
+        return app.qayyid.export.StatementCsv.Wording(w.debtLabel(side), w.paymentLabel(side), w.summaryLabel(side, 0L))
+    }
+
     /** The word under the closing figure, in the book's own words. Null at zero. */
     fun balanceWord(side: Side, minor: Long, personal: Boolean): String? = words(personal).balanceWord(side, minor)
 
@@ -365,6 +375,7 @@ object StatementExport {
      */
     fun convertedSections(
         snap: Snapshot, partyId: String, side: Side, currencies: List<String>, period: StatementPeriod.Period?,
+        personal: Boolean = false,
     ): List<app.qayyid.export.StatementConverted.Section> {
         val w = StatementCsv.wording(side)
         return currencies.mapNotNull { cur ->
@@ -395,7 +406,7 @@ object StatementExport {
         snap: Snapshot, partyId: String, side: Side, currencies: List<String>, base: String,
         rates: Map<String, Long>, today: String, period: StatementPeriod.Period?, personal: Boolean = false,
     ): app.qayyid.export.StatementConverted.Doc? {
-        val sections = convertedSections(snap, partyId, side, currencies, period)
+        val sections = convertedSections(snap, partyId, side, currencies, period, personal)
         if (sections.isEmpty()) return null
         val w = StatementCsv.wording(side)
         return app.qayyid.export.StatementConverted.document(sections, base, rates, today, convertedLabels(), side, w.debt, w.payment, words(personal))

@@ -22,6 +22,21 @@ import app.qayyid.domain.Side
  * the stronger guard and is queued; it touches every existing call and does not belong in this commit.)
  */
 interface StatementWords {
+    /**
+     * The label a debt row carries in the البيان column, and [paymentLabel] for a payment row.
+     *
+     * The business book names the reader's side of each («دين عنده», «دفع لي» on a customer's page); a book whose party is
+     * neither a customer nor a supplier says only what the row is («دين», «دفعة»), the same neutral column words its
+     * headers already use. The closing line of the same document was in the personal pair while these labels were in the
+     * business book's, so one personal statement described the same account two ways.
+     */
+    fun debtLabel(side: Side): String
+
+    fun paymentLabel(side: Side): String
+
+    /** The second line of the bottom block, for a party who holds money with the shop. */
+    val walletLabel: String
+
     /** The short word beside one row's running balance. Null at zero. */
     fun rowWord(side: Side, minor: Long): String?
 
