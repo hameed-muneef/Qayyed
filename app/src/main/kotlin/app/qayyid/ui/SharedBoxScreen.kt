@@ -51,6 +51,8 @@ import java.time.LocalDate
  * applied. Pure, so every branch is tested without a screen.
  */
 fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
+    // A clock-guard rejection is not a refusal of the file (the file was read whole and nothing was written), so it does not
+    // turn the line into a failure; what it does change is the head in front of it, below.
     val bad = r.readError != null || r.refusal != null
     val text = when {
         r.readError == SharedBox.ReadError.BAD_MAGIC -> S.boxImportBadFile
@@ -68,8 +70,11 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
             val partiesOnly = c.entriesAdded == 0 && c.entriesUpdated == 0 && c.placementsAdded == 0 && c.placementsVoided == 0 &&
                 (c.partiesAdded > 0 || c.partiesUpdated > 0)
             val news = r.reactivated.isNotEmpty() || r.cameBack.isNotEmpty() || r.keptActive.isNotEmpty()
-            val head = if (c.nothingApplied && refused == 0 && news) ""
-                else if (c.nothingApplied && refused == 0) S.boxImportNothing
+            // With every row refused for its clock the rejected line is the whole message. The head that used to stand in
+            // front of it said "nothing new: everything in the file is already here", which was the one thing that was not
+            // true, and it read as a finished import.
+            val head = if (c.nothingApplied && (refused > 0 || news)) ""
+                else if (c.nothingApplied) S.boxImportNothing
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""

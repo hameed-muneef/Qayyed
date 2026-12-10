@@ -37,6 +37,32 @@ class ImportOutcomeTextTest {
         assertEquals(S.boxImportNewer, importOutcomeText(hasBox = true, outcome = newer).first)
     }
 
+    @Test fun aFileWhoseEveryRowIsDatedAheadSaysTheClockNotThatNothingWasNew() {
+        // Nothing applied because every row in the file is dated more than a day ahead of this phone. The head in front of
+        // the rejection used to say "nothing new: everything in the file is already here", which was the one thing that was
+        // not true, and it read as an import that had finished.
+        val c = LedgerRepository.ImportCounts(
+            entriesAdded = 0, entriesUpdated = 0, entriesAlreadyThere = 0, entriesKeptLocal = 0,
+            entriesRejectedFuture = 3, partiesAdded = 0, partiesUpdated = 0, partiesRejectedFuture = 0,
+            placementsAdded = 0, placementsVoided = 0, placementsAlreadyThere = 0, placementsKeptLocal = 0,
+        )
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts = c))
+        assertEquals("the rejection is the whole line: no head claiming a finished import", S.boxImportRejected(3), text)
+        assertFalse("a clock guard is not a refusal of the file", bad)
+        assertFalse("the clock is the reason, not that the file was already here", text.contains(S.boxImportNothing))
+    }
+
+    @Test fun aFileWhoseOnlyRefusalsArePartiesSaysTheSameThing() {
+        val c = LedgerRepository.ImportCounts(
+            entriesAdded = 0, entriesUpdated = 0, entriesAlreadyThere = 0, entriesKeptLocal = 0,
+            entriesRejectedFuture = 0, partiesAdded = 0, partiesUpdated = 0, partiesRejectedFuture = 2,
+            placementsAdded = 0, placementsVoided = 0, placementsAlreadyThere = 0, placementsKeptLocal = 0,
+        )
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts = c))
+        assertEquals(S.boxImportRejected(2), text)
+        assertFalse("a clock guard is not a refusal of the file", bad)
+    }
+
     @Test fun noFailureEverReachesTheScreenAsAMissingBoxWhenThereIsOne() {
         val failures = listOf(
             null,
