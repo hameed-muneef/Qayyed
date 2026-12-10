@@ -27,8 +27,10 @@ class CashAuditTest {
 
     @Test fun aNoteCannotBreakTheLine() {
         val json = CashAudit.before(entry(note = "say \"hi\" \\ and\nnew line"))
-        // "note":"say \"hi\" \\ and\nnew line" -> the key's two, the value's two, and two escaped inside: six.
-        assertEquals(6, json.count { it == '"' })
+        // Six keys and six values, two quotes each, plus the two quotes escaped inside the note: 26 in all. The line still parses
+        // as one object because every one of those two is preceded by a backslash.
+        assertEquals(26, json.count { it == '"' })
+        assertEquals("only the note's own two quotes are escaped", 2, json.windowed(2).count { it == "\\\"" })
         assertTrue("the newline is escaped, not raw", !json.contains("\n"))
         assertTrue(json, json.contains("\\\"hi\\\""))
         assertTrue("an absent note is an empty string, never null", CashAudit.before(entry(note = null)).contains("\"note\":\"\""))
