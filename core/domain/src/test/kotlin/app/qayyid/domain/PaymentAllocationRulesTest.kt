@@ -59,10 +59,13 @@ class PaymentAllocationRulesTest {
         val l = ledger()
         val d1 = l.recordDebt(yer, Minor(1_000), "2026-01-01").ok()
         val d2 = l.recordDebt(yer, Minor(1_000), "2026-01-02").ok()
+        val entriesBefore = l.entries.size // the two debts
+        val balanceBefore = l.balance(yer)
         assertEquals(LedgerError.AllocationExceedsPayment,
             l.recordPayment(yer, Minor(500), "2026-01-03", mapOf(d1.id to Minor(300), d2.id to Minor(300))).err())
-        assertEquals(0, l.entries.size)
-        assertEquals(0L, l.balance(yer))
+        assertEquals(2, entriesBefore)
+        assertEquals(entriesBefore, l.entries.size, "the refused payment added no entry")
+        assertEquals(balanceBefore, l.balance(yer), "and moved no balance")
     }
 
     @Test fun placingOnAnExistingPaymentIsAlsoCappedByWhatIsLeftOfIt() {
