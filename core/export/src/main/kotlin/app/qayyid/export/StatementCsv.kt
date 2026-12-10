@@ -70,7 +70,10 @@ object StatementCsv {
         /** The vocabulary of the book: the business words unless the caller's book has its own. */
         words: StatementWords = Unsigned,
     ): ByteArray {
-        val w = wording(account.side)
+        // The row labels come from the book's own vocabulary, the same one the closing block already asks: a personal
+        // statement cannot say «دين عنده» on a row and «عليه دين» on the line under it.
+        val debtLabel = words.debtLabel(account.side)
+        val paymentLabel = words.paymentLabel(account.side)
         val currencyName = currencyLabel(account.currency)
         val all = ledger.entries
         // Collected once: asking "is this entry reversed?" per row would make a large statement
@@ -106,8 +109,8 @@ object StatementCsv {
         var running = opening
         for (e in entries) {
             val label = when (e.type) {
-                EntryType.DEBT -> w.debt
-                EntryType.PAYMENT -> w.payment
+                EntryType.DEBT -> debtLabel
+                EntryType.PAYMENT -> paymentLabel
                 EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dateText)) }
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect

@@ -384,7 +384,7 @@ object XlsxStatement {
         val anyWallet = sections.any { it.walletMinor > 0L }
         row(24) {
             str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", remainingLabel, 2) +
-                (if (anyWallet) str("D", StatementCsv.WALLET_LABEL, 2) else "") +
+                (if (anyWallet) str("D", words.walletLabel, 2) else "") +
                 str(if (anyWallet) "E" else "D", Unsigned.BALANCE_WORD_COLUMN, 2)
         }
         for (sec in sections) {

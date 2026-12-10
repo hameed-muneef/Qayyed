@@ -38,6 +38,14 @@ class PersonalStatementWordsTest {
             null, null, 1L, null, null, "t", ""),
     )
 
+    /** The customer side of the personal book with money the shop is holding: 1,000 owed, 1,500 paid, so 500 is a wallet. */
+    private val withWallet = listOf(
+        LedgerEntryEntity("d1", "R-d1", "DEBT", "p1", Side.RECEIVABLE.name, "YER", 100_000L, 100_000L, "2026-12-01",
+            null, null, 1L, null, null, "t", ""),
+        LedgerEntryEntity("p1", "R-p1", "PAYMENT", "p1", Side.RECEIVABLE.name, "YER", 150_000L, -150_000L, "2026-12-02",
+            null, null, 1L, null, null, "t", ""),
+    )
+
     private fun snap(entries: List<LedgerEntryEntity>) = Snapshot(null, listOf("YER"), listOf(party), entries)
 
     private fun statement(entries: List<LedgerEntryEntity>, personal: Boolean): String =
@@ -46,6 +54,16 @@ class PersonalStatementWordsTest {
 
     /** Every business word that names a supplier. A personal document may carry none of them. */
     private val supplierWords = listOf("المورد", "للمورد", "عند المورد", "عليّ للمورد")
+
+    /**
+     * Every business phrase that names a side, not only a party. These are the row labels and closing labels of the business
+     * book, and they are the ones that leaked: the row labels were asked of the business vocabulary while the closing line
+     * under them was asked of the personal one, so one personal statement described the same account two ways.
+     */
+    private val businessPhrases = listOf(
+        "دين عنده", "دفع لي", "دين له عندي", "ما دفعته له",
+        "باقي الدين عنده", "الدين باقي له عندي", "باقي رصيده", "رصيد المحفظة عنده",
+    )
 
     /** The word and figure the held line draws for money the shop is holding, on both cards that show it. */
     private fun heldLine(minor: Long, personal: Boolean) = app.qayyid.ui.heldCreditText(minor, personal)
@@ -144,12 +162,19 @@ class PersonalStatementWordsTest {
             "statement" to statement(owed(), personal = true),
             "pdf closing word" to app.qayyid.data.StatementPdf.closingWordLine(Side.PAYABLE, 250_000L, "ريال يمني", StatementExport.words(true)),
             "pdf closing label" to app.qayyid.data.StatementPdf.closingLabelLine(Side.PAYABLE, 250_000L, StatementExport.words(true)),
+            "statement holding money" to statement(withWallet, personal = true),
         )
         for ((surface, text) in surfaces) {
-            for (word in listOf("المورد", "للمورد", "عند المورد", "العميل", "للعميل")) {
+            for (word in listOf("المورد", "للمورد", "عند المورد", "العميل", "للعميل") + businessPhrases) {
                 assertFalse("$surface printed «$word» in the personal book: $text", text.contains(word))
             }
         }
+        // The row labels and the wallet line are the personal book's own, so the guard cannot pass by drawing nothing: a
+        // statement that says «دين» and «دفعة» on its rows, «الحساب مصفى» at zero and «رصيد المحفظة» for money held.
+        val holding = surfaces.getValue("statement holding money")
+        assertTrue("the personal statement's rows lost their column words: $holding", holding.contains(Unsigned.DEBT_COLUMN) && holding.contains(Unsigned.PAYMENT_COLUMN))
+        assertTrue("the personal statement lost «رصيد المحفظة»: $holding", holding.contains(app.qayyid.P.walletBalance))
+        assertTrue("the settled personal balance lost «الحساب مصفى»: $holding", holding.contains(app.qayyid.P.settledAccount))
         // Each surface draws the word it should, so the guard cannot pass by drawing nothing. The agreeing card row is bare
         // on purpose (its header states the direction, in both books), and the receipt's payment line is the neutral
         // «دفعة»: the personal book has no supplier to name and no direction to state in a payment's own label.

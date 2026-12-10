@@ -38,6 +38,6 @@ object StatementTotals {
         if (walletMinor <= 0L) listOf(Line(words.summaryLabel(side, netMinor) + suffix, Unsigned.magnitude(netMinor)))
         else listOf(
             Line(words.summaryLabel(side, netMinor + walletMinor) + suffix, netMinor + walletMinor),
-            Line(StatementCsv.WALLET_LABEL, walletMinor),
+            Line(words.walletLabel, walletMinor),
         )
 }

@@ -166,7 +166,7 @@ object StatementExport {
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         val reversed = reversedAsOf(all, period) // whole account, not just the period
         val byIdAll = all.associateBy { it.id }
         var running = opening
@@ -191,7 +191,7 @@ object StatementExport {
         if (all.isEmpty()) return null
         val rows = if (period == null) all else all.filter { StatementPeriod.contains(period, it.entryDate) }
         val opening = if (period == null) 0L else openingBefore(snap, partyId, side, currency, period)
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         val reversed = reversedAsOf(all, period)
         val byIdAll = all.associateBy { it.id }
         val curName = S.currencyName(currency)
@@ -233,7 +233,7 @@ object StatementExport {
 
     fun csvCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         val lines = ArrayList<String>()
         lines += listOf("العملة", "التاريخ", "المرجع", "البيان", app.qayyid.export.Unsigned.DEBT_COLUMN, app.qayyid.export.Unsigned.PAYMENT_COLUMN, app.qayyid.export.Unsigned.BALANCE_COLUMN, app.qayyid.export.Unsigned.BALANCE_WORD_COLUMN, app.qayyid.export.Unsigned.CANCEL_COLUMN, "ملاحظة").joinToString(",") { csvCell(it) }
         var any = false
@@ -269,7 +269,7 @@ object StatementExport {
 
     fun xlsxCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         val sections = currencies.mapNotNull { cur ->
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }
                 .sortedWith(rowOrder)
@@ -310,7 +310,7 @@ object StatementExport {
 
     fun txtCombined(snap: Snapshot, partyId: String, side: Side, currencies: List<String>, today: String, period: StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         val active = currencies.filter { cur -> snap.entries.any { it.partyId == partyId && it.side == side.name && it.currency == cur } }
         if (active.isEmpty()) return null
         val sb = StringBuilder()
@@ -377,7 +377,7 @@ object StatementExport {
         snap: Snapshot, partyId: String, side: Side, currencies: List<String>, period: StatementPeriod.Period?,
         personal: Boolean = false,
     ): List<app.qayyid.export.StatementConverted.Section> {
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         return currencies.mapNotNull { cur ->
             val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == cur }.sortedWith(rowOrder)
             if (all.isEmpty()) return@mapNotNull null
@@ -408,7 +408,7 @@ object StatementExport {
     ): app.qayyid.export.StatementConverted.Doc? {
         val sections = convertedSections(snap, partyId, side, currencies, period, personal)
         if (sections.isEmpty()) return null
-        val w = StatementCsv.wording(side)
+        val w = wordingFor(side, personal)
         return app.qayyid.export.StatementConverted.document(sections, base, rates, today, convertedLabels(), side, w.debt, w.payment, words(personal))
     }
 

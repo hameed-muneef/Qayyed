@@ -153,7 +153,7 @@ object StatementPdf {
         // pair on the next.
         val words = StatementExport.words(personal)
         val cust = side == Side.RECEIVABLE
-        val wd = StatementCsv.wording(side)
+        val wd = StatementExport.wordingFor(side, personal)
         val debtW = wd.debt; val payW = wd.payment
         // Emerald for money owed to the shop; rust for money the shop owes (the pastel red of the brief is darkened to pass AA).
         val tone = if (cust) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
@@ -394,7 +394,7 @@ object StatementPdf {
         // beside a personal book's own pair.
         val words = StatementExport.words(personal)
         val cust = side == Side.RECEIVABLE
-        val wd = StatementCsv.wording(side)
+        val wd = StatementExport.wordingFor(side, personal)
         val debtW = wd.debt; val payW = wd.payment
         val tone = if (cust) Color.rgb(0x04, 0x78, 0x57) else Color.rgb(0x9E, 0x4A, 0x33)
         val ink = Color.rgb(0x0F, 0x17, 0x2A); val grey = Color.rgb(0x55, 0x5E, 0x70)
