@@ -48,7 +48,9 @@ object Wallet {
             if (placed == 0L) pool += p.amountMinor else manual += p.amountMinor - placed
         }
         val rows = debts.map {
-            CollectionReminders.FifoDebt(it.id, it.date, it.amountMinor - (toDebt[it.id] ?: 0L), it.created, it.reference)
+            // Same rule as fifoOpen: a debt whose placements exceed it counts as nothing. Without the clamp here the
+            // negative row also made poolSpent negative below, which invented credit the customer never paid in.
+            CollectionReminders.FifoDebt(it.id, it.date, (it.amountMinor - (toDebt[it.id] ?: 0L)).coerceAtLeast(0L), it.created, it.reference)
         }
         val open = CollectionReminders.fifoOpen(rows, pool)
         val poolSpent = rows.sumOf { it.amountMinor } - open.sumOf { it.second }
