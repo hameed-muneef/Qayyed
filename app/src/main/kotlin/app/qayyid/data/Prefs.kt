@@ -220,8 +220,16 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     // Written with commit(), not apply(): the box row is already in the book when this line runs, and a phone whose identity is
     // lost to a kill in between reads as "not in a box" while the row sits there. The write is tiny and happens only when a box is
     // created, joined or left.
-    var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.commit() }
-    var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).commit() }
+    var boxId: String? get() = sp.getString("box_id", null)
+        set(v) {
+            val e = sp.edit()
+            if (v == null) e.remove("box_id") else e.putString("box_id", v)
+            // commit() says whether the value reached the disk. A false here is a storage failure, not a quiet nothing: the
+            // session keeps the value in memory, so the box screen looks right, and the identity can be gone after a restart.
+            if (!e.commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_id"))
+        }
+    var boxName: String get() = sp.getString("box_name", "") ?: ""
+        set(v) { if (!sp.edit().putString("box_name", v).commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_name")) }
     /**
      * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
      * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone
