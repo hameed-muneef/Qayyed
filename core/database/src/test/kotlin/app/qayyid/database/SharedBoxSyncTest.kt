@@ -211,6 +211,39 @@ class SharedBoxSyncTest {
         }
     }
 
+    /** The other direction: the payment and its placement are written while the clock runs ahead, onto a debt that is fine. */
+    @Test fun aFutureDatedPaymentWithItsPlacementLeavesTheNormalDebtOpenAndTheRestLands() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val cust = c.addParty("خالد", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val debt = c.recordDebt(cust, R, "YER", Minor(5_000), "2026-12-01").ok()
+            cNow += 1000
+            c.recordPayment(cust, R, "YER", Minor(1_000), "2026-12-01", allocs = mapOf(debt.id to Minor(1_000))).ok()
+            val real = cNow
+            cNow = real + 30L * 60 * 60 * 1000
+            val futurePayment = c.recordPayment(cust, R, "YER", Minor(700), "2026-12-01", allocs = mapOf(debt.id to Minor(700))).ok()
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = importToB(file, at = real + 10_000)
+            assertNull("the clock problem must not read as a generic refusal", out.refusal)
+            val n = counts(out)
+            assertEquals("the future-dated payment is named under the clock rejection", 1, n.entriesRejectedFuture)
+            assertEquals("the debt and the normal payment land", 2, n.entriesAdded)
+            assertEquals("only the placement of the normal payment lands", 1, n.placementsAdded)
+            assertNull(daoB().entry(futurePayment.id))
+            assertEquals(1, daoB().allocationCount())
+            assertEquals("the normal debt is open for what only the normal payment covered", 4_000L, b.outstanding(debt.id).get())
+        } finally {
+            dbC.close()
+        }
+    }
+
     @Test fun aPhoneWhoseClockIsADayAheadIsNotAppliedSilently() {
         tradeOnA()
         // a third phone, its clock 30 hours ahead of this one, writes the day
