@@ -733,6 +733,24 @@ object S {
     const val editLogAfter = "بعد"
     const val editLogEmpty = "لا توجد تعديلات بعد."
 
+    // Edit log action labels. Provisional: these are mine, pending the owner's approval, and every one of them is listed on
+    // the fix list. An action with no label here shows its own id rather than a guess, so a new one is visible, not hidden.
+    const val logPartyReactivate = "إعادة إلى القائمة"
+    const val logEntryCreate = "حركة جديدة"
+    const val logEntryNote = "تعديل ملاحظة حركة"
+    const val logEntryDate = "تعديل تاريخ حركة"
+    const val logAllocationCreate = "توزيع دفعة على الديون"
+    const val logAllocationVoid = "إلغاء توزيع"
+    const val logWalletCollect = "تحصيل من المحفظة"
+    const val logFxRateRemove = "حذف سعر صرف"
+    const val logFxBase = "تغيير عملة العرض"
+    const val logFxImport = "استيراد أسعار"
+    const val logCurrencyEnable = "تشغيل عملة"
+    const val logCurrencyDefault = "تغيير عملة المحل"
+    const val logBusinessCreate = "إنشاء الدفتر"
+    const val logBoxImport = "استيراد ملف الصندوق"
+    const val logBackupRestore = "استعادة نسخة"
+
     // Wallet: the prepaid balance, no screen yet
     const val walletBalance = "الرصيد المقدم"
     const val walletDeposit = "إيداع في المحفظة"

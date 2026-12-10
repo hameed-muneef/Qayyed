@@ -67,21 +67,58 @@ fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) 
     }
 }
 
-/** The one value a person recognises in the stored JSON, so the screen shows "Salem" and not a whole record. */
-private fun field(json: String?): String? {
-    if (json == null) return null
-    val m = Regex("\"(name|country|code|default_currency|fx_base|enabled|archived_at|scaled_rate|rate_date|amount_minor|entry_date|purpose)\"\\s*:\\s*(\"([^\"]*)\"|([^,}]+))").find(json) ?: return json.take(60)
-    val quoted = m.groupValues[3]
-    return (if (quoted.isNotEmpty()) quoted else m.groupValues[4]).trim().trim('"')
+/** Stored amounts are minor units and stored rates are scaled by a million: both are shown as the merchant reads them. */
+private val moneyKeys = setOf("amount", "amount_minor", "placed", "available")
+
+/** A stored rate is scaled by a million: shown as a plain decimal, never as the scaled integer. */
+internal fun rateText(scaled: Long): String {
+    val whole = scaled / 1_000_000L
+    val frac = (scaled % 1_000_000L).toString().padStart(6, '0').trimEnd('0')
+    return if (frac.isEmpty()) whole.toString() else whole.toString() + "." + frac
 }
 
-/** A short human label per recorded action; an unknown action shows as it was written rather than as a guess. */
-private fun actionLabel(action: String, personal: Boolean): String = when (action) {
+/** The one value a person recognises in the stored JSON, so the screen shows "Salem" and not a whole record. */
+internal fun field(json: String?): String? {
+    if (json == null) return null
+    val m = Regex("\"(name|country|code|default_currency|fx_base|enabled|archived_at|scaled_rate|rate_date|amount_minor|amount|placed|available|entry_date|purpose)\"\\s*:\\s*(\"([^\"]*)\"|([^,}]+))").find(json) ?: return json.take(60)
+    val key = m.groupValues[1]
+    val quoted = m.groupValues[3]
+    val raw = (if (quoted.isNotEmpty()) quoted else m.groupValues[4]).trim().trim('"')
+    // A figure the merchant typed is never shown as a bare count of cents.
+    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMinor(it) }
+    if (key == "scaled_rate") raw.toLongOrNull()?.let { return rateText(it) }
+    return raw
+}
+
+/**
+ * A short human label per recorded action; an unknown action shows as it was written rather than as a guess, so a new one
+ * is visible on the screen instead of quietly reading like the others.
+ */
+internal fun actionLabel(action: String, personal: Boolean): String = when (action) {
     "party.edit" -> if (personal) P.personEdit else S.customerEdit
     "party.delete" -> if (personal) P.personDelete else S.customerDelete
     "party.create" -> if (personal) P.newPersonTitle else S.newCustomer
+    "party.reactivate" -> S.logPartyReactivate
+    "entry.create" -> S.logEntryCreate
+    "entry.note.edit" -> S.logEntryNote
+    "entry.date.edit" -> S.logEntryDate
+    "allocation.create" -> S.logAllocationCreate
+    "allocation.void" -> S.logAllocationVoid
+    "wallet.collect" -> S.logWalletCollect
     // A manual cash movement: the cashbook hard-deletes and keeps no history, so these rows are its only record.
     "cashbook.delete" -> S.cashbookDeleteAction
     "cashbook.add" -> S.cashbookAddAction
+    "fx.rate" -> S.ratesTitle
+    "fx.rate.remove" -> S.logFxRateRemove
+    "fx.base" -> S.logFxBase
+    "fx.import" -> S.logFxImport
+    "currency.enable" -> S.logCurrencyEnable
+    "currency.disable" -> S.currencyDisable
+    "currency.default" -> S.logCurrencyDefault
+    "business.create" -> S.logBusinessCreate
+    "business.name.change" -> S.shopNameEdit
+    "business.country.change" -> S.countryChange
+    "box.import" -> S.logBoxImport
+    "backup.restore" -> S.logBackupRestore
     else -> action
 }
