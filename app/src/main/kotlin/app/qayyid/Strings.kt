@@ -410,7 +410,11 @@ object S {
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
-    const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا."
+    // The refusal names both ways out, because a debt held by a payment cannot be cancelled until that payment is gone: the
+    // payment itself is cancelled, or its placement is voided on the allocation screen. The screen's own title is quoted so
+    // the merchant is sent to a place he can find; the phrase is the one [allocTitle] holds, written here because a const
+    // cannot be built from a const declared below it.
+    const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا، أو ألغِ توزيعها من «توزيع الدفعة على الديون»."
 
     // Manual payment allocation: the distribution screen's own words. The remainder note reuses badgeInfoLines[4].
     const val allocTitle = "توزيع الدفعة على الديون"
