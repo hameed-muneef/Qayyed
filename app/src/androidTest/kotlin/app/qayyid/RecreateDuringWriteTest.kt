@@ -39,10 +39,17 @@ import java.util.concurrent.TimeUnit
  *   takes Room's single primary connection. A transaction started from this test's own thread holds that connection, so
  *   the app's next transaction waits. It is a real wait on the real code path, not a seam in it: nothing in the app
  *   knows this test exists.
- * - Two holds, not one. The first holds the connection while the click is delivered, so the app's write is the first
- *   thing queued behind it. Releasing it lets the write through, and the second hold is already queued ahead of the
- *   snapshot the screen reads after the write, so the write commits and its callback is held back for as long as this
- *   test wants. That is the exact window between the commit and the callback.
+ * - Ledger save: two holds. The first holds the connection while the click is delivered, so the app's write is the first
+ *   thing queued behind it. Releasing it lets the write commit and its marker be written; the second hold is already
+ *   queued ahead of the book read MainActivity does after every write (io() reads s.snapshot() on the IO hop, before the
+ *   callback), so the write has landed and the callback cannot run for as long as the test keeps holding. That is the
+ *   exact window between the commit and the callback.
+ * - Cashbook save: one hold, kept through the recreate. The movement and the marker are written to the file first, and
+ *   then the save writes its audit into the book; that audit is the transaction the hold is sitting on, so the callback
+ *   waits behind it with the marker already set. The cashbook has no book read between its write and its callback, so a
+ *   second hold would have nothing to hold.
+ * - In both cases the test waits until the app's own save is queued on the book's connection before it does anything else,
+ *   so the pause is a real one: the app is inside its write, not about to start it.
  * - The recreation is `ActivityScenario.recreate()`, so the activity is really destroyed and rebuilt and the
  *   composition's scope is really cancelled. A composition dispose would not cancel the coroutine, and the callback would
  *   simply run.
@@ -86,10 +93,9 @@ class RecreateDuringWriteTest {
         try {
             hold.start()
             click("save")
-            // The screen's own coroutine has started (the app's trace says so) and its transaction is now queued behind the
-            // hold. Waiting for that line instead of a blind sleep keeps the order of the two holds honest.
-            assertTrue("the save's coroutine never started: " + traceAfter(seqBefore), waitForTrace(seqBefore, "io[] work starts", 20_000))
-            Thread.sleep(300)
+            // The app's save is now queued for the book's connection, so releasing the first hold lets that write through and
+            // nothing else: the second hold is taken before io() can read the book back.
+            assertTrue("the save never queued on the book's connection: " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
             assertTrue("the save never reached the book: " + hold.failure, hold.releaseFirstAndTakeAgain())
 
             val marker = waitForMarker()
@@ -152,13 +158,11 @@ class RecreateDuringWriteTest {
         try {
             hold.start()
             click("save_cash_entry")
-            assertTrue(
-                "the save's coroutine never started: " + traceAfter(seqBefore),
-                waitForTrace(seqBefore, "cashRun[addCashEntry] work starts", 20_000),
-            )
-            Thread.sleep(300)
-            assertTrue("the cashbook save never reached the file: " + hold.failure, hold.releaseFirstAndTakeAgain())
-
+            assertTrue("the save never queued on the book's connection: " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
+            // Nothing is released here, unlike the ledger case: the movement and the marker are written before the audit, and
+            // the audit is the transaction this hold is sitting on, so the callback stays blocked behind the book with the
+            // marker already set. The cashbook has no snapshot read between its write and its callback, so a second hold
+            // would have nothing to hold.
             val marker = waitForMarker()
             assertTrue("no save_landed marker appeared, so no movement was written: " + diagnostics(), marker != null)
             val key: String = marker!!
@@ -181,8 +185,12 @@ class RecreateDuringWriteTest {
             val m = cash.entries[0]
             assertEquals("the stored movement is not the 175.00 the form typed (currency " + m.currency + ", minor " + m.amountMinor + ")", 17_500L, m.amountMinor)
             assertEquals("the movement is not the expense the form asked for", CashKind.EXPENSE, m.kind)
+            // E2: the audit is the secondary signal. It is written after the marker and inside the same IO hop, so a recreate
+            // can cancel it before it commits; its absence does not say the movement was not written. When it is there, it
+            // must name the movement that was saved.
             val audited = app.store().auditLog(200).filter { it.action == "cashbook.add" }
-            assertEquals("the audit is secondary, but the movement it names is missing", 1, audited.size)
+            assertTrue("more than one cashbook.add audit row for one movement: " + audited.size, audited.size <= 1)
+            if (audited.size == 1) assertEquals("the audit row does not name the movement that was saved", m.id, audited[0].subject)
             assertEquals("a new writeFailures line appeared: " + app.prefs.writeFailures, failuresBefore, app.prefs.writeFailures.size)
 
             val after = traceAfter(seqBefore)
@@ -238,7 +246,9 @@ class RecreateDuringWriteTest {
             return secondHeld.await(30, TimeUnit.SECONDS)
         }
 
+        /** Lets everything through: the connection [start] took, and the second hold if [releaseFirstAndTakeAgain] took one. */
         fun release() {
+            releaseFirst.countDown()
             releaseSecond.countDown()
             thread.join(30_000)
         }
@@ -270,13 +280,16 @@ class RecreateDuringWriteTest {
         File(ctx.filesDir, "qayyid_cashbook.json").delete()
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitTag("start", 30_000)
-        click("start")
-        waitTag("mode_choice_business")
-        click("mode_choice_business")
-        waitTag("shop_name")
-        type("shop_name", "بقالة الاختبار")
-        click("continue")
+        val reached = runCatching { rule.waitUntil(30_000) { has("start") || has("add_first") } }.isSuccess
+        if (!reached) throw AssertionError("the app reached neither the welcome nor the empty home after the book was deleted")
+        if (has("start")) {
+            click("start")
+            waitTag("mode_choice_business")
+            click("mode_choice_business")
+            waitTag("shop_name")
+            type("shop_name", "بقالة الاختبار")
+            click("continue")
+        }
         waitTag("add_first", 60_000)
         settle()
         return scenario
@@ -332,12 +345,19 @@ class RecreateDuringWriteTest {
     /** The trace lines written after [seq], so a case can say what its own save did. */
     private fun traceAfter(seq: Long): List<String> = logcat().filter { (seqOf(it) ?: 0L) > seq }
 
-    /** Waits until the app's own trace holds [needle] after [seq]: the save's coroutine has started. */
-    private fun waitForTrace(seq: Long, needle: String, ms: Long): Boolean {
+    /**
+     * Waits until a thread that is not this test's own hold is queued for the book's connection: the app's save has reached
+     * the book and is waiting behind [BookHold]. This reads the process's own thread stacks, so it adds nothing to the app and
+     * asserts nothing it does not already do.
+     */
+    private fun waitForQueuedWrite(ms: Long): Boolean {
         val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
-            if (traceAfter(seq).any { it.contains(needle) }) return true
-            Thread.sleep(250)
+            val queued = Thread.getAllStackTraces().entries.any { (t, stack) ->
+                t.name != "qayyid-book-hold" && t.name != "main" && stack.any { it.className.contains("SQLiteConnectionPool") }
+            }
+            if (queued) return true
+            Thread.sleep(50)
         }
         return false
     }
