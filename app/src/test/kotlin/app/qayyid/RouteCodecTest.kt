@@ -53,6 +53,18 @@ class RouteCodecTest {
         assertEquals("the merchant lands on the last screen that resolves", Route.Details("e1"), kept.last())
     }
 
+    @Test fun aFormForAnArchivedPartyIsNotRestoredButHisProfileIs() {
+        // A party that is archived is off every list. A saved route must not land the merchant on a new-entry form for him, where
+        // he could record against somebody he removed; his profile still opens, because it records nothing.
+        val saved = listOf(Route.AddEntry(true, "p1", Side.RECEIVABLE), Route.Party("p1", Side.RECEIVABLE))
+        assertEquals("only the profile comes back",
+            listOf(Route.Party("p1", Side.RECEIVABLE)),
+            RouteResolution.keep(saved, partyExists = { true }, entryExists = { false }, partyOpen = { false }))
+        assertEquals("an open party keeps both", saved,
+            RouteResolution.keep(saved, partyExists = { true }, entryExists = { false }, partyOpen = { true }))
+        assertFalse(RouteResolution.resolves(Route.AddEntry(true, "p1", Side.RECEIVABLE), { true }, { false }, { false }))
+    }
+
     @Test fun everyScreenThatCarriesNoIdAlwaysResolves() {
         val noId = every.filter { it !is Route.Party && it !is Route.Details && it !is Route.Allocate && it !is Route.AddEntry }
         assertEquals("18 of the 22 variants carry no id of their own", 18, noId.size)

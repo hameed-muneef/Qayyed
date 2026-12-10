@@ -576,6 +576,8 @@ fun QayyidRoot(
                     val kept = RouteResolution.keep(
                         RouteCodec.decode(stackText),
                         partyExists = { id -> sn.party(id) != null },
+                        // Open means not archived: a saved new-entry form for an archived party is dropped, the profile is kept.
+                        partyOpen = { id -> sn.party(id)?.archivedAt == null },
                         entryExists = { id -> sn.entries.any { e -> e.id == id } },
                     )
                     if (kept.isNotEmpty()) { stack.clear(); stack.addAll(kept) }
