@@ -927,26 +927,23 @@ class ScreensTest {
             // ScrollToNode waits for idle between its own steps, and that is where a stuck screen held a whole test for 900 s. It runs
             // under the same bound as every other wait, and a screen that never goes idle is never reported as "the list did not place
             // it": the give-up is rethrown as itself, with the step and the heights in its message.
+            val ranOn = java.util.concurrent.atomic.AtomicReference("no thread: the block never started")
             val attempt: Throwable? = try {
                 boundedUi("reveal " + tag + " in " + listTag) {
-                    // What a give-up cannot say: the 300 characters kept below are the exception's message, and Compose's message names the
-                    // two thread ids but not the call that entered observeReads. The stack and the throwing thread's identity are therefore
-                    // written here, while the exception is still on the thread that threw it. The exception is rethrown unchanged, so the
-                    // give-up path and every outcome that depends on it stay exactly as they were.
-                    runCatching { rule.onNodeWithTag(listTag).performScrollToNode(target) }
-                        .onFailure { e ->
-                            val t = Thread.currentThread()
-                            android.util.Log.w("QAYYID_CLICK", "reveal " + tag + " " + listTag + " threw on thread name=" + t.name +
-                                " javaId=" + t.id + " osTid=" + android.os.Process.myTid() + ":" +
-                                android.util.Log.getStackTraceString(e))
-                        }
-                        .getOrThrow()
+                    // The line this used to write came from inside the block, so it named whichever thread was running the block, and
+                    // that is not the same fact as which thread threw: work handed to the UI thread and rethrown here would have been
+                    // reported against the block's thread. Two facts, two fields, and both are now written once, in the catch: the
+                    // block's identity is taken at entry, the catch site's identity is taken where it catches, and the frames are the
+                    // exception's own, recorded where it was built. The exception itself is untouched and the give-up path is unchanged.
+                    ranOn.set(threadLabel(Thread.currentThread()))
+                    rule.onNodeWithTag(listTag).performScrollToNode(target)
                 }
                 settle()
                 null
             } catch (e: UiNeverIdle) {
                 throw e
             } catch (e: Throwable) {
+                sayThrew("reveal " + tag + " " + listTag + " (the scroll, or the settle after it)", ranOn.get(), e)
                 e
             }
             if (placed(tag)) {
@@ -969,9 +966,9 @@ class ScreensTest {
                 val one = rule.onAllNodes(hasVerticalRange)[0]
                 // Each swipe is best-effort, and until now a swipe that threw said nothing at all: the runCatching kept the throw to
                 // itself, so the give-up could report that twenty-four moves changed nothing while the real story was one gesture that
-                // never reached Compose. The first throw is now written with the thread that made it, the same line the list path writes
-                // (ScreensTest.kt:939), and it goes into the give-up message with the move count. Nothing else changes: the loop still
-                // moves the same distance, still stops at the same count, and still gives up the same way.
+                // never reached Compose. The first throw is now written with the thread that made it, the same line shape the list path
+                // writes (ScreensTest.kt:946), and it goes into the give-up message with the move count. Nothing else changes: the loop
+                // still moves the same distance, still stops at the same count, and still gives up the same way.
                 while (moves < 12 && !placed(tag)) {
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
@@ -1008,20 +1005,36 @@ class ScreensTest {
     }
 
     /**
-     * The first swipe that threw in the fallback loop, named with the thread that made it and its whole stack.
+     * One exception out of reveal, written so the thread that threw it and the thread that caught it are never confused.
      *
-     * A swipe is wrapped in runCatching because one failing gesture should not end the sweep, and the price of that was silence: the
-     * give-up could say the list never moved and nothing said whether the gesture itself threw. The list path learned the same lesson
-     * at ScreensTest.kt:939. The thread line is the point of it: Compose names two thread ids in its own refusal and never names the call
-     * that entered observeReads, so the thread and the frames are what a later read needs.
+     * The old line was written from inside the bounded block, so it named whichever thread was running the block. That is the catcher,
+     * not the thrower: a call that hands its work to the UI thread and rethrows on the block's thread would have been reported against
+     * the block. So the line carries both identities, each labelled, and the frames go with them: a Throwable records its stack where it
+     * is built, so the frames are the throwing thread's call path whatever thread catches it. Nothing here decides anything.
      */
-    private fun saySwipeThrew(tag: String, e: Throwable): String {
-        val t = Thread.currentThread()
-        val line = "reveal " + tag + " swipe threw on thread name=" + t.name + " javaId=" + t.id +
-            " osTid=" + android.os.Process.myTid() + ":" + android.util.Log.getStackTraceString(e)
+    private fun sayThrew(what: String, ranOn: String, e: Throwable): String {
+        val here = Thread.currentThread()
+        val line = what + " threw: caught on " + threadLabel(here) + "; ran on " + ranOn +
+            "; the frames below are where the exception was built, which is the throwing thread's call path:" +
+            android.util.Log.getStackTraceString(e)
         android.util.Log.w("QAYYID_CLICK", line)
         return line
     }
+
+    /** A thread named three ways, because Compose's own message names it by java id and the OS by tid, and they are not the same number. */
+    private fun threadLabel(t: Thread): String =
+        "thread name=" + t.name + " javaId=" + t.id + " osTid=" + android.os.Process.myTid()
+
+    /**
+     * The first swipe that threw in the fallback loop.
+     *
+     * A swipe is wrapped in runCatching because one failing gesture should not end the sweep, and the price of that was silence: the
+     * give-up could say the list never moved and nothing said whether the gesture itself threw. The swipe is issued from the loop, not
+     * from a bounded block, so the thread here is the one the loop runs on; the frames are the exception's own, recorded where it was
+     * built. Compose's refusal names two thread ids and never names the call that entered observeReads, so both are written.
+     */
+    private fun saySwipeThrew(tag: String, e: Throwable): String =
+        sayThrew("reveal " + tag + " swipe", "this thread: the swipe loop is not a bounded block, so the gesture was issued here", e)
 
     /**
      * The four facts [placed] decides on, plus the root and the number of scrollables, for a tag the reveal gave up on.
