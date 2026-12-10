@@ -48,6 +48,16 @@ class SharedBoxScreenTest {
         }
     }
 
+    /**
+     * After a handoff the window still holds the same rows. The count alone read as "new work waiting", so the screen says
+     * the file was already sent, and the button stays live because a re-send is the recovery path for a cancelled handoff.
+     */
+    @Test fun afterAHandoffTheScreenSaysTheSameRowsWereAlreadySentAndKeepsTheResend() {
+        view(ready = 3, handedOff = true)
+        rule.expectTextIs("box_export_ready", S.boxExportSentAlready(3), "already sent")
+        rule.expectEnabled("box_export", "re-send stays available")
+    }
+
     @Test fun outOfABoxTheScreenOffersBothWaysInAndSaysWhatABoxDoes() {
         view()
         rule.expectTagShown("box_off", "box")

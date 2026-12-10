@@ -216,6 +216,9 @@ fun SharedBoxView(
                 }
                 Text(
                     when {
+                        // After a handoff the same rows are still in the window: saying "ready to send" again reads as new work
+                        // waiting. The count stays, the words say it was already sent, and the button stays live for a re-send.
+                        handedOff && ready > 0 -> S.boxExportSentAlready(ready)
                         ready > 0 -> S.boxExportReady(ready)
                         dayIso == null -> S.boxExportNothing
                         else -> S.boxExportPastNothing
