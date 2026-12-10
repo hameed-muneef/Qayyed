@@ -571,6 +571,10 @@ fun QayyidRoot(
         // A fresh install opens on the choice, with no book behind it: the licence, the alarms and the book itself all wait
         // for the pick. Nothing is lost by waiting, because every one of those is off or absent until a book exists.
         if (freshInstall) {
+            // There is no book to resolve a saved screen against, so nothing is restored here. The flag still goes up: it is
+            // also what lets the encoder write, and a session that never sets it saves an empty stack, so the next death
+            // would land the merchant on the opening screen with no memory of where he was.
+            stackRestored = true
             if (stack.isEmpty()) stack.add(Route.Welcome)
             return@LaunchedEffect
         }
@@ -593,9 +597,13 @@ fun QayyidRoot(
                 // The saved stack is read now, not earlier: a screen is kept only if what it names is still in the book, and
                 // the book is only readable here. Before this point the app shows its opening state, never a restored screen.
                 if (!stackRestored) {
+                    // Read first, then open the gate: the text is the only copy of where the merchant was, and the encoder
+                    // is allowed to run the moment the flag is up. Read after it and a frame between the two could replace
+                    // this with an empty stack.
+                    val saved = stackText
                     stackRestored = true
                     val kept = RouteResolution.keep(
-                        RouteCodec.decode(stackText),
+                        RouteCodec.decode(saved),
                         partyExists = { id -> sn.party(id) != null },
                         // Open means not archived: a saved new-entry form for an archived party is dropped, the profile is kept.
                         partyOpen = { id -> sn.party(id)?.archivedAt == null },
