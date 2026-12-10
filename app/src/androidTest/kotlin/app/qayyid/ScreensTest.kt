@@ -83,6 +83,16 @@ class ScreensTest {
         fun begin(n: String) { name = n; since = android.os.SystemClock.uptimeMillis() }
     }
     @Volatile private var watchdogUp = false
+    /**
+     * The last press this harness made, with what was on screen when it made it.
+     *
+     * A wait that gives up 30 s after a press is the wrong place to learn what the press did: in run 48525615512 the save button was
+     * tapped at a 0,0,0,0 rect and the case failed at the dialog wait that followed, which read as a missing dialog rather than a press
+     * that never landed. The press is where the cause is, so the press records itself here and the wait that follows names it.
+     */
+    @Volatile private var lastPress: String? = null
+    /** The last scroll-container rect the harness read, kept so a press line can carry it without a new read on every tap. */
+    @Volatile private var lastContainer: String? = null
 
     /** One step may not run longer than [limitMs]; past that the UI has stopped moving and the run is failed on purpose. */
     private fun startWatchdog(limitMs: Long = 120_000) {
@@ -668,6 +678,12 @@ class ScreensTest {
             // missing is a tile, the number that matters is what the store reports now.
             try { dumpStore("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
             try { saveFile("WAIT_TIMEOUT_" + safe + "_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
+            // The press that did not take, named where its own rects are still in the file, so the next reader does not have to guess
+            // from a missing dialog whether the app refused or the tap never landed.
+            lastPress?.let { p ->
+                android.util.Log.w("QAYYID_CLICK", "the last press before this wait gave up: " + p)
+                try { saveFile("WAIT_TIMEOUT_" + safe + "_press.txt", ("waited for tag: " + tag + "\nlast press: " + p).toByteArray()) } catch (_: Throwable) {}
+            }
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
                 val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
@@ -1010,6 +1026,7 @@ class ScreensTest {
             val verticals = runCatching { rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes() }.getOrDefault(emptyList())
             if (verticals.size == 1) {
                 val bounds = runCatching { verticals[0].boundsInRoot.toString() }.getOrDefault("?")
+                lastContainer = bounds
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " FALLBACK to a vertical scroll: one scrollable on screen, bounds=" + bounds)
                 val one = rule.onAllNodes(hasVerticalRange)[0]
                 // Each swipe is best-effort, and until now a swipe that threw said nothing at all: the runCatching kept the throw to
@@ -1297,6 +1314,23 @@ class ScreensTest {
         } catch (_: Throwable) { -1f }
     }
 
+    /**
+     * The rect of the single vertical scrollable on screen, for our own line when a reveal runs out of attempts.
+     *
+     * The reveal moves whichever container it found, and a failure that does not say which container was read, and how big it was,
+     * leaves the next reader guessing whether the node was below a real fold or the wrong scrollable was moved.
+     */
+    private fun scrollContainerRect(): String = runCatching {
+        val verticals = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("has a vertical scroll range") { node ->
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) != null
+        }).fetchSemanticsNodes()
+        when {
+            verticals.isEmpty() -> "none"
+            verticals.size == 1 -> verticals[0].boundsInRoot.toString().also { lastContainer = it }
+            else -> verticals.size.toString() + " scrollables: " + verticals.joinToString(", ") { it.boundsInRoot.toString() }
+        }
+    }.getOrDefault("unreadable")
+
     private fun click(tag: String) {
         Step.begin("click " + tag)
         reveal(tag)
@@ -1304,33 +1338,47 @@ class ScreensTest {
         try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
-        try { val b = nodeOf(tag).boundsInRoot; val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
+        var pressBounds = "?"
+        try { val b = nodeOf(tag).boundsInRoot; pressBounds = b.toString(); val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
         // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
-        // So wait, bounded, until it is placed on screen; anything unmeasurable (-1) keeps the old behaviour.
-        var waited = 0L
-        while (true) {
-            val frac = visibleFraction(tag)
-            if (frac != 0f) break
-            if (waited >= 15_000L) {
-                // A tap at the centre of a 0,0,0,0 rect is a tap at the window's top-left corner: it lands on nothing this case meant, and
-                // the case then fails at whatever wait comes next, as a missing dialog. That is a different fact from an unplaced button,
-                // and it cost this diagnosis an hour. So the case stops here, with the tag, the step, the rect and the fraction in our line.
-                val b = runCatching { nodeOf(tag).boundsInRoot.toString() }.getOrDefault("?")
-                val r = runCatching { rootNode().boundsInRoot.toString() }.getOrDefault("?")
-                android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac)
-                throw AssertionError("tag " + tag + " was not placed after " + waited + "ms (bounds=" + b + ", root=" + r + ", visibleFraction=" + frac + "), so it was not tapped; step: " + Step.name)
-            }
-            if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
-            Step.begin("click " + tag + " (waiting for it to be placed)")
-            Thread.sleep(100); waited += 100; settle()
-        }
-        if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
-        // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the
-        // typed text lands). Wait, bounded, for it to enable, and say so in the log when it never does.
+        // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the typed text
+        // lands). Wait, bounded, for it to enable and say so when it never does. This comes first because each of its turns settles the
+        // UI, and the placement that counts is the one read last, immediately before the tap.
         var off = 0L
         fun disabled() = try { nodeOf(tag).config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) } catch (_: Throwable) { false }
         while (disabled() && off < 5_000L) { Step.begin("click " + tag + " (waiting for it to enable)"); Thread.sleep(100); off += 100; settle() }
         if (off > 0L) android.util.Log.w("QAYYID_CLICK", (if (disabled()) "still disabled after " else "enabled after ") + off + "ms: tag=" + tag)
+        // A placement check is only valid at the instant of the action. In run 48525615512 the entry form's scroll container read
+        // Rect(0,140,320,616) when reveal checked it and Rect(0,140,320,419) by the time the tap ran: 197 px of keyboard later, so the
+        // save button that had been inside the viewport was below the fold, the tap landed on a 0,0,0,0 rect at (0,0), and the case died
+        // 30 s later at a wait for a dialog that could never open. Waiting cannot fix that, because a node below the fold never comes
+        // back on its own: only moving the container brings it. So the check that counts is this one, and when it fails the container is
+        // moved again, three times, before we stop with the facts in our own line. A fraction that cannot be read (-1) keeps the old
+        // behaviour, and 15 s of waiting stays after the three moves for a node that is late rather than out of view.
+        var attempts = 0
+        var waited = 0L
+        while (visibleFraction(tag) == 0f) {
+            if (attempts >= 3 && waited >= 15_000L) {
+                val b = runCatching { nodeOf(tag).boundsInRoot.toString() }.getOrDefault("?")
+                val r = runCatching { rootNode().boundsInRoot.toString() }.getOrDefault("?")
+                val c = scrollContainerRect()
+                android.util.Log.w("QAYYID_CLICK", "not placed after " + attempts + " attempt(s): tag=" + tag + " bounds=" + b + " container=" + c + " root=" + r)
+                throw AssertionError("tag " + tag + " was not placed after " + attempts + " reveal attempt(s) and " + waited + "ms of waiting (bounds=" + b + ", container=" + c + ", root=" + r + "), so it was not tapped; step: " + Step.name)
+            }
+            if (attempts < 3) {
+                attempts++
+                Step.begin("click " + tag + " (revealing again, attempt " + attempts + ")")
+                android.util.Log.w("QAYYID_CLICK", "not placed at the action: revealing again, tag=" + tag + " attempt=" + attempts + " container=" + scrollContainerRect())
+                runCatching { reveal(tag) }
+                settle()
+            } else {
+                Step.begin("click " + tag + " (waiting for it to be placed)")
+                Thread.sleep(200); settle(); waited += 200
+            }
+        }
+        if (attempts > 0) android.util.Log.w("QAYYID_CLICK", "placed again after " + attempts + " attempt(s): tag=" + tag)
+        lastPress = "tag=" + tag + " bounds=" + pressBounds + " container=" + (lastContainer ?: "not read") +
+            " step=" + Step.name + " at=" + java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
         Step.begin("click " + tag + " (tapping)")
         rule.tapTag(tag, Step.name)
     }
@@ -3059,6 +3107,10 @@ class ScreensTest {
 
     /** Runs one part and leaves evidence behind when it fails, so a failing row in the table names the step it died on. */
     private fun runPart(name: String, body: () -> Unit) {
+        // A press from the previous case must not be quoted by a failure that has no press of its own: a stale rect would send the next
+        // reader after a button this case never touched, which is worse than no line at all.
+        lastPress = null
+        lastContainer = null
         // Session state outlives a case. The one-currency view and the rates typed for it are process-global (OneCurrencyView delegates
         // to SessionRates), so a case that sets them and fails before clearing them leaves the next case drawing converted figures: in
         // run 48210472099 oneCurrencyAddsUpOnHomeAndTheDebtTabs hung with the view on, and the next case read 161,000 where its own
