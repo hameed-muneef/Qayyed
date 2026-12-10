@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1937,7 +1938,8 @@ fun AddCashEntryScreen(
         return
     }
     var cur by remember(curs) { mutableStateOf(curs.first()) }
-    var text by remember { mutableStateOf("") }
+    // The typed amount survives a recreate (font size, dark mode, system language).
+    var text by rememberSaveable { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)

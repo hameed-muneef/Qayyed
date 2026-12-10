@@ -291,6 +291,8 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var step by remember { mutableStateOf(RStep.PICK) }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var useKey by remember { mutableStateOf(false) }
+    // Deliberately NOT rememberSaveable: a typed password is not written into saved instance state, so a recreate clears it
+    // and the merchant types it again. Losing the field is the cheaper harm.
     var secret by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
     var summary by remember { mutableStateOf<RestoreSummary?>(null) }

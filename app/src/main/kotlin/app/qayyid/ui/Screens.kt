@@ -50,6 +50,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -2287,7 +2288,8 @@ fun AddEntryScreen(
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var side by remember(presetSide) { mutableStateOf(presetSide) }
-    var partyId by remember(presetParty) { mutableStateOf(presetParty) }
+    // Typed and chosen values survive a font-size, dark-mode or system-language change, which recreates the activity.
+    var partyId by rememberSaveable(presetParty) { mutableStateOf(presetParty) }
     // What a new entry starts in: the book's default currency, else the country currency.
     val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
         ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
@@ -2295,8 +2297,8 @@ fun AddEntryScreen(
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by remember { mutableStateOf(initialDate) }
     var proPrompt by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    var text by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
     var busy by remember { mutableStateOf(false) }
