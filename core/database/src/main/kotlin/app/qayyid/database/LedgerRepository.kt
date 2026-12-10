@@ -424,6 +424,10 @@ class LedgerRepository(
          * recorded on two phones, so nothing was applied and nothing was refused: the local row stays as it is.
          */
         val reversalsAlreadyThere: Int = 0,
+        /** Rows left out because the row they depend on will not be in this book: named on the screen, never silently dropped. */
+        val entriesSkippedDependent: Int = 0,
+        /** Placements left out because their payment or debt will not be here, or is already cancelled here. */
+        val placementsSkipped: Int = 0,
     ) {
         /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
         val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
@@ -690,21 +694,62 @@ class LedgerRepository(
         // A currency this phone has not enabled is NOT skipped here: that whole-file refusal is a decision of its own, guarded by
         // ImportRefusalReportTest.anEntryInACurrencyThisBookDoesNotHaveIsRefusedWhole, and changing it needs the owner's word.
         val rejectedRows = LinkedHashSet<String>()
+        for (o in file.ops) if (dao.entry(o.id) == null &&
+            decisionOf[o.id] == app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE) rejectedRows += o.id
+
+        // The projected book: what this import will actually leave behind, judged before a single row is written, the way
+        // placementConflict already works. A dependent is left out when the rows it needs will not be here - absent, refused for
+        // its clock, refused for a party whose role does not fit, or already cancelled - because the ledger's triggers refuse it
+        // and roll back the WHOLE file, which reads to the merchant as the generic refusal for one row's problem. Skips are
+        // propagated to a fixpoint, so a skipped party takes its entries with it and anything depending on those entries after it.
+        // A row that is left out gets no shared_op stamp, so it is still new to this book: when the missing day arrives, sending
+        // the later day again applies it.
+        val localEntriesById = dao.allEntries().associateBy { it.id }
+        val partiesHere = HashMap<String, BooleanArray>()          // [is customer, is supplier]
+        for (p in dao.allParties()) partiesHere[p.id] = booleanArrayOf(p.isCustomer, p.isSupplier)
+        for (p in file.parties) if (p.id !in rejectedParties && p.id !in partiesHere) partiesHere[p.id] = booleanArrayOf(p.isCustomer, p.isSupplier)
+        val landing = HashSet<String>(localEntriesById.keys)
+        val cancelled = HashSet<String>()
+        for (e in localEntriesById.values) e.reversesEntryId?.let { cancelled += it }
+        val typeOf = HashMap<String, String>()
+        for (e in localEntriesById.values) typeOf[e.id] = e.type
+        for (o in file.ops) typeOf[o.id] = o.type
+        var grew = true
+        while (grew) {
+            grew = false
+            for (o in file.ops) {
+                if (o.id in landing || decisionOf[o.id] == app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE) continue
+                val fits = if (o.type == "REVERSAL") {
+                    // A reversal needs its original here, not already cancelled, and never another reversal as its target.
+                    val t = o.reversesEntryId
+                    // A cancellation this book already holds is let through: the reversal loop counts it and keeps the local
+                    // row, which is a different fact from a dependent that cannot land.
+                    t != null && t in landing && typeOf[t] != "REVERSAL" && (t !in cancelled || dao.reversalIdOf(t) != null)
+                } else {
+                    // An entry needs a customer for a receivable or a supplier for a payable: entry_shape's own rule.
+                    val roles = partiesHere[o.partyId]
+                    roles != null && (if (o.side == "RECEIVABLE") roles[0] else roles[1])
+                }
+                if (fits) {
+                    landing += o.id
+                    if (o.type == "REVERSAL") o.reversesEntryId?.let { cancelled += it }
+                    grew = true
+                }
+            }
+        }
         val dependentSkipped = LinkedHashSet<String>()
-        for (o in file.ops) if (dao.entry(o.id) == null) when {
-            decisionOf[o.id] == app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE -> rejectedRows += o.id
-            o.partyId in rejectedParties -> { rejectedRows += o.id; dependentSkipped += o.id }
-        }
-        for (o in file.ops) if (o.type == "REVERSAL" && dao.entry(o.id) == null && o.reversesEntryId in rejectedRows) {
-            rejectedRows += o.id; dependentSkipped += o.id
-        }
-        fun orphaned(a: app.qayyid.domain.SharedBox.Allocation) = a.paymentEntryId in rejectedRows || a.debtEntryId in rejectedRows
+        for (o in file.ops) if (dao.entry(o.id) == null && o.id !in landing) dependentSkipped += o.id
+        fun deadRow(id: String) = id !in landing || id in cancelled
+        fun orphaned(a: app.qayyid.domain.SharedBox.Allocation) =
+            a.paymentEntryId in rejectedRows || a.debtEntryId in rejectedRows || deadRow(a.paymentEntryId) || deadRow(a.debtEntryId)
         if (placementConflict(file, ::orphaned)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
-        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0; var alreadyR = 0
+        // The rows refused for their clock never reach the write loops now (they are left out with their dependents), so they are
+        // counted where they are named.
+        var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = rejectedRows.size; var alreadyR = 0
         val alreadyDetail = ArrayList<String>()
         var aP = 0; var uP = 0; var rP = 0
-        var aA = 0; var vA = 0; var sA = 0; var kA = 0
+        var aA = 0; var vA = 0; var sA = 0; var kA = 0; var skippedPlacements = 0
         val renumbered = ArrayList<String>()
         val boxId = file.header.boxId
         val archiving = ArrayList<String>()
@@ -745,10 +790,18 @@ class LedgerRepository(
                 // so this book never mints one of them again; then give an incoming row whose label this book already holds for a
                 // different entry this book's next free number, and say so on the screen.
                 val takenRefs = LinkedHashSet<String>()
-                for (e in dao.allEntries()) takenRefs += e.reference
-                for (o in file.ops) {
-                    val kind = when (o.type) { "DEBT" -> "D"; "PAYMENT" -> "P"; "REVERSAL" -> "R"; else -> null } ?: continue
-                    val tail = o.reference.substringAfterLast('-', "")
+                val localEntries = dao.allEntries()
+                for (e in localEntries) takenRefs += e.reference
+                // The counter can sit below a label this book already holds - a row that arrived from another phone, or a book
+                // restored from a backup - so it is stepped past the labels this book carries as well as past the file's own
+                // numbers. Without that, a minted label could be one this book already uses, and the whole file would still end
+                // in the generic refusal.
+                val numbered = ArrayList<Pair<String, String>>()
+                for (e in localEntries) numbered += e.type to e.reference
+                for (o in file.ops) numbered += o.type to o.reference
+                for ((type, ref) in numbered) {
+                    val kind = when (type) { "DEBT" -> "D"; "PAYMENT" -> "P"; "REVERSAL" -> "R"; else -> null } ?: continue
+                    val tail = ref.substringAfterLast('-', "")
                     val n = if (tail.isNotEmpty() && tail.all { it in '0'..'9' }) tail.toLongOrNull() else null
                     if (n != null) {
                         dao.ensureCounter(kind)
@@ -760,9 +813,10 @@ class LedgerRepository(
                     if (decisionOf[o.id] != app.qayyid.domain.SharedBox.Decision.NEW) continue
                     if (takenRefs.add(o.reference)) continue
                     val kind = when (o.type) { "DEBT" -> "D"; "PAYMENT" -> "P"; "REVERSAL" -> "R"; else -> null } ?: continue
-                    val fresh = reference(kind)
+                    // Never a label this book already holds, whatever the counter says: the taken set is the last word.
+                    var fresh = reference(kind)
+                    while (!takenRefs.add(fresh)) fresh = reference(kind)
                     refOf[o.id] = fresh
-                    takenRefs += fresh
                     renumbered += o.reference + " ← " + fresh
                 }
 
@@ -792,6 +846,8 @@ class LedgerRepository(
                         dao.insertAllocation(AllocationEntity(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor,
                             a.createdAt, a.voidedAt, a.origin))
                         aA++
+                    } else {
+                        skippedPlacements++
                     }
                     app.qayyid.domain.SharedBox.Decision.UPDATE -> { dao.voidAllocation(a.id, a.voidedAt ?: importerNow); vA++ }
                     app.qayyid.domain.SharedBox.Decision.SAME -> sA++
@@ -865,7 +921,8 @@ class LedgerRepository(
             reportRefusal(e)
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
-        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR),
+        return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR,
+                entriesSkippedDependent = dependentSkipped.size - rejectedRows.size, placementsSkipped = skippedPlacements),
             reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList(),
             keptLocalRows = keptRows.toList(), renumbered = renumbered.toList())
     }

@@ -342,6 +342,109 @@ class SharedBoxSyncTest {
         }
     }
 
+    /** A placement whose debt this phone has already cancelled is skipped with it, and the rest of the file lands. */
+    @Test fun aPlacementOnADebtCancelledHereIsSkippedAndTheRestOfTheFileLands() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val debt = c.recordDebt(p, R, "YER", Minor(4_000), "2026-12-01").ok()
+            cNow += 1000
+            // The debt travels alone first, and this phone cancels it: the other phone has not heard about that yet.
+            val day1 = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+            assertNull(importToB(day1, at = cNow + 10_000).refusal)
+            b.reverse(debt.id, "2026-12-02").ok()
+
+            cNow += 1000
+            val pay = c.recordPayment(p, R, "YER", Minor(2_000), "2026-12-02").ok()
+            cNow += 1000
+            val alloc = c.allocate(pay.id, debt.id, Minor(2_000)).ok()
+            cNow += 1000
+            val day2 = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-02", "2026-12-02", 0L, Long.MAX_VALUE)
+
+            val out = importToB(day2, at = cNow + 10_000)
+            assertNull("a placement on a cancelled row must not refuse the file", out.refusal)
+            assertEquals("the payment still lands", 1, counts(out).entriesAdded)
+            assertNotNull(daoB().entry(pay.id))
+            assertNull("the placement does not land on a cancelled debt", daoB().allocation(alloc))
+            assertEquals("the debt, this phone's cancellation of it, and the payment", 3, daoB().entryCount())
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** A dependent left out gets no stamp, so the same file sent again once the parent qualifies applies it. */
+    @Test fun aSkippedDependentIsAppliedWhenTheSameFileComesAgainAfterItsParentQualifies() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            val real = cNow
+            cNow = real + 30L * 60 * 60 * 1000
+            val ahead = c.recordDebt(p, R, "YER", Minor(4_000), "2026-12-01").ok()
+            cNow = real + 5000
+            val reversal = c.reverse(ahead.id, "2026-12-01").ok()
+            cNow += 1000
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val first = importToB(file, at = real + 10_000)
+            assertNull(first.refusal)
+            assertEquals("the original is refused for its clock", 1, counts(first).entriesRejectedFuture)
+            assertNull(daoB().entry(ahead.id))
+            assertNull(daoB().entry(reversal.id))
+            assertNull("a row that was left out must not look applied", daoB().sharedOp(reversal.id))
+
+            // The clock is no longer ahead of this phone: the same file sent again now lands both rows.
+            val second = importToB(file, at = real + 31L * 60 * 60 * 1000)
+            assertNull(second.refusal)
+            assertNotNull(daoB().entry(ahead.id))
+            assertNotNull("the reversal lands once its original is here", daoB().entry(reversal.id))
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** A book whose counter sits behind a label it already holds must not mint that label when it relabels an incoming row. */
+    @Test fun aRelabelledRowNeverTakesALabelThisBookAlreadyHolds() {
+        val mineParty = b.addParty("عمر", null, isCustomer = true, isSupplier = false).ok()
+        val mine = b.recordDebt(mineParty, R, "YER", Minor(1_000), "2026-12-01").ok()
+        assertEquals("D-000001", mine.reference)
+        // A label this book holds without its counter knowing: the shape of a book that imported before the counter was stepped.
+        daoB().insertEntry(LedgerEntryEntity("hand-1", "D-000002", "DEBT", mineParty, "RECEIVABLE", "YER",
+            500L, 500L, "2026-12-01", null, null, now, null, null, "test", LedgerEntryEntity.PURPOSE_NONE))
+        assertEquals("the counter is still behind that label", 2L, daoB().counter("D"))
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val theirs = c.recordDebt(p, R, "YER", Minor(2_000), "2026-12-01").ok()
+            cNow += 1000
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = importToB(file, at = cNow + 10_000)
+            assertNull("a label this book already holds must not refuse the file", out.refusal)
+            assertEquals(1, counts(out).entriesAdded)
+            assertEquals("D-000003", daoB().entry(theirs.id)!!.reference)
+            assertEquals(3, daoB().entryCount())
+        } finally {
+            dbC.close()
+        }
+    }
+
     /** A phone that imports first and records afterwards must not mint a number the file already holds. */
     @Test fun aBookThatImportedFirstStillRecordsWithAFreshNumber() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
