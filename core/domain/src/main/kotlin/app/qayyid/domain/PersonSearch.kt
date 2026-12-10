@@ -37,6 +37,17 @@ object PersonSearch {
      */
     fun sameName(a: String, b: String): Boolean = normalize(a) == normalize(b)
 
+    /**
+     * The names held by more than one person, each once, as first spelled. Two phones that each added the same customer
+     * before they met end up with two people of one name after a sync; nothing merges them (that is the merchant's call),
+     * so the shared box screen names them.
+     */
+    fun duplicateNames(names: List<String>): List<String> {
+        val groups = LinkedHashMap<String, MutableList<String>>()
+        for (n in names) groups.getOrPut(normalize(n)) { ArrayList() }.add(n)
+        return groups.values.filter { it.size > 1 }.map { it.first() }
+    }
+
     /** True when the query is empty, is contained in the name, or its digits are contained in the phone's digits. */
     fun matches(name: String, phone: String?, query: String): Boolean {
         val q = normalize(query)

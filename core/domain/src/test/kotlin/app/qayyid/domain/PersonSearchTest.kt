@@ -26,4 +26,9 @@ class PersonSearchTest {
         assertFalse(PersonSearch.sameName("عبد الله", "عبد الرحمن"))
         assertEquals("عبدالله", PersonSearch.normalize("عبد الله"))
     }
+
+    @Test fun twoPeopleOfOneNameAreReportedOnceInTheFirstSpelling() {
+        assertEquals(listOf("عبد الله"), PersonSearch.duplicateNames(listOf("سالم", "عبد الله", "عبدالله", "عبد الله ")))
+        assertEquals(emptyList<String>(), PersonSearch.duplicateNames(listOf("سالم", "عبد الله", "عبد الرحمن")))
+    }
 }

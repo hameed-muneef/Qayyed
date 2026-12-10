@@ -804,6 +804,8 @@ object S {
     /** H5, composed by the agent, for Hameed to reword: the rest of the kept entries after the first few are listed. */
     /** H3, composed by the agent, for Hameed to reword: past days with changes that this phone never sent. */
     fun boxUnsentDays(n: Int) = counted(n.toLong(), "يوم سابق فيه حركات لم يُرسل", "يومان سابقان فيهما حركات لم يُرسلا", "أيام سابقة فيها حركات لم تُرسل", "يومًا سابقًا فيها حركات لم تُرسل")
+    /** H1, composed by the agent, for Hameed to reword: two people of one name after a sync are named, never merged. */
+    fun boxSameNames(names: List<String>) = "في دفترك أكثر من شخص بالاسم نفسه: " + names.joinToString("، ") + ". قد يكون كلٌّ منهما أُضيف من هاتف مختلف. راجعهما ولا يُدمجان تلقائيًا."
     fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."

@@ -126,6 +126,7 @@ fun SharedBoxView(
     ready: Int,
     handedOff: Boolean,
     unsentDays: Int = 0,
+    sameNames: List<String> = emptyList(),
     result: Pair<String, Boolean>?,
     onCreate: () -> Unit,
     onJoin: () -> Unit,
@@ -171,6 +172,8 @@ fun SharedBoxView(
                 SectionTitle(S.boxMembers)
                 for ((who, whenSeen) in members) Text(S.boxMemberLastFile(who, whenSeen), color = t.text, fontSize = 14.sp)
                 Text(S.boxMembersNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_members_note"))
+
+                if (sameNames.isNotEmpty()) Text(S.boxSameNames(sameNames), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_same_names"))
 
                 SectionTitle(S.boxExport)
                 Text(if (ready == 0) S.boxExportNothing else S.boxExportReady(ready), color = t.textSecondary, fontSize = 13.sp,
@@ -278,6 +281,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         ready = ready,
         handedOff = handedOff,
         unsentDays = unsentDays,
+        sameNames = app.qayyid.domain.PersonSearch.duplicateNames(snap.parties.filter { it.archivedAt == null }.map { it.name }),
         result = resultLine?.let { it to resultBad },
         onCreate = {
             ctl.tryCreateBox(name).onSuccess { made ->
