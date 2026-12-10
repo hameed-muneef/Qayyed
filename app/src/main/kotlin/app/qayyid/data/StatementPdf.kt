@@ -234,7 +234,8 @@ object StatementPdf {
             val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
-            lines += Triple(StatementExport.partyWord(side, personal) + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
+            // The closing figure is known here, so the party's word on this page follows the money, not the side.
+            lines += Triple(StatementExport.partyWord(side, closing, personal) + " · العملة: " + S.currencyName(currency), tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
@@ -470,7 +471,8 @@ object StatementPdf {
             val lines = ArrayList<Triple<String, TextPaint, Boolean>>()
             lines += Triple(partyName, tp(15f, ink, true), false)
             if (!partyPhone.isNullOrBlank()) lines += Triple(partyPhone, tp(10.5f, grey), true)
-            lines += Triple(StatementExport.partyWord(side, personal) + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
+            // Several currencies, several directions: there is no single figure for the word to follow, so the side's own word stays.
+            lines += Triple(StatementExport.partyWord(side, 0L, personal) + " · " + S.allCurrenciesWord, tp(10.5f, grey), false)
             if (period != null) lines += Triple(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), tp(10f, grey), false)
             val lays = lines.map { layoutOf(it.first, 250, it.second, it.third) }
             val rightH = 20f + lays.sumOf { it.height + 2 }
@@ -692,7 +694,7 @@ object StatementPdf {
             var ty = y + 2f
             ty += block(partyName, M.toFloat(), CW - 40, tp(14f, ink, true), right = false, atY = ty) + 1f
             if (!partyPhone.isNullOrBlank()) ty += block(partyPhone, M.toFloat(), CW - 40, tp(10.5f, grey), ltr = true, right = false, atY = ty)
-            ty += block(StatementExport.partyWord(side, personal) + " · " + content.baseLine, M.toFloat(), CW - 40, tp(10.5f, grey), right = false, atY = ty)
+            ty += block(StatementExport.partyWord(side, 0L, personal) + " · " + content.baseLine, M.toFloat(), CW - 40, tp(10.5f, grey), right = false, atY = ty)
             if (period != null) ty += block(S.periodFrom + " " + StatementCsv.dateText(period.from) + " " + S.periodTo + " " + StatementCsv.dateText(period.to), M.toFloat(), CW - 40, tp(10f, grey), right = false, atY = ty)
             y = ty + 10f
         }

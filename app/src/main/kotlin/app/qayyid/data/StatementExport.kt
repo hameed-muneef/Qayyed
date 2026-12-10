@@ -107,11 +107,22 @@ object StatementExport {
      * The party's word on a statement. The business book names the person a customer or a supplier; the personal book names
      * the debt instead, so a statement sent to family reads like the rest of that book. Business output does not change.
      */
-    fun partyWord(side: Side, personal: Boolean): String = when {
-        !personal && side == Side.RECEIVABLE -> "العميل"
-        !personal -> "المورد"
-        side == Side.RECEIVABLE -> app.qayyid.P.partyDebtor
-        else -> app.qayyid.P.partyCreditor
+    fun partyWord(side: Side, netMinor: Long, personal: Boolean): String {
+        // The word follows the MONEY, not the side it is filed under. A supplier the shop has overpaid is a man who owes the
+        // shop, and a page whose header called him «المورد» while its closing line said «باقي لي عنده» said two different
+        // things about one account. [netMinor] is the closing figure of the currency the document is about; the multi-currency
+        // and converted documents pass 0 because they have no single direction to follow, and keep the word of their side.
+        val partyOwes = if (side == Side.RECEIVABLE) netMinor > 0L else netMinor < 0L
+        val shopOwes = if (side == Side.RECEIVABLE) netMinor < 0L else netMinor > 0L
+        return when {
+            personal && partyOwes -> app.qayyid.P.partyDebtor
+            personal && shopOwes -> app.qayyid.P.partyCreditor
+            !personal && partyOwes -> "العميل"
+            !personal && shopOwes -> "المورد"
+            // A settled account stands neither way: it keeps the word of the side it is filed under.
+            personal -> if (side == Side.RECEIVABLE) app.qayyid.P.partyDebtor else app.qayyid.P.partyCreditor
+            else -> if (side == Side.RECEIVABLE) "العميل" else "المورد"
+        }
     }
 
     /**
@@ -177,7 +188,7 @@ object StatementExport {
                     cancel = e.type == "REVERSAL", note = e.description?.trim().orEmpty())
         }
         val bytes = app.qayyid.export.XlsxStatement.build(
-            snap.business?.name, party.name, partyWord(side, personal), S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
+            snap.business?.name, party.name, partyWord(side, running, personal), S.currencyName(currency), today, app.qayyid.export.Unsigned.BALANCE_COLUMN, xr, running,
             openingMinor = opening, periodLine = period?.let { periodLine(it) },
             partyPhone = party.phone, debtLabel = w.debt, paymentLabel = w.payment, logoPng = StatementBranding.logoPng,
             walletMinor = walletAt(snap, partyId, side, currency, period), side = side, words = words(personal),
@@ -196,9 +207,11 @@ object StatementExport {
         val byIdAll = all.associateBy { it.id }
         val curName = S.currencyName(currency)
         val curShort = S.currencyShort(currency)
+        // The closing figure, known before the header is written: the party's word on the page follows it.
+        val net = opening + rows.sumOf { it.effectMinor }
         val sb = StringBuilder()
         sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
-        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("${partyWord(side, net, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملة: $curName")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
         sb.appendLine("التاريخ: " + StatementCsv.dateText(today))
@@ -292,7 +305,7 @@ object StatementExport {
         val bytes = app.qayyid.export.XlsxStatement.buildCombined(
             shopName = snap.business?.name,
             partyName = party.name,
-            partyRole = partyWord(side, personal),
+            partyRole = partyWord(side, 0L, personal),
             createdDate = today,
             remainingLabel = app.qayyid.export.Unsigned.BALANCE_COLUMN,
             sections = sections,
@@ -315,7 +328,7 @@ object StatementExport {
         if (active.isEmpty()) return null
         val sb = StringBuilder()
         sb.appendLine("${S.statementCombinedTitle} — ${snap.business?.name ?: S.appName}")
-        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("${partyWord(side, 0L, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملات: ${active.joinToString(" · ") { S.currencyName(it) }}")
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
         sb.appendLine("التاريخ: " + StatementCsv.dateText(today))
@@ -434,7 +447,7 @@ object StatementExport {
         val party = snap.party(partyId) ?: return null
         val doc = convertedDocument(snap, partyId, side, currencies, base, rates, today, period, personal) ?: return null
         val bytes = app.qayyid.export.XlsxStatement.buildConverted(
-            shopName = snap.business?.name, partyName = party.name, partyRole = partyWord(side, personal),
+            shopName = snap.business?.name, partyName = party.name, partyRole = partyWord(side, 0L, personal),
             createdDate = today, doc = doc, periodLine = period?.let { periodLine(it) }, partyPhone = party.phone,
             logoPng = StatementBranding.logoPng, words = words(personal),
         )
@@ -454,7 +467,7 @@ object StatementExport {
         val short = S.currencyShort(base)
         val sb = StringBuilder()
         sb.appendLine("كشف حساب — ${snap.business?.name ?: S.appName}")
-        sb.appendLine("${partyWord(side, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
+        sb.appendLine("${partyWord(side, 0L, personal)}: ${party.name}${party.phone?.let { " ($it)" } ?: ""}")
         sb.appendLine("العملة: " + doc.baseName)
         sb.appendLine("الفترة: ${period?.let { periodLine(it) } ?: "كامل السجل"}")
         sb.appendLine("التاريخ: " + StatementCsv.dateText(today))
