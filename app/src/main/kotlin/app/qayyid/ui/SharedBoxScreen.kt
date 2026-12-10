@@ -41,6 +41,7 @@ import app.qayyid.data.SharedBoxController
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.database.LedgerRepository
+import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.SharedBox
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -281,7 +282,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         ready = ready,
         handedOff = handedOff,
         unsentDays = unsentDays,
-        sameNames = app.qayyid.domain.PersonSearch.duplicateNames(snap.parties.filter { it.archivedAt == null }.map { it.name }),
+        sameNames = PersonSearch.duplicateNames(snap.parties.filter { it.archivedAt == null }.map { it.name }),
         result = resultLine?.let { it to resultBad },
         onCreate = {
             ctl.tryCreateBox(name).onSuccess { made ->
