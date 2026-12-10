@@ -10,12 +10,17 @@ import app.qayyid.domain.Side
  *
  * The balance words name the ROLE, not the reader: a statement is read by the merchant and by the customer, so it never
  * says "his" or "mine". A zero balance carries no word. Customer and supplier words never cross.
+ *
+ * The supplier's two closing words are the two phrases his card's header uses ([SUPPLIER_OWED] / [SUPPLIER_CREDIT], the
+ * same constants the header is built from), so the statement under his account and the card above it say the same thing
+ * in the same words. They replaced «عليك للمورد» and «لك عند المورد», which named the reader's side of the debt while the
+ * card named the debt itself.
  */
 object Unsigned : StatementWords {
     const val CUSTOMER_OWES = "دين عنده"
     const val CUSTOMER_CREDIT = "رصيد للعميل"
-    const val SUPPLIER_OWED = "عليك للمورد"
-    const val SUPPLIER_CREDIT = "لك عند المورد"
+    const val SUPPLIER_OWED = "دين للمورد"
+    const val SUPPLIER_CREDIT = "رصيد المورد"
 
     /** The summary line's label. A customer in credit is named as a balance, not as a debt; a supplier stays neutral. */
     const val CUSTOMER_OWED_SUMMARY = "باقي الدين عنده"
@@ -69,8 +74,7 @@ object Unsigned : StatementWords {
      * whether the balance stands as an amount owed or as money held. Zero carries none.
      *
      * The side decides who is speaking. A customer's page names the party ([ROW_OWED], [ROW_CREDIT]); a supplier's page
-     * names the debt the same way its card headers do ([WE_OWE_SUPPLIER], [SUPPLIER_OWES_US]), the same way
-     * the supplier's summary does ("عليك للمورد", "لك عند المورد").
+     * names the debt the same way its card headers do ([WE_OWE_SUPPLIER], [SUPPLIER_OWES_US]).
      */
     override fun rowWord(side: Side, netMinor: Long): String? = when {
         netMinor == 0L -> null

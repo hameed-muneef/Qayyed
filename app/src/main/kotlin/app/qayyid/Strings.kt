@@ -576,9 +576,13 @@ object S {
     /**
      * The supplier's two headers, a matched pair in the owner's words (10 Dec): what the shop owes him, and what he holds for
      * the shop. They replace «الدين باقي له عندي», which stated one direction on a card that can stand either way.
+     *
+     * They ARE the statement's two closing words, not a second copy of them: the card and the statement under the same
+     * account read one vocabulary, so a change here reaches both or neither. The strings live in Unsigned because the
+     * writers ask that object, and naming them twice is how two surfaces drift apart.
      */
-    const val supplierDebtHeader = "دين للمورد"
-    const val supplierCreditHeader = "رصيد المورد"
+    const val supplierDebtHeader = app.qayyid.export.Unsigned.SUPPLIER_OWED
+    const val supplierCreditHeader = app.qayyid.export.Unsigned.SUPPLIER_CREDIT
 
     /**
      * The same header for a card whose balance can stand either way. The direction lives here now that the rows under it carry

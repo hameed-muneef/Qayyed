@@ -89,10 +89,29 @@ fun balanceWords(side: Side, minor: Long, personal: Boolean = false): String =
 fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figure else word + " " + figure
 
 /**
- * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the
- * amount owed and never shown as a minus, so the two figures can be read and checked apart.
+ * The money the shop holds for a party, on its own line beside the amount. [minor] is the magnitude held, always positive
+ * where this is drawn. It is never folded into the amount owed and never shown as a minus, so the two figures can be read
+ * and checked apart.
+ *
+ * [personal] picks the book's word: the money the shop holds for the personal book's party is what that party is owed, so
+ * the personal book says «له دين» there. The business line is unchanged.
  */
-fun heldCreditText(minor: Long): String = balanceWords(Side.RECEIVABLE, minor) + " " + formatMinor(minor)
+fun heldCreditText(minor: Long, personal: Boolean = false): String =
+    rowWithWord(
+        if (personal) app.qayyid.data.StatementExport.words(true).rowWord(Side.RECEIVABLE, -minor).orEmpty()
+        else balanceWords(Side.RECEIVABLE, minor),
+        formatMinor(minor),
+    )
+
+/**
+ * The word the saved screen puts in front of a receipt's amount. A debt names its direction; a payment made to a supplier
+ * says so in the business book («دفعة للمورد»), and the personal book's party is nobody's supplier, so it says «دفعة».
+ */
+fun receiptTxWord(type: String, customers: Boolean, personal: Boolean): String = when {
+    type == "DEBT" -> app.qayyid.S.debtWord(customers)
+    customers || personal -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
+    else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
+}
 
 /**
  * The reminder sentence for one account, built once so the sheet that shows it and the link that carries it cannot

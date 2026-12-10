@@ -2283,11 +2283,7 @@ fun AddEntryScreen(
         val isCustDone = done.side == "RECEIVABLE"
         // The receipt goes to the customer, so the payment line says "دفعة", the word the files use, not "دفع لي":
         // the ledger screen keeps "دفع لي" because only the shop owner reads it.
-        val txWord = when {
-            done.type == "DEBT" -> S.debtWord(isCustDone)
-            isCustDone -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
-            else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
-        }
+        val txWord = receiptTxWord(done.type, isCustDone, personal)
         val bal = now.balance(done.partyId, Side.valueOf(done.side), done.currency)
         var undoing by remember(done.id) { mutableStateOf(false) }
         Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2767,7 +2763,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                         FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
                                         Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
                                         // What the shop holds for him is its own line, never folded into the amount above.
-                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
+                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
                                     }
                                 }
                                 if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
@@ -2826,7 +2822,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                 FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
                                 Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
                                 // What the shop holds for him is its own line, never folded into the amount above.
-                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
+                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
                             }
                         }
                     }
