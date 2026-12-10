@@ -87,10 +87,11 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
                 (if (c.entriesKeptLocal > listed.size) "\n" + S.boxImportKeptMore(c.entriesKeptLocal - listed.size) else "")
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
+            val relabelled = if (r.renumbered.isNotEmpty()) "\n" + S.boxImportRenumbered(r.renumbered) else ""
             val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
             val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
             val stayed = if (r.keptActive.isNotEmpty()) "\n" + S.boxImportKeptActive(r.keptActive) else ""
-            (head + kept + rejected + back + came + stayed).trimStart('\n')
+            (head + kept + rejected + relabelled + back + came + stayed).trimStart('\n')
         }
     }
     return text to bad

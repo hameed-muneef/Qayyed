@@ -244,6 +244,168 @@ class SharedBoxSyncTest {
         }
     }
 
+    /** A customer added while a phone's clock ran ahead is refused; the entry written for that customer afterwards is skipped with it. */
+    @Test fun anEntryOfACustomerRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val fine = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            c.recordDebt(fine, R, "YER", Minor(3_000), "2026-12-01").ok()
+            val real = cNow
+            cNow = real + 30L * 60 * 60 * 1000
+            val ahead = c.addParty("خالد", null, isCustomer = true, isSupplier = false).ok()
+            cNow = real + 5000
+            val orphan = c.recordDebt(ahead, R, "YER", Minor(4_000), "2026-12-01").ok()
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = importToB(file, at = real + 10_000)
+            assertNull("the clock problem must not read as a generic refusal", out.refusal)
+            val n = counts(out)
+            assertEquals("the customer is named under the clock rejection", 1, n.partiesRejectedFuture)
+            assertEquals("the entry of that customer is not counted a second time", 0, n.entriesRejectedFuture)
+            assertEquals("the other customer's debt lands", 1, n.entriesAdded)
+            assertEquals(1, n.partiesAdded)
+            assertNull(daoB().party(ahead))
+            assertNull(daoB().entry(orphan.id))
+            assertEquals(1, daoB().entryCount())
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** A cancellation written after the clock was corrected, of a row that was written while it ran ahead. */
+    @Test fun aReversalOfARowRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val cust = c.addParty("خالد", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val fine = c.recordDebt(cust, R, "YER", Minor(3_000), "2026-12-01").ok()
+            val real = cNow
+            cNow = real + 30L * 60 * 60 * 1000
+            val ahead = c.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-01").ok()
+            cNow = real + 5000
+            val reversal = c.reverse(ahead.id, "2026-12-01").ok()
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = importToB(file, at = real + 10_000)
+            assertNull("the clock problem must not read as a generic refusal", out.refusal)
+            val n = counts(out)
+            assertEquals("the refused original is named under the clock rejection", 1, n.entriesRejectedFuture)
+            assertEquals("the reversal is not counted a second time, and the normal debt lands", 1, n.entriesAdded)
+            assertNull(daoB().entry(ahead.id))
+            assertNull(daoB().entry(reversal.id))
+            assertEquals(3_000L, b.outstanding(fine.id).get())
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** Two books that each traded on their own both minted D-000001: the label is not the row's identity, so neither file is lost. */
+    @Test fun twoBooksThatEachMintedTheirOwnNumbersImportEachOthersFiles() {
+        val mineParty = b.addParty("عمر", null, isCustomer = true, isSupplier = false).ok()
+        val mine = b.recordDebt(mineParty, R, "YER", Minor(1_000), "2026-12-01").ok()
+        assertEquals("D-000001", mine.reference)
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val theirs = c.recordDebt(p, R, "YER", Minor(2_000), "2026-12-01").ok()
+            assertEquals("D-000001", theirs.reference)
+            cNow += 1000
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val out = importToB(file, at = cNow + 10_000)
+            assertNull("a label this book already holds must not refuse the file", out.refusal)
+            val n = counts(out)
+            assertEquals("the incoming debt lands", 1, n.entriesAdded)
+            assertEquals("the local row keeps its own label", "D-000001", daoB().entry(mine.id)!!.reference)
+            assertEquals("the incoming row lands under this book's next free number", "D-000002", daoB().entry(theirs.id)!!.reference)
+            assertEquals(listOf("D-000001 ← D-000002"), out.renumbered)
+            assertEquals(2, daoB().entryCount())
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** A phone that imports first and records afterwards must not mint a number the file already holds. */
+    @Test fun aBookThatImportedFirstStillRecordsWithAFreshNumber() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            c.recordDebt(p, R, "YER", Minor(2_000), "2026-12-01").ok()
+            cNow += 1000
+            c.recordDebt(p, R, "YER", Minor(3_000), "2026-12-01").ok()
+            cNow += 1000
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            assertNull(importToB(file, at = cNow + 10_000).refusal)
+            val mineParty = b.addParty("عمر", null, isCustomer = true, isSupplier = false).ok()
+            val mine = b.recordDebt(mineParty, R, "YER", Minor(1_000), "2026-12-01")
+            val made = (mine as? Result.Ok)?.value
+            assertNotNull("recording after an import must not collide with a label the file brought", made)
+            assertEquals("D-000003", made!!.reference)
+            assertEquals(3, daoB().entryCount())
+        } finally {
+            dbC.close()
+        }
+    }
+
+    /** The same file again, and then a real edit to it: a label this book changed on arrival is never read as a locked-field refusal. */
+    @Test fun aRenumberedRowComesBackWithoutRefusingTheFile() {
+        val mineParty = b.addParty("عمر", null, isCustomer = true, isSupplier = false).ok()
+        b.recordDebt(mineParty, R, "YER", Minor(1_000), "2026-12-01").ok()
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val theirs = c.recordDebt(p, R, "YER", Minor(2_000), "2026-12-01").ok()
+            cNow += 1000
+            val first = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+            assertNull(importToB(first, at = cNow + 10_000).refusal)
+            assertEquals("D-000002", daoB().entry(theirs.id)!!.reference)
+
+            val again = importToB(first, at = cNow + 20_000)
+            assertNull("the same file twice must not be refused", again.refusal)
+
+            cNow += 5000
+            c.editEntryDate(theirs.id, "2026-12-03").ok()
+            val edited = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+            val out = importToB(edited, at = cNow + 10_000)
+            assertNull("a label this book changed on arrival must not read as a locked field", out.refusal)
+            assertEquals(1, counts(out).entriesUpdated)
+            assertEquals("2026-12-03", daoB().entry(theirs.id)!!.entryDate)
+            assertEquals("D-000002", daoB().entry(theirs.id)!!.reference)
+        } finally {
+            dbC.close()
+        }
+    }
+
     @Test fun aPhoneWhoseClockIsADayAheadIsNotAppliedSilently() {
         tradeOnA()
         // a third phone, its clock 30 hours ahead of this one, writes the day

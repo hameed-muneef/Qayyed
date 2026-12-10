@@ -807,6 +807,9 @@ object S {
     /** H1, composed by the agent, for Hameed to reword: two people of one name after a sync are named, never merged. */
     fun boxSameNames(names: List<String>) = "في دفترك أكثر من شخص بالاسم نفسه: " + names.joinToString("، ") + ". قد يكون كلٌّ منهما أُضيف من هاتف مختلف. راجعهما ولا يُدمجان تلقائيًا."
     fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
+    /** Composed by the agent, for Hameed to reword: a label this book already held, so the incoming row took a new one. */
+    fun boxImportRenumbered(pairs: List<String>) = "أرقام كانت مستعملة عندك لحركات أخرى، فنزلت الحركة الواردة برقم جديد: " +
+        pairs.joinToString("، ")
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     /**

@@ -97,6 +97,8 @@ interface LedgerDao {
     @Query("INSERT OR IGNORE INTO reference_counter(kind, next_value) VALUES(:kind, 1)") fun ensureCounter(kind: String)
     @Query("SELECT next_value FROM reference_counter WHERE kind = :kind") fun counter(kind: String): Long
     @Query("UPDATE reference_counter SET next_value = next_value + 1 WHERE kind = :kind") fun bumpCounter(kind: String)
+    /** Used by an import to step over the numbers a file already carries, so this book never mints one of them again. */
+    @Query("UPDATE reference_counter SET next_value = :value WHERE kind = :kind") fun setCounter(kind: String, value: Long)
 
     // shared boxes: the box itself, and where each operation came from
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertBox(b: BoxEntity)
