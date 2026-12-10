@@ -15,4 +15,15 @@ class PersonSearchTest {
     @Test fun noMatch() { assertFalse(PersonSearch.matches("علي", "771234567", "خالد")); assertFalse(PersonSearch.matches("علي", "771234567", "999")) }
     @Test fun nameQueryDoesNotMatchPhoneDigitsOfNothing() { assertFalse(PersonSearch.matches("علي", null, "7712")) }
     @Test fun normalizeDigits() { assertEquals("0123", PersonSearch.normalize("٠١٢٣")) }
+
+    /** A space inside a name is not a letter: the same person written both ways is found, and is one name, not two. */
+    @Test fun spacesDoNotSplitAName() {
+        assertTrue(PersonSearch.matches("عبد الله", null, "عبدالله"))
+        assertTrue(PersonSearch.matches("عبدالله", null, "عبد الله"))
+        assertTrue(PersonSearch.matches("أبو  بكر", null, "ابوبكر"))
+        assertTrue(PersonSearch.sameName("عبد الله", "عبدالله"))
+        assertTrue(PersonSearch.sameName(" عبد  الله ", "عبدالله"))
+        assertFalse(PersonSearch.sameName("عبد الله", "عبد الرحمن"))
+        assertEquals("عبدالله", PersonSearch.normalize("عبد الله"))
+    }
 }

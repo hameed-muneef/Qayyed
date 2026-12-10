@@ -66,7 +66,7 @@ fun NewTxScreen(
     // be added. A name that exists only in the other role still offers the add for this side; the same name on this side
     // does not, so the same person is never recorded twice on one side.
     val exactOnSide = all.any {
-        PersonSearch.normalize(it.name) == PersonSearch.normalize(q) &&
+        PersonSearch.sameName(it.name, q) &&
             (if (newSide == Side.RECEIVABLE) it.isCustomer else it.isSupplier)
     }
     // when the results mix customers and suppliers, every row says which one it is, so the side is never a guess
@@ -123,7 +123,7 @@ fun NewTxScreen(
                     ).ifEmpty { listOf(Side.RECEIVABLE) }
                     // two separate records can share a name (a customer X and a supplier X); the row tag carries the side
                     // whenever the name alone would not be unique, so no two rows ever answer to the same tag
-                    val sameName = all.any { it.id != p.id && PersonSearch.normalize(it.name) == PersonSearch.normalize(p.name) }
+                    val sameName = all.any { it.id != p.id && PersonSearch.sameName(it.name, p.name) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         sides.forEach { sd ->
                             val cust = sd == Side.RECEIVABLE
