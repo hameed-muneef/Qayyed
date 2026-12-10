@@ -14,11 +14,15 @@ import app.qayyid.data.ScheduledBackup
  * [AutoBackup.backupsStopped], which already refuses to speak about a feature that never ran). Nothing is said while the feature
  * is off, and nothing is said when there is nothing wrong.
  */
-fun backupWarningLines(prefs: Prefs?, now: Long = System.currentTimeMillis()): List<String> {
-    if (prefs == null || !prefs.autoBackupOn) return emptyList()
+fun backupWarningLines(prefs: Prefs?, now: Long = System.currentTimeMillis()): List<String> =
+    if (prefs == null) emptyList()
+    else backupWarningLines(prefs.autoBackupOn, prefs.autoBackupLastStatus, prefs.autoBackupLastAt, now)
+
+/** The same rule over plain values, so it can be read without a settings file: off says nothing, and nothing wrong says nothing. */
+fun backupWarningLines(on: Boolean, lastStatus: String?, lastOkAt: Long, now: Long): List<String> {
+    if (!on) return emptyList()
     val lines = ArrayList<String>(2)
-    if (prefs.autoBackupLastStatus == ScheduledBackup.STATUS_FAILED) lines += S.backupFailed
-    val lastOk = prefs.autoBackupLastAt
-    if (AutoBackup.backupsStopped(lastOk, now)) lines += S.autoBackupStale(AutoBackup.overdueDays(lastOk, now))
+    if (lastStatus == ScheduledBackup.STATUS_FAILED) lines += S.backupFailed
+    if (AutoBackup.backupsStopped(lastOkAt, now)) lines += S.autoBackupStale(AutoBackup.overdueDays(lastOkAt, now))
     return lines
 }
