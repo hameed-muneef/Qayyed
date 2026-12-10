@@ -17,8 +17,28 @@ if [ "$QUICK" = 0 ]; then bash ci/release_smoke.sh; smoke=$?; else smoke=0; fi
 # install. It removes it at its last line, but a smoke that stops earlier leaves it behind, and the debug install then
 # fails with INSTALL_FAILED_UPDATE_INCOMPATIBLE and the connected run starts zero tests. Whatever the smoke did, start
 # the connected run from a device that holds neither app. The package is app.qayyed (the activity class is app.qayyid).
-adb uninstall app.qayyed >/dev/null 2>&1 || true
-adb uninstall app.qayyed.test >/dev/null 2>&1 || true
+# The uninstall is not trusted on its own word: it is redirected, so a run where it did nothing looks exactly like one where
+# it worked, and the connected run then installs nothing, runs zero tests and is easy to read as green. So it is done, then
+# checked, then retried once, then checked again, and a device that still holds the package fails the step with the list it
+# is holding instead of starting a run that tests nothing.
+uninstall_and_verify() {
+  pkg="$1"
+  adb uninstall "$pkg" >/dev/null 2>&1 || true
+  if adb shell pm list packages "$pkg" 2>/dev/null | tr -d '\r' | grep -qx "package:$pkg"; then
+    echo "the uninstall of $pkg did not take; retrying once"
+    adb uninstall "$pkg" >/dev/null 2>&1 || true
+    sleep 2
+  fi
+  if adb shell pm list packages "$pkg" 2>/dev/null | tr -d '\r' | grep -qx "package:$pkg"; then
+    echo "::error title=Device still holds $pkg::the release smoke's package survived two uninstalls, so the connected run would start zero tests with INSTALL_FAILED_UPDATE_INCOMPATIBLE (see the package list in this step's log)"
+    echo "packages still on the device after the uninstalls:"
+    adb shell pm list packages 2>/dev/null | tr -d '\r' | sort
+    return 1
+  fi
+  return 0
+}
+uninstall_and_verify app.qayyed || exit 1
+uninstall_and_verify app.qayyed.test || exit 1
 # QAYYID_REPEAT (workflow_dispatch input `repeat`, default 1) runs the connected tests that many times in this one job. The
 # assertions are the same every time; a test that fails in any repeat fails the job, and every repeat keeps its own reports
 # (repeat-results/N) and its own wall-clock time (repeat-results/times.txt), so a flaky test is named with the repeat it failed in.
