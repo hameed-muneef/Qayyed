@@ -484,6 +484,11 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     /** The every-open rate cleanup: see [LedgerRepository.clearStoredRates]. Returns how many records went. */
     fun clearStoredRates(): Int = repo.clearStoredRates()
 
+    fun buildBoxFile(box: String, deviceId: String, deviceName: String, exportedAt: Long,
+                     fromDate: String, toDate: String, from: Long, to: Long) =
+        repo.buildBoxFile(box, deviceId, deviceName, exportedAt, fromDate, toDate, from, to)
+    fun applyStamps(stamps: List<app.qayyid.database.LedgerRepository.PendingStamp>) = repo.applyStamps(stamps)
+
     fun fxRates(): Map<String, Long> = repo.fxRates()
     fun fxDates(): Map<String, String> = repo.fxDates()
     fun setFxRate(code: String, scaled: Long, date: String) = repo.setFxRate(code, scaled, date, countryCurrency())

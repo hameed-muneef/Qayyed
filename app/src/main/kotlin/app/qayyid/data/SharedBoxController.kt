@@ -105,13 +105,27 @@ class SharedBoxController(
      * The file for [day], or null when this phone is not in a box or the day has nothing new. The merchant sends the
      * text; nothing leaves the phone until they pick a conversation in the share sheet.
      */
-    fun exportDay(day: LocalDate): String? {
+    fun exportDay(day: LocalDate): String? = buildDay(day)?.text
+
+    /**
+     * The file for [day] and the stamps it earns, built without writing anything: counting the days that were never sent must
+     * not stamp them, or the count would consume what it counts and those days could never be produced again.
+     */
+    private fun buildDay(day: LocalDate): app.qayyid.database.LedgerRepository.BuiltFile? {
         val box = id.boxId ?: return null
         val (from, to) = dayWindow(day)
-        val text = store.exportBox(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
+        val built = store.buildBoxFile(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
             day.toString(), day.toString(), from, to)
         // A day with only a rename or an archive has no operations but still has something to send.
-        return if (changesIn(text) == 0) null else text
+        return if (changesIn(built.text) == 0) null else built
+    }
+
+    /**
+     * Stamps the rows of [day]'s file, and only after that file has actually left the phone. Rebuilding is a read: the same day
+     * yields the same rows and the same stamps.
+     */
+    fun stampDay(day: LocalDate) {
+        buildDay(day)?.let { store.applyStamps(it.stamps) }
     }
 
     /** What a file holds that is worth sending: its operations, or, when it has none, the customers it carries. */

@@ -68,6 +68,7 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
         r.refusal == LedgerRepository.Refusal.PLACEMENT_CONFLICT -> S.boxImportPlacementClash
         r.refusal == LedgerRepository.Refusal.LOCKED_ENTRY -> S.boxImportLocked
         r.refusal == LedgerRepository.Refusal.PARTY_HAS_BALANCE -> S.boxImportPartyHasBalance
+        r.refusal == LedgerRepository.Refusal.REVERSAL_NEEDS_VOID -> S.boxImportReversalNeedsVoid(r.refusedEntryRef.orEmpty())
         r.refusal != null -> S.boxImportFailed
         else -> {
             val c = r.counts!!
@@ -332,7 +333,13 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                         val text = (day as? SharedBoxController.DayFile.Ready)?.text
                         // The file and the send intent are disk work; only starting it touches the screen.
                         // A build failure and a send failure said the same thing before this change and still do.
-                        val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, built.second) } } else null
+                        // The milestone is the file written and the share intent launched without throwing; Android gives no delivery
+                        // receipt, so a cancelled share sheet counts as sent. The stamps land here, never at build time.
+                        val send = if (text != null) attempt {
+                            withContext(Dispatchers.IO) {
+                                ctl.whatsappSend(text, built.second).also { ctl.stampDay(built.second) }
+                            }
+                        } else null
                         onMain("boxShare") {
                             if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); resultLine = S.boxExportFailed; resultBad = true }
                             if (send != null) {
