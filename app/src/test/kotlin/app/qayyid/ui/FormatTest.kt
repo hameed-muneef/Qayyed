@@ -11,6 +11,14 @@ class FormatTest {
     private val pdi = "\u2069"
     private fun bare(s: String) = s.replace(lri, "").replace(pdi, "")
 
+    @Test fun aMarginWithNoIncomeIsNotAShareOfAnything() {
+        // Expenses and no income: the cashbook used to print «عجز 100%», a share of an income that does not exist.
+        assertNull(marginPctOf(incomeMinor = 0L, netMinor = -500_000L))
+        assertEquals(25, marginPctOf(incomeMinor = 400_000L, netMinor = 100_000L))
+        assertEquals(-50, marginPctOf(incomeMinor = 400_000L, netMinor = -200_000L))
+        assertEquals(0, marginPctOf(incomeMinor = 400_000L, netMinor = 0L))
+    }
+
     @Test fun twoDecimalsAndThousandsSeparators() {
         assertEquals("0", bare(formatMinor(0)))
         assertEquals("0.05", bare(formatMinor(5)))

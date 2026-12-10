@@ -451,7 +451,8 @@ private fun CashSummaryHeroCard(
     val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
     val incFrac = if (totalVol > 0L) (incomeMinor.toFloat() / totalVol.toFloat()).coerceIn(0.04f, 0.96f) else 0.5f
     val expFrac = if (totalVol > 0L) (1f - incFrac).coerceIn(0.04f, 0.96f) else 0.5f
-    val marginPct = if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else if (expenseMinor > 0L) -100 else 0
+    // A margin is a share of income; with no income there is none, and the card says a dash rather than a figure.
+    val marginPct = marginPctOf(incomeMinor, netMinor)
 
     CashCard(c, padding = PaddingValues(if (compact) 12.dp else 14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
@@ -483,7 +484,7 @@ private fun CashSummaryHeroCard(
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
-                        netMinor >= 0L && incomeMinor > 0L && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
+                        netMinor >= 0L && marginPct != null && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
                         netMinor >= 0L -> "فائض صافي في الصندوق"
                         else -> "المصروفات أعلى من المدخولات"
                     },
@@ -1011,7 +1012,12 @@ fun CashbookScreen(
     val totalVol = summary.incomeMinor + summary.expenseMinor
     val incPct = if (totalVol > 0L) ((summary.incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
     val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
-    val marginPct = if (summary.incomeMinor > 0L) ((summary.netMinor * 100L) / summary.incomeMinor).toInt() else if (summary.expenseMinor > 0L) -100 else 0
+    // Same rule here: no income, no share, and a dash where the percentage would be.
+    val marginPct = marginPctOf(summary.incomeMinor, summary.netMinor)
+    fun marginText(): String {
+        val m = marginPct ?: return "—"
+        return if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $m%" else "${S.cashDeficitLabel} ${kotlin.math.abs(m)}%"
+    }
 
     val visibleItems = remember(summary, kindFilter, searchQuery) {
         val byKind = if (kindFilter == null) ledgerSource else ledgerSource.filter { it.kind == kindFilter }
@@ -1473,11 +1479,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = t.tealTint,
                 sheetGlyphColor = t.teal,
-                summaryText = when {
-                    summary.items.isEmpty() -> "لا بيانات"
-                    summary.netMinor >= 0L -> "${S.cashSurplusLabel} $marginPct%"
-                    else -> "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%"
-                },
+                summaryText = if (summary.items.isEmpty()) "لا بيانات" else marginText(),
                 summaryColor = Color(0xFF8BE0D2),
                 heroGradient = lagoonGrad,
                 borderColor = Color(0x428BE0D2),
@@ -1502,7 +1504,7 @@ fun CashbookScreen(
                             ) {
                                 Text(S.cashFlowOverview, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $marginPct%" else "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%",
+                                    marginText(),
                                     color = if (summary.netMinor >= 0L) c.inc else c.exp,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,

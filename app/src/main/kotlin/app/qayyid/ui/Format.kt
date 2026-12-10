@@ -91,6 +91,14 @@ fun balanceWords(side: Side, minor: Long, personal: Boolean = false): String =
 fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figure else word + " " + figure
 
 /**
+ * A margin as a whole percentage of income, or null when there is no income for it to be a share of. The cashbook used to
+ * fall back to -100 there, so a month with expenses and no income read «عجز 100%»: a share of an income that does not exist.
+ * Null means the screen shows a dash instead of a figure nobody can work out.
+ */
+fun marginPctOf(incomeMinor: Long, netMinor: Long): Int? =
+    if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else null
+
+/**
  * The word a per-currency net row carries instead of a minus sign: the card's own two short words («لك», «عليك»), the same
  * two its split bar already uses. A minus under a header that already says «الصافي عليك» states the debt twice, and a bare
  * positive figure beside it reads as though it were owed the same way; the word says which way each currency stands and the
