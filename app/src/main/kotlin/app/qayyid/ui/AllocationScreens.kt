@@ -50,7 +50,7 @@ import app.qayyid.data.PaymentAllocations
  *   exceedsDebtText    -> S.errAllocExceedsDebt    "المبلغ أكبر من الباقي من الدين"
  * The remainder note reuses the EXISTING badgeInfoLines[4] ("تُخصم الدفعات من أقدم دين، والحساب لكل عملة
  * على حدة."); if the owner wants a standalone string: S.allocRemainderNote with the same wording.
- * Caller error mapping after save: EntryReversed -> existing S.errAlreadyCancelled, else existing S.errGeneric.
+ * Caller error mapping after save: EntryReversed -> existing S.errAlreadyCancelled, else S.errLine (the one place a refusal becomes words).
  * Reused existing strings: S.save, S.back (TopBar), S.fullAmount, S.allSettled, S.cancelled, badgeInfoLines[4].
  */
 @Composable

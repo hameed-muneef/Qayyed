@@ -4,7 +4,6 @@ import app.qayyid.data.PinTrace
 import app.qayyid.data.WriteTrace
 import app.qayyid.data.WriteFailure
 import app.qayyid.data.StartupTasks
-import app.qayyid.domain.ShopName
 import app.qayyid.ui.importOutcomeText
 import app.qayyid.ui.onMain
 import app.qayyid.data.SharedBoxController
@@ -650,14 +649,15 @@ fun QayyidRoot(
     /** The one place a write's message is put on screen, so a site with its own line and a site with the generic one look the same. */
     fun toast(text: String) { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
     /**
-     * For a write whose screen has no place to show an error: a refused or failed write says the same generic line the entry
-     * screens say. The failure log already has its line, written by the storage hook, so only the merchant's line is here.
+     * For a write whose screen has no place to show an error: a refused or failed write says the line the ledger gives that
+     * refusal, the same one the entry screens show (S.errLine). The failure log already has its line, written by the storage
+     * hook, so only the merchant's line is here.
      */
     fun <T> toastIfErr(res: Result<T>) {
-        if (res is Result.Err) toast(S.errGeneric)
+        if (res is Result.Err) toast(S.errLine(res.error))
     }
     /**
-     * A failure in [work] never crashes the app: the existing generic message is shown and [onFail] lets the screen reset itself (busy flags).
+     * A failure in [work] never crashes the app: the line for that failure is shown and [onFail] lets the screen reset itself (busy flags).
      * Cancellation (the scope ends with the screen) is rethrown, not reported. If the write succeeded but the refresh of the snapshot fails,
      * the write's real result is still delivered (with the last good snapshot), so the user is not told it failed and does not retry a write that happened.
      */
@@ -819,7 +819,7 @@ fun QayyidRoot(
         )
         Route.Profile -> ProfileScreen(
             onDone = { name, country, cur, onFail ->
-                io({ s.setup(name, country, listOf(cur)) }, onFail) { res, _ -> if (res is Result.Ok) { stack.clear(); stack.add(Route.Main) } else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } }
+                io({ s.setup(name, country, listOf(cur)) }, onFail) { res, _ -> if (res is Result.Ok) { stack.clear(); stack.add(Route.Main) } else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) } }
             }, onBack = { pop() },
         )
         Route.Main -> MainScaffold(
@@ -920,7 +920,7 @@ fun QayyidRoot(
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
                     if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
                     else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                    else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                    else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) }
                 }
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
@@ -957,7 +957,7 @@ fun QayyidRoot(
         Route.About -> AboutScreen { pop() }
         Route.Security -> SecurityScreen(app, onSecureChange) { pop() }
         Route.Settings -> SettingsScreen(sn, theme, onTheme, { code -> io({ s.changeCountry(code) }) { res, _ -> toastIfErr(res) } },
-            onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.BusinessNameInvalid) S.shopNameBad else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() } },
+            onShopName = { n, done -> io({ s.renameShop(n) }) { res, _ -> if (res is Result.Ok) done() else toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) } },
             onCurrencies = { push(Route.Currencies) }, onRates = { push(Route.Rates) },
             onCashbookToggle = { cashbookEnabled = it },
             // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
@@ -966,7 +966,7 @@ fun QayyidRoot(
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
                 if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                else { onFail(); android.widget.Toast.makeText(app, if ((res as? Result.Err)?.error == LedgerError.PartyNameTooLong) S.errPartyNameTooLong(ShopName.PARTY_MAX) else S.errGeneric, android.widget.Toast.LENGTH_LONG).show() }
+                else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) }
             }
         }, { pop() })
         is Route.Party -> PartyProfileScreen(sn, r.id, r.side,
@@ -976,9 +976,9 @@ fun QayyidRoot(
             onWalletDeposit = { cur, amt ->
                 io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ ->
                     // The deposit field takes more digits than the ledger does, so a deposit above the limit comes back as
-                    // AmountTooLarge: it gets the line the entry screens give that same refusal. Every other error keeps the
-                    // generic one, which is what a storage failure and an unknown account both need.
-                    if ((res as? Result.Err)?.error == LedgerError.AmountTooLarge) toast(S.errTooBig) else toastIfErr(res)
+                    // AmountTooLarge, and toastIfErr gives it the line the entry screens give that same refusal. Every other
+                    // refusal gets its own line from the same place.
+                    toastIfErr(res)
                 }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
@@ -1011,7 +1011,7 @@ fun QayyidRoot(
             LaunchedEffect(r.paymentId) {
                 try {
                     val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
-                    onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errGeneric }
+                    onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errLine((v as Result.Err).error) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) { onMain("allocationViewFailed") { allocErr = S.errGeneric } }
             }
@@ -1034,12 +1034,7 @@ fun QayyidRoot(
                         allocBusy = true
                         io({ app.allocations().save(r.paymentId, allocs) }) { res, _ ->
                             allocBusy = false
-                            if (res is Result.Ok) { pop() } else allocErr = when ((res as Result.Err).error) {
-                                LedgerError.EntryReversed -> S.errAlreadyCancelled
-                                LedgerError.AllocationExceedsPayment -> S.errAllocExceedsPayment
-                                LedgerError.AllocationExceedsDebt -> S.errAllocExceedsDebt
-                                else -> S.errGeneric
-                            }
+                            if (res is Result.Ok) { pop() } else allocErr = S.errLine((res as Result.Err).error)
                         }
                     },
                     onBack = { pop() },
