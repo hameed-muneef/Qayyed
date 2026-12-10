@@ -961,12 +961,19 @@ class ScreensTest {
         rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().firstOrNull()
             ?: throw AssertionError("no compose root on screen; step: " + Step.name)
 
-    private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false) {
+    /**
+     * Moves the container until [tag] is placed, or gives up.
+     *
+     * [movesUsed] is the swipe budget of the whole click, not of this call: a click may reveal up to three times, and the
+     * retries spend what the first attempt left rather than three fresh allowances. Without that, a node that could not be
+     * placed cost up to 72 swipes in one click, which is long enough to move a screen into a geometry the case never asked
+     * for. The ceiling stays 24 moves, and the reading pair on every move says which one it was.
+     */
+    private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false, movesUsed: IntArray = intArrayOf(0)) {
         Step.begin("reveal " + tag)
         if (placed(tag)) return
         var listSaid: String? = null
         var stackSaid: String? = null
-        var moves = 0
         var swipeSaid: String? = null
         if (listTag != null) {
             var list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
@@ -1048,32 +1055,32 @@ class ScreensTest {
                         " nodes=" + rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
                 }.getOrDefault("unreadable")
                 var sweepBefore = sweepProbe()
-                while (moves < 12 && !placed(tag)) {
+                while (movesUsed[0] < 12 && !placed(tag)) {
                     // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
                     // tree-walking message when the list has gone. This way nothing of ours reaches that path.
                     if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
-                    settle(); moves++
+                    settle(); movesUsed[0]++
                     val sweepAfter = sweepProbe()
-                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " up t=+" +
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + movesUsed[0] + " up t=+" +
                         (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
                     sweepBefore = sweepAfter
                 }
-                while (moves < 24 && !placed(tag)) {
+                while (movesUsed[0] < 24 && !placed(tag)) {
                     // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
                     // tree-walking message when the list has gone. This way nothing of ours reaches that path.
                     if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
-                    settle(); moves++
+                    settle(); movesUsed[0]++
                     val sweepAfter = sweepProbe()
-                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " down t=+" +
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + movesUsed[0] + " down t=+" +
                         (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
                     sweepBefore = sweepAfter
                 }
                 if (placed(tag)) {
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + moves + " move(s), bounds=" + bounds)
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + movesUsed[0] + " move(s), bounds=" + bounds)
                     return
                 }
             } else {
@@ -1091,7 +1098,7 @@ class ScreensTest {
         val message = "reveal could not reach " + tag + ": " + whyNotPlaced(tag) + "; scrollables on screen: " + found +
             (if (listSaid != null) "; the list said: " + listSaid else "") +
             (if (stackSaid != null) "; the stack: " + stackSaid else "") +
-            (if (moves > 0) "; the moves: " + moves + " swipe(s)" else "") +
+            (if (movesUsed[0] > 0) "; the moves: " + movesUsed[0] + " swipe(s)" else "") +
             (if (swipeSaid != null) "; a swipe threw: " + swipeSaid else "")
         if (strict || listTag != null) throw AssertionError(message)
         android.util.Log.w("QAYYID_CLICK", message)
@@ -1333,7 +1340,9 @@ class ScreensTest {
 
     private fun click(tag: String) {
         Step.begin("click " + tag)
-        reveal(tag)
+        // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
+        val movesUsed = intArrayOf(0)
+        reveal(tag, movesUsed = movesUsed)
         waitTag(tag)
         try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
@@ -1369,14 +1378,16 @@ class ScreensTest {
                 attempts++
                 Step.begin("click " + tag + " (revealing again, attempt " + attempts + ")")
                 android.util.Log.w("QAYYID_CLICK", "not placed at the action: revealing again, tag=" + tag + " attempt=" + attempts + " container=" + scrollContainerRect())
-                runCatching { reveal(tag) }
+                runCatching { reveal(tag, movesUsed = movesUsed) }
                 settle()
             } else {
                 Step.begin("click " + tag + " (waiting for it to be placed)")
                 Thread.sleep(200); settle(); waited += 200
             }
         }
-        if (attempts > 0) android.util.Log.w("QAYYID_CLICK", "placed again after " + attempts + " attempt(s): tag=" + tag)
+        // A click that only lands after a re-reveal says so: a case whose point is that something is reachable without
+        // scrolling would otherwise have the scrolling done for it and never show up in the log.
+        if (attempts > 0) android.util.Log.w("QAYYID_CLICK", "placed again after " + attempts + " attempt(s) and " + movesUsed[0] + " swipe(s): tag=" + tag)
         lastPress = "tag=" + tag + " bounds=" + pressBounds + " container=" + (lastContainer ?: "not read") +
             " step=" + Step.name + " at=" + java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
         Step.begin("click " + tag + " (tapping)")
