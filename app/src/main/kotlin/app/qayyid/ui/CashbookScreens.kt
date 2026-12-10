@@ -1955,6 +1955,9 @@ fun AddCashEntryScreen(
     var saving by rememberSaveable { mutableStateOf(false) }
     // This draft's own id: it survives a recreation, and it is the key the write marks in prefs the moment it commits.
     val saveKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    // Set the moment a save is asked for and cleared by its callback: after a recreation it is the only sign that a write
+    // was in flight when this form was thrown away.
+    var submitInFlight by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(saveKey) {
         if (wasSaved(saveKey)) {
             // The entry is in the cashbook; this form never heard it. Close the form rather than save it again.
@@ -1963,7 +1966,12 @@ fun AddCashEntryScreen(
             saving = false
             forgetSave(saveKey)
             onBack()
+        } else if (submitInFlight) {
+            // The form came back with a submit it never saw the end of and no evidence it landed. The draft stays and the
+            // merchant is told to look before saving again.
+            error = S.saveUncertain
         }
+        submitInFlight = false
     }
     // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
@@ -2378,10 +2386,12 @@ fun AddCashEntryScreen(
                         openingAgain = true
                     } else {
                         saving = true
+                        submitInFlight = true
                         // The draft is cleared only once the write reports that it landed: a failed write keeps everything the
                         // merchant typed, and a recreation inside the window cannot bring back an amount that was already saved.
                         onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }, saveKey) { ok ->
                             saving = false
+                            submitInFlight = false
                             if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
                         }
                     }
@@ -2398,12 +2408,14 @@ fun AddCashEntryScreen(
                         openingAgain = false
                         if (!saving) {
                             saving = true
+                            submitInFlight = true
                             val amount = typedMinor()
                             val written = note.trim().takeIf { it.isNotEmpty() }
                             // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
                             // write failed, and left nothing to re-save without retyping the amount.
                             onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
                                 saving = false
+                                submitInFlight = false
                                 if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
                             }
                         }

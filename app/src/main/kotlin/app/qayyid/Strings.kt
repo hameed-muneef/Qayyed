@@ -355,6 +355,11 @@ object S {
     const val cashSaveRename = "حفظ"
     const val cashResetCats = "استعادة التصنيفات الافتراضية"
     const val cashLastCatHint = "يجب بقاء تصنيف واحد على الأقل"
+    /**
+     * Composed by the agent, for Hameed to reword: the form came back with a submit it never saw the end of, and the book
+     * cannot say whether it landed. The merchant is asked to look before saving again, rather than the app guessing.
+     */
+    const val saveUncertain = "لم يتأكد وصول هذه الحركة. راجع الدفتر قبل أن تحفظها مرة أخرى."
     /** Composed by the agent, for Hameed to reword: the category this draft was filed under is no longer in the book. */
     const val cashCatGone = "تصنيف هذه الحركة لم يبقَ في القائمة. اختر تصنيفًا ثم احفظ."
     // PROPOSAL (needs Hameed's approval): shown when a category name is reserved (automatic payment lines or the opening balance).

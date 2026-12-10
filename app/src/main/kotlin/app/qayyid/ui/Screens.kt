@@ -2310,6 +2310,9 @@ fun AddEntryScreen(
     var savedFlag by rememberSaveable { mutableStateOf(false) }
     // This draft's own id: it survives a recreation, and it is the key the write marks in prefs the moment it commits.
     val saveKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    // Set the moment a save is asked for and cleared by its callback: after a recreation it is the only sign that a write
+    // was in flight when this form was thrown away.
+    var submitInFlight by rememberSaveable { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(saveKey) {
         if (!savedFlag && wasSaved(saveKey)) {
             // The entry is in the book; this form never heard it. Close the draft and stand the plain confirmation up.
@@ -2317,7 +2320,12 @@ fun AddEntryScreen(
             text = ""
             note = ""
             forgetSave(saveKey)
+        } else if (submitInFlight && !wasSaved(saveKey)) {
+            // The form came back with a submit it never saw the end of, and nothing in the book answers for it. The draft
+            // stays and the merchant is told to look before saving again: the app never decides this for him.
+            error = S.saveUncertain
         }
+        submitInFlight = false
     }
     var busy by remember { mutableStateOf(false) }
     // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
@@ -2565,8 +2573,10 @@ fun AddEntryScreen(
                     if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                     if (a <= 0) { error = S.errAmount; return@BigButton }
                     busy = true
+                    submitInFlight = true
                     save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, saveKey) { r ->
                         busy = false
+                        submitInFlight = false
                         when (r) {
                             is Result.Ok -> {
                                 saved = r.value
