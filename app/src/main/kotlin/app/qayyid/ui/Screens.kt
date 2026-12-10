@@ -2301,6 +2301,9 @@ fun AddEntryScreen(
     var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
+    // The receipt object cannot survive a recreation, but the fact that the write landed must: an empty form with no receipt
+    // reads as "it did not save", and the merchant enters the same amount again.
+    var savedFlag by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
     var isDebt by remember(initialDebt) { mutableStateOf(initialDebt) }
@@ -2313,6 +2316,19 @@ fun AddEntryScreen(
     val onAccent = Color.White
 
     val done = saved
+    if (done == null && savedFlag) {
+        // The write landed and the receipt was lost to a recreation (font size, dark mode, system language). A plain
+        // confirmation stands where the receipt was, and the form stays closed.
+        androidx.activity.compose.BackHandler { onClose() }
+        Column(Modifier.fillMaxSize().background(t.bg).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            Text("✓", color = t.teal, fontSize = 64.sp, fontWeight = FontWeight.Bold)
+            Text(S.saved, color = t.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("saved_title"))
+            Spacer(Modifier.weight(1f))
+            BigButton(S.done, "close_saved", Modifier.fillMaxWidth(), color = btnAccent, onColor = onAccent) { onClose() }
+        }
+        return
+    }
     if (done != null) {
         androidx.activity.compose.BackHandler { onClose() }
         val now = snapshotNow()
@@ -2538,6 +2554,7 @@ fun AddEntryScreen(
                         when (r) {
                             is Result.Ok -> {
                                 saved = r.value
+                                savedFlag = true
                                 // The receipt is a plain remember, so a recreation (font size, dark mode, system language) brings
                                 // the form back without it. The draft is cleared with the write so that a restored form can never
                                 // hold the amount that was just saved and save it a second time.
