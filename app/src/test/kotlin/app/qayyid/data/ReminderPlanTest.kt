@@ -46,7 +46,7 @@ class ReminderPlanTest {
         val due = plan(snap)
         assertEquals(listOf("c1|RECEIVABLE|SAR", "c1|RECEIVABLE|YER"), due.map { it.key }.sorted())
         assertEquals(2, keys(snap).size)
-        assertEquals(keys(snap).sorted(), due.map { it.key }.sorted(), "the plan names every account the settings hold state for")
+        assertEquals("the plan names every account the settings hold state for", keys(snap).sorted(), due.map { it.key }.sorted())
         assertEquals(listOf("Salem"), due.map { it.name }.distinct())
     }
 
