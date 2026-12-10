@@ -91,6 +91,30 @@ fun balanceWords(side: Side, minor: Long, personal: Boolean = false): String =
 fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figure else word + " " + figure
 
 /**
+ * The word a per-currency net row carries instead of a minus sign: the card's own two short words («لك», «عليك»), the same
+ * two its split bar already uses. A minus under a header that already says «الصافي عليك» states the debt twice, and a bare
+ * positive figure beside it reads as though it were owed the same way; the word says which way each currency stands and the
+ * figure stays a magnitude. Empty at zero, where the row stands neither way.
+ */
+fun netRowWord(minor: Long): String = when {
+    minor > 0L -> app.qayyid.S.splitOwedToMe
+    minor < 0L -> app.qayyid.S.splitIOwe
+    else -> ""
+}
+
+/** A per-currency net row's caption: the currency's short name and the direction word, never a sign. */
+fun netRowCaption(minor: Long, currencyShort: String): String =
+    currencyShort + netRowWord(minor).let { if (it.isEmpty()) "" else " \u00B7 " + it }
+
+/**
+ * The balance row the new-transaction picker shows for a person: the currency he stands in most, by magnitude, not whichever
+ * currency happens to come first. A man who owes 900 dollars and 1,000 riyals used to be listed with the riyal figure because
+ * that is the order the rows arrived in, so the picker could show the smaller of his two balances as if it were the balance.
+ */
+fun largestBalanceRow(rows: List<Pair<String, Long>>): Pair<String, Long>? =
+    rows.filter { it.second != 0L }.maxByOrNull { kotlin.math.abs(it.second) }
+
+/**
  * The money the shop holds for a party, on its own line beside the amount. [minor] is the magnitude held, always positive
  * where this is drawn. It is never folded into the amount owed and never shown as a minus, so the two figures can be read
  * and checked apart.

@@ -114,6 +114,33 @@ class FormatTest {
         assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667")) // ١٢٣٤٬٥٦٧ = 1,234,567
     }
 
+    /**
+     * A per-currency net row states its direction in a word, never in a minus sign: the card's header already says
+     * «الصافي عليك» or «الصافي لك», so a signed figure under it states the debt twice, and a bare positive figure beside it
+     * reads as though it stood the same way.
+     */
+    @Test fun aNetRowCarriesItsDirectionInAWordNotASign() {
+        assertEquals(app.qayyid.S.splitOwedToMe, netRowWord(40_000L))
+        assertEquals(app.qayyid.S.splitIOwe, netRowWord(-40_000L))
+        assertEquals("", netRowWord(0L))
+        for (v in listOf(40_000L, -40_000L)) {
+            val caption = netRowCaption(v, "ر.ي")
+            assertTrue("a net row caption carries a sign: $caption", !caption.contains("-"))
+            assertTrue("a net row caption lost its currency: $caption", caption.contains("ر.ي"))
+        }
+        assertEquals("ر.ي", netRowCaption(0L, "ر.ي"))
+    }
+
+    /** The picker shows the balance the person stands in most, not whichever currency came first. */
+    @Test fun thePickerShowsTheLargestBalanceOfTheCurrencies() {
+        assertEquals("USD" to 90_000L, largestBalanceRow(listOf("YER" to 10_000L, "USD" to 90_000L)))
+        assertEquals("YER" to -100_000L, largestBalanceRow(listOf("YER" to -100_000L, "USD" to 90_000L)))
+        assertNull(largestBalanceRow(listOf("YER" to 0L, "USD" to 0L)))
+        assertNull(largestBalanceRow(emptyList()))
+        // A tie keeps the order it was given, so the row does not jump between two equal balances.
+        assertEquals("YER" to 5_000L, largestBalanceRow(listOf("YER" to 5_000L, "USD" to -5_000L)))
+    }
+
     @Test fun whatTheFieldShowsReadsBackAsTheSameAmount() {
         // The amount field hands parseAmount the digits the person typed, never a grouped figure, so these are the values
         // whose shown form is the same digits and the round trip has to hold for them exactly.

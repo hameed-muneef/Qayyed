@@ -485,13 +485,13 @@ modifier = mod.testTag("card_net"),
                             val amtCol = onCardColor(if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5))
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                                    FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                    Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v)), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                                    Text(netRowCaption(v, S.currencyShort(c)), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                             } else
                             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                                FitAmountText(formatMinor(v), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
-                                Text(S.currencyShort(c), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v)), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                                Text(netRowCaption(v, S.currencyShort(c)), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
                         }
                         if (r0 + p0 > 0) {

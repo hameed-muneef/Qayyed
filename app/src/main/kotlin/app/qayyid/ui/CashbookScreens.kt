@@ -1197,7 +1197,10 @@ fun CashbookScreen(
                                                 fontWeight = FontWeight.ExtraBold,
                                             )
                                             Text(
-                                                "+${formatMoney(cs.incomeMinor, curCode)} / −${formatMoney(cs.expenseMinor, curCode)}",
+                                                // The two columns are already named المدخولات and المصروفات: a + and a − on the
+                                                // figures repeat what the words say, and a minus beside a named expense reads
+                                                // as though the money went out twice.
+                                                "${formatMoney(cs.incomeMinor, curCode)} / ${formatMoney(cs.expenseMinor, curCode)}",
                                                 color = c.text3,
                                                 fontSize = 11.sp,
                                             )
@@ -1655,11 +1658,11 @@ fun CashbookScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text("المدخولات", color = c.text3, fontSize = 10.5.sp)
-                                        Text("+${formatMoney(sec.incomeMinor, activeExportCur)}", color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        Text(formatMoney(sec.incomeMinor, activeExportCur), color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("المصروفات", color = c.text3, fontSize = 10.5.sp)
-                                        Text("−${formatMoney(sec.expenseMinor, activeExportCur)}", color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        Text(formatMoney(sec.expenseMinor, activeExportCur), color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("الصافي", color = c.text3, fontSize = 10.5.sp)

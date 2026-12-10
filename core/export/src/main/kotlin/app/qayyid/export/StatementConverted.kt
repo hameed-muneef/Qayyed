@@ -45,7 +45,17 @@ object StatementConverted {
      * The four strings this document needs that the app did not already have. They are passed in so this module keeps no
      * copy of the owner's wording: the app holds each one in one place, and a change there reaches every format.
      */
-    class Labels(val realTitle: String, val estimateTitle: String, val ratesOn: String, val noRate: String)
+    class Labels(
+        val realTitle: String,
+        val estimateTitle: String,
+        val ratesOn: String,
+        val noRate: String,
+        /**
+         * The words that say the total below table two is not the whole account, because a currency was left out for want of a
+         * rate. The app's own sentence, passed in like the other four, so this module keeps no copy of the owner's wording.
+         */
+        val partial: String,
+    )
 
     /**
      * A line of table one: one currency's own figure, in its own currency, and the label that says what the figure is
@@ -183,7 +193,12 @@ object StatementConverted {
             openingDate = openingDate,
             closingMinor = running,
             walletMinor = wallet,
-            bottom = StatementTotals.bottom(running, wallet, side, words = words),
+            // The closing block of table two. With every currency converted it is the same block every other statement
+            // prints. With one left out for want of a rate it is a single line that states no direction: the figure is a sum
+            // of what could be converted, and a word like «باقي الدين عنده» on it would claim a direction for an account
+            // whose remainder is not in the sum at all. The line says so in the app's own words instead.
+            bottom = if (unconverted.isEmpty()) StatementTotals.bottom(running, wallet, side, words = words)
+            else listOf(StatementTotals.Line(labels.partial, Unsigned.magnitude(running))),
             ratesUsed = used,
             rateDate = StatementCsv.dateText(rateDate),
             unconverted = unconverted,

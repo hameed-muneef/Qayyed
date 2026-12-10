@@ -15,7 +15,9 @@ import org.junit.Test
  * the converted total at the bottom.
  */
 class ConvertedStatementCrossFormatTest {
-    private val closing = StatementCsv.wording(Side.RECEIVABLE).remaining
+    // The fixture leaves one currency without a rate, so the closing line of the estimate is the partial line and states no
+    // direction; the three formats must still agree on it and on the figure under it.
+    private val closing = ConvertedStatementFixture.PARTIAL_CLOSING
 
     @Test fun allThreeStateTheSameTotalForEachCurrency() {
         val csv = ConvertedStatementFixture.csvRealRows().associate { it[0] to ConvertedStatementFixture.minor(it[2]) }

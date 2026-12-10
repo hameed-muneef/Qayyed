@@ -17,7 +17,10 @@ class ConvertedStatementAddsUpTest {
     private val wording = StatementCsv.wording(Side.RECEIVABLE)
     private val debtTotal = "إجمالي " + wording.debt
     private val paymentTotal = "إجمالي " + wording.payment
-    private val closing = wording.remaining
+    // This fixture has a currency with no rate typed, so the converted total is partial and its closing line states no
+    // direction (it names the reason instead). The figure under it is still the sum of the printed rows, which is what this
+    // test is about; the direction line is asserted in ConvertedStatementNoRateTest with a rate for every currency.
+    private val closing = ConvertedStatementFixture.PARTIAL_CLOSING
 
     private fun figure(t: String?): Long = if (t.isNullOrBlank()) 0L else ConvertedStatementFixture.minor(t)
 

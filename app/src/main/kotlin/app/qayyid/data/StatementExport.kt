@@ -367,6 +367,7 @@ object StatementExport {
         estimateTitle = S.statementEstimateOneCurrency,
         ratesOn = S.statementRatesOn,
         noRate = S.oneCurrencyMissing,
+        partial = S.noRateTail,
     )
 
     /**
