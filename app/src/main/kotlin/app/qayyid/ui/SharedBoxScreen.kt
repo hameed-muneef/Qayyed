@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -206,13 +207,17 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     var boxName by remember { mutableStateOf(prefs.boxName) }
     var name by remember { mutableStateOf("") }
     var joinCode by remember { mutableStateOf("") }
-    var created by remember { mutableStateOf<String?>(null) }
-    var joinError by remember { mutableStateOf<String?>(null) }
+    // What the screen says about the last thing it did survives a rotation: a refused file used to come back with no reason at
+    // all once the phone was turned, which reads exactly like a file that was never opened. Two plain values, because a Pair is
+    // not something the saved state can hold.
+    var created by rememberSaveable { mutableStateOf<String?>(null) }
+    var joinError by rememberSaveable { mutableStateOf<String?>(null) }
     var askSend by remember { mutableStateOf(false) }
     var askLeave by remember { mutableStateOf(false) }
-    var handedOff by remember { mutableStateOf(false) }
+    var handedOff by rememberSaveable { mutableStateOf(false) }
     var ready by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var resultLine by rememberSaveable { mutableStateOf<String?>(null) }
+    var resultBad by rememberSaveable { mutableStateOf(false) }
     var members by remember { mutableStateOf(memberRows(prefs.boxMembersSeen())) }
 
     fun refreshReady() {
@@ -223,7 +228,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             onMain("boxRefreshReady") {
                 ready = when (day) {
                     is SharedBoxController.DayFile.Ready -> changes
-                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true; 0 }
+                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }
                     else -> 0
                 }
             }
@@ -238,7 +243,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             val inBox = boxId?.isNotEmpty() == true
             val outcome = withContext(Dispatchers.IO) { runCatching { ctl.importFile(uri) }.getOrNull() }
             onMain("boxImportFile") {
-                result = importOutcomeText(inBox, outcome)
+                importOutcomeText(inBox, outcome).let { resultLine = it.first; resultBad = it.second }
                 if (outcome?.ok == true) onChanged()
                 members = memberRows(prefs.boxMembersSeen())
                 refreshReady()
@@ -259,18 +264,18 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         members = members,
         ready = ready,
         handedOff = handedOff,
-        result = result,
+        result = resultLine?.let { it to resultBad },
         onCreate = {
             ctl.tryCreateBox(name).onSuccess { made ->
                 created = made
                 boxId = made
                 boxName = prefs.boxName
                 name = ""
-            }.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+            }.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
         },
         onJoin = {
             val joined = ctl.tryJoinBox(joinCode, "")
-            joined.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+            joined.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
             if (joined.getOrNull() == true) {
                 boxId = prefs.boxId
                 boxName = prefs.boxName
@@ -305,7 +310,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                         // A build failure and a send failure said the same thing before this change and still do.
                         val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, built.second) } } else null
                         onMain("boxShare") {
-                            if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
+                            if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); resultLine = S.boxExportFailed; resultBad = true }
                             if (send != null) {
                                 // Straight into WhatsApp, never a chooser: the merchant was just told the file goes to a WhatsApp
                                 // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
@@ -313,7 +318,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                                 handedOff = sent.isSuccess
                                 if (sent.isFailure) {
                                     val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
-                                    result = why to true
+                                    resultLine = why; resultBad = true
                                 }
                             }
                         }
@@ -332,7 +337,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 TextButton(onClick = {
                     askLeave = false
                     val left = ctl.tryLeaveBox()
-                    left.onFailure { prefs.recordWriteFailure(it); result = S.errGeneric to true }
+                    left.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
                     if (left.isFailure) return@TextButton
                     boxId = null
                     boxName = ""
@@ -340,7 +345,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                     members = emptyList()
                     ready = 0
                     handedOff = false
-                    result = null
+                    resultLine = null; resultBad = false
                 }) { Text(S.boxLeave) }
             },
             dismissButton = { TextButton(onClick = { askLeave = false }) { Text(S.boxCancel) } },
