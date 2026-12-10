@@ -969,15 +969,37 @@ class ScreensTest {
                 // never reached Compose. The first throw is now written with the thread that made it, the same line shape the list path
                 // writes (ScreensTest.kt:946), and it goes into the give-up message with the move count. Nothing else changes: the loop
                 // still moves the same distance, still stops at the same count, and still gives up the same way.
+                //
+                // One reading pair per move, in one line: the list's scroll range and how many nodes carry the tag, before the move and
+                // after it. Run 48483100277 had the ledger tile absent for all twenty-four moves and present one move after the loop
+                // ended, and that reading cannot say whether the swipes moved the list at all or the tile simply arrived late. This is
+                // the measurement that answers it, and it is a measurement only: nothing here exits early, changes the cap, or changes
+                // what the loop does when it gives up.
+                val sweepStart = System.currentTimeMillis()
+                fun sweepProbe(): String = runCatching {
+                    val n = rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().firstOrNull()
+                    val r = n?.config?.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                    "range=" + (if (r == null) "none" else "value=" + r.value() + " max=" + r.maxValue()) +
+                        " nodes=" + rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
+                }.getOrDefault("unreadable")
+                var sweepBefore = sweepProbe()
                 while (moves < 12 && !placed(tag)) {
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
+                    val sweepAfter = sweepProbe()
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " up t=+" +
+                        (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
+                    sweepBefore = sweepAfter
                 }
                 while (moves < 24 && !placed(tag)) {
                     runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
+                    val sweepAfter = sweepProbe()
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " down t=+" +
+                        (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
+                    sweepBefore = sweepAfter
                 }
                 if (placed(tag)) {
                     android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + moves + " move(s), bounds=" + bounds)
