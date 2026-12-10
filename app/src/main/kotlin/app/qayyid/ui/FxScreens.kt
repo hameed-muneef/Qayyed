@@ -190,10 +190,13 @@ modifier = modifier.testTag("card_estimate"),
 }
 
 @Composable
+/**
+ * The display currency, and nothing else. Rates are not stored or edited here any more: they change, so they are typed in the
+ * one-currency view and kept for that session. The two writers this screen used to call (setFxRate, removeFxRate) now have no
+ * caller in the app; they stay in the repository because the table stays, and a restore still strips it.
+ */
 fun RatesScreen(
     snap: Snapshot,
-    onSetRate: (String, Long, String) -> Unit,
-    onRemoveRate: (String) -> Unit,
     onPickDisplay: (String) -> Unit,
     onBack: () -> Unit,
 ) {

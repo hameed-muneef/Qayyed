@@ -897,8 +897,6 @@ fun QayyidRoot(
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
-            onSetRate = { c, v, d -> io({ s.setFxRate(c, v, d) }) { res, _ -> toastIfErr(res) } },
-            onRemoveRate = { c -> io({ s.removeFxRate(c) }) { res, _ -> toastIfErr(res) } },
             onPickDisplay = { c -> io({ s.setFxBase(c) }) { res, _ -> toastIfErr(res) } },
             onBack = { pop() },
         )
