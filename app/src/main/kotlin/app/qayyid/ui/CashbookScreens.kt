@@ -1932,7 +1932,8 @@ fun AddCashEntryScreen(
     forgetSave: (String) -> Unit = {},
 ) {
     val c = rememberCashTokens()
-    var kind by remember { mutableStateOf(initialKind) }
+    // The kind decides which side of the book the movement lands on, so it is part of the draft and survives a recreate.
+    var kind by rememberSaveable { mutableStateOf(initialKind) }
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(ledger.displayBase).filter { it.isNotEmpty() } } }
     if (curs.isEmpty()) {
         // A book with no currency has nothing to record in: say so and go back, never throw on a money screen.
@@ -1976,7 +1977,9 @@ fun AddCashEntryScreen(
     }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
-    var selectedCat by remember(kind, categories) {
+    // The chosen category is part of the draft too: a restored amount must never be saved under a category the merchant
+    // did not pick.
+    var selectedCat by rememberSaveable(kind, categories) {
         mutableStateOf(categories.firstOrNull() ?: "")
     }
     if (selectedCat !in categories && categories.isNotEmpty()) {

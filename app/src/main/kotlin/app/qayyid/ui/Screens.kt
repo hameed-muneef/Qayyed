@@ -2321,7 +2321,8 @@ fun AddEntryScreen(
     }
     var busy by remember { mutableStateOf(false) }
     // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
-    var isDebt by remember(initialDebt) { mutableStateOf(initialDebt) }
+    // What the entry is, not just how much: a recreate must not turn a payment into a debt (or back) under the same amount.
+    var isDebt by rememberSaveable(initialDebt) { mutableStateOf(initialDebt) }
     val customers = side == Side.RECEIVABLE
     // The book whose words this screen uses: its balance line and the receipt's label are the book's, not the business
     // book's, so a personal receipt never says «للمورد».
