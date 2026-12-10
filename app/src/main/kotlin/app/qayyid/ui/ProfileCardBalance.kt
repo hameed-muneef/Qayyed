@@ -25,6 +25,26 @@ internal fun balanceCardState(bal: List<Pair<String, Long>>): BalanceCardState =
     )
 
 /**
+ * The header of a party's balance card: the words that tell the reader which way the balance stands, since the rows under
+ * it are bare figures.
+ *
+ * The business book keeps the headers it had: a customer reads «باقي الدين عنده» / «باقي رصيده», a supplier reads the two
+ * card headers that are also his statement's closing words, and a customer at exactly zero keeps the debt header, which the
+ * owner confirmed.
+ *
+ * The personal book's party is neither a customer nor a supplier, so its header is its own approved pair («عليه دين» /
+ * «له دين»), read off the figure the way every other personal surface reads it. The creditor card used to say
+ * «الدين باقي له عندي» whatever the balance was, so a surplus the party held was named as a debt the shop owed him. A
+ * settled personal balance says the owner's word for it, «الحساب مصفى».
+ */
+internal fun balanceCardHeader(customers: Boolean, netMinor: Long, personal: Boolean): String {
+    if (!personal) return app.qayyid.S.remainingWord(customers, netMinor)
+    if (netMinor == 0L) return app.qayyid.P.settledAccount
+    val side = if (customers) Side.RECEIVABLE else Side.PAYABLE
+    return app.qayyid.data.StatementExport.words(true).balanceWord(side, netMinor) ?: app.qayyid.P.settledAccount
+}
+
+/**
  * The text of one row drawn under the balance card's header.
  *
  * The header carries the direction, so a row that agrees with it is the figure alone, and a row that stands the other way

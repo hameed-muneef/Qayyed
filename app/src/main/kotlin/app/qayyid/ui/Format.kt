@@ -93,21 +93,22 @@ fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figu
  * where this is drawn. It is never folded into the amount owed and never shown as a minus, so the two figures can be read
  * and checked apart.
  *
- * [personal] picks the book's word: the money the shop holds for the personal book's party is what that party is owed, so
- * the personal book says «له دين» there. The business line is unchanged.
+ * The word is the row word for that money as a balance: a magnitude held stands the receivable side the other way, so the
+ * business book says «رصيد» (a balance the shop holds) and the personal book says «له دين» (what that party is owed). It
+ * read «دين عنده» in the business book until 10 Dec, because the positive magnitude went through the row word for a debt,
+ * which states the opposite of the truth for money the shop is holding. The owner approved the fix.
  */
 fun heldCreditText(minor: Long, personal: Boolean = false): String =
-    rowWithWord(
-        if (personal) app.qayyid.data.StatementExport.words(true).rowWord(Side.RECEIVABLE, -minor).orEmpty()
-        else balanceWords(Side.RECEIVABLE, minor),
-        formatMinor(minor),
-    )
+    rowWithWord(balanceWords(Side.RECEIVABLE, -minor, personal), formatMinor(minor))
 
 /**
  * The word the saved screen puts in front of a receipt's amount. A debt names its direction; a payment made to a supplier
  * says so in the business book («دفعة للمورد»), and the personal book's party is nobody's supplier, so it says «دفعة».
  */
 fun receiptTxWord(type: String, customers: Boolean, personal: Boolean): String = when {
+    // A debt names the direction, in the book's own words: the personal book's party is neither a customer nor a supplier,
+    // so it says «عليه دين» / «له دين» there instead of the business book's «دين عنده» / «دين له عندي».
+    type == "DEBT" && personal -> if (customers) app.qayyid.P.partyDebtor else app.qayyid.P.partyCreditor
     type == "DEBT" -> app.qayyid.S.debtWord(customers)
     customers || personal -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
     else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW

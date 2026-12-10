@@ -1727,9 +1727,10 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
-                    // The personal book's card keeps the header it had before the supplier headers existed: its party is not a
-                    // supplier, so a personal card must not name one. The business book keeps the direction-aware pair.
-                    title = if (personalBook && !customers) S.remainingWord(false) else S.remainingWord(customers, cardState.primary?.second ?: 0L),
+                    // One header function for both books: the business card keeps its direction-aware pair, and the personal
+                    // card says its own pair (or «الحساب مصفى» when the account is clear) instead of a customer's or a
+                    // supplier's words, or a fixed phrase that named a debt whichever way the balance stood.
+                    title = balanceCardHeader(customers, cardState.primary?.second ?: 0L, personalBook),
                     subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,

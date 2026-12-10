@@ -3,6 +3,7 @@ package app.qayyid.data
 import app.qayyid.database.LedgerEntryEntity
 import app.qayyid.database.PartyEntity
 import app.qayyid.domain.Side
+import app.qayyid.export.Unsigned
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,6 +47,9 @@ class PersonalStatementWordsTest {
     /** Every business word that names a supplier. A personal document may carry none of them. */
     private val supplierWords = listOf("المورد", "للمورد", "عند المورد", "عليّ للمورد")
 
+    /** The word and figure the held line draws for money the shop is holding, on both cards that show it. */
+    private fun heldLine(minor: Long, personal: Boolean) = app.qayyid.ui.heldCreditText(minor, personal)
+
     @Test
     fun aPersonalStatementSaysTheDirectionInItsOwnPair() {
         val text = statement(owed(), personal = true)
@@ -56,8 +60,8 @@ class PersonalStatementWordsTest {
     @Test
     fun theBusinessStatementKeepsTheSupplierWords() {
         val text = statement(owed(), personal = false)
-        assertTrue("the row word is the supplier's: $text", text.contains(app.qayyid.export.Unsigned.WE_OWE_SUPPLIER))
-        assertTrue("the closing label is the supplier's: $text", text.contains(app.qayyid.export.Unsigned.SUPPLIER_OWED_SUMMARY))
+        assertTrue("the row word is the supplier's: $text", text.contains(Unsigned.WE_OWE_SUPPLIER))
+        assertTrue("the closing label is the supplier's: $text", text.contains(Unsigned.SUPPLIER_OWED_SUMMARY))
     }
 
     @Test
@@ -65,27 +69,28 @@ class PersonalStatementWordsTest {
         // What the page asks for the figure under the closing line and for the label beside it.
         assertEquals(app.qayyid.P.partyCreditor, StatementExport.balanceWord(Side.PAYABLE, 250_000L, personal = true))
         assertEquals(app.qayyid.P.partyCreditor, StatementExport.summaryLabel(Side.PAYABLE, 250_000L, personal = true))
-        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_OWED, StatementExport.balanceWord(Side.PAYABLE, 250_000L, personal = false))
-        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_OWED_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, 250_000L, personal = false))
+        assertEquals(Unsigned.SUPPLIER_OWED, StatementExport.balanceWord(Side.PAYABLE, 250_000L, personal = false))
+        assertEquals(Unsigned.SUPPLIER_OWED_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, 250_000L, personal = false))
         // A surplus the party holds: the debt stands on him.
         assertEquals(app.qayyid.P.partyDebtor, StatementExport.balanceWord(Side.PAYABLE, -20_000L, personal = true))
         // The receivable side mirrors it: what he owes is «عليه دين», what he holds is «له دين».
         assertEquals(app.qayyid.P.partyDebtor, StatementExport.balanceWord(Side.RECEIVABLE, 30_000L, personal = true))
         assertEquals(app.qayyid.P.partyCreditor, StatementExport.balanceWord(Side.RECEIVABLE, -30_000L, personal = true))
-        // A zero stands neither way, so it keeps the neutral label, which names no role.
-        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, 0L, personal = true))
+        // A settled personal balance says the owner's word for it, not a neutral business label.
+        assertEquals(app.qayyid.P.settledAccount, StatementExport.summaryLabel(Side.PAYABLE, 0L, personal = true))
+        assertEquals(app.qayyid.P.settledAccount, StatementExport.summaryLabel(Side.RECEIVABLE, 0L, personal = true))
     }
 
     /** The supplier's card and his statement read one vocabulary: the closing words ARE the card's headers, not copies. */
     @Test
     fun theSupplierStatementClosesInTheCardsWords() {
-        assertEquals(app.qayyid.S.supplierDebtHeader, app.qayyid.export.Unsigned.SUPPLIER_OWED)
-        assertEquals(app.qayyid.S.supplierCreditHeader, app.qayyid.export.Unsigned.SUPPLIER_CREDIT)
+        assertEquals(app.qayyid.S.supplierDebtHeader, Unsigned.SUPPLIER_OWED)
+        assertEquals(app.qayyid.S.supplierCreditHeader, Unsigned.SUPPLIER_CREDIT)
         assertEquals(app.qayyid.S.supplierDebtHeader, StatementExport.balanceWord(Side.PAYABLE, 250_000L, personal = false))
         assertEquals(app.qayyid.S.supplierCreditHeader, StatementExport.balanceWord(Side.PAYABLE, -20_000L, personal = false))
         // The summary labels are labels, not the closing word, and they stay exactly as they were.
-        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_OWED_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, 250_000L, personal = false))
-        assertEquals(app.qayyid.export.Unsigned.SUPPLIER_CREDIT_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, -20_000L, personal = false))
+        assertEquals(Unsigned.SUPPLIER_OWED_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, 250_000L, personal = false))
+        assertEquals(Unsigned.SUPPLIER_CREDIT_SUMMARY, StatementExport.summaryLabel(Side.PAYABLE, -20_000L, personal = false))
     }
 
     @Test
@@ -94,23 +99,51 @@ class PersonalStatementWordsTest {
         for (word in supplierWords) assertFalse("a settled personal statement printed «$word»: $text", text.contains(word))
     }
 
+    /** The owner's word for a personal balance of exactly zero, on the statement and on the card that shows the same account. */
+    @Test
+    fun aSettledPersonalStatementSaysTheAccountIsSettled() {
+        val text = statement(settled, personal = true)
+        assertTrue("a settled personal statement does not say «الحساب مصفى»: $text", text.contains(app.qayyid.P.settledAccount))
+    }
+
+    @Test
+    fun aSettledPersonalCardSaysTheAccountIsSettled() {
+        assertEquals(app.qayyid.P.settledAccount, app.qayyid.ui.balanceCardHeader(customers = true, netMinor = 0L, personal = true))
+        assertEquals(app.qayyid.P.settledAccount, app.qayyid.ui.balanceCardHeader(customers = false, netMinor = 0L, personal = true))
+    }
+
+    /** The zero rule is the personal book's only: the business card at zero reads exactly what it read before. */
+    @Test
+    fun theBusinessCardAtZeroReadsExactlyWhatItReadBefore() {
+        assertEquals("باقي الدين عنده", app.qayyid.ui.balanceCardHeader(customers = true, netMinor = 0L, personal = false))
+        assertEquals("دين للمورد", app.qayyid.ui.balanceCardHeader(customers = false, netMinor = 0L, personal = false))
+        // And the business labels at zero are untouched too.
+        assertEquals("باقي الدين عنده", StatementExport.summaryLabel(Side.RECEIVABLE, 0L, personal = false))
+        assertEquals("باقي الرصيد", StatementExport.summaryLabel(Side.PAYABLE, 0L, personal = false))
+    }
+
     /**
-     * The guard Fateh asked for: every surface in the personal book that can put a word beside a figure, in one place, so
-     * the next caller who forgets the book is caught here instead of on a phone. Each entry names the surface and the text
-     * that surface would draw for a party who owes the shop money and for one the shop owes.
+     * The guard: every path in the personal book that can put a word beside a figure, in one place, so the next caller who
+     * forgets the book is caught here instead of on a phone. Each entry is a different function, not a different caller:
+     * the collection card and the reminders card draw the held line through one function, so they are one entry and both
+     * call sites are named (Screens.kt: collect_held_ and remind_held_).
      */
     @Test
     fun noPersonalSurfacePrintsABusinessWord() {
+        val figure = app.qayyid.ui.formatMinor(50_000L)
         val surfaces = linkedMapOf(
+            "card header, debtor" to app.qayyid.ui.balanceCardHeader(customers = true, netMinor = 250_000L, personal = true),
+            "card header, creditor" to app.qayyid.ui.balanceCardHeader(customers = false, netMinor = 250_000L, personal = true),
             "card row, other way" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, personal = true),
             "card row, agreeing" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true),
             "party list row" to app.qayyid.ui.balanceWords(Side.PAYABLE, 250_000L, personal = true),
-            "collection card held line" to app.qayyid.ui.heldCreditText(40_000L, personal = true),
-            "reminders card held line" to app.qayyid.ui.heldCreditText(3_000L, personal = true),
-            "receipt line" to app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = true) + " " +
-                app.qayyid.ui.formatMinor(50_000L),
+            "held line (collection card, reminders card)" to heldLine(40_000L, personal = true),
+            "receipt line, payment" to app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = true) + " " + figure,
+            "receipt line, debt" to app.qayyid.ui.receiptTxWord("DEBT", customers = true, personal = true) + " " + figure,
             "reminder notification" to app.qayyid.data.Reminders.notificationBody(listOf("أبو أحمد"), personal = true),
             "statement" to statement(owed(), personal = true),
+            "pdf closing word" to app.qayyid.data.StatementPdf.closingWordLine(Side.PAYABLE, 250_000L, "ريال يمني", StatementExport.words(true)),
+            "pdf closing label" to app.qayyid.data.StatementPdf.closingLabelLine(Side.PAYABLE, 250_000L, StatementExport.words(true)),
         )
         for ((surface, text) in surfaces) {
             for (word in listOf("المورد", "للمورد", "عند المورد", "العميل", "للعميل")) {
@@ -121,19 +154,64 @@ class PersonalStatementWordsTest {
         // on purpose (its header states the direction, in both books), and the receipt's payment line is the neutral
         // «دفعة»: the personal book has no supplier to name and no direction to state in a payment's own label.
         val expected = linkedMapOf(
+            "card header, debtor" to app.qayyid.P.partyDebtor,
+            "card header, creditor" to app.qayyid.P.partyCreditor,
             "card row, other way" to app.qayyid.P.partyDebtor,
             "party list row" to app.qayyid.P.partyCreditor,
-            "collection card held line" to app.qayyid.P.partyCreditor,
-            "reminders card held line" to app.qayyid.P.partyCreditor,
-            "receipt line" to app.qayyid.export.Unsigned.PAYMENT_COLUMN,
+            "held line (collection card, reminders card)" to app.qayyid.P.partyCreditor,
+            "receipt line, payment" to Unsigned.PAYMENT_COLUMN,
+            "receipt line, debt" to app.qayyid.P.partyDebtor,
             "reminder notification" to app.qayyid.P.partyDebtor,
             "statement" to app.qayyid.P.partyCreditor,
+            "pdf closing word" to app.qayyid.P.partyCreditor,
+            "pdf closing label" to app.qayyid.P.partyCreditor,
         )
         for ((surface, word) in expected) {
             val text = surfaces.getValue(surface)
             assertTrue("$surface did not carry «$word»: $text", text.contains(word))
         }
         assertEquals("the agreeing card row is the figure alone", app.qayyid.ui.formatMinor(250_000L), surfaces.getValue("card row, agreeing"))
+    }
+
+    /**
+     * The other half of the guard, and the reason the held-line fault survived: the business side was never asserted, so a
+     * business surface could print the personal pair, or a word that states the wrong direction, and no test failed. Every
+     * business surface is pinned here with its literal words.
+     */
+    @Test
+    fun theBusinessSurfacesSayTheBusinessWords() {
+        fun fig(minor: Long) = app.qayyid.ui.formatMinor(minor)
+        val expected = linkedMapOf(
+            "card header, customer owed" to (app.qayyid.ui.balanceCardHeader(true, 250_000L, false) to "باقي الدين عنده"),
+            "card header, customer credit" to (app.qayyid.ui.balanceCardHeader(true, -250_000L, false) to "باقي رصيده"),
+            "card header, supplier owed" to (app.qayyid.ui.balanceCardHeader(false, 250_000L, false) to "دين للمورد"),
+            "card header, supplier credit" to (app.qayyid.ui.balanceCardHeader(false, -250_000L, false) to "رصيد المورد"),
+            "card row, customer surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(true, true, Side.RECEIVABLE, -20_000L) to ("رصيد زائد " + fig(20_000L))),
+            "card row, customer debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(true, false, Side.RECEIVABLE, 20_000L) to ("دين على العميل " + fig(20_000L))),
+            "card row, supplier surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(false, true, Side.PAYABLE, -20_000L) to ("رصيد زائد " + fig(20_000L))),
+            // The owner's pair for a supplier row that stands against its header, given in this shape on 10 Dec.
+            "card row, supplier debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(false, false, Side.PAYABLE, 20_000L) to ("دين على المورد " + fig(20_000L))),
+            "party list row, customer owed" to (app.qayyid.ui.balanceWords(Side.RECEIVABLE, 250_000L) to "دين عنده"),
+            "party list row, customer credit" to (app.qayyid.ui.balanceWords(Side.RECEIVABLE, -250_000L) to "رصيد"),
+            "party list row, supplier owed" to (app.qayyid.ui.balanceWords(Side.PAYABLE, 250_000L) to "دين للمورد"),
+            "party list row, supplier credit" to (app.qayyid.ui.balanceWords(Side.PAYABLE, -250_000L) to "دين على المورد"),
+            // Money the shop holds for a party is a balance, not a debt: it read «دين عنده» until the owner approved this.
+            "held line (collection card, reminders card)" to (heldLine(40_000L, personal = false) to ("رصيد " + fig(40_000L))),
+            "receipt line, customer debt" to (app.qayyid.ui.receiptTxWord("DEBT", true, false) to "دين عنده"),
+            "receipt line, supplier debt" to (app.qayyid.ui.receiptTxWord("DEBT", false, false) to "دين له عندي"),
+            "receipt line, customer payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", true, false) to "دفعة"),
+            "receipt line, supplier payment" to (app.qayyid.ui.receiptTxWord("PAYMENT", false, false) to "دفعة للمورد"),
+            "reminder notification" to (app.qayyid.data.Reminders.notificationBody(listOf("سالم"), personal = false) to "باقي الدين عنده: سالم"),
+            "pdf closing word" to (app.qayyid.data.StatementPdf.closingWordLine(Side.PAYABLE, 250_000L, "ريال يمني", Unsigned) to "دين للمورد · ريال يمني"),
+            "pdf closing label" to (app.qayyid.data.StatementPdf.closingLabelLine(Side.PAYABLE, 250_000L, Unsigned) to "باقي عليّ للمورد"),
+        )
+        for ((surface, pair) in expected) {
+            val (actual, want) = pair
+            assertEquals("$surface drew the wrong business words", want, actual)
+        }
+        val text = statement(owed(), personal = false)
+        assertTrue("the business statement lost its row word: $text", text.contains("دين للمورد"))
+        assertTrue("the business statement lost its closing label: $text", text.contains("باقي عليّ للمورد"))
     }
 
     @Test
@@ -147,7 +225,7 @@ class PersonalStatementWordsTest {
         assertEquals(app.qayyid.ui.formatMinor(250_000L),
             app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true))
         // The business book's rows are unchanged.
-        assertEquals(app.qayyid.export.Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L),
+        assertEquals(Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L),
             app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
     }
 }

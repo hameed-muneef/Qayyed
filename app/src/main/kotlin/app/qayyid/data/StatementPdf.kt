@@ -104,6 +104,17 @@ object StatementPdf {
     /** The word for a balance beside its amount; empty at zero, so a zero balance shows no word. */
     private fun word(side: Side, minor: Long, words: app.qayyid.export.StatementWords): String = words.rowWord(side, minor) ?: ""
 
+    /**
+     * The word line under the closing figure, and the label beside it, built here so a test reads exactly what the page
+     * prints. The plain-text export is covered by the book guard; the PDF was not, so a page that asked the business
+     * vocabulary while the file belonged to the personal book would have reached the phone uncaught.
+     */
+    internal fun closingWordLine(side: Side, closing: Long, currencyName: String, words: app.qayyid.export.StatementWords): String =
+        listOfNotNull(words.balanceWord(side, closing), currencyName).joinToString(" · ")
+
+    internal fun closingLabelLine(side: Side, closing: Long, words: app.qayyid.export.StatementWords): String =
+        words.summaryLabel(side, closing)
+
     fun file(snap: Snapshot, partyId: String, side: Side, currency: String, today: String, period: app.qayyid.domain.StatementPeriod.Period? = null, personal: Boolean = false): StatementFile? {
         val party = snap.party(partyId) ?: return null
         val all = snap.entries.filter { it.partyId == partyId && it.side == side.name && it.currency == currency }.sortedWith(StatementExport.rowOrder)
@@ -228,7 +239,7 @@ object StatementPdf {
             val lays = lines.map { layoutOf(it.first, 270, it.second, it.third) }
             // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
             // a box sized from the right side alone let the word line fall below the border.
-            val wordLine = listOfNotNull(words.balanceWord(side, closing), S.currencyName(currency)).joinToString(" · ")
+            val wordLine = closingWordLine(side, closing, S.currencyName(currency), words)
             val amtText = money(closing)
             val amtPaint = fitted(tp(22f, tone, true), amtText, 200)
             val amtH = layoutOf(amtText, 200, amtPaint, true, false).height.toFloat()
@@ -239,7 +250,7 @@ object StatementPdf {
             var ry = y + 10
             for (lay in lays) { c!!.save(); c!!.translate(rx, ry); lay.draw(c); c!!.restore(); ry += lay.height + 2 }
             val bx = M + 14f
-            block(words.summaryLabel(side, closing), bx, 200, tp(10f, grey), right = false, atY = y + 12)
+            block(closingLabelLine(side, closing, words), bx, 200, tp(10f, grey), right = false, atY = y + 12)
             block(amtText, bx, 200, amtPaint, ltr = true, right = false, atY = y + 27)
             // The direction is a word on its own line, never a sign in front of the figure.
             block(wordLine, bx, 200, tp(10f, grey), right = false, atY = y + 27 + amtH)
@@ -548,7 +559,7 @@ object StatementPdf {
             if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
             if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
             if (sec.walletMinor <= 0L) {
-                tableRow(arrayOf("", "", "${words.summaryLabel(side, sec.closingMinor)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor, words), ""), -1, true)
+                tableRow(arrayOf("", "", "${closingLabelLine(side, sec.closingMinor, words)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor, words), ""), -1, true)
             } else {
                 for (line in app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, " (${S.currencyName(sec.currency)})", words = words))
                     tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: "", ""), -1, true)

@@ -21,6 +21,24 @@ class FormatTest {
         assertEquals("1,234,567.89", bare(formatMinor(123_456_789)))
     }
 
+    /**
+     * The money the shop holds for a party, on the collection card and on the reminders card (one function draws both): it
+     * is a balance the shop holds, so it says «رصيد». It said «دين عنده» — the opposite of the truth — because a positive
+     * magnitude went through the receivable row word. The owner approved the fix on 10 Dec.
+     */
+    @Test fun theHeldLineSaysBalanceAndNotDebt() {
+        for (held in listOf(400L, 3_000L, 40_000L)) {
+            val text = heldCreditText(held)
+            assertEquals("held " + held, "رصيد " + formatMinor(held), text)
+            assertTrue("held " + held + " must not say he owes it: " + text, !text.contains("دين عنده"))
+        }
+        // The personal book is unchanged: what the shop holds there is what that party is owed.
+        assertEquals(app.qayyid.P.partyCreditor + " " + formatMinor(400L), heldCreditText(400L, personal = true))
+        // Zero carries no word, in either book.
+        assertEquals(formatMinor(0L), heldCreditText(0L))
+        assertEquals(formatMinor(0L), heldCreditText(0L, personal = true))
+    }
+
     @Test fun bigYerAmountsKeepGrouping() {
         assertEquals("100,000,000,000", bare(formatMinor(10_000_000_000_000L)))
         assertEquals("85,000", bare(formatMinor(8_500_000)))

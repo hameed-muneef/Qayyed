@@ -136,10 +136,12 @@ object StatementCsv {
     fun exportParty(
         ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null,
         currencyLabel: (String) -> String = CurrencyNames::of,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): Map<String, ByteArray> =
         ledger.accounts()
             .filter { it.partyId == partyId && it.side == side }
-            .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel) }
+            .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel, words = words) }
 
     /** A number cell: written as is (a leading minus is a real sign, not a formula). */
     private class Num(val text: String)

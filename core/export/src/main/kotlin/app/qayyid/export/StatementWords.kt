@@ -16,7 +16,10 @@ import app.qayyid.domain.Side
  * rows, and it has to stay testable without a book being open. A flag would make every writer ask which book is current,
  * and then a test of the business file would have to answer a question it does not have, and a caller that forgot the flag
  * would quietly print the wrong book's words. Passing the vocabulary keeps the choice at the layer that already knows the
- * book, keeps the function pure, and makes a missing argument a compile error rather than a wrong word.
+ * book and keeps the function pure. The writers here default the parameter to the business vocabulary so the business files
+ * read as they always did, and every app-layer caller passes the book's own words; the book guard test asserts, surface by
+ * surface, that the words each one draws are the right book's. (Dropping the defaults so a forgotten book cannot compile is
+ * the stronger guard and is queued; it touches every existing call and does not belong in this commit.)
  */
 interface StatementWords {
     /** The short word beside one row's running balance. Null at zero. */
