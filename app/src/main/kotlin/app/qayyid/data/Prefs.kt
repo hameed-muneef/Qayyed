@@ -217,8 +217,11 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     var autoBackupSharedFailedAt: Long get() = sp.getLong(k("auto_backup_shared_failed_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_shared_failed_at"), v).apply() }
     // ---- shared box: which box this book belongs to, and who this phone is inside it. Ids and names only. ----
     /** The box this book is in, or null when the book is on this phone alone. */
-    var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.apply() }
-    var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).apply() }
+    // Written with commit(), not apply(): the box row is already in the book when this line runs, and a phone whose identity is
+    // lost to a kill in between reads as "not in a box" while the row sits there. The write is tiny and happens only when a box is
+    // created, joined or left.
+    var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.commit() }
+    var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).commit() }
     /**
      * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
      * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone
@@ -266,7 +269,9 @@ sealed interface PinResult {
 class PinManager(
     private val prefs: Prefs, private val iterations: Int = 100_000,
     elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
-    bootId: () -> Long = { -1L },
+    // No default on purpose: a PinManager built without the boot count loses the reboot protection silently, so every
+    // construction site has to say where the count comes from.
+    bootId: () -> Long,
     private val wallNow: () -> Long = { System.currentTimeMillis() },
 ) : app.qayyid.domain.PinReset.Pin {
     private val sp = prefs.sp
