@@ -2,9 +2,11 @@ package app.qayyid
 
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -111,8 +113,16 @@ class RecreateDuringWriteTest {
             hold.release()
             released = true
 
-            // A4: the restored composition stands the plain confirmation up, and the draft is not a form any more.
-            waitTag("saved_title", 90_000)
+            // A4: the restored composition stands the plain confirmation up. Which screen is actually there is read afterwards, so a
+            // red says whether the route came back, whether the form came back as a draft, or whether nothing rendered at all.
+            val reached = waitForTagQuietly("saved_title", 90_000)
+            val state = listOf("saved_title", "amount_text", "profile_balance", "add_first", "start", "tab_0").firstOrNull { has(it) }
+            assertTrue(
+                "the restored app is not on the confirmation; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
+                    "; amount=" + runCatching { fieldText("amount_text") }.getOrElse { "-" } +
+                    "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),
+                reached,
+            )
             assertFalse("the restored screen still carries the amount field, so the draft came back as a form", has("amount_text"))
             assertFalse("the restored form did not consume the marker: it can save the same amount again", app.prefs.saveLanded(key))
 
@@ -147,6 +157,9 @@ class RecreateDuringWriteTest {
         // balance, which is a different question).
         click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance")
         click("cashbook_add_expense"); waitTag("cash_amount_input")
+        // The category is part of the draft: pick it explicitly instead of trusting the form's default, so a refusal for "no
+        // category" cannot be mistaken for a save that never reached the app.
+        press("cat_إيجار")
         rule.clearTag("cash_amount_input", step)
         rule.typeTag("cash_amount_input", "175", step)
         settle()
@@ -154,19 +167,27 @@ class RecreateDuringWriteTest {
         val app = app()
         val failuresBefore = app.prefs.writeFailures.size
         val seqBefore = lastTraceSeq()
+        // Before anything is pressed: the field holds what was typed, and the button is the expense save button and is enabled.
+        // A save that never started is otherwise indistinguishable from a save that was refused on screen.
+        assertEquals("the amount field does not hold what was typed", "175", fieldText("cash_amount_input"))
+        rule.expectEnabled("save_cash_entry", step)
 
         val hold = BookHold(app.db())
         var released = false
         try {
             hold.start()
             press("save_cash_entry")
+            // Did the save's own funnel start? If the press was refused on screen, the form's own line says which refusal it was.
+            val started = waitForTrace(seqBefore, "cashRun[addCashEntry] work starts", 10_000)
+            assertTrue(
+                "the save never started in the cashbook: " + refusalShown() + "; trace " + traceAfter(seqBefore) + "; " + diagnostics(),
+                started,
+            )
             assertTrue("the save never queued on the book's connection: " + diagnostics() + " " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
-            // Nothing is released here, unlike the ledger case: the movement and the marker are written before the audit, and
-            // the audit is the transaction this hold is sitting on, so the callback stays blocked behind the book with the
-            // marker already set. The cashbook has no snapshot read between its write and its callback, so a second hold
-            // would have nothing to hold.
+            // Nothing is released here, unlike the ledger case: the audit is the transaction this hold is sitting on, so the
+            // callback stays blocked behind the book with the marker already set.
             val marker = waitForMarker()
-            assertTrue("no save_landed marker appeared, so no movement was written: " + diagnostics(), marker != null)
+            assertTrue("no save_landed marker appeared, so no movement was written: " + diagnostics() + "; trace " + traceAfter(seqBefore), marker != null)
             val key: String = marker!!
             // A1b: the marker is true while the screen is still saving and its text is still there, because the audit the
             // save writes next is the transaction the hold is sitting on.
@@ -177,7 +198,13 @@ class RecreateDuringWriteTest {
             released = true
 
             // A4: the restored form calls onBack() instead of showing a receipt, so the cashbook screen is what is left.
-            waitTag("cash_card_balance", 90_000)
+            val reached = waitForTagQuietly("cash_card_balance", 90_000)
+            val state = listOf("cash_card_balance", "cash_amount_input", "add_first", "start", "tab_0").firstOrNull { has(it) }
+            assertTrue(
+                "the restored app is not back on the cashbook; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
+                    "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),
+                reached,
+            )
             assertFalse("the restored form did not consume the marker: it can save the same movement again", app.prefs.saveLanded(key))
 
             // E2: the movements are counted from the cashbook file on disk (snapshot() loads that file), and the audit is
@@ -434,5 +461,53 @@ class RecreateDuringWriteTest {
         waitTag(tag)
         rule.typeTag(tag, text, step)
         settle()
+    }
+
+    /** What a text field holds right now, read from the node itself. */
+    private fun fieldText(tag: String): String =
+        rule.oneNodeWithTag(tag, step).config[SemanticsProperties.EditableText].text
+
+    /**
+     * What is on screen, read through accessibility instead of the compose rule: it still answers when the rule has no root at
+     * all, which is the one case where a compose-only failure message says nothing.
+     */
+    private fun screenText(): String = runCatching {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val out = mutableListOf<String>()
+        fun walk(n: android.view.accessibility.AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 12 || out.size > 40) return
+            n.text?.toString()?.takeIf { it.isNotBlank() }?.let { out += it }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(ua.rootInActiveWindow, 0)
+        out.joinToString(" | ")
+    }.getOrElse { "unreadable: " + it }
+
+    private fun hasText(text: String): Boolean = runCatching {
+        rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    }.getOrDefault(false)
+
+    /** Which of the cashbook form's own refusals is on screen, so a save that never started says why in the app's words. */
+    private fun refusalShown(): String = "catGone=" + hasText(S.cashCatGone) + " amount=" + hasText(S.errAmount) +
+        " tooBig=" + hasText(S.errTooBig) + " openingDialog=" + has("cash_opening_yes")
+
+    /** Waits for [tag] and answers whether it came, without throwing: the caller decides what a miss means. */
+    private fun waitForTagQuietly(tag: String, ms: Long): Boolean {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            if (has(tag)) { settle(); return true }
+            Thread.sleep(50)
+        }
+        return false
+    }
+
+    /** Waits until the app's own trace holds [needle] after [seq]: the save's funnel has started. */
+    private fun waitForTrace(seq: Long, needle: String, ms: Long): Boolean {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            if (traceAfter(seq).any { it.contains(needle) }) return true
+            Thread.sleep(100)
+        }
+        return false
     }
 }
