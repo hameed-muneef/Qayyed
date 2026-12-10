@@ -48,10 +48,11 @@ import java.util.concurrent.TimeUnit
  *   queued ahead of the book read MainActivity does after every write (io() reads s.snapshot() on the IO hop, before the
  *   callback), so the write has landed and the callback cannot run for as long as the test keeps holding. That is the
  *   exact window between the commit and the callback.
- * - Cashbook save: one hold, kept through the recreate. The movement and the marker are written to the file first, and
- *   then the save writes its audit into the book; that audit is the transaction the hold is sitting on, so the callback
- *   waits behind it with the marker already set. The cashbook has no book read between its write and its callback, so a
- *   second hold would have nothing to hold.
+ * - Cashbook save: two holds, on the same connection but at a different point. The first thing that save asks the book for
+ *   is the currencies a new movement may use (CashbookStore.addEntry -> acceptedCurrencies -> Store.snapshot()), so the first
+ *   hold catches that read. Releasing it lets the read finish and the movement and its marker be written to the file; the
+ *   second hold is already queued ahead of the audit the save writes after the marker, so the callback stays blocked behind
+ *   the book with the marker set.
  * - In both cases the test waits until the app's own save is queued on the book's connection before it does anything else,
  *   so the pause is a real one: the app is inside its write, not about to start it.
  * - The recreation is `ActivityScenario.recreate()`, so the activity is really destroyed and rebuilt and the
@@ -184,8 +185,7 @@ class RecreateDuringWriteTest {
                 started,
             )
             assertTrue("the save never queued on the book's connection: " + diagnostics() + " " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
-            // Nothing is released here, unlike the ledger case: the audit is the transaction this hold is sitting on, so the
-            // callback stays blocked behind the book with the marker already set.
+            assertTrue("the cashbook save never reached the book: " + hold.failure, hold.releaseFirstAndTakeAgain())
             val marker = waitForMarker()
             assertTrue("no save_landed marker appeared, so no movement was written: " + diagnostics() + "; trace " + traceAfter(seqBefore), marker != null)
             val key: String = marker!!
@@ -307,6 +307,15 @@ class RecreateDuringWriteTest {
         listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt")
             .forEach { File(ctx.noBackupFilesDir, it).delete() }
         File(ctx.filesDir, "qayyid_cashbook.json").delete()
+
+        // The notification permission is a system dialog: granted here, before the app is launched, so a leg that asks for it can
+        // never end up with a dialog over the screen this test is reading (ScreensTest grants it the same way).
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            runCatching {
+                InstrumentationRegistry.getInstrumentation().uiAutomation
+                    .grantRuntimePermission(ctx.packageName, "android.permission.POST_NOTIFICATIONS")
+            }
+        }
 
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         val reached = runCatching { rule.waitUntil(30_000) { has("start") || has("add_first") } }.isSuccess
