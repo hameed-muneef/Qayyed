@@ -93,6 +93,8 @@ interface LedgerDao {
     @Query("""SELECT a.* FROM payment_allocation a JOIN ledger_entry e ON e.id = a.payment_entry_id
               WHERE e.party_id=:p AND e.side=:s AND e.currency=:c AND a.voided_at IS NULL""")
     fun liveAllocationsForAccount(p: String, s: String, c: String): List<AllocationEntity>
+    @Query("SELECT * FROM payment_allocation WHERE (payment_entry_id = :id OR debt_entry_id = :id) AND voided_at IS NULL")
+    fun liveAllocationsOn(id: String): List<AllocationEntity>
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE id = :id AND voided_at IS NULL") fun voidAllocation(id: String, at: Long): Int
 
     // reference counters

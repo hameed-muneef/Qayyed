@@ -448,6 +448,12 @@ class LedgerRepository(
         PLACEMENT_CONFLICT,
         /** The file archives a customer or supplier who still has a balance on this phone, which the ledger's own delete refuses. Nothing was applied. */
         PARTY_HAS_BALANCE,
+        /**
+         * A cancellation in the file of a row that still carries a live placement on this phone. The sender cannot see that
+         * placement, so the file is right and this phone is the one that has to act: void the placement here, then send the
+         * same file again. Named, because the merchant can do exactly that.
+         */
+        REVERSAL_NEEDS_VOID,
     }
 
 
@@ -463,6 +469,8 @@ class LedgerRepository(
         val readError: app.qayyid.domain.SharedBox.ReadError? = null,
         val refusal: Refusal? = null,
         val refusedEntryId: String? = null,
+        /** The label of the named entry, when the merchant can act on that row (a live placement on it). */
+        val refusedEntryRef: String? = null,
         /** Names of customers or suppliers who were archived here, were touched by this file, and ended with a non-zero balance: they came back active. */
         val reactivated: List<String> = emptyList(),
         /** Names of parties this file brought back active after they had been archived on this phone. */
@@ -519,15 +527,48 @@ class LedgerRepository(
      * on arrival, and a payment exported without its placements leaves the two phones disagreeing about how much of a
      * debt is still open. So the window is a seed, and the rows those rows depend on travel with them.
      */
+    /** A stamp one export would write, and the row it would replace: nothing is written until the file has actually left. */
+    class PendingStamp(val row: SharedOpEntity, val before: SharedOpEntity?)
+
+    /** The file, and the stamps it earns. The file is built without touching the book. */
+    class BuiltFile(val text: String, val stamps: List<PendingStamp>)
+
     fun exportBox(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
-                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String {
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): String =
+        buildBoxFile(boxId, deviceId, deviceName, exportedAt, fromDate, toDate, fromMillis, toMillis).let { built ->
+            applyStamps(built.stamps)
+            built.text
+        }
+
+    /**
+     * Writes the stamps a built file earned. Called only once the file has actually left the phone: a stamp says "this row has
+     * gone out", the next day window starts after it, and a row stamped by a file nobody sent would never be offered again.
+     */
+    fun applyStamps(stamps: List<PendingStamp>) {
+        val written = ArrayList<PendingStamp>()
+        try {
+            for (s in stamps) {
+                // Idempotent per entry, and a late handoff of an older export never replaces a newer stamp.
+                val here = dao.sharedOp(s.row.entryId)
+                if (here != null && here.updatedAt >= s.row.updatedAt) continue
+                dao.insertSharedOp(s.row); written += s
+            }
+        } catch (e: Throwable) {
+            for (s in written.asReversed()) {
+                dao.deleteSharedOp(s.row.entryId)
+                s.before?.let { dao.insertSharedOp(it) }
+            }
+            throw e
+        }
+    }
+
+    /** The file for one window, built without writing anything: the caller decides when its stamps land. */
+    fun buildBoxFile(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): BuiltFile {
         val ops = ArrayList<app.qayyid.domain.SharedBox.Op>()
         val allocations = ArrayList<app.qayyid.domain.SharedBox.Allocation>()
         val partyIds = LinkedHashSet<String>()
-        // What this attempt stamped, so a failed export can put it back: a stamp says "this row has gone out", the next day
-        // window starts after it, and the row would never be offered again.
-        val stampUndo = ArrayList<Pair<String, SharedOpEntity?>>()
-        try {
+        val stamps = ArrayList<PendingStamp>()
         db.runInTransaction {
             val entries = dao.allEntries().associateBy { it.id }
             val allAllocs = dao.allAllocations()
@@ -562,9 +603,11 @@ class LedgerRepository(
                 // Stamp on the way out the first time, and keep the stamp current when the audit trail shows a newer
                 // change. A row restored from a backup has no stamp, so it is dated from its own creation, not from now:
                 // an old row must not win a conflict just because it happened to be exported today.
-                if (meta == null) { dao.insertSharedOp(SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor)); stampUndo += id to null }
-                else if (meta.updatedAt != at) { dao.insertSharedOp(SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor)); stampUndo += id to meta }
-                ops += opOf(e, dao.sharedOp(id)!!)
+                val stamp = if (meta == null) SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor)
+                            else if (meta.updatedAt != at) SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor)
+                            else null
+                if (stamp != null) stamps += PendingStamp(stamp, meta)
+                ops += opOf(e, stamp ?: meta)
                 partyIds += e.partyId
             }
             for (a in allAllocs) if (a.paymentEntryId in chosen || a.debtEntryId in chosen) allocations += allocOf(a)
@@ -573,17 +616,8 @@ class LedgerRepository(
         // to travel: his own last change (partyLastModified) is what selects him.
         for (p in dao.allParties()) if (partyLastModified(p) in fromMillis..toMillis) partyIds += p.id
         val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
-        return app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
-            ops, parties, allocations)
-        } catch (e: Throwable) {
-            // The file was not produced, so the book goes back exactly as it was found: every stamp this attempt wrote is
-            // removed, and every stamp it refreshed is put back as it was.
-            for ((id, before) in stampUndo.asReversed()) {
-                dao.deleteSharedOp(id)
-                if (before != null) dao.insertSharedOp(before)
-            }
-            throw e
-        }
+        return BuiltFile(app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
+            ops, parties, allocations), stamps)
     }
 
     /**
@@ -755,6 +789,16 @@ class LedgerRepository(
         fun deadRow(id: String) = id !in landing || id in cancelled
         fun orphaned(a: app.qayyid.domain.SharedBox.Allocation) =
             a.paymentEntryId in rejectedRows || a.debtEntryId in rejectedRows || deadRow(a.paymentEntryId) || deadRow(a.debtEntryId)
+        // A cancellation whose target still carries a live placement on THIS phone: the sender cannot see that placement, so its
+        // own reverse() passed, and reversal_rules would refuse the row and roll back the whole file with the generic sentence.
+        // This one the merchant can act on, so it is named with its step instead of being skipped.
+        val voidedInFile = file.allocations.filter { it.voidedAt != null }.map { it.id }.toSet()
+        for (o in file.ops) if (o.type == "REVERSAL" && dao.entry(o.id) == null && o.id in landing) {
+            val target = o.reversesEntryId ?: continue
+            if (dao.liveAllocationsOn(target).any { it.id !in voidedInFile })
+                return ImportOutcome(refusal = Refusal.REVERSAL_NEEDS_VOID, refusedEntryId = target,
+                    refusedEntryRef = dao.entry(target)?.reference)
+        }
         if (placementConflict(file, ::orphaned)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
         // The rows refused for their clock never reach the write loops now (they are left out with their dependents), so they are

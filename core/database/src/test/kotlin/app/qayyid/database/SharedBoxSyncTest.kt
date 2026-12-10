@@ -413,6 +413,59 @@ class SharedBoxSyncTest {
         }
     }
 
+    /** Building a file writes nothing; the stamps land only when they are applied, and building twice gives the same stamps. */
+    @Test fun buildingAFileWritesNoStampAndApplyingThemWritesThem() {
+        val cust = a.addParty("علي", "777123456", isCustomer = true, isSupplier = false).ok()
+        now += 1000
+        val debt = a.recordDebt(cust, R, "YER", Minor(10_000), "2026-12-01").ok()
+        now += 1000
+        assertEquals("nothing is stamped before the file is built", null, daoA().sharedOp(debt.id))
+        val built = a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        assertEquals("building writes no stamp", null, daoA().sharedOp(debt.id))
+        assertEquals(1, built.stamps.size)
+        // Counting the unsent days builds the same file again: the same rows earn the same stamps, and nothing is written.
+        val again = a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        assertEquals("a second build earns the same stamps", 1, again.stamps.size)
+        assertEquals("and still writes nothing", null, daoA().sharedOp(debt.id))
+        a.applyStamps(built.stamps)
+        assertNotNull("the stamp lands when it is applied", daoA().sharedOp(debt.id))
+        assertEquals("and nothing is left to stamp", 0, a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE).stamps.size)
+    }
+
+    /** A cancellation of a row that still carries a live placement here is refused by name, not skipped and not generic. */
+    @Test fun aCancellationOfARowWithALivePlacementHereIsNamedWithItsWayOut() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val p = c.addParty("سالم", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val debt = c.recordDebt(p, R, "YER", Minor(4_000), "2026-12-01").ok()
+            cNow += 1000
+            val pay = c.recordPayment(p, R, "YER", Minor(2_000), "2026-12-01").ok()
+            cNow += 1000
+            val day1 = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+            assertNull(importToB(day1, at = cNow + 10_000).refusal)
+            // This phone places money on that debt. The other phone never sees the placement, so its own reverse passes.
+            b.allocate(pay.id, debt.id, Minor(2_000)).ok()
+            cNow += 1000
+            val reversal = c.reverse(debt.id, "2026-12-02").ok()
+            cNow += 1000
+            val day2 = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-02", 0L, Long.MAX_VALUE)
+
+            val out = importToB(day2, at = cNow + 10_000)
+            assertEquals("named, not generic", LedgerRepository.Refusal.REVERSAL_NEEDS_VOID, out.refusal)
+            assertEquals("the entry is named by its label", debt.reference, out.refusedEntryRef)
+            assertEquals("nothing was applied", 2, daoB().entryCount())
+            assertNull(daoB().entry(reversal.id))
+        } finally {
+            dbC.close()
+        }
+    }
+
     /** A book whose counter sits behind a label it already holds must not mint that label when it relabels an incoming row. */
     @Test fun aRelabelledRowNeverTakesALabelThisBookAlreadyHolds() {
         val mineParty = b.addParty("عمر", null, isCustomer = true, isSupplier = false).ok()
