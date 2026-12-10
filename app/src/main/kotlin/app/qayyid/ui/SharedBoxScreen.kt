@@ -72,13 +72,16 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
         else -> {
             val c = r.counts!!
             val refused = c.entriesRejectedFuture + c.partiesRejectedFuture
+            // Rows left out because the row they depend on is not here yet: named with the way out, not folded into the clock
+            // line and not silent.
+            val excluded = c.entriesSkippedDependent + c.placementsSkipped
             val partiesOnly = c.entriesAdded == 0 && c.entriesUpdated == 0 && c.placementsAdded == 0 && c.placementsVoided == 0 &&
                 (c.partiesAdded > 0 || c.partiesUpdated > 0)
             val news = r.reactivated.isNotEmpty() || r.cameBack.isNotEmpty() || r.keptActive.isNotEmpty()
             // With every row refused for its clock the rejected line is the whole message. The head that used to stand in
             // front of it said "nothing new: everything in the file is already here", which was the one thing that was not
             // true, and it read as a finished import.
-            val head = if (c.nothingApplied && (refused > 0 || news)) ""
+            val head = if (c.nothingApplied && (refused > 0 || excluded > 0 || news)) ""
                 else if (c.nothingApplied) S.boxImportNothing
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             // The count says how many; the rows say which, so the merchant can open each one and compare it with the other phone.
@@ -88,10 +91,11 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
             val relabelled = if (r.renumbered.isNotEmpty()) "\n" + S.boxImportRenumbered(r.renumbered) else ""
+            val leftOut = if (excluded > 0) "\n" + S.boxImportExcluded(excluded) else ""
             val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
             val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
             val stayed = if (r.keptActive.isNotEmpty()) "\n" + S.boxImportKeptActive(r.keptActive) else ""
-            (head + kept + rejected + relabelled + back + came + stayed).trimStart('\n')
+            (head + kept + rejected + leftOut + relabelled + back + came + stayed).trimStart('\n')
         }
     }
     return text to bad

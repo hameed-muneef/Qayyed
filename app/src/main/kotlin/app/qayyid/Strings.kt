@@ -807,6 +807,8 @@ object S {
     /** H1, composed by the agent, for Hameed to reword: two people of one name after a sync are named, never merged. */
     fun boxSameNames(names: List<String>) = "في دفترك أكثر من شخص بالاسم نفسه: " + names.joinToString("، ") + ". قد يكون كلٌّ منهما أُضيف من هاتف مختلف. راجعهما ولا يُدمجان تلقائيًا."
     fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
+    /** Composed by the agent, for Hameed to reword: rows left out because the row they depend on is not in this book yet. */
+    fun boxImportExcluded(n: Int) = "لم تُطبَّق " + moves(n) + " لأن الحركة التي تتبعها ليست في دفترك بعد. أرسل يومها من الهاتف الآخر، ثم أرسل هذا الملف مرة أخرى."
     /** Composed by the agent, for Hameed to reword: a label this book already held, so the incoming row took a new one. */
     fun boxImportRenumbered(pairs: List<String>) = "أرقام كانت مستعملة عندك لحركات أخرى، فنزلت الحركة الواردة برقم جديد: " +
         pairs.joinToString("، ")
