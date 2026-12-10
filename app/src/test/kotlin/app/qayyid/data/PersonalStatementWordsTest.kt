@@ -49,7 +49,7 @@ class PersonalStatementWordsTest {
     private fun snap(entries: List<LedgerEntryEntity>) = Snapshot(null, listOf("YER"), listOf(party), entries)
 
     private fun statement(entries: List<LedgerEntryEntity>, personal: Boolean): String =
-        StatementExport.txt(snap(entries), "p1", Side.PAYABLE, "YER", "2026-12-09", null, personal)!!
+        StatementExport.txt(snap(entries), "p1", Side.valueOf(entries.first().side), "YER", "2026-12-09", null, personal)!!
             .bytes.toString(Charsets.UTF_8)
 
     /** Every business word that names a supplier. A personal document may carry none of them. */
