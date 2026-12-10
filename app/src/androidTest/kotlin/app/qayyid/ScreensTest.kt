@@ -96,7 +96,8 @@ class ScreensTest {
                     val main = android.os.Looper.getMainLooper().thread
                     val stack = main.stackTrace.joinToString("\n") { "    at " + it }
                     val msg = "the UI stopped moving for " + waited + "ms at step '" + Step.name + "': the screen never became idle. " +
-                        "This is a red run on purpose, not a slow step. main thread " + main.name + " (" + main.state + "):\n" + stack
+                        "This is a red run on purpose, not a slow step. " + listStateForTheHang() +
+                        " main thread " + main.name + " (" + main.state + "):\n" + stack
                     android.util.Log.e("QAYYID_HANG", msg)
                     try {
                         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
@@ -142,72 +143,33 @@ class ScreensTest {
     }
 
     /**
-     * The longest any one wait in this file is given.
+     * Runs one blocking UI wait on the test thread, under [Step] so the watchdog can name it.
      *
-     * The wait has no timeout of its own: `waitForIdle` returns when Compose reports idle and blocks for as long as that takes
-     * (compose-ui-test 1.7.4: EspressoLink.runUntilIdle -> Espresso.onIdle), so when a screen never goes idle the only wall left is
-     * the runner's own 900 s (app/build.gradle.kts:76, timeout_msec). Two runs paid fifteen minutes each for that, and the report
-     * named the suite rather than the step. A normal settle is well under a second, so anything near this bound is already a stuck
-     * screen: 20 s keeps a hang at seconds of the job and still fails the case at the step it died on.
-     */
-    private val IDLE_LIMIT_MS = 20_000L
-
-    /** The UI never went idle. Its own type, so a caller that treats a failed scroll as "not placed" can never swallow this. */
-    private class UiNeverIdle(message: String) : AssertionError(message)
-
-    /**
-     * After one give-up the process is suspect: a wait that never returned still holds its thread and its grip on Espresso's idle
-     * loop. Later waits still run, but they get this much instead of the full bound, so a wedged run fails fast on every case that
-     * follows instead of paying the full bound on each. 5 s is still far above a normal settle, so a case whose screen recovers
-     * still passes.
-     */
-    private val IDLE_LIMIT_AFTER_GIVE_UP_MS = 5_000L
-    @Volatile private var gaveUpAt: String? = null
-
-    /**
-     * Runs one blocking UI wait on its own thread and gives up after [limitMs].
+     * This used to run the block on a "ui-wait" worker and give up after 20 s, so a screen that never went idle failed at the step
+     * it died on instead of paying the runner's 900 s. That worker was the defect. Compose's own test harness synchronizes on
+     * whichever thread calls it: performScrollToNode fetches semantics on the caller (Actions.kt:285 and :291), that fetch waits for
+     * idle on the caller (TestOwner.kt:81-105 -> ComposeUiTest.android.kt:342-349 -> EspressoLink.android.kt:72-80), and
+     * runUntilIdle is written for a non-main thread (check(!isOnUiThread())). So an off-main scroll had our worker inside Compose's
+     * idle machinery for the same AndroidComposeView the app measures on main, and two threads in one SnapshotStateObserver throws
+     * IllegalArgumentException and takes the whole app process with it: run 48491164361 on API 36 (previousThreadId=1299,
+     * current=main) and run 48363899003 the night before (previous=main, current=ui-wait), the two threads the other way round.
      *
-     * A give-up is a failure, never a pass, and it is never retried: the case ends here, the step is named, the party list's last
-     * measured height and the keyboard's state go with it, and the main thread's stack is written to the artifact folder. The wait
-     * runs off the test thread because that is the only way to get the test thread back - a call that never returns cannot be timed
-     * out from inside itself. Nothing in the wait requires the test thread: Compose's own check is that the call is not on the main
-     * thread (EspressoLink.runUntilIdle: check(!isOnUiThread())), and Espresso.onIdle is documented for a non-UI thread.
-     *
-     * One consequence worth knowing: a wedged wait keeps its thread for the life of the process, so the cases after it in the same
-     * run may time out here too. That is still the right trade: the first give-up names the step, and every later case fails in
-     * seconds instead of costing the job.
+     * So the bound is gone on purpose, for these calls only, and nothing here may touch Compose off the test thread. What is left on
+     * a wedge: the watchdog thread names the step and writes main's stack after 120 s (QAYYID_HANG, with the last measured list
+     * height and the keyboard's state), and the runner's per-test timeout_msec (240 s, app/build.gradle.kts:76) ends the case. A
+     * wedge now fails as a timeout rather than as a named give-up.
      */
-    private fun <T> boundedUi(what: String, limitMs: Long = IDLE_LIMIT_MS, block: () -> T): T {
+    private fun <T> uiStep(what: String, block: () -> T): T {
         Step.begin(what)
-        val already = gaveUpAt
-        val limit = if (already != null) minOf(limitMs, IDLE_LIMIT_AFTER_GIVE_UP_MS) else limitMs
-        val worker = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "ui-wait").apply { isDaemon = true } }
-        try {
-            return worker.submit(java.util.concurrent.Callable { block() }).get(limit, java.util.concurrent.TimeUnit.MILLISECONDS)
-        } catch (e: java.util.concurrent.TimeoutException) {
-            val main = android.os.Looper.getMainLooper().thread
-            val stack = main.stackTrace.joinToString("\n") { "    at " + it }
-            if (already == null) gaveUpAt = what
-            val msg = "the UI never went idle within " + limit + "ms at '" + what + "': the screen is stuck, so this case fails here " +
-                "on purpose and not because a step was slow." +
-                (if (already != null) " An earlier step in this run already gave up at '" + already + "', so every wait after it is" +
-                    " limited to " + IDLE_LIMIT_AFTER_GIVE_UP_MS + "ms." else "") +
-                " " + listStateForTheHang() +
-                " main thread " + main.name + " (" + main.state + "):\n" + stack
-            android.util.Log.e("QAYYID_HANG", msg)
-            runCatching { saveFile("HANG_" + slug(what) + ".txt", msg.toByteArray()) }
-            throw UiNeverIdle(msg)
-        } catch (e: java.util.concurrent.ExecutionException) {
-            throw e.cause ?: e
-        } finally {
-            worker.shutdownNow()
-        }
+        // Named before the call, so a wedge leaves the call's name in the log as well as a stack.
+        android.util.Log.w("QAYYID_STEP", "about to run: " + what + " on " + threadLabel(Thread.currentThread()))
+        return block()
     }
 
-    /** Waits for the UI to be idle, bounded: the body is the old settle(), unchanged, run through [boundedUi]. */
+    /** Waits for the UI to be idle, on the test thread: Compose's wait must not run off it (see [uiStep]). */
     private fun settle() {
         val step = Step.name
-        boundedUi("settle (" + step + ")") {
+        uiStep("settle (" + step + ")") {
             rule.waitForIdle()
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         }
@@ -924,12 +886,12 @@ class ScreensTest {
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " is now " + (list.firstOrNull()?.boundsInRoot?.height ?: -1f) + " px tall")
             }
             val bounds = list.first().boundsInRoot.toString()
-            // ScrollToNode waits for idle between its own steps, and that is where a stuck screen held a whole test for 900 s. It runs
-            // under the same bound as every other wait, and a screen that never goes idle is never reported as "the list did not place
-            // it": the give-up is rethrown as itself, with the step and the heights in its message.
+            // ScrollToNode waits for idle between its own steps, on the thread that calls it, so it runs here on the test thread and
+            // never on a worker: an off-main scroll is what put two threads into one SnapshotStateObserver and killed the process.
+            // The step name still goes to the watchdog, and a throw is still reported with both threads and its stack.
             val ranOn = java.util.concurrent.atomic.AtomicReference("no thread: the block never started")
             val attempt: Throwable? = try {
-                boundedUi("reveal " + tag + " in " + listTag) {
+                uiStep("reveal " + tag + " in " + listTag) {
                     // The line this used to write came from inside the block, so it named whichever thread was running the block, and
                     // that is not the same fact as which thread threw: work handed to the UI thread and rethrown here would have been
                     // reported against the block's thread. Two facts, two fields, and both are now written once, in the catch: the
@@ -940,8 +902,6 @@ class ScreensTest {
                 }
                 settle()
                 null
-            } catch (e: UiNeverIdle) {
-                throw e
             } catch (e: Throwable) {
                 sayThrew("reveal " + tag + " " + listTag + " (the scroll, or the settle after it)", ranOn.get(), e)
                 e
@@ -1161,7 +1121,7 @@ class ScreensTest {
         // rows then read offset 0.0, and the case has no two places to compare (run 48293768447, API 30, list 132 px, باسم at 440.0 below a 436
         // bottom). So a row that is not laid out inside the list's viewport is asked for again through the list itself, which is what moves it.
         if (scrollable && !insideListViewport(tag)) {
-            runCatching { boundedUi("scroll " + label + " into the list viewport") { rule.onNodeWithTag(PARTY_LIST).performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } }
+            runCatching { uiStep("scroll " + label + " into the list viewport") { rule.onNodeWithTag(PARTY_LIST).performScrollToNode(androidx.compose.ui.test.hasTestTag(tag)) } }
             settle()
         }
         val node = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
