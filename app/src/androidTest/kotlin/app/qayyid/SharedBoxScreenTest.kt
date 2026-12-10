@@ -73,7 +73,7 @@ class SharedBoxScreenTest {
         view(inBox = true, ready = 0, onCreate = {}, onExport = { tapped = true })
         rule.onNodeWithTag("box_export").assertIsNotEnabled()
         rule.onNodeWithText(S.boxExportNothing).assertIsDisplayed()
-        rule.onNodeWithTag("box_export").performClick()
+        rule.tapTag("box_export", "box")
         assertTrue("the send must not open anything on an empty day", !tapped)
     }
 
@@ -82,7 +82,7 @@ class SharedBoxScreenTest {
         view(inBox = true, ready = 3, onExport = { tapped = true })
         rule.onNodeWithTag("box_export").assertIsEnabled()
         rule.onNodeWithText(S.boxExportReady(3)).assertIsDisplayed()
-        rule.onNodeWithTag("box_export").performClick()
+        rule.tapTag("box_export", "box")
         assertTrue("the send must be reachable when there is something to send", tapped)
     }
 

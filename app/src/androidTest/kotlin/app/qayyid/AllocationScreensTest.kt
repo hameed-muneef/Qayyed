@@ -57,7 +57,7 @@ class AllocationScreensTest {
         }
     }
 
-    private fun type(vararg keys: String) = keys.forEach { k -> rule.onNodeWithTag(if (k == ".") "key_dot" else "key_$k").performClick() }
+    private fun type(vararg keys: String) = keys.forEach { k -> rule.tapTag(if (k == ".") "key_dot" else "key_$k", "allocation") }
 
     /** The real device screen, handed to the shell-owned folder CI pulls from: what the owner will actually see. */
     private fun shot(name: String) {
@@ -137,7 +137,7 @@ class AllocationScreensTest {
         type("9") // 5009.00 > 500.00: the reason appears
         rule.onNodeWithTag("alloc_reason").assertIsDisplayed()
         rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
-        rule.onNodeWithTag("key_back").performClick(); rule.onNodeWithTag("key_back").performClick(); rule.onNodeWithTag("key_back").performClick(); rule.onNodeWithTag("key_back").performClick()
+        repeat(4) { rule.tapTag("key_back", "allocation") }
         rule.onNodeWithTag("alloc_reason").assertDoesNotExist() // cleared back to zero: note returns, no reason
         rule.onNodeWithTag("alloc_remainder_note").assertIsDisplayed()
     }

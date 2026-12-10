@@ -79,7 +79,7 @@ class PairRowTest {
     }
 
     private fun cardBounds(tag: String): Rect =
-        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        rule.oneNodeWithTag(tag, "pair row", unmerged = true).boundsInRoot
 
     private fun notesUnder(cardTag: String): List<SemanticsNode> =
         rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes().filter { n ->

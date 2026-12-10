@@ -129,7 +129,7 @@ class ScreensTest {
 
     /** Waits until the UI is idle: Compose has no pending work and the main looper has drained. Replaces fixed sleeps. */
     /** The party profile is a grid of collapsed tiles: tap a tile by its title to open it. */
-    private fun openTile(title: String) { rule.onNodeWithText(title).performClick(); settle() }
+    private fun openTile(title: String) { rule.tapText(title, Step.name); settle() }
 
     /**
      * An open tile is a modal bottom sheet in its own window: it covers the screen behind it, so a tap on a tab or on "back" only hits the
@@ -212,7 +212,7 @@ class ScreensTest {
         for (cardTag in cards) {
             // Best effort, like every other scroll in this file: a scroll that does not move is not the failure under test. Root bounds
             // are clipped to the window, so a card extending past the list edge reports a short rect here whatever its real height.
-            runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).performScrollTo() }
+            runCatching { rule.scrollToTag(cardTag, Step.name, unmerged = true) }
             settle()
             val card = nodeOf(cardTag, true)
             val cardSize = card.layoutInfo.coordinates.size
@@ -712,8 +712,7 @@ class ScreensTest {
         reveal(tag, HOME_TILES)
         if (!onScreen(tag)) {
             for (i in 0 until 4) {
-                rule.onNodeWithTag(HOME_TILES)
-                    .performTouchInput { swipeDown(startY = top + 120f, endY = bottom - 120f) }
+                rule.touchOnTag(HOME_TILES, Step.name) { swipeDown(startY = top + 120f, endY = bottom - 120f) }
                 settle()
                 if (onScreen(tag)) { note("brought into view after " + (i + 1) + " swipe(s) down"); break }
             }
@@ -739,8 +738,7 @@ class ScreensTest {
                 // The card left the composed window: a LazyColumn disposes what leaves the viewport, and a disposed card has no bounds.
                 // One swipe back down, then report either way. Never a silent return.
                 runCatching {
-                    rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
-                        .performTouchInput { swipeDown(startY = top + 24f, endY = top + 24f + (bottom - top) * 0.35f) }
+                    rule.firstScrollable(Step.name).performTouchInput { swipeDown(startY = top + 24f, endY = top + 24f + (bottom - top) * 0.35f) }
                 }
                 settle()
                 val back = boundsOfTag(tag)
@@ -766,7 +764,7 @@ class ScreensTest {
             // whole is read as a tap and scrolls nothing at all.
             val by = minOf(maxOf(need, 48f), (list.bottom - list.top) * 0.5f)
             runCatching {
-                rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput {
+                rule.firstScrollable(Step.name).performTouchInput {
                     val span = bottom - top
                     swipeUp(startY = span - 24f, endY = span - 24f - by)
                 }
@@ -911,9 +909,11 @@ class ScreensTest {
                 return false
             }
             val node = lists[0]
-            // Placed, not merely present: a lazy list composes the item just past the fold without placing it (see placed()), so
-            // "exists" stops the scroll one row early and leaves the list a viewport short of its end. That is what run 48500231394
-            // hit in seven cases: nodes=1 isPlaced=false with the list 100 px short of max.
+            // Placed, not merely present. A lazy list composes the row just past the fold and does not place it: the node is in the
+            // tree, its config and its bounds read fine, and it is not on screen. So "the tag exists" is not success here, it stops
+            // the scroll one row early and leaves the list a viewport short of its end, which is what run 48500231394 hit in seven
+            // cases (nodes=1, isPlaced=false, list 100 px short of max). placed() is the only condition that means the row is on
+            // screen; do not shorten this back to a count.
             if (placed(tag)) return true
             val range = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             val value = range?.value()
@@ -1206,7 +1206,7 @@ class ScreensTest {
         val scrollable = (list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue() ?: 0f) > 0f
         if (scrollable) {
             // Back to the top first, so the two readings start from the same place and the offset is the row's own.
-            runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+            runCatching { rule.scrollListToIndex(PARTY_LIST, 0, Step.name) }
             settle()
         }
         reveal(tag, PARTY_LIST)
@@ -1301,7 +1301,7 @@ class ScreensTest {
         Step.begin("click " + tag)
         reveal(tag)
         waitTag(tag)
-        try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
+        try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
         try { val b = nodeOf(tag).boundsInRoot; val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
@@ -1324,9 +1324,9 @@ class ScreensTest {
         while (disabled() && off < 5_000L) { Step.begin("click " + tag + " (waiting for it to enable)"); Thread.sleep(100); off += 100; settle() }
         if (off > 0L) android.util.Log.w("QAYYID_CLICK", (if (disabled()) "still disabled after " else "enabled after ") + off + "ms: tag=" + tag)
         Step.begin("click " + tag + " (tapping)")
-        rule.onNodeWithTag(tag).performClick()
+        rule.tapTag(tag, Step.name)
     }
-    private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text) }
+    private fun type(tag: String, text: String) { waitTag(tag); rule.typeTag(tag, text, Step.name) }
 
     /**
      * Types into a field and then checks the field really holds the text. An input connection that is not ready yet can drop what
@@ -1339,9 +1339,9 @@ class ScreensTest {
         if (got != text) {
             android.util.Log.w("QAYYID_CLICK", "type: the field did not take the text, retrying: tag=" + tag + " got=" + got)
             waitTag(tag)
-            rule.onNodeWithTag(tag).performClick()
-            rule.onNodeWithTag(tag).performTextClearance()
-            rule.onNodeWithTag(tag).performTextInput(text)
+            rule.tapTag(tag, Step.name)
+            rule.clearTag(tag, Step.name)
+            rule.typeTag(tag, text, Step.name)
             settle()
             got = fieldText(tag)
         }
@@ -1525,8 +1525,8 @@ class ScreensTest {
     /** Types an amount into the field: cleared first, because performTextInput appends to what is already there. */
     private fun amount(text: String) {
         waitTag("amount_text")
-        rule.onNodeWithTag("amount_text").performTextClearance()
-        if (text.isNotEmpty()) rule.onNodeWithTag("amount_text").performTextInput(text)
+        rule.clearTag("amount_text", Step.name)
+        if (text.isNotEmpty()) rule.typeTag("amount_text", text, Step.name)
         settle()
     }
 
@@ -1554,8 +1554,8 @@ class ScreensTest {
     /** Types a cashbook amount: cleared first, because performTextInput appends to what is already there. */
     private fun cashAmount(text: String) {
         waitTag("cash_amount_input")
-        rule.onNodeWithTag("cash_amount_input").performTextClearance()
-        rule.onNodeWithTag("cash_amount_input").performTextInput(text)
+        rule.clearTag("cash_amount_input", Step.name)
+        rule.typeTag("cash_amount_input", text, Step.name)
         settle()
     }
 
@@ -1787,7 +1787,7 @@ class ScreensTest {
             shot("tile14_dark_font2")
             // the end of the Home list: the floating button must not cover any amount there
             reveal("home_cashbook", HOME_TILES); settle()
-            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeUp() }; settle()
+            rule.firstScrollable(Step.name).performTouchInput { swipeUp() }; settle()
             assertNoAmountUnderTheNewTransactionButton()
             shot("tile14_dark_font2_end_of_list")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome(); settle()
@@ -1956,7 +1956,7 @@ class ScreensTest {
      */
     private fun checkAFullPartyRowAtTheListTop(label: String) {
         // The header line is the list's first item, so the list is put back at its top first: the first party row is the one this measures.
-        runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+        runCatching { rule.scrollListToIndex(PARTY_LIST, 0, Step.name) }
         settle()
         val (list, inside) = partyRowsInsideList()
         val rowH = runCatching { laidOutRect(nodeOf("party_أحمد")).height }.getOrNull() ?: -1f
@@ -2160,8 +2160,8 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("shop_name_edit"); click("shop_name_edit")
             waitTag("shop_name_field")
-            rule.onNodeWithTag("shop_name_field").performTextClearance()
-            rule.onNodeWithTag("shop_name_field").performTextInput("مؤسسة النور")
+            rule.clearTag("shop_name_field", Step.name)
+            rule.typeTag("shop_name_field", "مؤسسة النور", Step.name)
             settle()
             click("shop_name_save"); settle()
             rule.waitUntil(15_000) { (ctx as QayyidApp).store().snapshot().business?.name == "مؤسسة النور" }
@@ -2516,7 +2516,7 @@ class ScreensTest {
         val sc = unlocked()
         try {
             // View off: the book's own currency only, exactly as before this change, and no estimate marker anywhere.
-            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
+            rule.firstScrollable(Step.name).performTouchInput { swipeDown() }
             settle()
             shot("one_cur_home_off")
             val offChip = textsUnder("one_currency_home")
@@ -2553,7 +2553,7 @@ class ScreensTest {
             // that happened to fail, it runs on every card that can carry a note.
             assertNoNoteIsClipped()
             // The chip is the way to the rates from Home: it opens the same sheet the two lists use.
-            rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().performTouchInput { swipeDown() }
+            rule.firstScrollable(Step.name).performTouchInput { swipeDown() }
             settle()
             waitTag("one_currency_home")
             val onChip = textsUnder("one_currency_home")
@@ -2601,7 +2601,7 @@ class ScreensTest {
             // read straight after the typing comes back with the list's tag and no row (run 48293768447) and with no total either (run 48256290201).
             runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
             settle()
-            runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
+            runCatching { rule.scrollListToIndex(PARTY_LIST, 0, Step.name) }
             settle()
             val shownRows = placedPartyRows()
             check(shownRows.contains("party_علي محمد")) { "the search left no row for علي محمد: " + shownRows }
@@ -2647,7 +2647,7 @@ class ScreensTest {
             check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
             // back up the list too: scrolling up must settle as well, not only down
-            repeat(2) { rule.onRoot().performTouchInput { swipeDown(startY = top + 150f, endY = bottom - 150f) }; settle() }
+            repeat(2) { rule.swipeOnRoot(up = false, step = Step.name); settle() }
             waitTag("add_party")
             shot("cust_list_back_up")
         } finally { runCatching { sc.close() } }
@@ -2882,13 +2882,13 @@ class ScreensTest {
             rule.onNodeWithText("بضاعة رمضان").assertExists()
             // clearing the note removes it again
             click("edit_note"); waitTag("note_edit_input")
-            rule.onNodeWithTag("note_edit_input").performTextClearance(); click("save_note"); settle()
+            rule.clearTag("note_edit_input", Step.name); click("save_note"); settle()
             waitTag("edit_note")
             rule.onNodeWithText("بضاعة رمضان").assertDoesNotExist()
             // the date: picking yesterday in the dialog moves the entry's date
             val yesterday = java.time.LocalDate.now().minusDays(1).toString()
             click("edit_date"); waitTag("save_date")
-            rule.onNodeWithText(S.dateYesterday).performClick(); settle()
+            rule.tapText(S.dateYesterday, Step.name); settle()
             click("save_date"); settle()
             waitTag("edit_date")
             // The card prints every date as day/month/year now, through the same function the documents ask, so the
@@ -3016,7 +3016,7 @@ class ScreensTest {
         // ---- the main path: pick, the kind arrives as a debt, then save a payment through the new chip ----
         click("new_tx"); waitTag("person_search")
         type("person_search", "علي"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4_search_name")
-        rule.onNodeWithTag("person_search").performTextClearance()
+        rule.clearTag("person_search", Step.name)
         type("person_search", "7712"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
         click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
         rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true) // preset to a debt, in the customer's words
@@ -3209,7 +3209,7 @@ class ScreensTest {
         waitTag("pin_title")
         Step.begin("the four PIN keys, with nothing else touched afterwards")
         // Raw clicks, not click(): no settle and no scroll, so nothing pumps a frame on the screen's behalf after the PIN.
-        "1234".forEach { k -> rule.onNodeWithTag("key_" + k).performClick() }
+        "1234".forEach { k -> rule.tapTag("key_" + k, Step.name) }
         val gone = runCatching { waitGone("pin_title", 5_000) }.isSuccess
         if (!gone) {
             try { dumpTree("unlock_stuck") } catch (_: Throwable) {}
@@ -3496,7 +3496,7 @@ class ScreensTest {
             // base currency chips: the heading shows, a tap asks first, cancel changes nothing
             val chip = listOf("YER", "USD", "EGP").firstOrNull { rule.onAllNodesWithTag("base_$it").fetchSemanticsNodes().isNotEmpty() }
             if (chip != null) {
-                rule.onNodeWithTag("base_$chip").performScrollTo(); shot("settings_base_chips")
+                rule.scrollToTag("base_$chip", Step.name); shot("settings_base_chips")
                 click("base_$chip"); waitTag("base_confirm"); shot("settings_base_confirm"); click("base_cancel")
                 rule.waitUntil(5_000) { rule.onAllNodesWithTag("base_confirm").fetchSemanticsNodes().isEmpty() }
             }
@@ -3573,11 +3573,11 @@ class ScreensTest {
             // larger text, the way an older shopkeeper may run the phone
             sh("settings put system font_scale 1.6")
             sc.close(); sc = unlocked(); shot("home_bigfont_top")
-            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("home_bigfont_scroll")
+            rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("home_bigfont_scroll")
             // the largest system text (2.0): lock screen, home hero, aging card, collection pills
             sh("settings put system font_scale 2.0")
             sc.close(); sc = unlocked(); shot("font2_home_top")
-            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_home_scroll")
+            rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("font2_home_scroll")
             click("tab_3"); settle(); shot("font2_collection")
             // largest allowed amount (99,999,999,999.99), dark theme, font 2.0. Set up at normal size, then relaunch at 2.0 so the UI reads the new state.
             sh("settings put system font_scale 1.0")
@@ -3592,7 +3592,7 @@ class ScreensTest {
             click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
             sh("settings put system font_scale 2.0")
             sc.close(); sc = unlocked(); shot("font2_dark_home")
-            rule.onRoot().performTouchInput { swipeUp(startY = bottom - 150f, endY = top + 150f) }; settle(); shot("font2_dark_home_scroll")
+            rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("font2_dark_home_scroll")
             click("tab_3"); settle(); shot("font2_dark_collection")
             click("tab_1"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
@@ -4068,12 +4068,12 @@ class ScreensTest {
             click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
             waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
             // reminders switch: on by default, off then on again, and the stored setting follows
-            reveal("reminders_switch"); waitTag("reminders_switch"); rule.onNodeWithTag("reminders_switch").performScrollTo()
+            reveal("reminders_switch"); waitTag("reminders_switch"); rule.scrollToTag("reminders_switch", Step.name)
             check(qApp.prefs.remindersOn) { "reminders must default to on" }
-            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { !qApp.prefs.remindersOn }
+            rule.tapTag("reminders_switch", Step.name); rule.waitUntil(5_000) { !qApp.prefs.remindersOn }
             check(!qApp.prefs.remindersOn) { "switch off did not stick" }
             shot("settings_reminders_off")
-            rule.onNodeWithTag("reminders_switch").performClick(); rule.waitUntil(5_000) { qApp.prefs.remindersOn }
+            rule.tapTag("reminders_switch", Step.name); rule.waitUntil(5_000) { qApp.prefs.remindersOn }
             check(qApp.prefs.remindersOn) { "switch on did not stick" }
             shot("settings_reminders_on")
         } finally { sc.close() }
@@ -4234,7 +4234,7 @@ class ScreensTest {
                 }
                 // keyboard on a full page: the search field must stay visible above the keyboard
                 openPage("cash_card_ledger", label)
-                waitTag("cashbook_search"); rule.onNodeWithTag("cashbook_search").performClick(); rule.onNodeWithTag("cashbook_search").performTextInput("مواد")
+                waitTag("cashbook_search"); rule.tapTag("cashbook_search", Step.name); rule.typeTag("cashbook_search", "مواد", Step.name)
                 settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
                 back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
                 check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
@@ -4244,9 +4244,9 @@ class ScreensTest {
                 check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
                 // populated rows below the search field: scroll the page and capture what a user would see
-                repeat(2) { n -> rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
+                repeat(2) { n -> rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
-                repeat(3) { rule.onNodeWithTag("page_cash_card_ledger").performTouchInput { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
+                repeat(3) { rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
                 shot("cardlook_${label}_page_rows_back_at_top")
                 rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
                 closePage(label, "ledger")

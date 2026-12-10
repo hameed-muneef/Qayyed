@@ -77,15 +77,15 @@ class SweepTest {
         rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     private fun click(tag: String) {
         waitTag(tag)
-        runCatching { rule.onNodeWithTag(tag).performScrollTo() }
+        runCatching { rule.scrollToTag(tag, "sweep") }
         settle(); Thread.sleep(300)
-        rule.onNodeWithTag(tag).performClick(); settle()
+        rule.tapTag(tag, "sweep"); settle()
     }
-    private fun type(tag: String, text: String) { waitTag(tag); rule.onNodeWithTag(tag).performTextInput(text); settle() }
+    private fun type(tag: String, text: String) { waitTag(tag); rule.typeTag(tag, text, "sweep"); settle() }
     private fun amount(text: String) {
         waitTag("amount_text")
-        rule.onNodeWithTag("amount_text").performTextClearance()
-        rule.onNodeWithTag("amount_text").performTextInput(text); settle()
+        rule.clearTag("amount_text", "sweep")
+        rule.typeTag("amount_text", text, "sweep"); settle()
     }
     private fun plain(s: String) = s.filter { it != '\u2066' && it != '\u2069' }
     private fun textsUnder(tag: String): List<String> {
@@ -95,7 +95,7 @@ class SweepTest {
             if (nd.config.contains(k)) nd.config[k].forEach { out += plain(it.text) }
             nd.children.forEach { walk(it) }
         }
-        walk(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+        walk(rule.oneNodeWithTag(tag, "sweep", unmerged = true))
         return out
     }
     private fun rowsPresent(tag: String) = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
@@ -202,7 +202,7 @@ class SweepTest {
         click_tile(tile); waitTag(tag); click(tag); amount(value); click("save")
         waitTag("saved_title"); click("done"); waitTag("profile_balance")
     }
-    private fun click_tile(title: String) { rule.onAllNodesWithText(title).onFirst().performClick(); settle() }
+    private fun click_tile(title: String) { rule.tapFirstText(title, "sweep"); settle() }
 
     @Test fun sweepScenarios() {
         scenario(1, "customer debt then part payment, word and figure") {
@@ -333,9 +333,9 @@ class SweepTest {
             // delete the manual expense through its own link and dialog
             click("cash_card_ledger"); settle(); shot("s05_b_ledger")
             waitTag("cash_delete_link")
-            rule.onAllNodesWithTag("cash_delete_link").onFirst().performClick(); settle(); shot("s05_c_delete_dialog")
+            rule.tapFirstTag("cash_delete_link", "sweep"); settle(); shot("s05_c_delete_dialog")
             check(rule.onAllNodesWithText(S.cashDeleteTitle).fetchSemanticsNodes().isNotEmpty()) { "delete dialog title missing" }
-            rule.onNodeWithTag("cash_delete_confirm").performClick(); settle(); Thread.sleep(500); shot("s05_d_after_delete")
+            rule.tapTag("cash_delete_confirm", "sweep"); settle(); Thread.sleep(500); shot("s05_d_after_delete")
             val left = cb.snapshot().entries
             check(left.size == 1) { "entries after one delete: " + left.size }
             check(left[0].id == incomeId && left.none { it.id == expenseId }) { "the wrong entry was deleted: left " + left.map { it.kind.name + ":" + it.amountMinor } }
