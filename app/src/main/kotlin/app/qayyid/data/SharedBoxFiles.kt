@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import app.qayyid.domain.BoxFileKeep
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -65,10 +66,15 @@ object SharedBoxFiles {
         throw last ?: android.content.ActivityNotFoundException()
     }
 
-    /** The one file, in the cache folder, as a send intent. Old copies go first, so the cache never holds more than this one. */
+    /**
+     * The file, in the cache folder, as a send intent. Old copies are cleared by age, never all of them: the file this
+     * intent names has to outlive the share sheet, because a cancelled handoff is re-shared from the same file and a URI
+     * whose file was deleted under it has nothing to send. [BoxFileKeep] holds the age and the cap.
+     */
     fun sendIntent(ctx: Context, text: String, name: String): Intent {
         val dir = File(ctx.cacheDir, DIR).apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        BoxFileKeep.stale(dir.listFiles()?.map { it.name to it.lastModified() } ?: emptyList(), System.currentTimeMillis())
+            .forEach { File(dir, it).delete() }
         val file = File(dir, name).apply { writeText(text) }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
         return Intent(Intent.ACTION_SEND).apply {
