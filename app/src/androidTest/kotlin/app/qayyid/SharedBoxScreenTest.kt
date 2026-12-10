@@ -49,30 +49,30 @@ class SharedBoxScreenTest {
 
     @Test fun outOfABoxTheScreenOffersBothWaysInAndSaysWhatABoxDoes() {
         view()
-        rule.onNodeWithTag("box_off").assertIsDisplayed()
-        rule.onNodeWithTag("box_name").assertIsDisplayed()
-        rule.onNodeWithTag("box_create").assertIsDisplayed()
-        rule.onNodeWithTag("box_code").assertIsDisplayed()
-        rule.onNodeWithTag("box_join").assertIsDisplayed()
-        rule.onNodeWithText(S.boxOffNote).assertIsDisplayed()
+        rule.expectTagShown("box_off", "box")
+        rule.expectTagShown("box_name", "box")
+        rule.expectTagShown("box_create", "box")
+        rule.expectTagShown("box_code", "box")
+        rule.expectTagShown("box_join", "box")
+        rule.expectTextShown(S.boxOffNote, "box")
     }
 
     @Test fun aCodeThatWasRefusedSaysSoOnTheScreen() {
         view(joinError = S.boxWrongCode)
-        rule.onNodeWithTag("box_join_error").assertIsDisplayed()
+        rule.expectTagShown("box_join_error", "box")
     }
 
     @Test fun theCodeIsShownAfterItIsMadeSoItCanBeCopied() {
         view(createdCode = "ABCD2345")
-        rule.onNodeWithTag("box_created").assertIsDisplayed()
-        rule.onNodeWithTag("box_copy").assertIsDisplayed()
+        rule.expectTagShown("box_created", "box")
+        rule.expectTagShown("box_copy", "box")
     }
 
     @Test fun inABoxWithNothingToSendTheSendButtonIsOffAndTheScreenSaysWhy() {
         var tapped = false
         view(inBox = true, ready = 0, onCreate = {}, onExport = { tapped = true })
-        rule.onNodeWithTag("box_export").assertIsNotEnabled()
-        rule.onNodeWithText(S.boxExportNothing).assertIsDisplayed()
+        rule.expectDisabled("box_export", "box")
+        rule.expectTextShown(S.boxExportNothing, "box")
         rule.tapTag("box_export", "box")
         assertTrue("the send must not open anything on an empty day", !tapped)
     }
@@ -80,33 +80,33 @@ class SharedBoxScreenTest {
     @Test fun inABoxWithADayReadyTheSendButtonWorks() {
         var tapped = false
         view(inBox = true, ready = 3, onExport = { tapped = true })
-        rule.onNodeWithTag("box_export").assertIsEnabled()
-        rule.onNodeWithText(S.boxExportReady(3)).assertIsDisplayed()
+        rule.expectEnabled("box_export", "box")
+        rule.expectTextShown(S.boxExportReady(3), "box")
         rule.tapTag("box_export", "box")
         assertTrue("the send must be reachable when there is something to send", tapped)
     }
 
     @Test fun theMembersListAlwaysCarriesTheNoteThatWeOnlyKnowWhatArrived() {
         view(inBox = true, members = listOf("هاتف سالم" to "2026-12-03"))
-        rule.onNodeWithTag("box_members_note").assertIsDisplayed()
-        rule.onNodeWithText(S.boxMemberLastFile("هاتف سالم", "2026-12-03")).assertIsDisplayed()
+        rule.expectTagShown("box_members_note", "box")
+        rule.expectTextShown(S.boxMemberLastFile("هاتف سالم", "2026-12-03"), "box")
     }
 
     @Test fun aRefusedFileIsShownAsARefusal() {
         view(inBox = true, result = S.boxImportForeign to true)
-        rule.onNodeWithTag("box_result").assertIsDisplayed()
-        rule.onNodeWithText(S.boxImportForeign).assertIsDisplayed()
+        rule.expectTagShown("box_result", "box")
+        rule.expectTextShown(S.boxImportForeign, "box")
     }
 
     @Test fun afterWhatsappOpensTheScreenDoesNotClaimTheFileWasSent() {
         view(inBox = true, ready = 2, handedOff = true)
-        rule.onNodeWithTag("box_export_handed_off").assertIsDisplayed()
-        rule.onNodeWithText(S.boxExportHandedOff).assertIsDisplayed()
+        rule.expectTagShown("box_export_handed_off", "box")
+        rule.expectTextShown(S.boxExportHandedOff, "box")
     }
 
     @Test fun theWayInIsStatedOnTheScreen() {
         view(inBox = true)
-        rule.onNodeWithTag("box_import_hint").assertIsDisplayed()
-        rule.onNodeWithText(S.boxImportHint).assertIsDisplayed()
+        rule.expectTagShown("box_import_hint", "box")
+        rule.expectTextShown(S.boxImportHint, "box")
     }
 }

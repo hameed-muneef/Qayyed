@@ -1721,7 +1721,7 @@ class ScreensTest {
             // zero is refused with its own message and nothing is saved
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("0"); shot("bound_zero_typed"); click("save"); waitTag("error")
-            rule.onNodeWithTag("error").assertTextContains("اكتب مبلغًا أكبر من صفر", substring = true)
+            rule.expectTextContains("error", "اكتب مبلغًا أكبر من صفر", Step.name, substring = true)
             check(st.snapshot().entries.isEmpty()) { "a zero amount was saved" }
             shot("bound_zero_refused")
             // a pasted sign is dropped by the field itself: it holds exactly 50 and a 50.00 debt is saved
@@ -1758,13 +1758,13 @@ class ScreensTest {
             amount("100000000001"); shot("bound_cap_plus_one_typed")
             checkAmount("100000000001", "one above the cap")
             click("save"); waitTag("error"); shot("bound_cap_plus_one_refused")
-            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "an amount above the cap was stored" }
             // fourteen digits are kept as typed (not cut to eleven) and refused at save
             amount("12345678901234"); shot("bound_fourteen_digits_typed")
             checkAmount("12345678901234", "fourteen digits")
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
-            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
             // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile.
             // The top-bar arrow is used because it does not depend on the keyboard: a system Back can be spent closing the IME.
@@ -2165,7 +2165,7 @@ class ScreensTest {
             settle()
             click("shop_name_save"); settle()
             rule.waitUntil(15_000) { (ctx as QayyidApp).store().snapshot().business?.name == "مؤسسة النور" }
-            rule.onNodeWithText("مؤسسة النور").assertExists()
+            rule.expectTextExists("مؤسسة النور", Step.name)
         } finally { runCatching { sc.close() } }
     }
 
@@ -2879,12 +2879,12 @@ class ScreensTest {
             click("edit_note"); waitTag("note_edit_input")
             type("note_edit_input", "بضاعة رمضان"); click("save_note"); settle()
             waitTag("edit_note") // the dialog closed: the save landed
-            rule.onNodeWithText("بضاعة رمضان").assertExists()
+            rule.expectTextExists("بضاعة رمضان", Step.name)
             // clearing the note removes it again
             click("edit_note"); waitTag("note_edit_input")
             rule.clearTag("note_edit_input", Step.name); click("save_note"); settle()
             waitTag("edit_note")
-            rule.onNodeWithText("بضاعة رمضان").assertDoesNotExist()
+            rule.expectTextGone("بضاعة رمضان", Step.name)
             // the date: picking yesterday in the dialog moves the entry's date
             val yesterday = java.time.LocalDate.now().minusDays(1).toString()
             click("edit_date"); waitTag("save_date")
@@ -2950,7 +2950,7 @@ class ScreensTest {
         waitTag("saved_title"); shot("debt_saved"); click("done")
         waitTag("profile_balance"); openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
         waitTag("saved_title"); shot("payment_saved"); click("done")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
+        waitTag("profile_balance"); rule.expectTextContains("profile_balance", "750", Step.name, substring = true)
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
@@ -2961,7 +2961,7 @@ class ScreensTest {
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
+        waitTag("profile_balance"); rule.expectTextContains("profile_balance", "1,250", Step.name, substring = true)
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
         openTile(S.log)
@@ -2991,10 +2991,10 @@ class ScreensTest {
 
         // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
         type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
-        rule.onNodeWithTag("person_سالم الطرفان_customer").assertTextContains(S.kindCustomer, substring = true)
-        rule.onNodeWithTag("person_سالم الطرفان_supplier").assertTextContains(S.kindSupplier, substring = true)
+        rule.expectTextContains("person_سالم الطرفان_customer", S.kindCustomer, Step.name, substring = true)
+        rule.expectTextContains("person_سالم الطرفان_supplier", S.kindSupplier, Step.name, substring = true)
         click("person_سالم الطرفان_supplier"); waitTag("amount_text"); settle(); shot("newtx_2b_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true) // the supplier side arrived with the row
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true) // the supplier side arrived with the row
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
@@ -3003,7 +3003,7 @@ class ScreensTest {
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
         click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx")
         // the name now exists on both sides: two labelled rows, and no add offered on either side
         click("new_tx"); waitTag("person_search")
@@ -3019,14 +3019,14 @@ class ScreensTest {
         rule.clearTag("person_search", Step.name)
         type("person_search", "7712"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
         click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true) // preset to a debt, in the customer's words
+        rule.expectTextContains("save", "دين عنده", Step.name, substring = true) // preset to a debt, in the customer's words
         // the amount first, while the field still has the focus it took on entry; the chip is tapped after the typing
         pad("100"); waitTag("cur_EGP"); shot("newtx_5b_amount_typed")
         click("act_payment"); settle(); shot("newtx_5c_kind_payment")
-        rule.onNodeWithTag("save").assertTextContains("دفع لي", substring = true)
+        rule.expectTextContains("save", "دفع لي", Step.name, substring = true)
         click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
         click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
-        rule.onNodeWithTag("saved_balance").assertTextContains("ر.س", substring = true)
+        rule.expectTextContains("saved_balance", "ر.س", Step.name, substring = true)
         // the chip is wired to the save, not just to its own label: a PAYMENT of 100.00 is in the books for that person
         val ali = st.snapshot().parties.first { it.name == "علي محمد" }.id
         var recorded = false
@@ -3042,7 +3042,7 @@ class ScreensTest {
         type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_6_add_inline")
         click("new_side_supplier"); settle(); shot("newtx_6b_add_supplier")
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         pad("500"); click("save"); waitTag("saved_title"); settle(); shot("newtx_saved_supplier"); click("done")
         waitTag("card_receivable")
     }
@@ -3597,9 +3597,9 @@ class ScreensTest {
             click("tab_1"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
             waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
-            rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
+            rule.expectTagShown("party_علي محمد", Step.name); settle(); shot("font2_dark_customers_row")
             waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
-            rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
+            rule.expectTagShown("add_party", Step.name); settle(); shot("font2_dark_customers_add")
             // a roomier screen
             sh("settings put system font_scale 1.0")
             sh("wm size 1080x2280"); sh("wm density 440")
@@ -3631,20 +3631,20 @@ class ScreensTest {
         try {
             click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
             waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
-            waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
+            waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.expectTextContains("remind_row_عميل بلا رقم_YER", S.remindNoPhone, Step.name, substring = true)
             check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
             click("remind_btn_عميل قديم للتذكير_YER"); settle()
             // The app never opens WhatsApp by itself: the reminder is shown first, with its message and the number, and
             // only "افتح واتساب" hands it over. There is no WhatsApp on the CI emulator, so that step lands on the
             // failure line and nothing is recorded as opened.
             waitTag("remind_preview_send"); shot("remind_preview")
-            rule.onNodeWithTag("remind_preview_text").assertTextContains("عميل قديم للتذكير", substring = true) // the message names the party
+            rule.expectTextContains("remind_preview_text", "عميل قديم للتذكير", Step.name, substring = true) // the message names the party
             click("remind_preview_send"); settle()
             waitTagScroll("remind_msg")
             check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
             qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
             sc.close(); sc = unlocked()
-            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
+            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.expectTextContains("remind_row_عميل قديم للتذكير_YER", S.remindOpened, Step.name, substring = true); settle(); shot("remind_today_recent")
             Thread.sleep(2100)
             click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
             closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
@@ -3663,14 +3663,14 @@ class ScreensTest {
             sc.close(); sc = unlocked()
             // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows.
             click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
-            waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
+            waitTagScroll("remind_row_عميل متابعة_YER"); rule.expectTextContains("remind_row_عميل متابعة_YER", "يحتاج متابعة", Step.name, substring = true); settle(); shot("badge_remind_sheet")
             closeSheet("remind_row_عميل متابعة_YER")
             openTile("جميع العملاء المدينين")
-            waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+            waitTagScroll("collect_عميل ملتزم"); rule.expectTextContains("collect_عميل ملتزم", "ملتزم", Step.name, substring = true); settle(); shot("badge_collection")
             click("collect_عميل متابعة") // closes the sheet itself and opens the profile
             // The repayment block lives inside the balance tile (customers only): open that tile first.
             waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
-            waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
+            waitTagScroll("badge_word_YER"); rule.expectTextContains("badge_word_YER", "يحتاج متابعة", Step.name, substring = false)
             click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
             closeSheet("badge_profile_YER")
             // the badge words never reach a statement file
@@ -3718,8 +3718,8 @@ class ScreensTest {
             waitChipNames("الوضع التجاري")
             // Split on purpose. The merged node is the accessibility one: the whole chip is a single clickable, so its name has to carry
             // the book AND the switch mark, or a screen reader reads a button with no idea what it does.
-            rule.onNodeWithTag("mode_switch").assertTextContains("الوضع التجاري", substring = true)
-            rule.onNodeWithTag("mode_switch").assertTextContains("⇄", substring = true)
+            rule.expectTextContains("mode_switch", "الوضع التجاري", Step.name, substring = true)
+            rule.expectTextContains("mode_switch", "⇄", Step.name, substring = true)
             // And the book line inside the chip exists, exactly once, and it is the book's own name. It is only visible in the unmerged
             // tree, because the clickable merges it away, so this is where the tag is read. Counting the nodes alone would pass on a line
             // that says anything at all, which is the one thing this test exists to catch.
@@ -4066,7 +4066,7 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); shot("settings")
             click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
-            waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
+            waitText("country_now", "السعودية"); rule.expectTextContains("country_now", "السعودية", Step.name, substring = true)
             // reminders switch: on by default, off then on again, and the stored setting follows
             reveal("reminders_switch"); waitTag("reminders_switch"); rule.scrollToTag("reminders_switch", Step.name)
             check(qApp.prefs.remindersOn) { "reminders must default to on" }
@@ -4115,8 +4115,8 @@ class ScreensTest {
         try {
             click("tab_4"); waitTag("menu_backup"); click("menu_backup")
             waitTagScroll("auto_backup_app_only")
-            rule.onNodeWithTag("auto_backup_app_only").assertIsDisplayed()
-            rule.onNodeWithText(S.autoBackupSavedApp).assertIsDisplayed()
+            rule.expectTagShown("auto_backup_app_only", Step.name)
+            rule.expectTextShown(S.autoBackupSavedApp, Step.name)
             waitTagScroll("auto_backup_shared_failed")
             shot("auto_backup_app_only")
         } finally {
@@ -4242,13 +4242,13 @@ class ScreensTest {
                 // the day header label must keep a readable width (it was squeezed to one glyph per line at font 2 by the day total beside it)
                 val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
                 check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
-                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
+                rule.expectTagShown("cashbook_search", Step.name)   // before scrolling: the search field is above the keyboard
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
                 repeat(3) { rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
                 shot("cardlook_${label}_page_rows_back_at_top")
-                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
+                rule.expectTagShown("cashbook_search", Step.name)
                 closePage(label, "ledger")
                 // the cashbook is a lazy list that keeps its scroll position: at font 2.0 the balance tile can be above the fold and not composed
                 // while the screen is plainly showing (the ledger tile just tapped is in view), so any of the four tiles proves it
@@ -4455,7 +4455,7 @@ class ScreensTest {
         click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")
         // The IME shrinks the visible area and the Activate button sits below it, so hide the keyboard before tapping.
         type("license_token", "not.a.token"); hideKeyboard(); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
-        rule.onNodeWithTag("license_status").assertTextContains("المجانية", substring = true)
+        rule.expectTextContains("license_status", "المجانية", Step.name, substring = true)
         // The test screen is 320x640, which cannot answer whether Activate is reachable on a real phone: capture the same screen at a realistic size.
         sh("wm size 1080x2280"); sh("wm density 440")
         try {
