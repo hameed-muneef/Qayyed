@@ -124,6 +124,8 @@ object StatementConverted {
         side: Side,
         debtLabel: String,
         paymentLabel: String,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): Doc {
         val real = ArrayList<RealLine>()
         val unconverted = ArrayList<Unconverted>()
@@ -136,7 +138,7 @@ object StatementConverted {
         var baseName = base
         for (s in sections) {
             // Table one always states the real figures, whether or not this currency could be converted.
-            for (line in StatementTotals.bottom(s.closingMinor, s.walletMinor, side))
+            for (line in StatementTotals.bottom(s.closingMinor, s.walletMinor, side, words = words))
                 real += RealLine(s.currencyCode, s.currencyName, line.label, line.minor)
             if (s.currencyCode == base) baseName = s.currencyName
             val rate = if (s.currencyCode == base) FxEstimate.SCALE else rates[s.currencyCode.trim().uppercase()]
@@ -181,7 +183,7 @@ object StatementConverted {
             openingDate = openingDate,
             closingMinor = running,
             walletMinor = wallet,
-            bottom = StatementTotals.bottom(running, wallet, side),
+            bottom = StatementTotals.bottom(running, wallet, side, words = words),
             ratesUsed = used,
             rateDate = StatementCsv.dateText(rateDate),
             unconverted = unconverted,
@@ -224,11 +226,11 @@ object StatementConverted {
      * closing block. Opening + debts - payments - إلغاء دين + إلغاء دفعة is the balance on the last row and the figure the
      * closing block states, so the column adds up.
      */
-    fun table(doc: Doc): List<TableRow> {
+    fun table(doc: Doc, words: StatementWords = Unsigned): List<TableRow> {
         val out = ArrayList<TableRow>()
         if (doc.openingDate != null)
             out += TableRow(StatementCsv.dateText(doc.openingDate), doc.openingDate, "", StatementCsv.OPENING_LABEL,
-                balanceMinor = doc.openingMinor, word = Unsigned.rowWord(doc.side, doc.openingMinor))
+                balanceMinor = doc.openingMinor, word = words.rowWord(doc.side, doc.openingMinor))
         for (r in doc.rows) {
             out += TableRow(
                 date = StatementCsv.dateText(r.date),
@@ -238,7 +240,7 @@ object StatementConverted {
                 debtMinor = if (!r.cancel && r.amountMinor >= 0L) r.amountMinor else null,
                 paymentMinor = if (!r.cancel && r.amountMinor < 0L) Unsigned.magnitude(r.amountMinor) else null,
                 balanceMinor = r.balanceMinor,
-                word = Unsigned.rowWord(doc.side, r.balanceMinor),
+                word = words.rowWord(doc.side, r.balanceMinor),
                 cancelMinor = if (r.cancel) Unsigned.magnitude(r.amountMinor) else null,
                 note = r.note,
             )
@@ -256,7 +258,7 @@ object StatementConverted {
     }
 
     /** The CSV: both tables, then the currencies that could not be converted, then the rates and their date. */
-    fun csv(doc: Doc): ByteArray {
+    fun csv(doc: Doc, words: StatementWords = Unsigned): ByteArray {
         val text = StringBuilder()
         fun line(s: String) { text.append(s).append("\r\n") }
         line(row(doc.labels.realTitle))
@@ -266,7 +268,7 @@ object StatementConverted {
         line(row(doc.labels.estimateTitle))
         line(row("العملة", doc.baseName))
         line(row("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN))
-        for (t in table(doc))
+        for (t in table(doc, words))
             line(row(t.date, t.reference, t.label,
                 t.paymentMinor?.let { StatementCsv.amount(it) }.orEmpty(),
                 t.debtMinor?.let { StatementCsv.amount(it) }.orEmpty(),
@@ -319,9 +321,9 @@ object StatementConverted {
      * [money] is the page's own formatter, passed in so the page keeps its grouped figures; the sheet and the file carry
      * the plain machine shape, and both are the same numbers.
      */
-    fun pdfCells(doc: Doc, money: (Long) -> String = StatementCsv::amount): PdfCells {
+    fun pdfCells(doc: Doc, words: StatementWords = Unsigned, money: (Long) -> String = StatementCsv::amount): PdfCells {
         val realRows = doc.real.map { PdfRow(arrayOf(it.currencyName, it.label, money(it.minor)), total = true) }
-        val converted = table(doc).map { t ->
+        val converted = table(doc, words).map { t ->
             PdfRow(
                 cells = arrayOf(
                     t.date, t.reference, t.label,

@@ -11,7 +11,7 @@ import app.qayyid.domain.Side
  * The balance words name the ROLE, not the reader: a statement is read by the merchant and by the customer, so it never
  * says "his" or "mine". A zero balance carries no word. Customer and supplier words never cross.
  */
-object Unsigned {
+object Unsigned : StatementWords {
     const val CUSTOMER_OWES = "دين عنده"
     const val CUSTOMER_CREDIT = "رصيد للعميل"
     const val SUPPLIER_OWED = "عليك للمورد"
@@ -28,9 +28,21 @@ object Unsigned {
     /** The short word a single row carries beside its running balance: a row says only that an amount is owed or held. */
     const val ROW_OWED = "دين عنده"
     const val ROW_CREDIT = "رصيد"
-    /** The same on a supplier's page, where the shop owner is the reader: what he owes him, and what he holds for him. */
-    const val SUPPLIER_ROW_OWED = "عليك"
-    const val SUPPLIER_ROW_CREDIT = "لك"
+    /**
+     * The same on a supplier's page. «عليك» and «لك» are gone (the owner's rule, 10 Dec): a supplier's row names the
+     * direction as a debt, in the same two phrases the supplier's card headers use. [WE_OWE_SUPPLIER] is what the shop still
+     * owes him; [SUPPLIER_OWES_US] is a surplus he holds, so the debt stands on him.
+     */
+    const val WE_OWE_SUPPLIER = "دين للمورد"
+    const val SUPPLIER_OWES_US = "دين على المورد"
+
+    /**
+     * A row that stands the other way from the header above it, where the header states one direction and the row cannot
+     * simply repeat it. «رصيد زائد» is the owner's phrase for a credit row under a debt header (10 Dec); «دين على العميل» and
+     * «دين على المورد» are his for a debt row under a credit header. No row carries a minus sign: direction is a word.
+     */
+    const val ROW_EXCESS = "رصيد زائد"
+    const val ROW_DEBT_ON_CUSTOMER = "دين على العميل"
 
     /** Column headers: the same words as the row types, so no reader can mistake them. */
     const val DEBT_COLUMN = "دين"
@@ -46,7 +58,7 @@ object Unsigned {
     const val BALANCE_WORD_COLUMN = "حالة الرصيد"
 
     /** The word for a balance (net effect: positive means the debt side is owed). Null at zero. */
-    fun balanceWord(side: Side, netMinor: Long): String? = when {
+    override fun balanceWord(side: Side, netMinor: Long): String? = when {
         netMinor == 0L -> null
         side == Side.RECEIVABLE -> if (netMinor > 0) CUSTOMER_OWES else CUSTOMER_CREDIT
         else -> if (netMinor > 0) SUPPLIER_OWED else SUPPLIER_CREDIT
@@ -57,17 +69,17 @@ object Unsigned {
      * whether the balance stands as an amount owed or as money held. Zero carries none.
      *
      * The side decides who is speaking. A customer's page names the party ([ROW_OWED], [ROW_CREDIT]); a supplier's page
-     * addresses the shop owner, who is the one reading it ([SUPPLIER_ROW_OWED], [SUPPLIER_ROW_CREDIT]), the same way
+     * names the debt the same way its card headers do ([WE_OWE_SUPPLIER], [SUPPLIER_OWES_US]), the same way
      * the supplier's summary does ("عليك للمورد", "لك عند المورد").
      */
-    fun rowWord(side: Side, netMinor: Long): String? = when {
+    override fun rowWord(side: Side, netMinor: Long): String? = when {
         netMinor == 0L -> null
         side == Side.RECEIVABLE -> if (netMinor > 0L) ROW_OWED else ROW_CREDIT
-        else -> if (netMinor > 0L) SUPPLIER_ROW_OWED else SUPPLIER_ROW_CREDIT
+        else -> if (netMinor > 0L) WE_OWE_SUPPLIER else SUPPLIER_OWES_US
     }
 
     /** The label of the bottom line: what is still owed, or the credit the party holds. */
-    fun summaryLabel(side: Side, netMinor: Long): String = when {
+    override fun summaryLabel(side: Side, netMinor: Long): String = when {
         // A zero balance states no direction, so it keeps the neutral label on both pages.
         netMinor == 0L -> if (side == Side.PAYABLE) SUPPLIER_SUMMARY else CUSTOMER_OWED_SUMMARY
         side == Side.PAYABLE -> if (netMinor > 0) SUPPLIER_OWED_SUMMARY else SUPPLIER_CREDIT_SUMMARY

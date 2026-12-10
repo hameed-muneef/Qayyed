@@ -1379,6 +1379,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 }
             }
             items(shown, key = { it.id }) { p ->
+                // A row of this list carries the book's own word: the business book names a customer or a supplier, the
+                // personal book names the direction of the debt, and neither can borrow the other's vocabulary.
+                val personalRows = isPersonalBook()
                 val accent = if (customers) t.teal else t.rust
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (bigText) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -1397,7 +1400,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             // Built from the word that is there: a cancelling zero carries none, and the row must not keep the space where
                             // the word would have been. The colour and the weight are untouched - what a settled row should look like is the
                             // owner's call, not this line's.
-                            val shown = rowWithWord(balanceWords(side, sum), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
+                            val shown = rowWithWord(balanceWords(side, sum, personalRows), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
                             if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                             else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                         }
@@ -1410,7 +1413,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     // At very large text the whole line is the amount's: it shrinks to fit instead of being cut (a 14-digit amount lost its decimals).
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
                     bal.forEach { (c, v) ->
-                        val shown = balanceWords(side, v) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
+                        val shown = balanceWords(side, v, personalRows) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
                         if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
                     }
@@ -1613,7 +1616,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 val oneRates = OneCurrencyView.rates
                 return when (fmt) {
                     "xlsx" -> app.qayyid.data.StatementExport.xlsxOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
-                    "csv" -> app.qayyid.data.StatementExport.csvOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per)
+                    "csv" -> app.qayyid.data.StatementExport.csvOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
                     "txt" -> app.qayyid.data.StatementExport.txtOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
                     else -> app.qayyid.data.StatementPdf.fileOneCurrency(snap, p.id, side, curs, oneBase, oneRates, todayIso, per, personalBook)
                 }
@@ -1621,8 +1624,8 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             return when (fmt) {
                 "xlsx" -> if (isAll) app.qayyid.data.StatementExport.xlsxCombined(snap, p.id, side, curs, todayIso, per, personalBook)
                     else app.qayyid.data.StatementExport.xlsx(snap, p.id, side, cur, todayIso, per, personalBook)
-                "csv" -> if (isAll) app.qayyid.data.StatementExport.csvCombined(snap, p.id, side, curs, todayIso, per)
-                    else app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per)
+                "csv" -> if (isAll) app.qayyid.data.StatementExport.csvCombined(snap, p.id, side, curs, todayIso, per, personalBook)
+                    else app.qayyid.data.StatementExport.csv(snap, p.id, side, cur, todayIso, per, personalBook)
                 "txt" -> if (isAll) app.qayyid.data.StatementExport.txtCombined(snap, p.id, side, curs, todayIso, per, personalBook)
                     else app.qayyid.data.StatementExport.txt(snap, p.id, side, cur, todayIso, per, personalBook)
                 else -> if (isAll) app.qayyid.data.StatementPdf.fileCombined(snap, p.id, side, curs, todayIso, per, personalBook)
@@ -1708,13 +1711,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val cardState = balanceCardState(bal)
-                // The header carries the direction, so a row under it is the amount and its currency and nothing else: no word,
-                // because the header already said it. The exception is a row that stands the other way from the header, which
-                // only happens with two currencies (a customer can owe one and hold a credit in the other): that row keeps its
-                // word, or a credit would read as a debt under a header that says debt. Supplier rows are untouched, because
-                // their header does not carry the direction at all.
+                // The header carries the direction, so a row that agrees with it is the amount and its currency and nothing
+                // else: the header already said it. The exception is a row that stands the other way, which only happens with
+                // two currencies (a party can owe one and hold a credit in the other): that row says which way it stands, or a
+                // credit would read as a debt under a header that says debt. Both sides work this way now, so a supplier's
+                // card is the customer's card. The words are the book's: the personal book's party is neither a customer nor a
+                // supplier, so its rows carry its own pair and never a supplier's.
                 val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
-                fun rowUnderHeader(v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v)
+                fun rowUnderHeader(v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v, personalBook)
                 val primaryBalText = cardState.primary?.let { (c, v) ->
                     listOf(rowUnderHeader(v), S.currencyShort(c))
                         .filter { it.isNotEmpty() }.joinToString(" ")
@@ -1723,7 +1727,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
                 CollapsibleCard(
-                    title = S.remainingWord(customers, cardState.primary?.second ?: 0L),
+                    // The personal book's card keeps the header it had before the supplier headers existed: its party is not a
+                    // supplier, so a personal card must not name one. The business book keeps the direction-aware pair.
+                    title = if (personalBook && !customers) S.remainingWord(false) else S.remainingWord(customers, cardState.primary?.second ?: 0L),
                     subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
@@ -2262,6 +2268,9 @@ fun AddEntryScreen(
     // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
     var isDebt by remember(initialDebt) { mutableStateOf(initialDebt) }
     val customers = side == Side.RECEIVABLE
+    // The book whose words this screen uses: its balance line and the receipt's label are the book's, not the business
+    // book's, so a personal receipt never says «للمورد».
+    val personal = isPersonalBook()
     val accent = if (!isDebt) t.blue else if (customers) t.teal else t.rust
     val btnAccent = if (!isDebt) t.btnBlue else if (customers) t.btnTeal else t.btnRust
     val onAccent = Color.White
@@ -2288,7 +2297,7 @@ fun AddEntryScreen(
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(done.entryDate))}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
+            Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal, personal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
                 color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
@@ -2309,7 +2318,7 @@ fun AddEntryScreen(
                     ref = done.reference,
                     note = done.description,
                     // The label carries the direction for the amount that follows it; a credit says so in words.
-                    remainingLabel = app.qayyid.export.Unsigned.summaryLabel(if (isCustDone) Side.RECEIVABLE else Side.PAYABLE, bal),
+                    remainingLabel = app.qayyid.data.StatementExport.summaryLabel(if (isCustDone) Side.RECEIVABLE else Side.PAYABLE, bal, personal),
                     balanceText = strip(formatMoney(app.qayyid.export.Unsigned.magnitude(bal), done.currency)),
                 )
                 val intl = doneParty?.phone?.let { app.qayyid.domain.Phone.international(it, now.business?.country) }

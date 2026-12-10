@@ -57,7 +57,7 @@ class StatementCsvTest {
         assertFalse(body.contains("دين له عندي"))
         assertFalse(body.contains("ما دفعته له"))
         assertTrue(
-            StatementCsv.exportAccount(l, customerYer).rows().none { it[6] == Unsigned.SUPPLIER_ROW_OWED || it[6] == Unsigned.SUPPLIER_ROW_CREDIT },
+            StatementCsv.exportAccount(l, customerYer).rows().none { it[6] == Unsigned.WE_OWE_SUPPLIER || it[6] == Unsigned.SUPPLIER_OWES_US },
             "a customer file never carries a supplier word",
         )
     }
@@ -145,9 +145,10 @@ class StatementCsvTest {
         l.recordDebt(supplierYer, Minor(10_000), "2026-01-01")
         l.recordPayment(supplierYer, Minor(4_000), "2026-01-02")
         val rows = StatementCsv.exportAccount(l, supplierYer).rows()
-        // The supplier page speaks to the shop owner: what he still owes him is "عليك", not "مستحق".
-        assertEquals(listOf("1/1/2026", "دين له عندي", "ريال يمني", "100", "", "100", "عليك", "", ""), rows[1])
-        assertEquals(listOf("2/1/2026", "ما دفعته له", "ريال يمني", "", "40", "60", "عليك", "", ""), rows[2])
+        // A supplier row names the debt in the owner's phrase (10 Dec): what the shop still owes him is "دين للمورد", and
+        // "عليك" is gone from every supplier row.
+        assertEquals(listOf("1/1/2026", "دين له عندي", "ريال يمني", "100", "", "100", "دين للمورد", "", ""), rows[1])
+        assertEquals(listOf("2/1/2026", "ما دفعته له", "ريال يمني", "", "40", "60", "دين للمورد", "", ""), rows[2])
     }
 
     @Test fun reversalReadsTasheehAndReversedEntryReadsMulgha() {

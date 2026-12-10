@@ -76,7 +76,8 @@ fun dayNetText(minor: Long, currency: String): String =
  * stands in the party's favour, and nothing at all at zero. The long words («باقي الدين عنده», «رصيدك عند المورد») belong to
  * the statement's summary line and to the balance card's header, not to a list row.
  */
-fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
+fun balanceWords(side: Side, minor: Long, personal: Boolean = false): String =
+    app.qayyid.data.StatementExport.words(personal).rowWord(side, minor) ?: ""
 
 /**
  * A row built from the word that is there and the figure, with the word left out when there is none.

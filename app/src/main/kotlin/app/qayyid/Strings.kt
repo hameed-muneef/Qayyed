@@ -574,11 +574,20 @@ object S {
     const val remainingCustomerCredit = "باقي رصيده"
 
     /**
+     * The supplier's two headers, a matched pair in the owner's words (10 Dec): what the shop owes him, and what he holds for
+     * the shop. They replace «الدين باقي له عندي», which stated one direction on a card that can stand either way.
+     */
+    const val supplierDebtHeader = "دين للمورد"
+    const val supplierCreditHeader = "رصيد المورد"
+
+    /**
      * The same header for a card whose balance can stand either way. The direction lives here now that the rows under it carry
-     * only the amount and its currency, so the header has to say which way the balance stands.
+     * only the amount and its currency, so the header has to say which way the balance stands. A supplier's card flips too:
+     * «دين للمورد» when the shop owes him, «رصيد المورد» when he holds a surplus. A customer at exactly zero keeps the debt
+     * header over a bare figure, which the owner confirmed.
      */
     fun remainingWord(customer: Boolean, netMinor: Long) = when {
-        !customer -> remainingWord(false)
+        !customer -> if (netMinor < 0L) supplierCreditHeader else supplierDebtHeader
         netMinor < 0L -> remainingCustomerCredit
         else -> remainingWord(true)
     }
