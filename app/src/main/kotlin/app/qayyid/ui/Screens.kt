@@ -404,6 +404,9 @@ fun HomeScreen(
         val today = app.qayyid.data.LocalClock.today()
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
+        // The backups say nothing on Home until they go wrong, and then they say it here: the merchant who never opens
+        // Settings still learns that his copies stopped. Both lines are the ones that section already uses.
+        val backupWarnings = backupWarningLines(prefs)
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
         val curs = currencyOrder(baseCur, rawCurs)
@@ -760,6 +763,16 @@ modifier = mod.testTag("home_cashbook"),
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
+            // Above the tiles, because a chain that stopped is the one thing on this screen that is about the safety of
+            // everything else on it. Same two sentences the auto-backup section prints, never a new one.
+            if (backupWarnings.isNotEmpty()) item {
+                Column(Modifier.fillMaxWidth().testTag("home_backup_warning"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    for ((i, line) in backupWarnings.withIndex()) {
+                        Text(line, color = t.rust, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag(if (i == 0) "home_backup_first" else "home_backup_more"))
+                    }
+                }
+            }
             squareTileGrid(homeTiles)
         }
     }
