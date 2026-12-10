@@ -3,6 +3,7 @@ package app.qayyid.data
 import app.qayyid.database.KeyWrapper
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Rule
@@ -67,6 +68,25 @@ class CashbookReplaceTest {
         val s = store(d)
         assertEquals("the copy, not an empty book", 1, s.snapshot().entries.size)
         assertTrue(s.takeRecoveryNotice())
+    }
+
+    @Test fun theNoticeCarriesTheDayTheCopyIsFrom() {
+        // A line that says a copy was opened but not which day leaves the merchant guessing how much of the day is missing.
+        val d = tmp.newFolder(); two(d)
+        File(d, "cashbook.enc").delete()
+        val s = store(d)
+        s.snapshot()
+        val day = s.recoveredCopyDay
+        assertTrue("the notice has a day", day != null && day!!.matches(Regex("""\d{4}-\d{2}-\d{2}""")))
+        val expected = java.time.Instant.ofEpochMilli(File(d, "cashbook.enc.bak").lastModified())
+            .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        assertEquals(expected, day)
+    }
+
+    @Test fun aBookThatWasNeverRecoveredHasNoDay() {
+        val s = store(tmp.newFolder())
+        s.snapshot()
+        assertNull(s.recoveredCopyDay)
     }
 
     @Test fun noFilesAtAllIsStillAnEmptyBookWithNoNotice() {

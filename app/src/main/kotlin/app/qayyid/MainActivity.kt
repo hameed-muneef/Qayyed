@@ -303,9 +303,12 @@ fun QayyidRoot(
     val openCashbook: () -> CashbookSnapshot = {
         if (!BackupController(app, app.mode()).applyPendingCashbook()) throw CashbookUnreadableException("restored cashbook could not be applied yet", false, null, afterRestore = true)
         val opened = app.cashbook.snapshot()
-        // The file was missing and the last saved copy was opened: say so once, in one plain line.
+        // The file was missing and the last saved copy was opened: say so once, in one plain line, with the day that copy is
+        // from. The day is read before the notice is taken, because taking it is what clears the pair.
+        val copyDay = app.cashbook.recoveredCopyDay
         if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
-            android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
+            val line = if (copyDay != null) S.cashRecoveredFromCopy + " · " + app.qayyid.export.StatementCsv.dateText(copyDay) else S.cashRecoveredFromCopy
+            android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
         }
         // The same one-line treatment for a restore that was discarded or put back: the merchant is told what happened to his book.
         app.takeRestoreNotice()?.let { line -> android.os.Handler(android.os.Looper.getMainLooper()).post {
