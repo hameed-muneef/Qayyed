@@ -193,6 +193,13 @@ fun BackupScreen(app: QayyidApp, onRestore: () -> Unit, onBack: () -> Unit) {
 fun restoreBoxWarning(formatVersion: Int, thisPhoneHasABox: Boolean): String? =
     if (thisPhoneHasABox && formatVersion < Qyb.BOX_FROM_VERSION) S.restoreNoBox else null
 
+/**
+ * The sentence a restore shows when the file is older than payment placements. The totals still balance, but which debts look
+ * paid is decided again from the oldest debt up, so a debt that was covered can come back open. Shown before the tap, never after.
+ */
+fun restorePlacementWarning(formatVersion: Int): String? =
+    if (formatVersion < Qyb.PLACEMENTS_FROM_VERSION) S.restoreNoPlacements else null
+
 /** The line the confirm screen gives about the cashbook: the backup either carries one (it replaces this phone's) or not (this phone's stays). */
 fun restoreReactivatedLine(names: List<String>): String? = if (names.isEmpty()) null else S.restoreReactivated(names)
 
@@ -219,6 +226,9 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     }
     restoreBoxWarning(summary.formatVersion, hasBox)?.let {
         Text(it, color = t.rust, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("restore_no_box"))
+    }
+    restorePlacementWarning(summary.formatVersion)?.let {
+        Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_no_placements"))
     }
     Text(restoreCashbookLine(summary.cashbook != null), color = t.text, fontSize = 14.sp, modifier = Modifier.testTag("restore_cashbook_line"))
     if (summary.reactivated.isNotEmpty()) Text(restoreReactivatedLine(summary.reactivated)!!, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("restore_reactivated"))
@@ -255,7 +265,9 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
 internal fun restoreCommitFailureMessage(e: Throwable, bookCreatedHere: Boolean): String = when {
     e is app.qayyid.database.SwapIncompleteException && e.restoreFinished -> S.restoreFinishedCloseReopen
     bookCreatedHere -> S.errRestoreBookCreated
-    else -> S.errCheckFailed
+    // Not a failed check: the copy decrypted and verified, and the move onto the book failed. Saying "the copy did not pass the
+    // check" sends the merchant to restore a sound file again, when the thing that failed was the swap.
+    else -> S.restoreCommitFailed
 }
 
 /** Restore: pick the file, give the password or recovery key, see what is inside, confirm, replace. */

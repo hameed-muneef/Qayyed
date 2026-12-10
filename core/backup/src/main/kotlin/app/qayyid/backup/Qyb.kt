@@ -65,6 +65,14 @@ object Qyb {
     /** First version whose files carry exchange rates. The restore screen warns about missing rates below this one only. */
     const val RATES_FROM_VERSION = 4
 
+    /**
+     * First version whose files carry payment placements. A file below this one restores without them, so which debts look paid
+     * is decided again from the oldest debt up: the totals still balance, but a debt that was covered can come back open, and the
+     * collection view and the aging with it. The restore screen says so before the merchant taps, because the file it is holding
+     * is older than the feature and nothing in the book records what the placements were.
+     */
+    const val PLACEMENTS_FROM_VERSION = 3
+
     /** First version whose files carry the shared box rows. */
     const val BOX_FROM_VERSION = 5
     const val CHUNK = 64 * 1024

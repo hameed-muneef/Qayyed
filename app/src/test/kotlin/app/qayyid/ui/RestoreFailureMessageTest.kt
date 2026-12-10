@@ -43,9 +43,11 @@ class RestoreFailureMessageTest {
 
     @Test fun aSwapThatDidNotFinishKeepsTheOrdinarySentences() {
         val notFinished = app.qayyid.database.SwapIncompleteException("cannot complete the swap: x")
-        assertEquals(app.qayyid.S.errCheckFailed, restoreCommitFailureMessage(notFinished, bookCreatedHere = false))
+        // A commit that failed for another reason says the copy was sound and the book was not replaced: the old generic line
+        // sent the merchant to restore a file that had already passed its check.
+        assertEquals(app.qayyid.S.restoreCommitFailed, restoreCommitFailureMessage(notFinished, bookCreatedHere = false))
         assertEquals(app.qayyid.S.errRestoreBookCreated, restoreCommitFailureMessage(notFinished, bookCreatedHere = true))
         assertEquals(app.qayyid.S.errRestoreBookCreated, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = true))
-        assertEquals(app.qayyid.S.errCheckFailed, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = false))
+        assertEquals(app.qayyid.S.restoreCommitFailed, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = false))
     }
 }

@@ -291,6 +291,10 @@ object S {
     // The mode switch (d). Wording approved by the owner (2026-12-06); the book names above are already his wording.
     const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
     /** A switch whose target would not open: the sentence is shown under the switch chip on Home and the current book is untouched. [book] is the target's name. */
+    // Said before the merchant taps restore on a file older than placements: the totals still balance, the placements do not come back.
+    const val restoreNoPlacements = "ده ملف قديم. توزيع الدفعات على الديون هيترتب من الأول، وممكن ديون كانت مسددة تظهر مفتوحة."
+    // A commit that failed for any reason other than an unfinished swap: the copy was sound, the book was not replaced.
+    const val restoreCommitFailed = "النسخة سليمة، بس مقدرناش نستبدل الدفتر. دفترك زي ما هو."
     fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
     /**
      * The book the app could not show this launch, and the book it will not create in that book's place without a word.
