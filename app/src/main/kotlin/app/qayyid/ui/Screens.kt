@@ -698,7 +698,10 @@ modifier = mod.testTag("home_cashbook"),
                     }
                     CollapsibleCard(
                         title = S.weekTitle + if (curs.size > 1) " · " + S.currencyShort(c0) else "",
-                        subtitle = "$custDebtCount ${S.customers} · $supDebtCount ${S.suppliers}",
+                        // The personal book's parties are neither customers nor suppliers, and the counts read as counts:
+                        // «شخصان عليهما دين · شخص له دين» rather than «2 عملاء · 1 موردون».
+                        subtitle = if (personal) P.peopleOweMeCount(custDebtCount.toLong()) + " · " + P.peopleIOweCount(supDebtCount.toLong())
+                        else S.customersWithDebtCount(custDebtCount.toLong()) + " · " + S.suppliersWithDebtCount(supDebtCount.toLong()),
                         glyph = "▤",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,
@@ -2210,7 +2213,14 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
     val t = LocalTokens.current
     val cancelled = e.id in snap.reversedIds
     val customer = e.side == "RECEIVABLE"
-    val word = when (e.type) { "DEBT" -> S.debtWord(customer); "PAYMENT" -> S.paymentWord(customer); else -> S.reversal }
+    // The book's own words: the personal book's party is neither a customer nor a supplier, so its log names the direction
+    // in its own pair («عليه دين» / «له دين») and calls a payment what the receipt calls it, «دفعة».
+    val personal = isPersonalBook()
+    val word = when (e.type) {
+        "DEBT" -> if (personal) (if (customer) app.qayyid.P.partyDebtor else app.qayyid.P.partyCreditor) else S.debtWord(customer)
+        "PAYMENT" -> if (personal) app.qayyid.export.Unsigned.PAYMENT_COLUMN else S.paymentWord(customer)
+        else -> S.reversal
+    }
     val color = when { cancelled -> t.textSecondary; e.type == "REVERSAL" -> t.amber; else -> if (customer) t.teal else t.rust }
     Row(
         Modifier.fillMaxWidth().softCard(t, 16).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp).testTag("entry_${e.reference}"),
