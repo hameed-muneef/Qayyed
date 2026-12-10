@@ -494,6 +494,8 @@ object S {
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
     // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
+    /** What to do about it: the file is fine and belongs to the other book, so the way to restore it is to go there. */
+    fun errWrongModeAdvice(book: String) = "النسخة دي لـ" + book + ". حوّل لـ" + book + " واستعيدها من هناك."
     const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
     const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
     // A restore that is IN PLACE and only failed its last step. Wording approved by the owner on 2026-12-06.

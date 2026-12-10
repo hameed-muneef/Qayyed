@@ -14,9 +14,15 @@ import org.junit.Test
  * "the copy did not pass the check" sent the merchant to retype a password for a file that was intact.
  */
 class RestoreFailureMessageTest {
-    @Test fun aFileFromTheOtherBookNamesThatBook() {
-        assertEquals(app.qayyid.S.errWrongModeBook(app.qayyid.S.modePersonal), restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
-        assertEquals(app.qayyid.S.errWrongModeBook(app.qayyid.S.modeBusiness), restoreFailureMessage(WrongModeException(BackupMode.BUSINESS, BackupMode.PERSONAL)))
+    @Test fun aFileFromTheOtherBookNamesThatBookAndTheWayToIt() {
+        // Named, and with the next step: a merchant told only "this is the other book's" is left holding a sound file and no
+        // idea what to do with it.
+        val personal = app.qayyid.S.modePersonal
+        assertEquals(app.qayyid.S.errWrongModeBook(personal) + " " + app.qayyid.S.errWrongModeAdvice(personal),
+            restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
+        val business = app.qayyid.S.modeBusiness
+        assertEquals(app.qayyid.S.errWrongModeBook(business) + " " + app.qayyid.S.errWrongModeAdvice(business),
+            restoreFailureMessage(WrongModeException(BackupMode.BUSINESS, BackupMode.PERSONAL)))
         assertNotEquals("not the generic check message", app.qayyid.S.errCheckFailed, restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
     }
 

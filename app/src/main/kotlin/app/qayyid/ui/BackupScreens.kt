@@ -250,7 +250,12 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     is DiskFullException -> S.errNoSpace
     is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
     // The file's own book is named: "this file is the other book's" is a fact the merchant can act on, not a damaged file.
-    is app.qayyid.database.WrongModeException -> S.errWrongModeBook(if (e.found == app.qayyid.backup.BackupMode.PERSONAL) S.modePersonal else S.modeBusiness)
+    // The file's own book is named, and so is the way to it: a merchant who is told only "this is the other book's" is left
+    // holding a sound file with no next step.
+    is app.qayyid.database.WrongModeException -> {
+        val book = if (e.found == app.qayyid.backup.BackupMode.PERSONAL) S.modePersonal else S.modeBusiness
+        S.errWrongModeBook(book) + " " + S.errWrongModeAdvice(book)
+    }
     // The lost-key case: this book cannot be opened at all until the key screen is used, so the password step is not where it ends.
     is app.qayyid.QayyidApp.ModeOpenFailedException -> S.errRestoreNoKey
     is RestoreFailedException -> S.errCheckFailed
