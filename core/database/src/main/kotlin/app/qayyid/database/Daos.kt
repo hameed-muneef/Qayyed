@@ -24,6 +24,8 @@ interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun putFxRate(r: FxRateEntity)
     @Query("DELETE FROM fx_rate WHERE code = :code") fun deleteFxRate(code: String)
     @Query("DELETE FROM fx_rate") fun clearFxRates()
+    /** An export that failed puts back the stamps it wrote, so no row looks exported that never left the phone. */
+    @Query("DELETE FROM shared_op WHERE entry_id = :entryId") fun deleteSharedOp(entryId: String)
     /** The codes the book still holds a rate for. A keyed read: an empty table answers without a scan. */
     @Query("SELECT code FROM fx_rate") fun fxRateCodes(): List<String>
     /** Deletes the named rate records and nothing else: the predicate names what it removes. */

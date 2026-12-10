@@ -524,6 +524,10 @@ class LedgerRepository(
         val ops = ArrayList<app.qayyid.domain.SharedBox.Op>()
         val allocations = ArrayList<app.qayyid.domain.SharedBox.Allocation>()
         val partyIds = LinkedHashSet<String>()
+        // What this attempt stamped, so a failed export can put it back: a stamp says "this row has gone out", the next day
+        // window starts after it, and the row would never be offered again.
+        val stampUndo = ArrayList<Pair<String, SharedOpEntity?>>()
+        try {
         db.runInTransaction {
             val entries = dao.allEntries().associateBy { it.id }
             val allAllocs = dao.allAllocations()
@@ -558,8 +562,8 @@ class LedgerRepository(
                 // Stamp on the way out the first time, and keep the stamp current when the audit trail shows a newer
                 // change. A row restored from a backup has no stamp, so it is dated from its own creation, not from now:
                 // an old row must not win a conflict just because it happened to be exported today.
-                if (meta == null) dao.insertSharedOp(SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor))
-                else if (meta.updatedAt != at) dao.insertSharedOp(SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor))
+                if (meta == null) { dao.insertSharedOp(SharedOpEntity(id, boxId, deviceId, deviceName, e.createdAt, at, e.actor)); stampUndo += id to null }
+                else if (meta.updatedAt != at) { dao.insertSharedOp(SharedOpEntity(id, boxId, meta.deviceId, meta.deviceName, meta.createdAt, at, meta.actor)); stampUndo += id to meta }
                 ops += opOf(e, dao.sharedOp(id)!!)
                 partyIds += e.partyId
             }
@@ -571,6 +575,15 @@ class LedgerRepository(
         val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
         return app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
             ops, parties, allocations)
+        } catch (e: Throwable) {
+            // The file was not produced, so the book goes back exactly as it was found: every stamp this attempt wrote is
+            // removed, and every stamp it refreshed is put back as it was.
+            for ((id, before) in stampUndo.asReversed()) {
+                dao.deleteSharedOp(id)
+                if (before != null) dao.insertSharedOp(before)
+            }
+            throw e
+        }
     }
 
     /**
