@@ -37,7 +37,8 @@ class FifoNegativeRowTest {
             listOf(Wallet.Entry("p1", 150, "2026-01-03")),
             listOf(Wallet.Alloc("p1", "d1", 150)), // 50 more than the debt itself: only reachable from a damaged row
         )
-        assertEquals(listOf("2026-01-02" to 150L), state.openDebts)
+        // The payment has a placement, so it is manual credit and never spills onto another debt (Wallet.kt:46-48): d2 stays 200.
+        assertEquals(listOf("2026-01-02" to 200L), state.openDebts)
         assertEquals(0L, state.total)
     }
 }
