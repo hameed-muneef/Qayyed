@@ -21,6 +21,13 @@ class CountWordsTest {
         assertEquals("100 حركة", plain(S.entriesCount(100)))
     }
 
+    @Test fun theUnsentDaysLineAgreesWithItsCount() {
+        assertTrue(S.boxUnsentDays(1).startsWith("يوم سابق"))
+        assertTrue(S.boxUnsentDays(2).startsWith("يومان"))
+        assertTrue(plain(S.boxUnsentDays(5)).startsWith("5 أيام"))
+        assertTrue(plain(S.boxUnsentDays(12)).startsWith("12 يومًا"))
+    }
+
     @Test fun theSharedBoxCountsUseTheSameRule() {
         // These were a second hand-built copy of the rule; they now come from the one function.
         assertEquals(S.entriesCount(1), S.boxExportReady(1).removePrefix("جاهز للإرسال: "))

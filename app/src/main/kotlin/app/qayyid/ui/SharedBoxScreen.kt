@@ -125,6 +125,7 @@ fun SharedBoxView(
     members: List<Pair<String, String>>,
     ready: Int,
     handedOff: Boolean,
+    unsentDays: Int = 0,
     result: Pair<String, Boolean>?,
     onCreate: () -> Unit,
     onJoin: () -> Unit,
@@ -175,6 +176,7 @@ fun SharedBoxView(
                 Text(if (ready == 0) S.boxExportNothing else S.boxExportReady(ready), color = t.textSecondary, fontSize = 13.sp,
                     modifier = Modifier.testTag("box_export_ready"))
                 BigButton(S.boxExport, "box_export", Modifier.fillMaxWidth(), enabled = ready > 0, onClick = onExport)
+                if (unsentDays > 0) Text(S.boxUnsentDays(unsentDays), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_days"))
                 if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
 
                 result?.let { (text, bad) ->
@@ -223,6 +225,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     var askLeave by remember { mutableStateOf(false) }
     var handedOff by rememberSaveable { mutableStateOf(false) }
     var ready by remember { mutableStateOf(0) }
+    var unsentDays by remember { mutableStateOf(0) }
     var resultLine by rememberSaveable { mutableStateOf<String?>(null) }
     var resultBad by rememberSaveable { mutableStateOf(false) }
     var members by remember { mutableStateOf(memberRows(prefs.boxMembersSeen())) }
@@ -232,7 +235,10 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(LocalDate.now()) }
             // changesIn is work, not state: it runs before the block, and only its number is written inside it.
             val changes = if (day is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(day.text) } else 0
+            val id = prefs.boxId
+            val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), prefs.boxSentDays(id)) }.getOrDefault(0) } else 0
             onMain("boxRefreshReady") {
+                unsentDays = unsent
                 ready = when (day) {
                     is SharedBoxController.DayFile.Ready -> changes
                     is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }
@@ -271,6 +277,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         members = members,
         ready = ready,
         handedOff = handedOff,
+        unsentDays = unsentDays,
         result = resultLine?.let { it to resultBad },
         onCreate = {
             ctl.tryCreateBox(name).onSuccess { made ->
@@ -323,6 +330,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                                 // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
                                 val sent = send.mapCatching { intent -> ctl.startSend(intent) }
                                 handedOff = sent.isSuccess
+                                if (sent.isSuccess) prefs.boxId?.let { prefs.boxDaySent(it, built.second.toString()) }
                                 if (sent.isFailure) {
                                     val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
                                     resultLine = why; resultBad = true

@@ -238,6 +238,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * know what another phone sent, and the members list must never suggest otherwise.
      */
     fun boxMemberSeen(deviceId: String, name: String, date: String) { sp.edit().putString("box_seen_$deviceId", name + "|" + date).apply() }
+    /**
+     * The days this phone handed to WhatsApp for [boxId], ISO dates. "Handed off" only: the app cannot know the other phone
+     * received it. Keyed by the box so joining another box does not inherit the old one's days.
+     */
+    fun boxSentDays(boxId: String): Set<String> = sp.getStringSet("box_sent_$boxId", emptySet())?.toSet() ?: emptySet()
+    fun boxDaySent(boxId: String, day: String) { sp.edit().putStringSet("box_sent_$boxId", boxSentDays(boxId) + day).apply() }
     fun boxMembersSeen(): Map<String, String> =
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
 

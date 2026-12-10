@@ -57,6 +57,8 @@ class SharedBoxController(
         /** No 0, 1, I or O: the characters a person misreads or mistypes. */
         const val ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
         const val CODE_LENGTH = 8
+        /** How many past days the unsent count looks at: two weeks, because a longer look reads the whole book on every screen open. */
+        const val UNSENT_LOOKBACK = 14
         private val CODE = Regex("^[2-9A-HJ-NP-Z]{$CODE_LENGTH}$")
     }
 
@@ -117,6 +119,14 @@ class SharedBoxController(
         val f = SharedBox.decode(text, id.boxId ?: "").file ?: return 0
         return if (f.ops.isEmpty()) f.parties.size else f.ops.size
     }
+
+    /**
+     * How many of the [lookback] days before [today] hold something to send that this phone never handed off. The export is one day
+     * at a time, so a day nobody sent is otherwise invisible: the other phone simply never gets it. A day is counted once it has
+     * changes ([exportDay] non-null) and is not in [sent].
+     */
+    fun unsentDays(today: LocalDate, sent: Set<String>, lookback: Int = UNSENT_LOOKBACK): Int =
+        (1..lookback).count { back -> val d = today.minusDays(back.toLong()); d.toString() !in sent && exportDay(d) != null }
 
     /** What exporting a day came to. A failure is its own answer: it must never read as an empty day. */
     sealed class DayFile {
