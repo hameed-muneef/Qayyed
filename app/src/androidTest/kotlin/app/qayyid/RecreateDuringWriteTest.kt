@@ -1,6 +1,8 @@
 package app.qayyid
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.core.app.ActivityScenario
@@ -92,10 +94,10 @@ class RecreateDuringWriteTest {
         var released = false
         try {
             hold.start()
-            click("save")
+            press("save")
             // The app's save is now queued for the book's connection, so releasing the first hold lets that write through and
             // nothing else: the second hold is taken before io() can read the book back.
-            assertTrue("the save never queued on the book's connection: " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
+            assertTrue("the save never queued on the book's connection: " + diagnostics() + " " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
             assertTrue("the save never reached the book: " + hold.failure, hold.releaseFirstAndTakeAgain())
 
             val marker = waitForMarker()
@@ -157,8 +159,8 @@ class RecreateDuringWriteTest {
         var released = false
         try {
             hold.start()
-            click("save_cash_entry")
-            assertTrue("the save never queued on the book's connection: " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
+            press("save_cash_entry")
+            assertTrue("the save never queued on the book's connection: " + diagnostics() + " " + traceAfter(seqBefore), waitForQueuedWrite(20_000))
             // Nothing is released here, unlike the ledger case: the movement and the marker are written before the audit, and
             // the audit is the transaction this hold is sitting on, so the callback stays blocked behind the book with the
             // marker already set. The cashbook has no snapshot read between its write and its callback, so a second hold
@@ -366,7 +368,8 @@ class RecreateDuringWriteTest {
         val p = app().prefs
         "markers=" + p.sp.all.keys.filter { it.startsWith("save_landed_") } +
             " writeFailures=" + p.writeFailures +
-            " cashEntries=" + app().cashbook.snapshot().entries.size
+            " cashEntries=" + app().cashbook.snapshot().entries.size +
+            " traceLines=" + logcat().size
     }.getOrElse { "diagnostics failed: " + it }
 
     // ---------- harness ----------
@@ -378,16 +381,52 @@ class RecreateDuringWriteTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
     }
 
-    private fun has(tag: String): Boolean = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-
-    private fun waitTag(tag: String, ms: Long = 30_000) {
-        rule.waitUntil(ms) { has(tag) }
+    /**
+     * Whether the tag is on screen right now. Between the destroy and the new composition of a recreation there are no compose
+     * roots at all, and Compose's fetch throws "No compose hierarchies found in the app" instead of returning an empty list.
+     * "Not there yet" is the honest reading of that moment, so it is false here rather than a failure.
+     */
+    private fun has(tag: String): Boolean = runCatching {
+        rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    }.getOrElse { e ->
+        if (e is IllegalStateException && (e.message ?: "").contains("No compose hierarchies")) false else throw e
     }
 
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            if (has(tag)) {
+                settle()
+                return
+            }
+            Thread.sleep(50)
+        }
+        throw AssertionError("tag " + tag + " never appeared in " + ms + " ms; " + diagnostics())
+    }
+
+    /** A navigation tap: counted, scrolled into its own viewport, then delivered as a touch. */
     private fun click(tag: String) {
         waitTag(tag)
         settle()
+        runCatching { rule.scrollToTag(tag, step) }
+        settle()
         rule.tapTag(tag, step)
+        settle()
+    }
+
+    /**
+     * Presses a button through its own OnClick action, after the count is read here.
+     *
+     * The two save buttons sit at the bottom of a form with the keyboard up, and a touch at the node's centre can land on the
+     * keyboard instead of the button: a swallowed tap looks exactly like a save that was never asked for. The action is the
+     * button's own, so the write still starts where a finger would start it, and a disabled button fails here with its own line
+     * instead of swallowing the tap.
+     */
+    private fun press(tag: String) {
+        val node = rule.oneNodeWithTag(tag, step)
+        val onClick = node.config.getOrNull(SemanticsActions.OnClick)
+            ?: throw AssertionError("tag " + tag + " publishes no OnClick, so nothing was pressed; step: " + step)
+        rule.runOnIdle { onClick.action?.invoke() }
         settle()
     }
 
