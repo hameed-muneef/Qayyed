@@ -80,5 +80,8 @@ private fun actionLabel(action: String, personal: Boolean): String = when (actio
     "party.edit" -> if (personal) P.personEdit else S.customerEdit
     "party.delete" -> if (personal) P.personDelete else S.customerDelete
     "party.create" -> if (personal) P.newPersonTitle else S.newCustomer
+    // A manual cash movement: the cashbook hard-deletes and keeps no history, so these rows are its only record.
+    "cashbook.delete" -> S.cashbookDeleteAction
+    "cashbook.add" -> S.cashbookAddAction
     else -> action
 }

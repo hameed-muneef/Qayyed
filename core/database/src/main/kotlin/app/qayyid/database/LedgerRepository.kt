@@ -1098,6 +1098,14 @@ class LedgerRepository(
         return opening to (opening + dao.periodEffect(partyId, side.name, currency, from, to))
     }
 
+    /**
+     * Records an action that happened outside the ledger but belongs to this book's log, such as a manual cashbook entry being
+     * deleted. The ledger is append-only and audited; the cashbook hard-deletes, so without this row the one place a merchant can
+     * look for "what happened to my book" would say nothing about it. Same chain, same actor, same shape as every other row.
+     */
+    fun auditExternal(action: String, type: String, id: String, before: String?, after: String?) =
+        db.runInTransaction { audit(action, type, id, before, after) }
+
     fun auditBroken(): Long? = AuditChain.firstBroken(dao.auditAll())
 
     /**

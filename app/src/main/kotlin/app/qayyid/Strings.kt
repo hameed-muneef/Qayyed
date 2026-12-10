@@ -358,6 +358,10 @@ object S {
     // PROPOSAL (needs Hameed's approval): shown when a category name is reserved (automatic payment lines or the opening balance).
     const val cashReservedCatHint = "هذا الاسم يستخدمه التطبيق، اختر اسمًا آخر"
     const val cashDeleteTitle = "حذف حركة الصندوق؟"
+    // The edit log's names for the two cashbook actions it can show. Composed from the words already here: the delete dialog's
+    // own phrase and the add screens' own verb, with «حركة الصندوق» as the subject.
+    const val cashbookDeleteAction = "حذف حركة الصندوق"
+    const val cashbookAddAction = "إضافة حركة الصندوق"
     const val cashDeleteConfirm = "حذف"
     const val newTxDebtsSection = "الديون والذمم"
     const val newTxCashSection = "الصندوق (كاش)"

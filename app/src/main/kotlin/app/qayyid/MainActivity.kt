@@ -741,7 +741,16 @@ fun QayyidRoot(
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             onDeleteManual = { id ->
-                cashRun({ app.cashbook.deleteEntry(id) })
+                // The row the merchant is deleting, read before it goes: the cashbook hard-deletes, so the audit row is the only
+                // record of it afterwards. Written after the delete succeeded, so a refused delete leaves no row claiming one.
+                val gone = cashSnap.entries.firstOrNull { it.id == id }
+                cashRun({
+                    val fresh = app.cashbook.deleteEntry(id)
+                    if (gone != null) runCatching {
+                        s.auditCashbook("cashbook.delete", id, app.qayyid.data.CashAudit.before(gone), null)
+                    }
+                    fresh
+                }, label = "deleteCashEntry")
             },
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },
@@ -751,7 +760,15 @@ fun QayyidRoot(
             ledger = sn,
             cash = cashSnap,
             onSave = { kind, cat, cur, minor, dateIso, note ->
-                cashRun({ app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note) }, after = { pop() }, label = "addCashEntry")
+                cashRun({
+                    val fresh = app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note)
+                    // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
+                    // the entry the write just made is the one named, and nothing is written if the write was refused.
+                    fresh.entries.firstOrNull()?.let { added ->
+                        runCatching { s.auditCashbook("cashbook.add", added.id, null, app.qayyid.data.CashAudit.before(added)) }
+                    }
+                    fresh
+                }, after = { pop() }, label = "addCashEntry")
             },
             onAddCategory = { kind, name ->
                 cashRun({ app.cashbook.addCategory(kind, name) })

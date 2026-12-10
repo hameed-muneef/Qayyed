@@ -430,6 +430,13 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
     fun deleteBox(boxId: String) = repo.deleteBox(boxId)
 
+    /**
+     * Records a cashbook action in the book's audit log. The cashbook is a separate file that hard-deletes, so this is how a
+     * manual add or delete appears in the same log as the ledger's own actions instead of leaving no trace at all.
+     */
+    fun auditCashbook(action: String, entryId: String, before: String?, after: String?) =
+        repo.auditExternal(action, "cashbook_entry", entryId, before, after)
+
     /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
     fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
         val subject = when (a.entityType) {
