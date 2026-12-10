@@ -911,7 +911,10 @@ class ScreensTest {
                 return false
             }
             val node = lists[0]
-            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return true
+            // Placed, not merely present: a lazy list composes the item just past the fold without placing it (see placed()), so
+            // "exists" stops the scroll one row early and leaves the list a viewport short of its end. That is what run 48500231394
+            // hit in seven cases: nodes=1 isPlaced=false with the list 100 px short of max.
+            if (placed(tag)) return true
             val range = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
             val value = range?.value()
             val max = range?.maxValue()
@@ -925,7 +928,7 @@ class ScreensTest {
             moves++
             settle()
         }
-        return rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        return placed(tag)
     }
 
     /**
