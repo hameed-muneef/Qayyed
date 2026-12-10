@@ -868,7 +868,14 @@ fun QayyidRoot(
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
                     // the entry the write just made is the one named, and nothing is written if the write was refused.
                     fresh.entries.firstOrNull()?.let { added ->
-                        runCatching { s.auditCashbook("cashbook.add", added.id, null, CashAudit.before(added)) }
+                        // The movement is already saved, so a refused audit write must not undo it; but it must not vanish
+                        // either. It goes to the same failure sink every other write path uses, with no new wording and no toast,
+                        // the way the delete's audit write is told about.
+                        try {
+                            s.auditCashbook("cashbook.add", added.id, null, CashAudit.before(added))
+                        } catch (e: Exception) {
+                            WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                        }
                     }
                     fresh
                 }, after = { pop() }, label = "addCashEntry")
