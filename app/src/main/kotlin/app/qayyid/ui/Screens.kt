@@ -2293,9 +2293,9 @@ fun AddEntryScreen(
     // What a new entry starts in: the book's default currency, else the country currency.
     val defaultCur = snap.business?.defaultCurrency?.takeIf { it.isNotEmpty() }
         ?: (S.countries.firstOrNull { it.first == snap.business?.country }?.third ?: snap.currencies.firstOrNull() ?: "")
-    var currency by remember { mutableStateOf(defaultCur) }
+    var currency by rememberSaveable { mutableStateOf(defaultCur) }
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
-    var entryDate by remember { mutableStateOf(initialDate) }
+    var entryDate by rememberSaveable { mutableStateOf(initialDate) }
     var proPrompt by remember { mutableStateOf(false) }
     var text by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
@@ -2536,7 +2536,15 @@ fun AddEntryScreen(
                     save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
                         busy = false
                         when (r) {
-                            is Result.Ok -> { saved = r.value }
+                            is Result.Ok -> {
+                                saved = r.value
+                                // The receipt is a plain remember, so a recreation (font size, dark mode, system language) brings
+                                // the form back without it. The draft is cleared with the write so that a restored form can never
+                                // hold the amount that was just saved and save it a second time.
+                                text = ""
+                                note = ""
+                                error = null
+                            }
                             is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
                         }
                     }
