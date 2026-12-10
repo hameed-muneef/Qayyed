@@ -86,7 +86,10 @@ class RecreateDuringWriteTest {
         try {
             hold.start()
             click("save")
-            Thread.sleep(500) // the app's write is now queued behind the hold
+            // The screen's own coroutine has started (the app's trace says so) and its transaction is now queued behind the
+            // hold. Waiting for that line instead of a blind sleep keeps the order of the two holds honest.
+            assertTrue("the save's coroutine never started: " + traceAfter(seqBefore), waitForTrace(seqBefore, "io[] work starts", 20_000))
+            Thread.sleep(300)
             assertTrue("the save never reached the book: " + hold.failure, hold.releaseFirstAndTakeAgain())
 
             val marker = waitForMarker()
@@ -149,7 +152,11 @@ class RecreateDuringWriteTest {
         try {
             hold.start()
             click("save_cash_entry")
-            Thread.sleep(500) // the app's write is now queued behind the hold
+            assertTrue(
+                "the save's coroutine never started: " + traceAfter(seqBefore),
+                waitForTrace(seqBefore, "cashRun[addCashEntry] work starts", 20_000),
+            )
+            Thread.sleep(300)
             assertTrue("the cashbook save never reached the file: " + hold.failure, hold.releaseFirstAndTakeAgain())
 
             val marker = waitForMarker()
@@ -324,6 +331,16 @@ class RecreateDuringWriteTest {
 
     /** The trace lines written after [seq], so a case can say what its own save did. */
     private fun traceAfter(seq: Long): List<String> = logcat().filter { (seqOf(it) ?: 0L) > seq }
+
+    /** Waits until the app's own trace holds [needle] after [seq]: the save's coroutine has started. */
+    private fun waitForTrace(seq: Long, needle: String, ms: Long): Boolean {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            if (traceAfter(seq).any { it.contains(needle) }) return true
+            Thread.sleep(250)
+        }
+        return false
+    }
 
     private fun diagnostics(): String = runCatching {
         val p = app().prefs
