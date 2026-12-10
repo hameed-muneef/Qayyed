@@ -562,9 +562,31 @@ class LedgerRepository(
         }
     }
 
+    /**
+     * The encoding step of an export, as a value rather than a direct call. The internal build takes it, so a test can make
+     * encoding throw and prove that an export which fails leaves no stamp behind. Nothing in the app passes one.
+     */
+    internal fun interface BoxEncoder {
+        fun encode(ops: List<app.qayyid.domain.SharedBox.Op>, parties: List<app.qayyid.domain.SharedBox.Party>,
+                   allocations: List<app.qayyid.domain.SharedBox.Allocation>): String
+    }
+
     /** The file for one window, built without writing anything: the caller decides when its stamps land. */
     fun buildBoxFile(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
-                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): BuiltFile {
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long): BuiltFile =
+        buildBoxFileFor(boxId, deviceId, deviceName, exportedAt, fromDate, toDate, fromMillis, toMillis)
+
+    /**
+     * The same build, with the encoding step as a parameter. It is internal because the only caller that should ever pass
+     * its own is a test: a failed export has to leave the book exactly as it was, and this seam is what proves it does.
+     * The default is the real encoder, so every caller keeps the one behaviour.
+     */
+    internal fun buildBoxFileFor(boxId: String, deviceId: String, deviceName: String, exportedAt: Long,
+                  fromDate: String, toDate: String, fromMillis: Long, toMillis: Long,
+                  encode: BoxEncoder = BoxEncoder { ops, parties, allocations ->
+                      app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
+                          ops, parties, allocations)
+                  }): BuiltFile {
         val ops = ArrayList<app.qayyid.domain.SharedBox.Op>()
         val allocations = ArrayList<app.qayyid.domain.SharedBox.Allocation>()
         val partyIds = LinkedHashSet<String>()
@@ -616,8 +638,7 @@ class LedgerRepository(
         // to travel: his own last change (partyLastModified) is what selects him.
         for (p in dao.allParties()) if (partyLastModified(p) in fromMillis..toMillis) partyIds += p.id
         val parties = partyIds.mapNotNull { dao.party(it) }.map { partyOf(it) }
-        return BuiltFile(app.qayyid.domain.SharedBox.encode(boxId, deviceId, deviceName, exportedAt, fromDate, toDate,
-            ops, parties, allocations), stamps)
+        return BuiltFile(encode.encode(ops, parties, allocations), stamps)
     }
 
     /**
