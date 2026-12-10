@@ -582,7 +582,7 @@ class LedgerRepository(
      * The rows it does not know are skipped: a placement pointing at a row neither book has is refused by the ledger for
      * a different reason, and that stays the generic refusal rather than borrowing words that do not fit it.
      */
-    private fun placementConflict(file: app.qayyid.domain.SharedBox.File): Boolean {
+    private fun placementConflict(file: app.qayyid.domain.SharedBox.File, skipped: (app.qayyid.domain.SharedBox.Allocation) -> Boolean = { false }): Boolean {
         val allLocal = dao.allAllocations()
         val localById = allLocal.associateBy { it.id }
         val decisions = app.qayyid.domain.SharedBox.mergeAllocations(
@@ -596,7 +596,7 @@ class LedgerRepository(
         }
         for (a in allLocal) if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
         for (a in file.allocations) when (decisions[a.id]) {
-            app.qayyid.domain.SharedBox.Decision.NEW -> if (a.voidedAt == null) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
+            app.qayyid.domain.SharedBox.Decision.NEW -> if (a.voidedAt == null && !skipped(a)) move(a.paymentEntryId, a.debtEntryId, a.amountMinor)
             // UPDATE always means the file voids a live local placement: mergeAllocations answers LOCAL_WINS for any live
             // incoming row that differs, so an UPDATE never carries a new figure. The local amount is subtracted and
             // nothing is added, because the row stops counting. A void that is not counted here would leave money on a
@@ -667,7 +667,14 @@ class LedgerRepository(
         // The ledger's own trigger refuses a placement that would put more money on a payment or a debt than the row
         // holds, and a rolled-back transaction cannot say which row it was. The same sum is worked out here, read-only,
         // on the state the file would leave behind, so the merchant hears what happened and what to do about it.
-        if (placementConflict(file)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
+        // A placement whose payment or debt is refused for its clock (and is not already here) has no row to attach to: the ledger's
+        // alloc_rules trigger would abort the insert and roll back the WHOLE file, and the merchant would read the generic refusal
+        // for what is a clock problem on one row. Such a placement is skipped with its parent; the parent is already counted under
+        // the clock rejection, so the clock message names it and the rest of the file lands.
+        val rejectedRows = file.ops.filter { decisionOf[it.id] == app.qayyid.domain.SharedBox.Decision.REJECTED_FUTURE && dao.entry(it.id) == null }
+            .map { it.id }.toSet()
+        fun orphaned(a: app.qayyid.domain.SharedBox.Allocation) = a.paymentEntryId in rejectedRows || a.debtEntryId in rejectedRows
+        if (placementConflict(file, ::orphaned)) return ImportOutcome(refusal = Refusal.PLACEMENT_CONFLICT)
 
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = 0; var alreadyR = 0
         val alreadyDetail = ArrayList<String>()
@@ -726,7 +733,7 @@ class LedgerRepository(
                 val allocDecisions = app.qayyid.domain.SharedBox.mergeAllocations(
                     localAllocs.mapValues { allocOf(it.value) }, file.allocations).toMap()
                 for (a in file.allocations) when (allocDecisions[a.id]!!) {
-                    app.qayyid.domain.SharedBox.Decision.NEW -> {
+                    app.qayyid.domain.SharedBox.Decision.NEW -> if (!orphaned(a)) {
                         dao.insertAllocation(AllocationEntity(a.id, a.paymentEntryId, a.debtEntryId, a.amountMinor,
                             a.createdAt, a.voidedAt, a.origin))
                         aA++

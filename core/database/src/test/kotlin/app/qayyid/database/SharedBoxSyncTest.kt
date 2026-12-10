@@ -168,6 +168,49 @@ class SharedBoxSyncTest {
         assertEquals(a.balance(cust, R, "YER"), b.balance(cust, R, "YER"))
     }
 
+    /**
+     * The whole-file case: a debt written while a phone's clock ran a day ahead, then a normal payment placed on it, beside rows
+     * that are fine. The debt is refused for its clock, so its placement has no row to attach to. The file must still land
+     * for everything else and report the clock rejection, never the generic refusal (the alloc_rules trigger used to abort
+     * the insert and roll back the whole file).
+     */
+    @Test fun aPlacementOnARowRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
+        val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
+        var cNow = now
+        val c = LedgerRepository(dbC, clock = { cNow }, newId = { "id-c-${++idSeq}" })
+        try {
+            c.setupBusiness("Shop", "YE", listOf("YER"))
+            c.ensureBox(box, "دفتر المحل")
+            cNow += 1000
+            val cust = c.addParty("خالد", null, isCustomer = true, isSupplier = false).ok()
+            cNow += 1000
+            val normalDebt = c.recordDebt(cust, R, "YER", Minor(5_000), "2026-12-01").ok()
+            cNow += 1000
+            c.recordPayment(cust, R, "YER", Minor(1_000), "2026-12-01", allocs = mapOf(normalDebt.id to Minor(1_000))).ok()
+            // the clock runs 30 hours ahead for one debt, then is corrected
+            val real = cNow
+            cNow = real + 30L * 60 * 60 * 1000
+            val futureDebt = c.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-01").ok()
+            cNow = real + 5000
+            c.recordPayment(cust, R, "YER", Minor(700), "2026-12-01", allocs = mapOf(futureDebt.id to Minor(700))).ok()
+            val file = c.exportBox(box, "dev-c", "هاتف ج", cNow, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+
+            val at = real + 10_000
+            val out = importToB(file, at = at)
+            assertNull("the clock problem must not read as a generic refusal", out.refusal)
+            val n = counts(out)
+            assertEquals("the future-dated debt is named under the clock rejection", 1, n.entriesRejectedFuture)
+            assertEquals("the normal debt and both payments land", 3, n.entriesAdded)
+            assertEquals("only the placement on the normal debt lands", 1, n.placementsAdded)
+            assertEquals(3, daoB().entryCount())
+            assertEquals(1, daoB().allocationCount())
+            assertNull(daoB().entry(futureDebt.id))
+            assertEquals("the normal debt shows its payment", 4_000L, b.outstanding(normalDebt.id).get())
+        } finally {
+            dbC.close()
+        }
+    }
+
     @Test fun aPhoneWhoseClockIsADayAheadIsNotAppliedSilently() {
         tradeOnA()
         // a third phone, its clock 30 hours ahead of this one, writes the day
