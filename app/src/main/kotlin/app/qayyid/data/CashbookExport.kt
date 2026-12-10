@@ -76,10 +76,16 @@ object CashbookExport {
         return "تقرير-الصندوق-$suffix-$today"
     }
 
-    private fun sourceLabel(s: CashSource): String = when (s) {
+    /**
+     * Where a cashbook row came from. The business book names the party a customer or a supplier; the personal book has neither,
+     * so its automatic rows say only that they were made automatically. Naming the wrong noun in a personal report is worse than
+     * naming none, and the owner's own pair for that book is his to choose before it appears here. [ledger] decides, because the
+     * book a report belongs to is the ledger's, never the mode the screen happens to be in.
+     */
+    internal fun sourceLabel(ledger: Snapshot, s: CashSource): String = when (s) {
         CashSource.MANUAL -> "يدوي"
-        CashSource.AUTO_CUSTOMER -> "تلقائي · عميل"
-        CashSource.AUTO_SUPPLIER -> "تلقائي · مورد"
+        CashSource.AUTO_CUSTOMER -> if (ledger.business == null) "تلقائي" else "تلقائي · " + S.kindCustomer
+        CashSource.AUTO_SUPPLIER -> if (ledger.business == null) "تلقائي" else "تلقائي · " + S.kindSupplier
     }
 
     private fun xmlClean(t: String): String = buildString {
@@ -212,7 +218,7 @@ object CashbookExport {
                     StatementCsv.dateText(it.dateIso),
                     if (isInc) S.cashIncomeWord else S.cashExpenseWord,
                     guardText(it.category + if (it.cancelled) " - ${S.cancelled}" else ""),
-                    sourceLabel(it.source),
+                    sourceLabel(ledger, it.source),
                     guardText(detail),
                     if (isInc) plainDecimal(it.amountMinor) else "",
                     if (isInc) "" else plainDecimal(it.amountMinor),
@@ -292,7 +298,7 @@ object CashbookExport {
                         StatementCsv.dateText(it.dateIso) to false,
                         (if (isInc) S.cashIncomeWord else S.cashExpenseWord) to false,
                         (it.category + if (it.cancelled) " - ${S.cancelled}" else "") to false,
-                        sourceLabel(it.source) to false,
+                        sourceLabel(ledger, it.source) to false,
                         detail to false,
                         (if (isInc) plainDecimal(it.amountMinor) else "") to true,
                         (if (isInc) "" else plainDecimal(it.amountMinor)) to true,
@@ -500,7 +506,7 @@ object CashbookExport {
                     drawText(StatementCsv.dateText(it.dateIso), colX(0) + 5f, colW[0] - 10, tp(8.8f, grey), ltr = true, atY = y + 5f)
                     drawText(it.category, colX(1) + 5f, colW[1] - 10, tp(9f, ink, true), atY = y + 5f)
                     drawText(detail, colX(2) + 5f, colW[2] - 10, tp(8.8f, grey), atY = y + 5f)
-                    drawText(sourceLabel(it.source), colX(3) + 5f, colW[3] - 10, tp(8.5f, grey), atY = y + 5f)
+                    drawText(sourceLabel(ledger, it.source), colX(3) + 5f, colW[3] - 10, tp(8.5f, grey), atY = y + 5f)
                     // Word on the right of the column, figure on the left: two draws, so the word can never be glued to
                     // the number and the number never carries a sign.
                     drawText(kindWord, colX(4) + 5f, 40, tp(8.5f, grey), atY = y + 6f)
