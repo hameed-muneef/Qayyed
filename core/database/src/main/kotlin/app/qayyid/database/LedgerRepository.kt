@@ -451,6 +451,9 @@ class LedgerRepository(
      * The result of one import: either what landed, or why nothing did. [refusedEntryId] names the row when the file
      * carried one this book cannot take, so the merchant can be told which entry rather than "something went wrong".
      */
+    /** One entry where this phone's own copy won over the file's: enough for the merchant to find it. */
+    class KeptRow(val date: String, val partyName: String, val currency: String, val amountMinor: Long)
+
     class ImportOutcome(
         val counts: ImportCounts? = null,
         val readError: app.qayyid.domain.SharedBox.ReadError? = null,
@@ -462,6 +465,8 @@ class LedgerRepository(
         val cameBack: List<String> = emptyList(),
         /** Names of parties that arrived archived in the file while this phone holds a non-zero balance on them: kept active. */
         val keptActive: List<String> = emptyList(),
+        /** The entries counted in [ImportCounts.entriesKeptLocal], one row each, in file order. */
+        val keptLocalRows: List<KeptRow> = emptyList(),
     ) {
         val ok: Boolean get() = counts != null
     }
@@ -673,6 +678,7 @@ class LedgerRepository(
         val reactivated = ArrayList<String>()
         val cameBack = ArrayList<String>()
         val keptActive = ArrayList<String>()
+        val keptRows = ArrayList<KeptRow>()
         val cameBackFrom = LinkedHashMap<String, Long>()
         try {
             db.runInTransaction {
@@ -706,7 +712,10 @@ class LedgerRepository(
                         app.qayyid.domain.SharedBox.Decision.NEW -> aE++
                         app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
                         app.qayyid.domain.SharedBox.Decision.SAME -> sE++
-                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> {
+                            kE++
+                            keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
+                        }
                         else -> rE++
                     }
                 }
@@ -748,7 +757,10 @@ class LedgerRepository(
                         app.qayyid.domain.SharedBox.Decision.NEW -> aE++
                         app.qayyid.domain.SharedBox.Decision.UPDATE -> uE++
                         app.qayyid.domain.SharedBox.Decision.SAME -> sE++
-                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> kE++
+                        app.qayyid.domain.SharedBox.Decision.LOCAL_WINS -> {
+                            kE++
+                            keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
+                        }
                         else -> rE++
                     }
                 }
@@ -791,7 +803,7 @@ class LedgerRepository(
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR),
-            reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList())
+            reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList(), keptLocalRows = keptRows.toList())
     }
 
     /** One operation of a file: added, changed in its editable fields, or left alone. Returns what was done with it. */

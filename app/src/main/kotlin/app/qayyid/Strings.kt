@@ -801,6 +801,8 @@ object S {
     fun boxImportDone(added: Int, updated: Int) = "تمّ. الجديد: " + moves(added) + "، والمحدَّث: " + moves(updated) + "."
     const val boxImportNothing = "لم يصل جديد: كل ما في الملف موجود عندك."
     fun boxImportKept(n: Int) = "بقيت نسختك الأحدث في " + moves(n) + "."
+    /** H5, composed by the agent, for Hameed to reword: the rest of the kept entries after the first few are listed. */
+    fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     /**

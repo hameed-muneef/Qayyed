@@ -51,6 +51,9 @@ import java.time.LocalDate
  * What one imported file did, in the words the merchant will read: what landed, that nothing was new, or why nothing was
  * applied. Pure, so every branch is tested without a screen.
  */
+/** How many kept-local entries the import line names one by one; the rest are counted. */
+const val KEPT_LISTED = 5
+
 fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
     // A clock-guard rejection is not a refusal of the file (the file was read whole and nothing was written), so it does not
     // turn the line into a failure; what it does change is the head in front of it, below.
@@ -77,7 +80,11 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
             val head = if (c.nothingApplied && (refused > 0 || news)) ""
                 else if (c.nothingApplied) S.boxImportNothing
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
-            val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) else ""
+            // The count says how many; the rows say which, so the merchant can open each one and compare it with the other phone.
+            val listed = r.keptLocalRows.take(KEPT_LISTED)
+            val keptRows = listed.joinToString("") { "\n" + it.date + " · " + it.partyName + " · " + formatMinor(it.amountMinor) + " " + S.currencyShort(it.currency) } +
+                (if (c.entriesKeptLocal > listed.size) "\n" + S.boxImportKeptMore(c.entriesKeptLocal - listed.size) else "")
+            val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
             val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
             val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
