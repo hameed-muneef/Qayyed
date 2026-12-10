@@ -45,12 +45,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
+import app.qayyid.data.CashAudit
 import app.qayyid.data.CashKind
 import app.qayyid.data.LocalClock
 import app.qayyid.data.Mode
 import app.qayyid.data.Snapshot
 import app.qayyid.data.Store
 import app.qayyid.domain.Result
+import app.qayyid.export.StatementCsv
 import app.qayyid.domain.Side
 import app.qayyid.database.DbKeyProblem
 import app.qayyid.database.LedgerRepository
@@ -307,7 +309,7 @@ fun QayyidRoot(
         // from. The day is read before the notice is taken, because taking it is what clears the pair.
         val copyDay = app.cashbook.recoveredCopyDay
         if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
-            val line = if (copyDay != null) S.cashRecoveredFromCopy + " · " + app.qayyid.export.StatementCsv.dateText(copyDay) else S.cashRecoveredFromCopy
+            val line = if (copyDay != null) S.cashRecoveredFromCopy + " · " + StatementCsv.dateText(copyDay) else S.cashRecoveredFromCopy
             android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
         }
         // The same one-line treatment for a restore that was discarded or put back: the merchant is told what happened to his book.
@@ -435,6 +437,10 @@ fun QayyidRoot(
         WriteTrace.log("switchMode[" + target.key + "] start from " + old.key + " attempt=" + mine + " made=" + !app.modeExists(target))
         scope.launch {
             try {
+                // The gone-book case below has to stop the switch from inside a withContext block, where a return is
+                // prohibited (it is not inline). It records the answer it put on screen in this flag instead, and the
+                // launch body returns on it before the refusal branch, so the refusal is never overwritten.
+                var deferred = false
                 val opened = runCatching {
                     withContext(Dispatchers.IO) {
                         // A switch is the owner's explicit action, so a target that is not on the phone yet is MADE here, and createMode is the
@@ -457,15 +463,18 @@ fun QayyidRoot(
                                 if (rows > 0) switchRefusal = S.modeMissingLine(book) + " " + S.modeCashbookLeftBehind(book, rows)
                                 else pendingCreate = PendingCreate(target, rows)
                             }
-                            return@launch
-                        }
+                            deferred = true
+                            null
+                        } else {
                         if (!app.modeExists(target)) { WriteTrace.log("switchMode[" + target.key + "] createMode"); app.createMode(target); WriteTrace.log("switchMode[" + target.key + "] createMode returned") }
                         val fresh = app.store(target, create = false)
                         Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
+                        }
                     }
                 }
                 val opened3 = opened.getOrNull()
                 if (opened3 == null) {
+                    if (deferred) return@launch
                     // Nothing has moved and the current book keeps working. The owner is on Home, so the sentence is shown under the switch
                     // chip there and they stay where they are: sending them to a recovery screen for a book they merely tried to open would
                     // invite acting on the wrong book's key screen. The line is recorded against the target mode so a refusal leaves a trace
@@ -841,7 +850,7 @@ fun QayyidRoot(
                 cashRun({
                     val fresh = app.cashbook.deleteEntry(id)
                     if (gone != null) runCatching {
-                        s.auditCashbook("cashbook.delete", id, app.qayyid.data.CashAudit.before(gone), null)
+                        s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
                     }
                     fresh
                 }, label = "deleteCashEntry")
@@ -859,7 +868,7 @@ fun QayyidRoot(
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
                     // the entry the write just made is the one named, and nothing is written if the write was refused.
                     fresh.entries.firstOrNull()?.let { added ->
-                        runCatching { s.auditCashbook("cashbook.add", added.id, null, app.qayyid.data.CashAudit.before(added)) }
+                        runCatching { s.auditCashbook("cashbook.add", added.id, null, CashAudit.before(added)) }
                     }
                     fresh
                 }, after = { pop() }, label = "addCashEntry")
