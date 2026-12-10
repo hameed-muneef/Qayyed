@@ -39,7 +39,10 @@ object ReminderPlanner {
 
     private fun openItems(snap: Snapshot): List<CollectionReminders.OpenItem> {
         val items = ArrayList<CollectionReminders.OpenItem>()
-        for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.currencies)
+        // The currencies that HOLD data, not the enabled list: a merged row from the other phone can land in a currency
+        // this phone never enabled (LedgerRepository.applyEntry writes the entry, no currency row), and that debt is still
+        // money owed. Snapshot.inUseCurrencies is the rule every other money surface reads for exactly this reason.
+        for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.inUseCurrencies)
             for ((d, amt) in snap.openDebts(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, d, amt)
         return items
     }
