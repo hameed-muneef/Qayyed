@@ -1311,7 +1311,15 @@ class ScreensTest {
         while (true) {
             val frac = visibleFraction(tag)
             if (frac != 0f) break
-            if (waited >= 15_000L) { android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag); break }
+            if (waited >= 15_000L) {
+                // A tap at the centre of a 0,0,0,0 rect is a tap at the window's top-left corner: it lands on nothing this case meant, and
+                // the case then fails at whatever wait comes next, as a missing dialog. That is a different fact from an unplaced button,
+                // and it cost this diagnosis an hour. So the case stops here, with the tag, the step, the rect and the fraction in our line.
+                val b = runCatching { nodeOf(tag).boundsInRoot.toString() }.getOrDefault("?")
+                val r = runCatching { rootNode().boundsInRoot.toString() }.getOrDefault("?")
+                android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac)
+                throw AssertionError("tag " + tag + " was not placed after " + waited + "ms (bounds=" + b + ", root=" + r + ", visibleFraction=" + frac + "), so it was not tapped; step: " + Step.name)
+            }
             if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
             Step.begin("click " + tag + " (waiting for it to be placed)")
             Thread.sleep(100); waited += 100; settle()
