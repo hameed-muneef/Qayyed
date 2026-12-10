@@ -258,6 +258,9 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     }
     // The lost-key case: this book cannot be opened at all until the key screen is used, so the password step is not where it ends.
     is app.qayyid.QayyidApp.ModeOpenFailedException -> S.errRestoreNoKey
+    // The void-before-reverse rule: the file cancels a row that still carries a placement in the same file. Nothing is
+    // applied, and the merchant is told which kind of inconsistency stopped it rather than "the copy did not pass".
+    is app.qayyid.database.RestoreReversalNeedsVoidException -> S.errRestoreReversalNeedsVoid
     is RestoreFailedException -> S.errCheckFailed
     else -> S.errCheckFailed
 }

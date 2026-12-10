@@ -563,6 +563,11 @@ object S {
     const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
     const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
+    /**
+     * Composed by the agent, for Hameed to reword: a backup file cancels a row that still carries a placement in the same
+     * file. Nothing is applied; the file is inconsistent and the book is untouched.
+     */
+    const val errRestoreReversalNeedsVoid = "الملف يلغي حركة ما زال عليها توزيع قائم فيه. لم يتغيّر شيء في دفترك."
     // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
     /** What to do about it: the file is fine and belongs to the other book, so the way to restore it is to go there. */
