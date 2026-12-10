@@ -114,18 +114,10 @@ class RecreateDuringWriteTest {
             hold.release()
             released = true
 
-            // A4: the restored composition stands the plain confirmation up. Which screen is actually there is read afterwards, so a
-            // red says whether the route came back, whether the form came back as a draft, or whether nothing rendered at all.
-            val reached = waitForTagQuietly("saved_title", 90_000)
-            val state = listOf("saved_title", "amount_text", "profile_balance", "add_first", "start", "tab_0").firstOrNull { has(it) }
-            assertTrue(
-                "the restored app is not on the confirmation; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
-                    "; amount=" + runCatching { fieldText("amount_text") }.getOrElse { "-" } +
-                    "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),
-                reached,
-            )
-            assertFalse("the restored screen still carries the amount field, so the draft came back as a form", has("amount_text"))
-            assertFalse("the restored form did not consume the marker: it can save the same amount again", app.prefs.saveLanded(key))
+            // Which screen the restore must land on is decided in one place, so a ruling that the stack is not supposed to
+            // restore changes this call and nothing else. The money assertions below hold either way: exactly one entry, the
+            // balance moved once, one audit row, no new failure line.
+            expectRestoredAfterTheWrite(app, key, seqBefore)
 
             // A3/E1: the row, the balance and the audit, read through the DAO and never through the screen's snapshot.
             val entries = ledger.allEntries()
@@ -232,6 +224,33 @@ class RecreateDuringWriteTest {
         } finally {
             if (!released) runCatching { hold.release() }
         }
+    }
+
+    // ---------- what the restore must show ----------
+
+    /**
+     * What the restored app must show after a save that landed while the screen was being recreated.
+     *
+     * Today's answer, from the app's own words: the add-entry form comes back and stands the plain confirmation up, and the
+     * marker is consumed. MainActivity.kt:419-420 says the saved stack exists "so a phone that kills the app in the background
+     * brings the merchant back where he was instead of the home screen".
+     *
+     * If the stack restore is ruled out of scope, this is the one place that changes: the app would be on home with the money
+     * on it, and this helper would assert that the money is visible there and that the marker is consumed or the confirmation
+     * shown once, because a marker left set is a landed write the app has forgotten. The money assertions in the case do not
+     * move either way, and neither does the count == 1 rule.
+     */
+    private fun expectRestoredAfterTheWrite(app: QayyidApp, key: String, seqBefore: Long) {
+        val reached = waitForTagQuietly("saved_title", 90_000)
+        val state = listOf("saved_title", "amount_text", "profile_balance", "add_first", "start", "tab_0").firstOrNull { has(it) }
+        assertTrue(
+            "the restored app is not on the confirmation; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
+                "; amount=" + runCatching { fieldText("amount_text") }.getOrElse { "-" } +
+                "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),
+            reached,
+        )
+        assertFalse("the restored screen still carries the amount field, so the draft came back as a form", has("amount_text"))
+        assertFalse("the restored form did not consume the marker: it can save the same amount again", app.prefs.saveLanded(key))
     }
 
     // ---------- the hold on the book's write connection ----------
