@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -32,16 +33,12 @@ import androidx.compose.ui.unit.LayoutDirection
  * (previousThreadId=1299, current=main). A harness that fails should cost one case, not the leg.
  *
  * So each action here is two parts: a read by enumeration, which builds nothing and whose count is decided here with the tag, the
- * count and the step in the message, and then the semantics action itself, invoked deliberately on main, which is the thread
- * Compose invokes it on (Actions.kt:626 -> testOwner.runOnUiThread). No Compose call on these paths can build a message.
- *
- * What this trades, on purpose. A tap is hit-tested and an action is not, so a node an overlay covers would still be "tapped"
- * here. The gates for that stay where they were: the harness waits for the node to be placed and enabled before it taps, and the
- * places that must not tap through a scrim use the system back key instead (see closeSheet in ScreensTest).
- *
- * A swipe is the one exception: it is raw input with no semantics action to invoke, so Compose's injector is the only way to make
- * one. swipeOnRoot counts the roots first and fails with our own line when there is not exactly one, so the injector's own fetch
- * has nothing left to fail on but a race.
+ * count and the step in the message, and then the action itself, invoked deliberately on main, which is the thread Compose
+ * invokes it on (Actions.kt:626 -> testOwner.runOnUiThread). Typing, a clearance and a scroll are semantics actions and are
+ * invoked as such. A tap and a gesture are touches: those go through Compose's injector, because a touch is the only thing that
+ * hit-tests, so an overlay, a scrim or a disabled node behaves as it would under a finger. The injector's own fetch is left with
+ * a count we have already read, which is a race rather than a state we never checked: that is the trade, made on purpose, over
+ * taps that could not miss.
  */
 
 /** The one node carrying [tag], or our own line saying how many there were. */
@@ -61,46 +58,42 @@ internal fun ComposeTestRule.firstNodeWithTag(tag: String, step: String, unmerge
 }
 
 /**
- * Taps a node we already hold by invoking its own OnClick action on main.
+ * Taps the one node carrying [tag], through the real injector, at the node's own centre.
  *
- * A real tap on a disabled node, or on one with no click handler, is swallowed: nothing happens and nothing is reported. That is
- * kept here, because two cases in the suite depend on it (SharedBoxScreenTest taps a disabled send button and then checks that
- * nothing opened). What is not swallowed is the count: zero nodes or several is our own line, because acting on the first of
- * several would be a guess.
+ * The count is decided first, by enumeration, in our own line: that is the read that used to build the tree-walking message.
+ * The tap itself is then a touch, not an OnClick action, so hit-testing, an overlay or a scrim over the node, and a disabled
+ * node's swallow all behave exactly as they do under a finger. A disabled node is logged and still tapped: the app is what
+ * swallows it, which is the behaviour two cases rely on (SharedBoxScreenTest taps a disabled send button and checks nothing
+ * opened). What is left is a race on a count we have already read, which is the one risk we chose over taps that cannot miss.
  */
-internal fun ComposeTestRule.tapNode(node: SemanticsNode, what: String, step: String) {
+internal fun ComposeTestRule.tapTag(tag: String, step: String) {
+    val node = oneNodeWithTag(tag, step)
     if (node.config.contains(SemanticsProperties.Disabled)) {
-        android.util.Log.w("QAYYID_CLICK", what + ": the node is disabled, so the tap was swallowed as a real one would be; step: " + step)
-        return
+        android.util.Log.w("QAYYID_CLICK", "tag " + tag + ": the node is disabled, so the tap will be swallowed as a real one would be; step: " + step)
     }
-    val click = node.config.getOrNull(SemanticsActions.OnClick)
-    if (click == null) {
-        android.util.Log.w("QAYYID_CLICK", what + ": the node publishes no OnClick action, so the tap was swallowed as a real one would be; step: " + step)
-        return
-    }
-    runOnIdle { click.action?.invoke() }
+    onAllNodesWithTag(tag).onFirst().performTouchInput { click() }
 }
 
-/** Taps the one node carrying [tag]. */
-internal fun ComposeTestRule.tapTag(tag: String, step: String) = tapNode(oneNodeWithTag(tag, step), "tag " + tag, step)
+/** Taps the first of the nodes carrying [tag], after the same count. For the places that act on "whichever one is there". */
+internal fun ComposeTestRule.tapFirstTag(tag: String, step: String) {
+    firstNodeWithTag(tag, step)
+    onAllNodesWithTag(tag).onFirst().performTouchInput { click() }
+}
 
-/** Taps the first of the nodes carrying [tag]. */
-internal fun ComposeTestRule.tapFirstTag(tag: String, step: String) = tapNode(firstNodeWithTag(tag, step), "tag " + tag, step)
-
-/** Taps the one node whose text is [text]. */
+/** Taps the one node whose text is [text], after the same count. */
 internal fun ComposeTestRule.tapText(text: String, step: String) {
     val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
     if (nodes.size != 1) {
         throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), not one, so nothing was tapped; step: " + step)
     }
-    tapNode(nodes[0], "text '" + text + "'", step)
+    onAllNodesWithText(text).onFirst().performTouchInput { click() }
 }
 
-/** Taps the first of the nodes whose text is [text]. */
+/** Taps the first of the nodes whose text is [text], after the same count. */
 internal fun ComposeTestRule.tapFirstText(text: String, step: String) {
     val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
     if (nodes.isEmpty()) throw AssertionError("no node with text '" + text + "', so nothing was tapped; step: " + step)
-    tapNode(nodes[0], "text '" + text + "'", step)
+    onAllNodesWithText(text).onFirst().performTouchInput { click() }
 }
 
 /**
