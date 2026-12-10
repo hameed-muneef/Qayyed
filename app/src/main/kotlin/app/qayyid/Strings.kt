@@ -541,6 +541,9 @@ object S {
     const val pinChange = "تغيير الرمز"
     const val pinDisable = "إيقاف الرمز"
     const val pinSaved = "تم تفعيل الرمز"
+    // The way back from a forgotten PIN: the phone's own credential confirms it and the PIN is cleared, the book untouched.
+    const val pinForgot = "نسيت الرقم؟"
+    const val pinResetNoDeviceLock = "محتاج قفل للجهاز علشان تقدر تستعيد الرقم"
     const val autoLock = "القفل التلقائي"
     const val lockNow = "فورًا"
     const val lockMinute = "بعد دقيقة"

@@ -262,7 +262,7 @@ class PinManager(
     elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
     bootId: () -> Long = { -1L },
     private val wallNow: () -> Long = { System.currentTimeMillis() },
-) {
+) : app.qayyid.domain.PinReset.Pin {
     private val sp = prefs.sp
     private val lockout = PinLockout(object : LockoutStore {
         override var fails: Int get() = sp.getInt("pin_fails", 0); set(v) { sp.edit().putInt("pin_fails", v).apply() }
@@ -274,7 +274,7 @@ class PinManager(
         val legacy = sp.getLong("pin_locked_until", 0L)
         if (legacy != 0L) { lo.migrateLegacy(legacy, wallNow()); sp.edit().remove("pin_locked_until").apply() }
     }
-    val hasPin: Boolean get() = sp.contains("pin_hash")
+    override val hasPin: Boolean get() = sp.contains("pin_hash")
     val length: Int get() = sp.getInt("pin_len", 6)
 
     fun set(pin: String) {
@@ -286,7 +286,11 @@ class PinManager(
         lockout.reset()
     }
 
-    fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").apply(); lockout.reset() }
+    /**
+     * Removes the PIN and the wait that belonged to it. This is the only thing the forgotten-PIN reset does to the app:
+     * see [app.qayyid.domain.PinReset], which reaches nothing else.
+     */
+    override fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").apply(); lockout.reset() }
 
     /** Milliseconds the user still has to wait, 0 when a try is allowed. */
     fun lockRemainingMs(): Long = lockout.remainingMs()

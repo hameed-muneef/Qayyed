@@ -3313,6 +3313,32 @@ class ScreensTest {
         } finally { sc2.close() }
     }
 
+    /**
+     * The way back from a forgotten PIN appears only when the phone itself has a lock to confirm with.
+     *
+     * The CI emulator has no secure device lock, so the honest assertion here is that the action is absent and the pad is
+     * the only way in. On a phone with a lock the same test asserts the action is there; the confirmation screen itself is
+     * the system's, and the reset that follows it is covered by PinResetTest without a device.
+     */
+    @Test fun theWayBackFromAForgottenPinNeedsADeviceLock() = runPart("pin_reset_gate") {
+        seedShop() // a PIN is set, so a launch lands on the lock screen
+        val deviceLock = runCatching {
+            (InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure
+        }.getOrDefault(false)
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); settle()
+            val offered = rule.onAllNodesWithTag("pin_forgot").fetchSemanticsNodes().isNotEmpty()
+            saveFile("pin_reset_gate.txt", ("device_lock=" + deviceLock + "\noffered=" + offered + "\n").toByteArray())
+            if (deviceLock) check(offered) { "the phone has its own lock and the way back was not offered" }
+            else check(!offered) { "the phone has no lock and the way back was offered anyway" }
+            shot("lock_screen_reset_gate")
+            // The pad is untouched by any of this: the right PIN still opens the book.
+            pad("1234"); waitTag("card_receivable")
+        } finally { sc.close() }
+    }
+
     /** Brings the app task back to the front from the launcher, the way the user returns to it, and waits until it is in front. */
     private fun returnToApp() {
         sh("am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n " + ctx.packageName + "/app.qayyid.MainActivity")
