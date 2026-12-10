@@ -657,7 +657,7 @@ modifier = mod.testTag("card_payable"),
                     }
                     CollapsibleCard(
                         title = S.cashbookTitle,
-                        subtitle = if (cashUnreadable) cashUnreadableTitle else "${S.periodThisMonth} · ${monthCash.items.size} حركة",
+                        subtitle = if (cashUnreadable) cashUnreadableTitle else S.periodThisMonth + " · " + S.entriesCount(monthCash.items.size.toLong()),
                         glyph = "₪",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,

@@ -779,13 +779,8 @@ object S {
     fun boxMemberNoFile(name: String) = "$name، لم يصل منه ملف بعد"
     const val boxMembersNote = "هذا ما وصل إلى هذا الهاتف فقط. لا يستطيع التطبيق أن يعرف هل أرسل غيرك ملفه."
     const val boxExport = "إرسال حركات اليوم"
-    /** Arabic counts: one, two, three to ten, then the singular again. */
-    private fun moves(n: Int) = when {
-        n == 1 -> "حركة واحدة"
-        n == 2 -> "حركتان"
-        n in 3..10 -> "$n حركات"
-        else -> "$n حركة"
-    }
+    /** Arabic counts, the same rule every other count in the app uses: one, two, three to ten, then the singular again. */
+    private fun moves(n: Int) = entriesCount(n.toLong())
     fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
     const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
     const val boxExportWarnTitle = "الملف يغادر هاتفك"

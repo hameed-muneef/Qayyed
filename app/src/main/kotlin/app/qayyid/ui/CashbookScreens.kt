@@ -470,7 +470,7 @@ private fun CashSummaryHeroCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("$count حركة", color = c.text3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(S.entriesCount(count.toLong()), color = c.text3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -809,7 +809,7 @@ private fun CashDateGroupedLedger(
                 val dayLabel: @Composable (Modifier) -> Unit = { m ->
                     Row(m.testTag("cash_day_label"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
+                        Text("· " + S.entriesCount(dayItems.size.toLong()), color = c.text3, fontSize = 11.5.sp)
                     }
                 }
                 val dayTotal: @Composable () -> Unit = {
@@ -1142,7 +1142,7 @@ fun CashbookScreen(
         SquareTileItem("cash_balance", openBalance) { mod ->
             CollapsibleCard(
                 title = S.cashBalanceTitle,
-                subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · ${summary.items.size} حركة",
+                subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · " + S.entriesCount(summary.items.size.toLong()),
                 glyph = "₪",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1187,7 +1187,7 @@ fun CashbookScreen(
                                     ) {
                                         Column {
                                             Text(S.currencyName(curCode), color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                            Text("${cs.items.size} حركة", color = c.text2, fontSize = 11.5.sp)
+                                            Text(S.entriesCount(cs.items.size.toLong()), color = c.text2, fontSize = 11.5.sp)
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
@@ -1233,7 +1233,7 @@ fun CashbookScreen(
         SquareTileItem("cash_incomes", openIncomes) { mod ->
             CollapsibleCard(
                 title = S.cashIncomesPlural,
-                subtitle = "$incCount حركة" + if (totalVol > 0L) " · ${isolate("$incPct%")}" else "",
+                subtitle = S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · ${isolate("$incPct%")}" else "",
                 glyph = "↓",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1258,7 +1258,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                            Text(S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
                             label = "+ ${S.cashAddIncomeAction}",
@@ -1297,7 +1297,7 @@ fun CashbookScreen(
         SquareTileItem("cash_expenses", openExpenses) { mod ->
             CollapsibleCard(
                 title = S.cashExpensesPlural,
-                subtitle = "$expCount حركة" + if (totalVol > 0L) " · ${isolate("$expPct%")}" else "",
+                subtitle = S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · ${isolate("$expPct%")}" else "",
                 glyph = "↑",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1322,7 +1322,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                            Text(S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
                             label = "+ ${S.cashAddExpenseAction}",
@@ -1367,7 +1367,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = t.blueTint,
                 sheetGlyphColor = t.blue,
-                summaryText = "${summary.items.size} حركة",
+                summaryText = S.entriesCount(summary.items.size.toLong()),
                 summaryColor = Color(0xFFA8CCFF),
                 heroGradient = sapphireGrad,
                 borderColor = Color(0x42A8CCFF),
@@ -1650,7 +1650,7 @@ fun CashbookScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("معاينة ما سيُصدَّر", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            Text(if (exportTotalCount == 0) "بدون حركات" else "$exportTotalCount حركة", color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(if (exportTotalCount == 0) "بدون حركات" else S.entriesCount(exportTotalCount.toLong()), color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         if (!isAllExport) {
                             val sec = exportSections.firstOrNull()?.second
