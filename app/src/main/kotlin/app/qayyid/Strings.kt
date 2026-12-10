@@ -435,6 +435,8 @@ object S {
     /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
     const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
+    /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
+    const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"

@@ -851,7 +851,13 @@ fun QayyidRoot(
                 // landing and the delete then failing, leaves a log line for a delete that did not happen (the merchant still gets the failure line).
                 val gone = cashSnap.entries.firstOrNull { it.id == id }
                 cashRun({
-                    if (gone != null) s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
+                    if (gone != null) try {
+                        s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
+                    } catch (e: Exception) {
+                        // Its own sentence, not the generic save failure: nothing was deleted, and the merchant has to know the
+                        // delete stopped for the log and not for the row. The cause still reaches the failure log.
+                        throw WriteFailure.CashLogNotWritten(e)
+                    }
                     app.cashbook.deleteEntry(id)
                 }, label = "deleteCashEntry")
             },

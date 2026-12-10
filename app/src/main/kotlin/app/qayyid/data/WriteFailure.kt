@@ -18,6 +18,7 @@ enum class WriteFailureKind { REFUSED, STORAGE, OTHER }
  */
 object WriteFailure {
     fun kindOf(t: Throwable): WriteFailureKind = when (t) {
+        is CashLogNotWritten -> kindOf(t.cause ?: t)
         // A constraint is the book refusing the value after the domain checks passed: a trigger's RAISE(ABORT) or a unique
         // index, as when two saves race. It is the only database failure that is a refusal, and its own words carry which
         // trigger or index said no.
@@ -35,8 +36,15 @@ object WriteFailure {
     fun textOf(t: Throwable): String = when {
         t is IllegalArgumentException && t.message?.contains("above the limit") == true -> S.errTooBig
         t is IllegalArgumentException && t.message?.contains("must be positive") == true -> S.errAmount
+        // The cashbook hard-deletes, so the log row is the only record of a deleted movement. When that row cannot be written
+        // the delete has already been stopped, and the merchant needs a different sentence from "the save failed": nothing was
+        // deleted, and trying again is the safe move.
+        t is CashLogNotWritten -> S.errCashLogNotWritten
         else -> S.errGeneric
     }
+
+    /** A cashbook audit row that could not be written. Its cause is what the log records, and its kind is the cause's kind. */
+    class CashLogNotWritten(cause: Throwable) : Exception(cause)
 
     /** Records [t] with [record] and returns the line the merchant sees for it. Every failed write goes through here, so none is shown without being logged. */
     fun report(t: Throwable, record: (Throwable) -> Unit): String { record(t); return textOf(t) }
