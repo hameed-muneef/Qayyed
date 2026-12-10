@@ -419,7 +419,11 @@ fun QayyidRoot(
     // where he was instead of the home screen. Whether those screens still make sense is decided after the book loads.
     var stackText by rememberSaveable { mutableStateOf("") }
     var stackRestored by remember { mutableStateOf(false) }
-    LaunchedEffect(stack.toList()) { stackText = RouteCodec.encode(stack.toList()) }
+    // Nothing is encoded until the startup restore has read the saved text. On the first frame of a restored composition the
+    // stack is still empty, and encoding it there writes "" over the text the saved state just handed back: the restore then
+    // decodes nothing, keeps nothing, and the merchant lands on home with the form he was filling in gone. Once the restore
+    // has run, the stack it puts back is itself a change, so the first real write happens then.
+    LaunchedEffect(stack.toList()) { if (stackRestored) stackText = RouteCodec.encode(stack.toList()) }
     var lockedAtStart by remember { mutableStateOf(app.pin.hasPin) }
     /**
      * The mode switch. The order is the ruling: the target mode is OPENED first, and MADE first when it is not on the phone yet (a switch
