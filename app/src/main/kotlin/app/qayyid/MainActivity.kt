@@ -289,7 +289,14 @@ fun QayyidRoot(
                     }
                 }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: CashbookUnreadableException) { withContext(Dispatchers.Main.immediate) { cashError = e } }
+                catch (e: CashbookUnreadableException) {
+                    withContext(Dispatchers.Main.immediate) {
+                        // The screen is being replaced by the unreadable-book screen, but its guard must not sit there
+                        // waiting for its two-second reset: the write did not land, so the screen hears it now.
+                        onFail()
+                        cashError = e
+                    }
+                }
                 // Any other failure (disk full, a refused value): the screen keeps what it had, the app does not close, the user is told.
                 // The failure is recorded and told apart like every other write: a full phone and a refused value get their own lines.
                 catch (e: Exception) {
@@ -870,9 +877,12 @@ fun QayyidRoot(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,
-            onSave = { kind, cat, cur, minor, dateIso, note, done ->
+            onSave = { kind, cat, cur, minor, dateIso, note, key, done ->
                 cashRun({
                     val fresh = app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note)
+                    // The entry is in the file: marked before anything can cancel this coroutine, so a restored form
+                    // reads the marker and closes instead of adding the same movement twice.
+                    app.prefs.markSaveLanded(key)
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
                     // the entry the write just made is the one named, and nothing is written if the write was refused.
                     fresh.entries.firstOrNull()?.let { added ->
@@ -901,6 +911,8 @@ fun QayyidRoot(
                 cashRun({ app.cashbook.resetCategories(kind) })
             },
             onBack = { pop() },
+            wasSaved = { k -> app.prefs.saveLanded(k) },
+            forgetSave = { k -> app.prefs.forgetSaveLanded(k) },
         )
         Route.NewTx -> NewTxScreen(sn,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
@@ -970,12 +982,21 @@ fun QayyidRoot(
                 }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
-            save = { debt, pid, side, cur, amt, note, dateIso, done ->
-                io({ if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
+            save = { debt, pid, side, cur, amt, note, dateIso, key, done ->
+                io({
+                    val r = if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso)
+                    // Marked the moment the write returns, on the same IO hop and with no suspension point between: a
+                    // recreation that cancels the coroutine before then() runs still leaves this evidence behind, so the
+                    // restored form cannot save the same amount again.
+                    if (r is Result.Ok) app.prefs.markSaveLanded(key)
+                    r
+                }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },
             undo = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             snapshotNow = { snap ?: sn }, onClose = { pop() },
-            cashbookEnabled = cashbookEnabled)
+            cashbookEnabled = cashbookEnabled,
+            wasSaved = { k -> app.prefs.saveLanded(k) },
+            forgetSave = { k -> app.prefs.forgetSaveLanded(k) })
         is Route.Details -> EntryDetailsScreen(sn, r.entryId,
             onCancelEntry = { id, done -> io({ s.cancel(id) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },
             onEditNote = { id, text, done -> io({ s.editNote(id, text) }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) } },

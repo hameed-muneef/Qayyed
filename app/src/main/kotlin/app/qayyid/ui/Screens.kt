@@ -2280,10 +2280,14 @@ fun entryBackAction(hasUnsaved: Boolean, busy: Boolean): EntryBack =
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
-    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, key: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
     cashbookEnabled: Boolean = false,
+    // A write that landed while the activity was being recreated never reached its callback. The marker in prefs is then
+    // the only evidence the entry exists, so the restored draft is closed instead of being saved a second time.
+    wasSaved: (String) -> Boolean = { false },
+    forgetSave: (String) -> Unit = {},
 ) {
     val t = LocalTokens.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -2304,6 +2308,17 @@ fun AddEntryScreen(
     // The receipt object cannot survive a recreation, but the fact that the write landed must: an empty form with no receipt
     // reads as "it did not save", and the merchant enters the same amount again.
     var savedFlag by rememberSaveable { mutableStateOf(false) }
+    // This draft's own id: it survives a recreation, and it is the key the write marks in prefs the moment it commits.
+    val saveKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    androidx.compose.runtime.LaunchedEffect(saveKey) {
+        if (!savedFlag && wasSaved(saveKey)) {
+            // The entry is in the book; this form never heard it. Close the draft and stand the plain confirmation up.
+            savedFlag = true
+            text = ""
+            note = ""
+            forgetSave(saveKey)
+        }
+    }
     var busy by remember { mutableStateOf(false) }
     // The kind is asked here, not on the way in: the side is already known, so the words fit a customer or a supplier.
     var isDebt by remember(initialDebt) { mutableStateOf(initialDebt) }
@@ -2549,12 +2564,13 @@ fun AddEntryScreen(
                     if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                     if (a <= 0) { error = S.errAmount; return@BigButton }
                     busy = true
-                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate) { r ->
+                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, saveKey) { r ->
                         busy = false
                         when (r) {
                             is Result.Ok -> {
                                 saved = r.value
                                 savedFlag = true
+                                forgetSave(saveKey)
                                 // The receipt is a plain remember, so a recreation (font size, dark mode, system language) brings
                                 // the form back without it. The draft is cleared with the write so that a restored form can never
                                 // hold the amount that was just saved and save it a second time.

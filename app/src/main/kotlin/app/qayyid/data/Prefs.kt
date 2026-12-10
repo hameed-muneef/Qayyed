@@ -37,6 +37,16 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
         sp.edit().putString("write_failures", next.joinToString("\n")).apply()
     }
 
+    /**
+     * A write that reached the book but whose screen may never hear the result: an activity recreation cancels the
+     * coroutine after the row is committed inside the IO hop, before the success callback runs. The screen marks its own
+     * draft id the moment the write returns, and reads it back on the next composition, so a restored form cannot save
+     * the same amount a second time as a new entry. Process death clears nothing: the marker is durable on purpose.
+     */
+    fun markSaveLanded(id: String) { sp.edit().putString(k("save_landed_" + id), "1").apply() }
+    fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
+    fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
+
     /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
         get() = sp.getString("startup_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }

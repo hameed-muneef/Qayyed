@@ -1920,12 +1920,16 @@ fun AddCashEntryScreen(
     initialKind: CashKind,
     ledger: Snapshot,
     cash: CashbookSnapshot,
-    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?, done: (Boolean) -> Unit) -> Unit,
+    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?, key: String, done: (Boolean) -> Unit) -> Unit,
     onAddCategory: (CashKind, String) -> Unit,
     onRenameCategory: (CashKind, String, String) -> Unit,
     onRemoveCategory: (CashKind, String) -> Unit,
     onResetCategories: (CashKind) -> Unit,
     onBack: () -> Unit,
+    // A write that landed while the activity was being recreated never reached its callback: the marker in prefs says the
+    // entry exists, so the restored form is closed instead of saving the same amount again.
+    wasSaved: (String) -> Boolean = { false },
+    forgetSave: (String) -> Unit = {},
 ) {
     val c = rememberCashTokens()
     var kind by remember { mutableStateOf(initialKind) }
@@ -1946,6 +1950,18 @@ fun AddCashEntryScreen(
     var error by remember { mutableStateOf<String?>(null) }
     // A second tap must not add a second entry (and pop twice), and the guard has to survive a recreate the way the amount does.
     var saving by rememberSaveable { mutableStateOf(false) }
+    // This draft's own id: it survives a recreation, and it is the key the write marks in prefs the moment it commits.
+    val saveKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    androidx.compose.runtime.LaunchedEffect(saveKey) {
+        if (wasSaved(saveKey)) {
+            // The entry is in the cashbook; this form never heard it. Close the form rather than save it again.
+            text = ""
+            note = ""
+            saving = false
+            forgetSave(saveKey)
+            onBack()
+        }
+    }
     // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
     var openingAgain by remember { mutableStateOf(false) }
@@ -2353,9 +2369,9 @@ fun AddCashEntryScreen(
                         saving = true
                         // The draft is cleared only once the write reports that it landed: a failed write keeps everything the
                         // merchant typed, and a recreation inside the window cannot bring back an amount that was already saved.
-                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }) { ok ->
+                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }, saveKey) { ok ->
                             saving = false
-                            if (ok) { text = ""; note = ""; error = null }
+                            if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
                         }
                     }
                 }
@@ -2375,9 +2391,9 @@ fun AddCashEntryScreen(
                             val written = note.trim().takeIf { it.isNotEmpty() }
                             // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
                             // write failed, and left nothing to re-save without retyping the amount.
-                            onSave(kind, selectedCat, cur, amount, dateIso, written) { ok ->
+                            onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
                                 saving = false
-                                if (ok) { text = ""; note = ""; error = null }
+                                if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
                             }
                         }
                     }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
