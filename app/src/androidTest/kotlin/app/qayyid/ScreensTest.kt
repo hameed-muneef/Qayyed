@@ -860,6 +860,32 @@ class ScreensTest {
      * every scrollable on screen.
      */
     /**
+     * The index the named list declares for [key], or -1 when it does not declare it.
+     *
+     * This is the list's own IndexForKey lookup: it loops the declared keys and returns -1 when the key is absent
+     * (LazyLayoutSemantics.kt:123-132, published at :173). It composes nothing and scrolls nothing, and it is one semantics fetch,
+     * not a sweep. CollectionInfo cannot answer the same question: a vertical LazyColumn publishes rowCount = -1
+     * (LazyLayoutSemanticState.kt:48), so 23 declared rows and 24 read the same.
+     */
+    private fun declaredIndex(listTag: String, key: String): Int {
+        val lists = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
+        if (lists.size != 1) {
+            throw AssertionError("the list " + listTag + " is " + lists.size + " nodes, so its declared keys cannot be asked; step: " + Step.name)
+        }
+        val lookup = lists[0].config.getOrNull(SemanticsProperties.IndexForKey)
+            ?: throw AssertionError("the list " + listTag + " publishes no IndexForKey, so it cannot say whether it holds " + key + "; step: " + Step.name)
+        return lookup(key)
+    }
+
+    /** The named list's scroll range as a plain line: the property the list already publishes, no tree walk. */
+    private fun listRangeLine(listTag: String): String {
+        val lists = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
+        if (lists.size != 1) return "list " + listTag + " is " + lists.size + " nodes"
+        val r = lists[0].config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+        return "range=" + (if (r == null) "none" else "value=" + r.value() + " max=" + r.maxValue())
+    }
+
+    /**
      * The one list carrying [listTag] scrolled until a node carrying [tag] is composed, with no Compose call that can build an error
      * message by walking the tree.
      *
@@ -2592,14 +2618,26 @@ class ScreensTest {
         var sc = freshApp()
         try {
             val st = (ctx as QayyidApp).store()
+            var lastId: String? = null
             for (i in 1..24) {
                 val r = st.addParty("عميل رقم " + i + " من قائمة طويلة", "77000" + (1000 + i), true, false)
                 check(r is app.qayyid.domain.Result.Ok) { "fixture party " + i + " refused: " + r }
+                if (i == 24) lastId = (r as app.qayyid.domain.Result.Ok).value
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
             waitTag("card_receivable"); settle()
             click("tab_1"); waitTag("add_party"); settle(); shot("cust_list_top")
+            // Before any sweep: does the list declare the row at all? Its own IndexForKey answers that from the declared keys, which
+            // costs one fetch and no scroll, and it replaces nothing in the sweep below: the sweep still runs, but only past this
+            // check, and a row that was never declared now says so in one line instead of twenty-four moves.
+            val key = lastId ?: throw AssertionError("the fixture returned no id for the last party; step: " + Step.name)
+            val declared = declaredIndex(PARTY_LIST, key)
+            android.util.Log.w("QAYYID_CLICK", "customer list declares key=" + key + " at index=" + declared + " " + listRangeLine(PARTY_LIST))
+            check(declared >= 0) {
+                "the customer list does not declare the last party at all: key=" + key + " index=" + declared + " " +
+                    listRangeLine(PARTY_LIST) + "; step: " + Step.name
+            }
             val last = "party_عميل رقم 24 من قائمة طويلة"
             waitTagScroll(last, PARTY_LIST)
             shot("cust_list_last")
