@@ -199,7 +199,8 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     val scope = rememberCoroutineScope()
     val identity = remember { PrefsBoxIdentity(prefs) }
     val ctl = remember(store, app.mode()) { SharedBoxController(ctx, store, identity, app.mode()) }
-    val today = remember { LocalDate.now() }
+    // The day is read where it is used, never remembered at composition: a screen left open past midnight used to export the
+    // previous day's file, and the file name carried the same wrong day.
 
     var boxId by remember { mutableStateOf(prefs.boxId) }
     var boxName by remember { mutableStateOf(prefs.boxName) }
@@ -216,7 +217,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
 
     fun refreshReady() {
         scope.launch {
-            val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+            val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(LocalDate.now()) }
             // changesIn is work, not state: it runs before the block, and only its number is written inside it.
             val changes = if (day is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(day.text) } else 0
             onMain("boxRefreshReady") {
@@ -295,11 +296,14 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 TextButton(onClick = {
                     askSend = false
                     scope.launch {
-                        val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(today) }
+                        // One day for both the text and the file name, read at the tap: two reads could straddle midnight and
+                        // send a file named for one day holding the other day's rows.
+                        val built = withContext(Dispatchers.IO) { LocalDate.now().let { d -> ctl.exportDayChecked(d) to d } }
+                        val day = built.first
                         val text = (day as? SharedBoxController.DayFile.Ready)?.text
                         // The file and the send intent are disk work; only starting it touches the screen.
                         // A build failure and a send failure said the same thing before this change and still do.
-                        val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, today) } } else null
+                        val send = if (text != null) attempt { withContext(Dispatchers.IO) { ctl.whatsappSend(text, built.second) } } else null
                         onMain("boxShare") {
                             if (day is SharedBoxController.DayFile.Failed) { prefs.recordWriteFailure(day.cause); result = S.boxExportFailed to true }
                             if (send != null) {
