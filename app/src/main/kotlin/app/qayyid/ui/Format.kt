@@ -11,14 +11,16 @@ fun formatMinor(minor: Long): String = LRI + app.qayyid.domain.amountText(minor)
 
 /** Amount with currency code and optional sign as one left-to-right unit, e.g. "-5.00 YER". */
 fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String {
-    val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
+    // The digits come off the formatted figure rather than from negating: -Long.MIN_VALUE is still negative, so negating it
+    // printed a double minus. The formatted text always carries the right digits, whatever the value.
+    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     val sign = if (!signed) (if (minor < 0) "-" else "") else if (minor < 0) "-" else "+"
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
 /** Amount with its sign inside the same left-to-right unit as the number and code, e.g. "+5.00 YER" (the sign must not float to the far side in a right-to-left line). */
 fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
-    val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
+    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 

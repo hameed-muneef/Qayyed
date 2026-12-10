@@ -355,5 +355,16 @@ object StatementConverted {
     private fun cell(t: String): String =
         if (t.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + t.replace("\"", "\"\"") + "\"" else t
 
-    private fun row(vararg fields: String): String = fields.joinToString(",") { cell(StatementCsv.guarded(it)) }
+    /**
+     * A number cell stays a number. The injection guard prefixes an apostrophe to a cell starting with a minus, which is
+     * right for text and wrong for a figure: a party in credit exported a balance of "'-1000.00", text that a spreadsheet
+     * will not add up. Only a plain number skips the guard, and a plain number cannot be a formula.
+     */
+    private val number = Regex("-?\\d+(\\.\\d+)?")
+
+    /** One cell of the file: a figure as it is, anything else through the injection guard. */
+    internal fun guardedOrNumber(t: String): String = if (number.matches(t)) t else StatementCsv.guarded(t)
+
+    private fun row(vararg fields: String): String =
+        fields.joinToString(",") { cell(guardedOrNumber(it)) }
 }

@@ -509,7 +509,12 @@ modifier = mod.testTag("card_net"),
                 })
             }
             add(SquareTileItem("home_rec", openRec) { mod ->
-                val recPrimary = rec.firstOrNull { it.first == c0 }?.second ?: rec.firstOrNull()?.second ?: 0L
+                // The headline currency's total when it has one; otherwise the first currency that has one, and the figure is
+                // then labelled with THAT currency's code. The fallback used to hand the figure to formatMoneyEquivalent(c0),
+                // so a shop whose display currency had nothing read a USD total under «ر.ي» — a figure under the wrong code.
+                val recHead = rec.firstOrNull { it.first == c0 } ?: rec.firstOrNull()
+                val recPrimary = recHead?.second ?: 0L
+                val recCur = recHead?.first ?: c0
                 // One-currency view: what every customer owes, added up in the chosen currency. It adds open debts, never the net, so
                 // one customer's unspent credit cannot pull down what another still owes.
                 val recOne = oneBase?.let { totalInBase(rec, it) }
@@ -527,7 +532,7 @@ modifier = mod.testTag("card_net"),
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
                     summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
-                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
+                    else if (recCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
                     summaryNote = estimateNotes(oneBase, recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
@@ -558,7 +563,10 @@ modifier = mod.testTag("card_receivable"),
                 }
             })
             add(SquareTileItem("home_pay", openPay) { mod ->
-                val payPrimary = payOpen.firstOrNull { it.first == c0 }?.second ?: payOpen.firstOrNull()?.second ?: 0L
+                // Same rule as the receivable card: the figure carries the code of the currency it is actually in.
+                val payHead = payOpen.firstOrNull { it.first == c0 } ?: payOpen.firstOrNull()
+                val payPrimary = payHead?.second ?: 0L
+                val payCur = payHead?.first ?: c0
                 // One-currency view: what every supplier is still owed, added up in the chosen currency, on the same open-bills rule.
                 val payOne = oneBase?.let { totalInBase(payOpen, it) }
                 val plumGrad = if (t.isDark) {
@@ -575,7 +583,7 @@ modifier = mod.testTag("card_receivable"),
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
                     summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
-                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
+                    else if (payCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
                     summaryNote = estimateNotes(oneBase, payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
@@ -2294,7 +2302,11 @@ fun AddEntryScreen(
             Spacer(Modifier.height(8.dp))
             Text("$txWord: " + formatMoneyEquivalent(done.amountMinor, done.currency), color = t.text, fontSize = 18.sp)
             Text("${S.date}: ${isolate(app.qayyid.export.StatementCsv.dateText(done.entryDate))}", color = t.textSecondary, fontSize = 14.sp)
-            Text("${S.newBalance}: " + balanceWords(Side.valueOf(done.side), bal, personal) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency),
+            // Built with rowWithWord, so a zero leaves no word and no stray space behind it; and in the personal book a settled
+            // account says the owner's word for it instead of drawing nothing.
+            val receiptBalWord = balanceWords(Side.valueOf(done.side), bal, personal)
+                .ifEmpty { if (personal && bal == 0L) app.qayyid.P.settledAccount else "" }
+            Text("${S.newBalance}: " + rowWithWord(receiptBalWord, formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(bal), done.currency)),
                 color = t.textSecondary, fontSize = 18.sp, modifier = Modifier.testTag("saved_balance"))
             Spacer(Modifier.weight(1f))
             error?.let { Text(it, color = t.rust, modifier = Modifier.padding(bottom = 8.dp)) }
