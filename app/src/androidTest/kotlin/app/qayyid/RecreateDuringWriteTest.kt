@@ -1,0 +1,362 @@
+package app.qayyid
+
+import android.content.Context
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.qayyid.data.CashKind
+import app.qayyid.data.SessionRates
+import app.qayyid.database.QayyidDatabase
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * A write that lands while the activity is being recreated, on the two screens that save through MainActivity's io().
+ *
+ * The scenario is the one the app was changed for: the row commits inside the IO hop, the activity is recreated, the
+ * coroutine's own scope dies with the composition, and the success callback never runs. The screen then has no receipt
+ * and no result, and the only thing that stops it saving the same amount a second time is the marker the write left in
+ * prefs (Prefs.markSaveLanded). These tests put the recreation inside that window and assert what the app is supposed to
+ * do: one row, the marker consumed by the restored form, a confirmation instead of a duplicate draft, and no new failure
+ * line.
+ *
+ * How the window is held open, and why this is not an injected lambda (Fateh's checklist A2/A5):
+ *
+ * - The save is the screen's own: the click runs MainActivity's `io(...)` on the screen's `rememberCoroutineScope()`.
+ *   Nothing here replaces the save, the repository, the dispatcher or the clock.
+ * - The pause is the book's own write connection. `Store.snapshot()` and every write run `db.runInTransaction`, which
+ *   takes Room's single primary connection. A transaction started from this test's own thread holds that connection, so
+ *   the app's next transaction waits. It is a real wait on the real code path, not a seam in it: nothing in the app
+ *   knows this test exists.
+ * - Two holds, not one. The first holds the connection while the click is delivered, so the app's write is the first
+ *   thing queued behind it. Releasing it lets the write through, and the second hold is already queued ahead of the
+ *   snapshot the screen reads after the write, so the write commits and its callback is held back for as long as this
+ *   test wants. That is the exact window between the commit and the callback.
+ * - The recreation is `ActivityScenario.recreate()`, so the activity is really destroyed and rebuilt and the
+ *   composition's scope is really cancelled. A composition dispose would not cancel the coroutine, and the callback would
+ *   simply run.
+ * - Nothing is asserted through the screen's own snapshot: the row, the balance and the audit are read through the DAO,
+ *   and the cashbook movement is read from its file on disk.
+ * - The app's own write trace (WriteTrace, debug builds only) is read to prove the callback never ran: the trace shows
+ *   "work starts" and "resumed after the IO hop" for this save and no "then() runs" / "after() runs" line after it. A
+ *   recreate that landed after the callback would show that line, which is the false green A5 warns about; the marker
+ *   check below catches it too, because the callback forgets the marker.
+ *
+ * What this cannot prove, and does not claim: a real process death at the same point. The marker is the only durable
+ * state and its flush is asynchronous, and no in-process test can kill the process between the commit and the callback.
+ * It also says nothing about write paths that do not use the marker.
+ */
+@RunWith(AndroidJUnit4::class)
+class RecreateDuringWriteTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private var sc: ActivityScenario<MainActivity>? = null
+    private val step = "recreate-during-write"
+
+    @After fun tearDown() {
+        runCatching { sc?.close() }
+        sc = null
+    }
+
+    // ---------- the two cases ----------
+
+    @Test fun ledgerSaveSurvivesRecreateAndIsNotSavedTwice() {
+        sc = freshApp()
+        openTheDebtFormAndType("250")
+
+        val app = app()
+        val ledger = app.db().ledgerDao()
+        assertEquals("the book must be empty before the save, or 'one row' proves nothing", 0, ledger.entryCount())
+        val failuresBefore = app.prefs.writeFailures.size
+        val seqBefore = lastTraceSeq()
+
+        val hold = BookHold(app.db())
+        var released = false
+        try {
+            hold.start()
+            click("save")
+            Thread.sleep(500) // the app's write is now queued behind the hold
+            assertTrue("the save never reached the book: " + hold.failure, hold.releaseFirstAndTakeAgain())
+
+            val marker = waitForMarker()
+            assertTrue("no save_landed marker appeared, so no write committed: " + diagnostics(), marker != null)
+            val key: String = marker!!
+            // A1: the marker is written inside the IO hop, before then(); the row is committed by the time it exists, and
+            // the screen's own result has not arrived because the snapshot it reads next is still held.
+            assertTrue("the marker was already gone at the moment of the recreate, so the callback had run", app.prefs.saveLanded(key))
+
+            sc!!.recreate()
+            hold.release()
+            released = true
+
+            // A4: the restored composition stands the plain confirmation up, and the draft is not a form any more.
+            waitTag("saved_title", 90_000)
+            assertFalse("the restored screen still carries the amount field, so the draft came back as a form", has("amount_text"))
+            assertFalse("the restored form did not consume the marker: it can save the same amount again", app.prefs.saveLanded(key))
+
+            // A3/E1: the row, the balance and the audit, read through the DAO and never through the screen's snapshot.
+            val entries = ledger.allEntries()
+            assertEquals("exactly one entry must exist, never <= 1", 1, entries.size)
+            val e = entries[0]
+            assertEquals("the row is not the debt the form asked for", "DEBT", e.type)
+            assertEquals("the stored amount is not the 250.00 the form typed (currency " + e.currency + ", minor " + e.amountMinor + ")", 25_000L, e.amountMinor)
+            assertEquals("the balance did not move exactly once", e.amountMinor, ledger.balance(e.partyId, e.side, e.currency))
+            val created = app.store().auditLog(200).filter { it.action == "entry.create" }
+            assertEquals("exactly one entry.create audit row", 1, created.size)
+            assertEquals("the audit row is not the entry that was saved", e.id, created[0].subject)
+            assertEquals("a new writeFailures line appeared: " + app.prefs.writeFailures, failuresBefore, app.prefs.writeFailures.size)
+
+            // A5: the screen's callback never ran. The trace is the app's own; if it is off, this test cannot say this.
+            val after = traceAfter(seqBefore)
+            assertTrue("the write trace is off, so the callback's absence cannot be proven here: " + after, after.isNotEmpty())
+            assertTrue("the save's work never started: " + after, after.any { it.contains("io[] work starts") })
+            assertTrue(
+                "the save's result reached the screen before the recreate landed, so nothing was proven: " + after,
+                after.none { it.contains("io[] state written and then() runs") },
+            )
+        } finally {
+            if (!released) runCatching { hold.release() }
+        }
+    }
+
+    @Test fun cashbookSaveSurvivesRecreateAndIsNotSavedTwice() {
+        sc = freshApp()
+        // The cashbook add form: MORE tab, the cashbook tile, then an expense (an income would ask about a second opening
+        // balance, which is a different question).
+        click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance")
+        click("cashbook_add_expense"); waitTag("cash_amount_input")
+        rule.clearTag("cash_amount_input", step)
+        rule.typeTag("cash_amount_input", "175", step)
+        settle()
+
+        val app = app()
+        val failuresBefore = app.prefs.writeFailures.size
+        val seqBefore = lastTraceSeq()
+
+        val hold = BookHold(app.db())
+        var released = false
+        try {
+            hold.start()
+            click("save_cash_entry")
+            Thread.sleep(500) // the app's write is now queued behind the hold
+            assertTrue("the cashbook save never reached the file: " + hold.failure, hold.releaseFirstAndTakeAgain())
+
+            val marker = waitForMarker()
+            assertTrue("no save_landed marker appeared, so no movement was written: " + diagnostics(), marker != null)
+            val key: String = marker!!
+            // A1b: the marker is true while the screen is still saving and its text is still there, because the audit the
+            // save writes next is the transaction the hold is sitting on.
+            assertTrue("the marker was already gone at the moment of the recreate, so the callback had run", app.prefs.saveLanded(key))
+
+            sc!!.recreate()
+            hold.release()
+            released = true
+
+            // A4: the restored form calls onBack() instead of showing a receipt, so the cashbook screen is what is left.
+            waitTag("cash_card_balance", 90_000)
+            assertFalse("the restored form did not consume the marker: it can save the same movement again", app.prefs.saveLanded(key))
+
+            // E2: the movements are counted from the cashbook file on disk (snapshot() loads that file), and the audit is
+            // only the secondary signal.
+            val cash = app.cashbook.snapshot()
+            assertEquals("exactly one movement must exist, never <= 1", 1, cash.entries.size)
+            val m = cash.entries[0]
+            assertEquals("the stored movement is not the 175.00 the form typed (currency " + m.currency + ", minor " + m.amountMinor + ")", 17_500L, m.amountMinor)
+            assertEquals("the movement is not the expense the form asked for", CashKind.EXPENSE, m.kind)
+            val audited = app.store().auditLog(200).filter { it.action == "cashbook.add" }
+            assertEquals("the audit is secondary, but the movement it names is missing", 1, audited.size)
+            assertEquals("a new writeFailures line appeared: " + app.prefs.writeFailures, failuresBefore, app.prefs.writeFailures.size)
+
+            val after = traceAfter(seqBefore)
+            assertTrue("the write trace is off, so the callback's absence cannot be proven here: " + after, after.isNotEmpty())
+            assertTrue("the save's work never started: " + after, after.any { it.contains("cashRun[addCashEntry] work starts") })
+            assertTrue(
+                "the save's result reached the screen before the recreate landed, so nothing was proven: " + after,
+                after.none { it.contains("cashRun[addCashEntry] state written and after() runs") },
+            )
+        } finally {
+            if (!released) runCatching { hold.release() }
+        }
+    }
+
+    // ---------- the hold on the book's write connection ----------
+
+    /**
+     * Holds the book's one write connection, twice.
+     *
+     * [start] takes it and keeps it. [releaseFirstAndTakeAgain] lets the app's queued write through and takes it again:
+     * the second request is queued behind the app's write and ahead of whatever the screen does after it, so the write
+     * commits and the screen's next transaction waits here for as long as the test needs. Nothing in the app is aware of
+     * this: it is the same connection every write in the process waits for.
+     */
+    private class BookHold(private val db: QayyidDatabase) {
+        private val firstHeld = CountDownLatch(1)
+        private val releaseFirst = CountDownLatch(1)
+        private val secondHeld = CountDownLatch(1)
+        private val releaseSecond = CountDownLatch(1)
+
+        @Volatile var failure: Throwable? = null
+
+        private val thread = Thread({
+            try {
+                db.runInTransaction(java.lang.Runnable { firstHeld.countDown(); releaseFirst.await(60, TimeUnit.SECONDS) })
+                db.runInTransaction(java.lang.Runnable { secondHeld.countDown(); releaseSecond.await(180, TimeUnit.SECONDS) })
+            } catch (t: Throwable) {
+                failure = t
+            } finally {
+                firstHeld.countDown()
+                secondHeld.countDown()
+            }
+        }, "qayyid-book-hold")
+
+        fun start() {
+            thread.start()
+            if (!firstHeld.await(30, TimeUnit.SECONDS)) throw AssertionError("the book's write connection was not taken: " + failure)
+        }
+
+        /** True when the app's write got through and the connection is held again. */
+        fun releaseFirstAndTakeAgain(): Boolean {
+            releaseFirst.countDown()
+            return secondHeld.await(30, TimeUnit.SECONDS)
+        }
+
+        fun release() {
+            releaseSecond.countDown()
+            thread.join(30_000)
+        }
+    }
+
+    // ---------- reaching the two forms ----------
+
+    /** A clean install, through onboarding, on the empty Home. The book and the cashbook are deleted, not just cleared. */
+    private fun freshApp(): ActivityScenario<MainActivity> {
+        SessionRates.clear()
+        val application = app()
+        application.closeForSwap()
+        application.prefs.sp.edit().clear()
+            .putBoolean("secure_screen", false)
+            .putBoolean("backup_prompt_seen", true)
+            .commit()
+        val path = ctx.getDatabasePath(QayyidApp.DB_NAME)
+        var tries = 0
+        while (tries < 5) {
+            ctx.deleteDatabase(QayyidApp.DB_NAME)
+            listOf("", "-wal", "-shm", "-journal").forEach { suffix -> File(path.path + suffix).delete() }
+            if (!path.exists()) break
+            android.os.SystemClock.sleep(300)
+            tries++
+        }
+        if (path.exists()) throw AssertionError("the book file survived " + tries + " deletes, so this case would run on the previous book")
+        listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt")
+            .forEach { File(ctx.noBackupFilesDir, it).delete() }
+        File(ctx.filesDir, "qayyid_cashbook.json").delete()
+
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitTag("start", 30_000)
+        click("start")
+        waitTag("mode_choice_business")
+        click("mode_choice_business")
+        waitTag("shop_name")
+        type("shop_name", "بقالة الاختبار")
+        click("continue")
+        waitTag("add_first", 60_000)
+        settle()
+        return scenario
+    }
+
+    /** One customer, then the debt form for that customer, with [amount] typed and nothing submitted yet. */
+    private fun openTheDebtFormAndType(amount: String) {
+        click("add_first")
+        waitTag("party_name")
+        type("party_name", "عميل الاختبار")
+        type("party_phone", "771234567")
+        click("save")
+        waitTag("profile_balance")
+        rule.tapText("تسجيل حركة", step)
+        settle()
+        waitTag("profile_debt")
+        click("profile_debt")
+        waitTag("amount_text")
+        rule.clearTag("amount_text", step)
+        rule.typeTag("amount_text", amount, step)
+        settle()
+    }
+
+    // ---------- the marker and the app's own write trace ----------
+
+    /**
+     * The marker the write leaves in prefs, found by its own key rather than read from the screen: the key is a UUID the
+     * composable makes, so the test reads it back from the file the app wrote. Null when no write committed in [ms].
+     */
+    private fun waitForMarker(ms: Long = 30_000): String? {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            val key = app().prefs.sp.all.keys.firstOrNull { it.startsWith("save_landed_") }
+            if (key != null) return key.removePrefix("save_landed_")
+            Thread.sleep(1)
+        }
+        return null
+    }
+
+    private fun logcat(): List<String> = runCatching {
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_IO:W"))
+            .use { String(it.readBytes(), Charsets.UTF_8) }
+            .lines()
+            .filter { it.contains("QAYYID_IO") }
+    }.getOrDefault(emptyList())
+
+    private fun seqOf(line: String): Long? = Regex("#(\\d+) ").find(line)?.groupValues?.get(1)?.toLongOrNull()
+
+    /** The highest trace sequence number written so far: everything after it belongs to this case. */
+    private fun lastTraceSeq(): Long = logcat().mapNotNull { seqOf(it) }.maxOrNull() ?: 0L
+
+    /** The trace lines written after [seq], so a case can say what its own save did. */
+    private fun traceAfter(seq: Long): List<String> = logcat().filter { (seqOf(it) ?: 0L) > seq }
+
+    private fun diagnostics(): String = runCatching {
+        val p = app().prefs
+        "markers=" + p.sp.all.keys.filter { it.startsWith("save_landed_") } +
+            " writeFailures=" + p.writeFailures +
+            " cashEntries=" + app().cashbook.snapshot().entries.size
+    }.getOrElse { "diagnostics failed: " + it }
+
+    // ---------- harness ----------
+
+    private fun app() = ctx as QayyidApp
+
+    private fun settle() {
+        rule.waitForIdle()
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+    }
+
+    private fun has(tag: String): Boolean = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        rule.waitUntil(ms) { has(tag) }
+    }
+
+    private fun click(tag: String) {
+        waitTag(tag)
+        settle()
+        rule.tapTag(tag, step)
+        settle()
+    }
+
+    private fun type(tag: String, text: String) {
+        waitTag(tag)
+        rule.typeTag(tag, text, step)
+        settle()
+    }
+}
