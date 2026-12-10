@@ -32,6 +32,7 @@ class SharedBoxScreenTest {
         joinError: String? = null,
         members: List<Pair<String, String>> = emptyList(),
         ready: Int = 0,
+        dayIso: String? = null,
         handedOff: Boolean = false,
         result: Pair<String, Boolean>? = null,
         onCreate: () -> Unit = {},
@@ -41,7 +42,7 @@ class SharedBoxScreenTest {
             SharedBoxView(
                 inBox = inBox, boxName = "محل الحاج سالم", code = if (inBox) "ABCD2345" else "",
                 name = "", onName = {}, joinCode = "", onJoinCode = {}, joinError = joinError,
-                createdCode = createdCode, members = members, ready = ready, handedOff = handedOff, result = result,
+                createdCode = createdCode, members = members, ready = ready, dayIso = dayIso, handedOff = handedOff, result = result,
                 onCreate = onCreate, onJoin = {}, onCopy = {}, onExport = onExport, onImport = {}, onLeave = {}, onBack = {},
             )
         }
@@ -102,6 +103,21 @@ class SharedBoxScreenTest {
         view(inBox = true, ready = 2, handedOff = true)
         rule.expectTagShown("box_export_handed_off", "box")
         rule.expectTextShown(S.boxExportHandedOff, "box")
+    }
+
+    @Test fun aPastDayIsOfferedNextToTodayAndSaysWhatReSendingItDoes() {
+        view(inBox = true, ready = 2, dayIso = "2026-12-03")
+        rule.expectTagShown("box_day_today", "box")
+        rule.expectTagShown("box_day_other", "box")
+        rule.expectTagShown("box_export_past_note", "box")
+        rule.expectTextShown(S.boxExportPastNote, "box")
+        rule.expectEnabled("box_export", "box")
+    }
+
+    @Test fun aPickedPastDayWithNothingInItSaysSoWithoutSayingToday() {
+        view(inBox = true, ready = 0, dayIso = "2026-12-03")
+        rule.expectDisabled("box_export", "box")
+        rule.expectTextShown(S.boxExportPastNothing, "box")
     }
 
     @Test fun theWayInIsStatedOnTheScreen() {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -134,6 +135,9 @@ fun SharedBoxView(
     ready: Int,
     handedOff: Boolean,
     unsentDays: Int = 0,
+    dayIso: String? = null,
+    onPickToday: () -> Unit = {},
+    onPickOtherDay: () -> Unit = {},
     sameNames: List<String> = emptyList(),
     result: Pair<String, Boolean>?,
     onCreate: () -> Unit,
@@ -183,10 +187,46 @@ fun SharedBoxView(
 
                 if (sameNames.isNotEmpty()) Text(S.boxSameNames(sameNames), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_same_names"))
 
-                SectionTitle(S.boxExport)
-                Text(if (ready == 0) S.boxExportNothing else S.boxExportReady(ready), color = t.textSecondary, fontSize = 13.sp,
-                    modifier = Modifier.testTag("box_export_ready"))
-                BigButton(S.boxExport, "box_export", Modifier.fillMaxWidth(), enabled = ready > 0, onClick = onExport)
+                SectionTitle(S.boxExportSection)
+                // The day the file is for: today unless the merchant picks a past one. A handoff can be cancelled and a row
+                // can be left out on the other phone, and sending that day again is the way back from both, so the day is
+                // the merchant's to choose here and nothing below it assumes today.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val todaySel = dayIso == null
+                    val pastSel = dayIso != null
+                    FilterChip(
+                        selected = todaySel,
+                        onClick = onPickToday,
+                        label = { Text(S.dateToday, fontSize = 12.sp, fontWeight = if (todaySel) FontWeight.Bold else FontWeight.Medium) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = qChipColors(),
+                        border = qChipBorder(todaySel),
+                        modifier = Modifier.testTag("box_day_today"),
+                    )
+                    FilterChip(
+                        selected = pastSel,
+                        onClick = onPickOtherDay,
+                        leadingIcon = { CalendarGlyph(if (pastSel) t.onNavy else t.textSecondary) },
+                        label = { Text(dayIso?.let { isolate(app.qayyid.export.StatementCsv.dateText(it)) } ?: S.dateOther, fontSize = 12.sp, fontWeight = if (pastSel) FontWeight.Bold else FontWeight.Medium) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = qChipColors(),
+                        border = qChipBorder(pastSel),
+                        modifier = Modifier.testTag("box_day_other"),
+                    )
+                }
+                Text(
+                    when {
+                        ready > 0 -> S.boxExportReady(ready)
+                        dayIso == null -> S.boxExportNothing
+                        else -> S.boxExportPastNothing
+                    },
+                    color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("box_export_ready"),
+                )
+                BigButton(
+                    if (dayIso == null) S.boxExport else S.boxExportDay(isolate(app.qayyid.export.StatementCsv.dateText(dayIso))),
+                    "box_export", Modifier.fillMaxWidth(), enabled = ready > 0, onClick = onExport,
+                )
+                if (dayIso != null) Text(S.boxExportPastNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_past_note"))
                 if (unsentDays > 0) Text(S.boxUnsentDays(unsentDays), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_days"))
                 if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
 
@@ -240,25 +280,34 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     var resultLine by rememberSaveable { mutableStateOf<String?>(null) }
     var resultBad by rememberSaveable { mutableStateOf(false) }
     var members by remember { mutableStateOf(memberRows(prefs.boxMembersSeen())) }
+    // The day the screen works on, ISO, or null for today. Today is never remembered: it is read where it is used, so a
+    // screen left open past midnight cannot send yesterday under today's name.
+    var pickedIso by rememberSaveable { mutableStateOf<String?>(null) }
+    var askDay by remember { mutableStateOf(false) }
+
+    /** The day the file is for, read at the moment it is used: the picked day, or today. */
+    fun dayNow(): LocalDate = pickedIso?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: LocalDate.now()
 
     fun refreshReady() {
         scope.launch {
-            val day = withContext(Dispatchers.IO) { ctl.exportDayChecked(LocalDate.now()) }
+            // One day for the count and for the label: read once, here, so the two cannot disagree.
+            val day = dayNow()
+            val file = withContext(Dispatchers.IO) { ctl.exportDayChecked(day) }
             // changesIn is work, not state: it runs before the block, and only its number is written inside it.
-            val changes = if (day is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(day.text) } else 0
+            val changes = if (file is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(file.text) } else 0
             val id = prefs.boxId
             val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), prefs.boxSentDays(id)) }.getOrDefault(0) } else 0
             onMain("boxRefreshReady") {
                 unsentDays = unsent
-                ready = when (day) {
+                ready = when (file) {
                     is SharedBoxController.DayFile.Ready -> changes
-                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(day.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }
+                    is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(file.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }
                     else -> 0
                 }
             }
         }
     }
-    LaunchedEffect(boxId) { refreshReady() }
+    LaunchedEffect(boxId, pickedIso) { refreshReady() }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -289,6 +338,9 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         ready = ready,
         handedOff = handedOff,
         unsentDays = unsentDays,
+        dayIso = pickedIso,
+        onPickToday = { pickedIso = null; handedOff = false },
+        onPickOtherDay = { askDay = true },
         sameNames = PersonSearch.duplicateNames(snap.parties.filter { it.archivedAt == null }.map { it.name }),
         result = resultLine?.let { it to resultBad },
         onCreate = {
@@ -327,9 +379,10 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 TextButton(onClick = {
                     askSend = false
                     scope.launch {
-                        // One day for both the text and the file name, read at the tap: two reads could straddle midnight and
-                        // send a file named for one day holding the other day's rows.
-                        val built = withContext(Dispatchers.IO) { LocalDate.now().let { d -> ctl.exportDayChecked(d) to d } }
+                        // One day for the text, the file name, the stamps and the sent-day record, read at the tap: the day
+                        // the dialog was opened for, so a day picked before it is the day that leaves.
+                        val on = dayNow()
+                        val built = withContext(Dispatchers.IO) { ctl.exportDayChecked(on) to on }
                         val day = built.first
                         val text = (day as? SharedBoxController.DayFile.Ready)?.text
                         // The file and the send intent are disk work; only starting it touches the screen.
@@ -361,6 +414,22 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             dismissButton = { TextButton(onClick = { askSend = false }) { Text(S.boxCancel) } },
         )
     }
+    if (askDay) {
+        // A past day, picked from the calendar. Nothing in the future: a day that has not happened has nothing to send.
+        PeriodDatePickerDialog(
+            initialIso = pickedIso ?: LocalDate.now().minusDays(1).toString(),
+            minIso = null,
+            maxIso = LocalDate.now().toString(),
+            onSelect = { iso ->
+                // Today stays null so it is read when it is used, never fixed at the tap.
+                pickedIso = if (iso == LocalDate.now().toString()) null else iso
+                handedOff = false
+                askDay = false
+            },
+            onClear = null,
+            onDismiss = { askDay = false },
+        )
+    }
     if (askLeave) {
         AlertDialog(
             onDismissRequest = { askLeave = false },
@@ -375,6 +444,8 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                     boxId = null
                     boxName = ""
                     created = null
+                    pickedIso = null
+                    askDay = false
                     members = emptyList()
                     ready = 0
                     handedOff = false

@@ -854,6 +854,14 @@ object S {
     private fun moves(n: Int) = entriesCount(n.toLong())
     fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
     const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
+    /** Composed by the agent, for Hameed to reword: the section now sends the day the merchant picks, not only today, so its title cannot say "today". */
+    const val boxExportSection = "إرسال حركات يوم"
+    /** Composed by the agent, for Hameed to reword: the send button when a past day is picked; it names the day so the merchant knows which file leaves. */
+    fun boxExportDay(day: String) = "إرسال حركات يوم $day"
+    /** Composed by the agent, for Hameed to reword: a picked past day with nothing in it; the today line above says "today" and would be false here. */
+    const val boxExportPastNothing = "لا توجد حركات في هذا اليوم. لا شيء يُرسل."
+    /** Composed by the agent, for Hameed to reword: what re-sending a past day does, and what it does not do, on the other phone. */
+    const val boxExportPastNote = "إعادة إرسال يوم سبق إرساله لا تغيّر شيئًا عند من وصلته حركاته، وتُسلّمها لمن فاته الملف أو أُغلق الإرسال قبله."
     const val boxExportWarnTitle = "الملف يغادر هاتفك"
     /** The warning text exactly as it was given, kept in one copy only, so two versions of the same warning cannot drift apart. */
     const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"

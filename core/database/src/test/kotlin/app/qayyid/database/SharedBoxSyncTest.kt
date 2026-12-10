@@ -432,6 +432,27 @@ class SharedBoxSyncTest {
         assertEquals("and nothing is left to stamp", 0, a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE).stamps.size)
     }
 
+    /**
+     * A day whose rows already carry their stamps is built whole when the same window is built again, and the phone that
+     * never received it takes it. This is the way back from a cancelled handoff and from a row the other phone left out,
+     * so a stamp must never be read as "this day is closed".
+     */
+    @Test fun aDayThatWasHandedOffIsBuiltWholeWhenTheSameWindowIsBuiltAgain() {
+        val cust = a.addParty("علي", "777123456", isCustomer = true, isSupplier = false).ok()
+        now += 1000
+        a.recordDebt(cust, R, "YER", Minor(10_000), "2026-12-01").ok()
+        now += 1000
+        val first = a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        a.applyStamps(first.stamps)
+
+        val again = a.buildBoxFile(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
+        assertEquals("the day goes out again, row and all", 1, SharedBox.decode(again.text, box).file!!.ops.size)
+        assertEquals("and it earns no new stamp", 0, again.stamps.size)
+
+        // Nothing ever arrived on the other phone: the re-sent day lands there whole.
+        assertEquals(1, counts(importToB(again.text)).entriesAdded)
+    }
+
     /** A cancellation of a row that still carries a live placement here is refused by name, not skipped and not generic. */
     @Test fun aCancellationOfARowWithALivePlacementHereIsNamedWithItsWayOut() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
