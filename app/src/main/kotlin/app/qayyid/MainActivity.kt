@@ -256,6 +256,10 @@ fun QayyidRoot(
     val scope = rememberCoroutineScope()
     var store by remember { mutableStateOf<Store?>(null) }
     var snap by remember { mutableStateOf<Snapshot?>(null) }
+    // A fresh install has no book at all. Nothing at launch may make one: the first screen asks which book this phone starts
+    // with, and the pick is what makes it. Creating the business book here is what used to make hasAnyMode() true before the
+    // choice, so a personal backup offered on that first screen could never be restored into the personal book.
+    var freshInstall by remember { mutableStateOf(!app.hasAnyMode()) }
     // The active book's empty state, not the business one: a personal screen must never offer the business category lists.
     var cashSnap by remember { mutableStateOf(CashbookSnapshot.emptyFor(app.mode())) }
     // A box file opened from a chat or a file manager: applied once the book is open, and what it did is shown.
@@ -331,6 +335,73 @@ fun QayyidRoot(
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
+    fun push(r: Route) { stack.add(r) }
+    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+
+    /**
+     * The pick on a fresh install. The book is made here, by the merchant's own choice, and never at launch: createMode is the
+     * one place a book is made, and this is its first-run caller. The book is opened and its snapshot read before anything
+     * moves, and the pref is written last, so a create that fails leaves the choice on screen with nothing made.
+     */
+    fun startFreshBook(target: Mode) {
+        scope.launch {
+            try {
+                val made = withContext(Dispatchers.IO) { app.createMode(target) }
+                val madeSnap = withContext(Dispatchers.IO) { made.snapshot() }
+                onMain("freshBookMade") {
+                    app.writeModePref(target)
+                    store = made; snap = madeSnap; freshInstall = false
+                    cashSnap = CashbookSnapshot.emptyFor(target); cashError = null
+                    // The name screen follows, the same one a switch lands on: a book is never opened unnamed.
+                    stack.clear(); stack.add(Route.Profile)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                app.prefs.recordWriteFailure(e)
+                onMain("freshBookFailed") { android.widget.Toast.makeText(app, S.errDbOpen, android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+    }
+
+    /**
+     * A restore has committed: the restored book, the stack it belongs to and the cashbook cleared, then the cashbook opened.
+     * One function because a fresh install reaches the same screen before any book exists, and two copies of this block would
+     * drift into two different orders.
+     */
+    fun applyRestore() {
+        scope.launch {
+            try {
+                val ns = withContext(Dispatchers.IO) { app.store() }
+                val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
+                // One block, in this order: the restored book, the screen stack it belongs to, and the cashbook cleared.
+                // Split it and a frame can show the restored ledger beside the replaced cashbook's numbers, which is the
+                // one thing this path must never draw.
+                onMain("restoreApplied") {
+                    store = ns; snap = fresh; freshInstall = false; tab = 0; stack.clear(); stack.add(Route.Main)
+                    // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
+                    // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
+                    cashSnap = CashbookSnapshot.emptyFor(app.mode()); cashError = null
+                }
+                cashLock.withLock {
+                    try {
+                        val opened = withContext(Dispatchers.IO) { openCashbook() }
+                        onMain("restoreCashbook") { cashSnap = opened; cashError = null }
+                    }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: CashbookUnreadableException) { onMain("restoreCashbookFailed") { cashError = e } }
+                    catch (e: Exception) { onMain("restoreCashbookFailed") { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) } }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
+                val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
+                onMain("restoreFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
+            }
+        }
+    }
+
     // The stack as text, kept by the saved state so a phone that kills the app in the background brings the merchant back
     // where he was instead of the home screen. Whether those screens still make sense is decided after the book loads.
     var stackText by rememberSaveable { mutableStateOf("") }
@@ -453,6 +524,8 @@ fun QayyidRoot(
     }
 
     LaunchedEffect(attempt) {
+        // Nothing to finish on a fresh install: there is no book, and opening a cashbook for one would be opening a book.
+        if (freshInstall) return@LaunchedEffect
         // A restore that was committed but whose cashbook was not applied yet (app killed in between) is finished here, off the UI thread.
         // A pending cashbook this phone cannot open is kept and no longer retried; the merchant is told once, and the cashbook opens.
         // Every mode that exists, not only the active one: a pending cashbook of the other mode is finished too. A mode with no database is skipped, never created.
@@ -471,6 +544,12 @@ fun QayyidRoot(
         }
     }
     LaunchedEffect(attempt) {
+        // A fresh install opens on the choice, with no book behind it: the licence, the alarms and the book itself all wait
+        // for the pick. Nothing is lost by waiting, because every one of those is off or absent until a book exists.
+        if (freshInstall) {
+            if (stack.isEmpty()) stack.add(Route.Welcome)
+            return@LaunchedEffect
+        }
         try {
             // A licence or alarm failure must not stop the books from opening, but it is no longer silent: each one is
             // recorded, so a reminder switch that says "on" with nothing behind it can be found later.
@@ -531,10 +610,20 @@ fun QayyidRoot(
         })
         return
     }
-    if (s == null || sn == null || stack.isEmpty()) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.appName) }; return }
+    if (s == null || sn == null || stack.isEmpty()) {
+        // A fresh install: no book exists, so only the screens that come before one are drawn, and every other route waits for
+        // the pick that makes the book. This is also the only path where a personal backup can be restored into a book that is
+        // not there yet, which is why nothing may create one earlier.
+        val before = if (freshInstall) stack.lastOrNull() else null
+        when {
+            before == Route.Welcome -> WelcomeScreen({ push(Route.ModeChoice) }, { push(Route.Restore(false)) })
+            before == Route.ModeChoice -> ModeChoiceScreen(onPick = { startFreshBook(it) }, onBack = { pop() })
+            before is Route.Restore -> RestoreScreen(app, before.hasData, { pop() }) { applyRestore() }
+            else -> Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.appName) }
+        }
+        return
+    }
 
-    fun push(r: Route) { stack.add(r) }
-    fun pop() { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
     /** The one place a write's message is put on screen, so a site with its own line and a site with the generic one look the same. */
     fun toast(text: String) { android.widget.Toast.makeText(app, text, android.widget.Toast.LENGTH_LONG).show() }
     /**
@@ -799,38 +888,7 @@ fun QayyidRoot(
             onCashKind = { kind -> pop(); push(Route.AddCash(kind)) },
         )
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
-        is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) {
-            scope.launch {
-                try {
-                    val ns = withContext(Dispatchers.IO) { app.store() }
-                    val fresh = withContext(Dispatchers.IO) { ns.snapshot() }
-                    // One block, in this order: the restored book, the screen stack it belongs to, and the cashbook cleared.
-                    // Split it and a frame can show the restored ledger beside the replaced cashbook's numbers, which is the
-                    // one thing this path must never draw.
-                    onMain("restoreApplied") {
-                        store = ns; snap = fresh; tab = 0; stack.clear(); stack.add(Route.Main)
-                        // A restore replaces the cashbook too. The old snapshot is cleared first, so no screen can show the replaced book's numbers
-                        // beside the restored ledger, and a cashbook that cannot be opened is an error state, never the old numbers.
-                        cashSnap = CashbookSnapshot.emptyFor(app.mode()); cashError = null
-                    }
-                    cashLock.withLock {
-                        try {
-                            val opened = withContext(Dispatchers.IO) { openCashbook() }
-                            onMain("restoreCashbook") { cashSnap = opened; cashError = null }
-                        }
-                        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                        catch (e: CashbookUnreadableException) { onMain("restoreCashbookFailed") { cashError = e } }
-                        catch (e: Exception) { onMain("restoreCashbookFailed") { cashError = CashbookUnreadableException(e.message ?: e.javaClass.simpleName, false, e, afterRestore = true, openFailedAfterRestore = true) } }
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val failedBook = (e as? QayyidApp.ModeOpenFailedException)?.mode ?: app.mode()
-                    val cause = (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e
-                    onMain("restoreFailed") { keyProblemMode = failedBook; keyProblem = DbKeyProblem.classify(cause); failed = true }
-                }
-            }
-        }
+        is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
