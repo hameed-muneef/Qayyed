@@ -1942,7 +1942,8 @@ fun AddCashEntryScreen(
     var text by rememberSaveable { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    // A second tap must not add a second entry (and pop twice), and the guard has to survive a recreate the way the amount does.
+    var saving by rememberSaveable { mutableStateOf(false) }
     // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
     var openingAgain by remember { mutableStateOf(false) }
@@ -2361,7 +2362,15 @@ fun AddCashEntryScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         openingAgain = false
-                        if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
+                        if (!saving) {
+                            saving = true
+                            val amount = typedMinor()
+                            val written = note.trim().takeIf { it.isNotEmpty() }
+                            // Cleared with the write: a recreation inside this window must not bring the amount back.
+                            text = ""
+                            note = ""
+                            onSave(kind, selectedCat, cur, amount, dateIso, written)
+                        }
                     }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
