@@ -43,6 +43,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
 import app.qayyid.data.CashKind
 import app.qayyid.data.LocalClock
@@ -69,6 +70,8 @@ import app.qayyid.data.ScheduledBackup
 import app.qayyid.domain.LedgerError
 import app.qayyid.ui.RatesScreen
 import app.qayyid.ui.TopBar
+import app.qayyid.ui.QayyidDialog
+import app.qayyid.ui.BookMissingScreen
 import app.qayyid.ui.ModeChip
 import app.qayyid.ui.LocalModeChip
 import app.qayyid.ui.AddEntryScreen
@@ -319,6 +322,8 @@ fun QayyidRoot(
     // (androidTest), and the create take-back itself (JVM, ModeCreateAtomicTest).
     var switchInFlight by remember { mutableStateOf(false) }
     var switchAttempt by remember { mutableStateOf(0) }
+    // A switch into a book that was here and is gone asks first: a fresh empty book in its place is not a first creation.
+    var pendingCreate by remember { mutableStateOf<PendingCreate?>(null) }
     var attempt by remember { mutableStateOf(0) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val stack = remember { mutableStateListOf<Route>() }
@@ -335,7 +340,7 @@ fun QayyidRoot(
      * pref written last, so no frame can draw one book's numbers under the other book's categories; the old mode is closed only after that. A restore staged or in flight in either mode refuses the switch outright: the staged result is
      * bound to the mode that staged it and a restore finishes in the mode it started in, so it is neither discarded nor carried across.
      */
-    fun switchMode(target: Mode, landOn: Route = Route.Main, toastOnRefusal: Boolean = false) {
+    fun switchMode(target: Mode, landOn: Route = Route.Main, toastOnRefusal: Boolean = false, confirmedCreate: Boolean = false) {
         // One switch at a time: a tap that lands while a switch is running is ignored, because the book it would open is the book already
         // being opened. `mine` is the attempt token, and only the newest attempt writes the screen, so a late finisher can never put an old
         // refusal over a book that was just opened.
@@ -359,6 +364,23 @@ fun QayyidRoot(
                         // and never taken back, so a failed open can never delete a book that exists. The store createMode returns is the one
                         // store(target) hands back, so the snapshot below and the cashbook read the new book's own database with its own key. A
                         // create that fails throws out of here, so the refusal carries its real message and nothing has moved.
+                        // A book that was here and is gone is not a first creation: making a fresh empty one without a word is
+                        // how a merchant ends up recording into a replacement that looks like his own book. The cashbook rows that
+                        // outlived the ledger are counted too, because those are what make the empty book look real.
+                        if (!app.modeExists(target) && app.modeSeen(target) && !confirmedCreate) {
+                            WriteTrace.log("switchMode[" + target.key + "] book gone: asking")
+                            val rows = runCatching { app.cashbookOf(target).snapshot().entries.size }.getOrDefault(0)
+                            withContext(Dispatchers.Main.immediate) {
+                                if (mine != switchAttempt) return@withContext
+                                val book = if (target == Mode.PERSONAL) S.modePersonal else S.modeBusiness
+                                // A cashbook that outlived its ledger is a book that is incomplete, not a book to replace: a
+                                // fresh empty ledger beside those rows is exactly what would look like the merchant's own book.
+                                // So that case is refused outright, with the rows named, and nothing is created.
+                                if (rows > 0) switchRefusal = S.modeMissingLine(book) + " " + S.modeCashbookLeftBehind(book, rows)
+                                else pendingCreate = PendingCreate(target, rows)
+                            }
+                            return@launch
+                        }
                         if (!app.modeExists(target)) { WriteTrace.log("switchMode[" + target.key + "] createMode"); app.createMode(target); WriteTrace.log("switchMode[" + target.key + "] createMode returned") }
                         val fresh = app.store(target, create = false)
                         Triple(fresh, fresh.snapshot(), runCatching { app.cashbookOf(target).snapshot() })
@@ -492,6 +514,19 @@ fun QayyidRoot(
         return
     }
     if (failed) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.errDbOpen) }; return }
+    // The saved book could not be shown this launch: the app has the business book open so a screen can be drawn, and it says
+    // which book is missing before anything can be recorded in it. Pressing the button is the merchant choosing that book, and
+    // that choice is what moves the saved pointer; a launch never makes it for him.
+    val bookFallback = app.fallback
+    var fallbackChosen by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    if (bookFallback != null && !fallbackChosen) {
+        BookMissingScreen(bookFallback, onOpenBusiness = {
+            fallbackChosen = true
+            app.writeModePref(app.mode())
+            app.fallback = null
+        })
+        return
+    }
     if (s == null || sn == null || stack.isEmpty()) { Box(Modifier.fillMaxSize(), Alignment.Center) { Text(S.appName) }; return }
 
     fun push(r: Route) { stack.add(r) }
@@ -635,6 +670,22 @@ fun QayyidRoot(
         BackupPrompt(mode = app.mode(),
             onPickFolder = { backupPromptDone = true; app.prefs.backupPromptSeen = true; push(Route.Backup) },
             onLater = { backupPromptDone = true; app.prefs.backupPromptSeen = true },
+        )
+    }
+    pendingCreate?.let { pc ->
+        val book = if (pc.mode == Mode.PERSONAL) S.modePersonal else S.modeBusiness
+        QayyidDialog(
+            onDismiss = { pendingCreate = null },
+            title = S.modeCreateGoneTitle,
+            content = { Text(S.modeCreateGoneBody(book, pc.cashRows), modifier = Modifier.testTag("book_gone_body")) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingCreate = null
+                    // The merchant has said yes in words that name the book and the empty one it becomes: only now is a book made.
+                    switchMode(pc.mode, confirmedCreate = true)
+                }, modifier = Modifier.testTag("book_gone_confirm")) { Text(S.modeCreateGoneConfirm) }
+            },
+            dismissButton = { TextButton(onClick = { pendingCreate = null }, modifier = Modifier.testTag("book_gone_cancel")) { Text(S.back) } },
         )
     }
     when (val r = currentRoute) {
@@ -883,6 +934,12 @@ fun QayyidRoot(
 
 /** A box file that arrived from outside the app. [seq] keeps two opens of the same file two separate arrivals. */
 data class BoxFile(val uri: android.net.Uri, val seq: Long)
+
+/**
+ * A switch into a book that was on the phone before and is not any more: the book, and how many of its cashbook rows are still
+ * on the device. Both are named in the confirmation, because a fresh ledger beside old cash rows is what looks like his own book.
+ */
+data class PendingCreate(val mode: Mode, val cashRows: Int)
 
 private const val ACTION_VIEW = "android.intent.action.VIEW"
 

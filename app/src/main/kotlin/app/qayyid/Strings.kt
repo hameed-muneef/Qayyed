@@ -292,6 +292,23 @@ object S {
     const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
     /** A switch whose target would not open: the sentence is shown under the switch chip on Home and the current book is untouched. [book] is the target's name. */
     fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
+    /**
+     * The book the app could not show this launch, and the book it will not create in that book's place without a word.
+     *
+     * Composed in neutral فصحى for the owner to reword; every line names the book, because the fault this closes is a screen
+     * that looked exactly like his own book. The cashbook line is what makes a replacement look real: old cash rows survive the
+     * ledger, so they are named rather than shown beside an empty book.
+     */
+    fun modeMissingLine(book: String) = "لم يُفتح " + book + ": ملفه غير موجود على هذا الجهاز. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
+    fun modeUnreadableLine(book: String) = "لم يُفتح " + book + ": ملفه أو مفتاحه غير صالح. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
+    fun modeCashbookLeftBehind(book: String, rows: Int) = "حركات صندوق " + book + " ما زالت على الجهاز (" + rows + ") ولم تُعرض، لأن دفترها غير موجود."
+    fun modeOpenOther(book: String) = "افتح " + book
+    const val modeCreateGoneTitle = "الدفتر السابق غير موجود"
+    fun modeCreateGoneBody(book: String, rows: Int) =
+        "دفتر " + book + " كان موجودًا ولم يعد ملفه على هذا الجهاز." +
+            (if (rows > 0) " وحركات صندوقه ما زالت هنا (" + rows + ")." else "") +
+            " إن تابعت سيُنشأ دفتر فارغ جديد، ولن تُنقل الحركات القديمة إليه. لا يمكن التراجع."
+    const val modeCreateGoneConfirm = "أنشئ دفترًا فارغًا"
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"
     const val cashTotalExpense = "المصروفات"

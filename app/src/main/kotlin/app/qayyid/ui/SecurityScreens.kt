@@ -195,6 +195,42 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
     }
 }
 
+/**
+ * The screen a launch shows when the book it was told to open is not on the phone.
+ *
+ * Nothing is recorded in the other book until the merchant presses the button: the fault this closes is an app that opened the
+ * business book as though it were the personal one, so he typed into a book he never chose. The line names the book and the
+ * reason, and a cashbook that outlived its ledger is named too, because those rows are what make an empty replacement look like
+ * his own book.
+ */
+@Composable
+fun BookMissingScreen(fallback: app.qayyid.QayyidApp.ModeFallback, onOpenBusiness: () -> Unit) {
+    val t = LocalTokens.current
+    val book = if (fallback.saved == app.qayyid.data.Mode.PERSONAL) S.modePersonal else S.modeBusiness
+    val other = if (fallback.saved == app.qayyid.data.Mode.PERSONAL) S.modeBusiness else S.modePersonal
+    Column(
+        Modifier.fillMaxSize().background(t.bg).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("⚠", fontSize = 40.sp)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (fallback.unreadable) S.modeUnreadableLine(book) else S.modeMissingLine(book),
+            color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("book_missing_line"),
+        )
+        if (fallback.cashRows > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                S.modeCashbookLeftBehind(book, fallback.cashRows),
+                color = t.amber, fontSize = 14.sp, modifier = Modifier.testTag("book_missing_cash"),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        SoftButton(S.modeOpenOther(other), "book_missing_open_other") { onOpenBusiness() }
+    }
+}
+
 private enum class SMode { MENU, LEN, NEW1, NEW2, OLD_CHANGE, OLD_DISABLE }
 
 @Composable
