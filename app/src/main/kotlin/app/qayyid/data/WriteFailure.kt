@@ -12,9 +12,9 @@ enum class WriteFailureKind { REFUSED, STORAGE, OTHER }
  * away: a merchant who typed an amount above the book's limit and one whose phone was full both read "could not save"
  * and did the same thing again.
  *
- * The merchant's line uses wording the app already has. Only the two amount refusals have their own line today, because
- * those are the only refusals the app has merchant wording for; anything else is the existing generic line, and a new
- * line would be new wording rather than a fix.
+ * The merchant's line comes from the app's own wording: the two amount refusals keep their lines, and a phone that cannot
+ * store the write has its own line, because a retry cannot clear a full disk or a corrupt file. A refusal the app has no
+ * line for keeps the generic one.
  */
 object WriteFailure {
     fun kindOf(t: Throwable): WriteFailureKind = when (t) {
@@ -40,6 +40,9 @@ object WriteFailure {
         // the delete has already been stopped, and the merchant needs a different sentence from "the save failed": nothing was
         // deleted, and trying again is the safe move.
         t is CashLogNotWritten -> S.errCashLogNotWritten
+        // The phone, not the value: the same save fails the same way until there is space or the file is readable again, so
+        // the line asks for that instead of promising that a retry will help.
+        kindOf(t) == WriteFailureKind.STORAGE -> S.errStorageSave
         else -> S.errGeneric
     }
 

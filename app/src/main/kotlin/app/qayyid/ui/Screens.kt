@@ -2417,7 +2417,7 @@ fun AddEntryScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (left > 0) SoftButton(S.undo + " (" + left + ")", "undo", Modifier.weight(1f), enabled = !undoing) {
                     undoing = true
-                    undo(done.id) { r -> undoing = false; if (r is Result.Ok) onClose() else error = S.errGeneric }
+                    undo(done.id) { r -> undoing = false; if (r is Result.Ok) onClose() else error = S.errLine((r as Result.Err).error) }
                 }
                 BigButton(S.done, "done", Modifier.weight(1f), onClick = onClose)
             }
@@ -2589,7 +2589,7 @@ fun AddEntryScreen(
                                 note = ""
                                 error = null
                             }
-                            is Result.Err -> error = when (r.error) { LedgerError.AmountTooLarge -> S.errTooBig; LedgerError.AmountNotPositive -> S.errAmount; else -> S.errGeneric }
+                            is Result.Err -> error = S.errLine(r.error)
                         }
                     }
                 }
@@ -2668,7 +2668,7 @@ fun EntryDetailsScreen(
                     busy = true
                     onEditNote(entryId, noteDraft) { r ->
                         busy = false
-                        if (r is Result.Ok) editNote = false else msg = S.errGeneric
+                        if (r is Result.Ok) editNote = false else msg = S.errLine((r as Result.Err).error)
                     }
                 }, modifier = Modifier.testTag("save_note")) { Text(S.save) }
             },
@@ -2685,7 +2685,7 @@ fun EntryDetailsScreen(
                     onEditDate(entryId, dateDraft) { r ->
                         busy = false
                         if (r is Result.Ok) editDate = false
-                        else msg = if ((r as? Result.Err)?.error == LedgerError.InvalidDate) S.dateInvalid + " " + isolate("31/1/2026") else S.errGeneric
+                        else msg = (r as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric
                     }
                 }, modifier = Modifier.testTag("save_date")) { Text(S.save) }
             },
@@ -2702,7 +2702,7 @@ fun EntryDetailsScreen(
                     onCancelEntry(entryId) { r ->
                         busy = false
                         if (r is Result.Err) {
-                            msg = when (r.error) { LedgerError.DebtHasActiveAllocations -> S.errHasPayments; LedgerError.AlreadyReversed -> S.errAlreadyCancelled; else -> S.errGeneric }
+                            msg = S.errLine(r.error)
                             if (r.error == LedgerError.DebtHasActiveAllocations) blockedBy = snap.paymentsAgainstDebt(entryId)
                         }
                     }
@@ -2727,7 +2727,7 @@ fun EntryDetailsScreen(
                                 busy = true
                                 onCancelEntry(p.id) { r ->
                                     busy = false
-                                    if (r is Result.Ok) { blockedBy = emptyList(); msg = null } else msg = S.errGeneric
+                                    if (r is Result.Ok) { blockedBy = emptyList(); msg = null } else msg = S.errLine((r as Result.Err).error)
                                 }
                             }, modifier = Modifier.testTag("reverse_payment_" + p.id)) { Text(S.cancelEntry, color = t.rust) }
                         }

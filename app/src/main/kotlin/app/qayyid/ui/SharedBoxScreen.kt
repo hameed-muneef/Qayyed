@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.data.Mode
+import app.qayyid.data.WriteFailure
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -296,11 +297,11 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 boxId = made
                 boxName = prefs.boxName
                 name = ""
-            }.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
+            }.onFailure { resultLine = WriteFailure.report(it) { e -> prefs.recordWriteFailure(e) }; resultBad = true }
         },
         onJoin = {
             val joined = ctl.tryJoinBox(joinCode, "")
-            joined.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
+            joined.onFailure { resultLine = WriteFailure.report(it) { e -> prefs.recordWriteFailure(e) }; resultBad = true }
             if (joined.getOrNull() == true) {
                 boxId = prefs.boxId
                 boxName = prefs.boxName
@@ -369,7 +370,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                 TextButton(onClick = {
                     askLeave = false
                     val left = ctl.tryLeaveBox()
-                    left.onFailure { prefs.recordWriteFailure(it); resultLine = S.errGeneric; resultBad = true }
+                    left.onFailure { resultLine = WriteFailure.report(it) { e -> prefs.recordWriteFailure(e) }; resultBad = true }
                     if (left.isFailure) return@TextButton
                     boxId = null
                     boxName = ""

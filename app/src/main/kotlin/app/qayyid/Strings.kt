@@ -1,5 +1,8 @@
 package app.qayyid
 
+import app.qayyid.domain.LedgerError
+import app.qayyid.domain.ShopName
+
 /**
  * Draft Arabic copy, all in one place so it can be reviewed by a native speaker and moved to string
  * resources (OD-21). Plain words, no accounting terms.
@@ -460,6 +463,65 @@ object S {
     const val allocDebtOpen = "الباقي من الدين"
     const val errAllocExceedsPayment = "مجموع التوزيع أكبر من الدفعة"
     const val errAllocExceedsDebt = "المبلغ أكبر من الباقي من الدين"
+
+    // Refusal lines for the ledger's typed errors. They are composed by the agent, for Hameed to reword. Where the merchant
+    // can act, the line names the condition and the way out; where he cannot, it does not ask him to try again. Values whose
+    // refusals share one way out share one line, so a class of conditions costs one line, not one line per value.
+    /** The row the screen was showing is no longer in the book: another screen changed it. */
+    const val errGone = "لم يعد هذا في الدفتر، فربما تغيّر من شاشة أخرى. أغلق الشاشة وافتحها من جديد."
+    /** The entry's currency was switched off: switching it back on is the way out, or picking another currency. */
+    const val errCurrencyOff = "عملة هذه الحركة موقوفة. فعّلها من «العملات» في الإعدادات، أو اختر عملة أخرى."
+    /** A reversal cannot itself be reversed: the original is already cancelled. */
+    const val errReversalNotReversible = "لا يُلغى قيد إلغاء: القيد الأصلي ملغى بالفعل."
+    /** A payment placed on a debt of another account: the name, the side and the currency have to match. */
+    const val errAllocMismatch = "الدفعة والدين لا بد أن يكونا لنفس الاسم، وبنفس الجهة والعملة."
+    /** The placement was already voided. */
+    const val errAllocAlreadyVoided = "هذا التوزيع ملغى من قبل."
+    /** Nothing in the wallet to place: a deposit comes first. */
+    const val errWalletEmpty = "لا يوجد في المحفظة مبلغ متاح. أودِع في المحفظة أولًا."
+    /** The row is not the kind this screen works on, so there is nothing here to do. */
+    const val errWrongKind = "هذه الحركة ليست من النوع الذي تتعامل معه هذه الشاشة. لم يتغيّر شيء."
+    /** A correction points at another entry on the same account, never at a reversal. */
+    const val errCorrectionRule = "التصحيح لا يكون إلا على حركة أخرى لنفس الاسم والجهة والعملة، ولا على قيد إلغاء."
+    const val errPartyNeedsRole = "لا بد أن يكون الاسم عميلًا أو موردًا، أو كليهما."
+    /** Archiving a name that still shows a balance is refused: the balance is settled first. */
+    const val errPartyHasBalance = "لا يمكن حذف الاسم وعليه رصيد في عملة واحدة على الأقل. سدِّد الرصيد أولًا ثم احذفه."
+    /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */
+    const val errStorageSave = "لم يُحفظ شيء: تعذّر على التطبيق حفظ البيانات. أغلق التطبيق وافتحه، وتأكد من وجود مساحة فارغة على الهاتف."
+
+    /**
+     * The merchant's line for a refused ledger write: the one place [LedgerError] becomes words, so the same refusal reads the
+     * same on every screen. A new value in the ledger's list fails to compile here until it is given a line.
+     */
+    fun errLine(e: LedgerError): String = when (e) {
+        LedgerError.AmountNotPositive -> errAmount
+        LedgerError.AmountTooLarge -> errTooBig
+        LedgerError.UnknownEntry, LedgerError.UnknownParty -> errGone
+        LedgerError.CurrencyDisabled -> errCurrencyOff
+        is LedgerError.CurrencyInUse -> currencyInUseRefusal
+        LedgerError.CurrencyIsCountry -> currencyLockedCountry
+        LedgerError.CurrencyIsDefault -> currencyLockedDefault
+        LedgerError.CurrencyIsDisplay -> currencyLockedDisplay
+        LedgerError.CurrencyNeedsPro -> proText
+        LedgerError.AlreadyReversed, LedgerError.EntryReversed -> errAlreadyCancelled
+        LedgerError.CannotReverseReversal -> errReversalNotReversible
+        LedgerError.AllocationExceedsPayment -> errAllocExceedsPayment
+        LedgerError.AllocationExceedsDebt -> errAllocExceedsDebt
+        LedgerError.AllocationMismatch -> errAllocMismatch
+        LedgerError.AllocationAlreadyVoided -> errAllocAlreadyVoided
+        LedgerError.DebtHasActiveAllocations -> errHasPayments
+        LedgerError.NothingInWallet -> errWalletEmpty
+        LedgerError.NotAPayment, LedgerError.NotADebt -> errWrongKind
+        LedgerError.InvalidDate -> dateInvalid + " 31/1/2026"
+        LedgerError.InvalidCorrection -> errCorrectionRule
+        LedgerError.PartyNeedsRole -> errPartyNeedsRole
+        LedgerError.PartyNameInvalid, LedgerError.BusinessNameInvalid -> shopNameBad
+        LedgerError.PartyNameTooLong -> errPartyNameTooLong(ShopName.PARTY_MAX)
+        LedgerError.FreeLimitReached -> errLimit
+        LedgerError.PartyHasBalance -> errPartyHasBalance
+        LedgerError.Storage -> errStorageSave
+    }
+
     const val details = "تفاصيل الحركة"
     const val reference = "الرقم"
     const val date = "التاريخ"
