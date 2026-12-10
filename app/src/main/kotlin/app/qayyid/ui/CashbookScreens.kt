@@ -1920,7 +1920,7 @@ fun AddCashEntryScreen(
     initialKind: CashKind,
     ledger: Snapshot,
     cash: CashbookSnapshot,
-    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?) -> Unit,
+    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?, done: (Boolean) -> Unit) -> Unit,
     onAddCategory: (CashKind, String) -> Unit,
     onRenameCategory: (CashKind, String, String) -> Unit,
     onRemoveCategory: (CashKind, String) -> Unit,
@@ -1940,7 +1940,9 @@ fun AddCashEntryScreen(
     var cur by remember(curs) { mutableStateOf(curs.first()) }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    // The note is the other half of the draft: with only the amount surviving a recreate, the form came back holding an amount
+    // whose note was gone, and the merchant saved the movement without what he had written on it.
+    var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     // A second tap must not add a second entry (and pop twice), and the guard has to survive a recreate the way the amount does.
     var saving by rememberSaveable { mutableStateOf(false) }
@@ -2349,7 +2351,12 @@ fun AddCashEntryScreen(
                         openingAgain = true
                     } else {
                         saving = true
-                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
+                        // The draft is cleared only once the write reports that it landed: a failed write keeps everything the
+                        // merchant typed, and a recreation inside the window cannot bring back an amount that was already saved.
+                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }) { ok ->
+                            saving = false
+                            if (ok) { text = ""; note = ""; error = null }
+                        }
                     }
                 }
             }
@@ -2366,10 +2373,12 @@ fun AddCashEntryScreen(
                             saving = true
                             val amount = typedMinor()
                             val written = note.trim().takeIf { it.isNotEmpty() }
-                            // Cleared with the write: a recreation inside this window must not bring the amount back.
-                            text = ""
-                            note = ""
-                            onSave(kind, selectedCat, cur, amount, dateIso, written)
+                            // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
+                            // write failed, and left nothing to re-save without retyping the amount.
+                            onSave(kind, selectedCat, cur, amount, dateIso, written) { ok ->
+                                saving = false
+                                if (ok) { text = ""; note = ""; error = null }
+                            }
                         }
                     }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
                 },

@@ -273,7 +273,7 @@ fun QayyidRoot(
     var cashError by remember { mutableStateOf<CashbookUnreadableException?>(null) }
     // One cashbook change at a time, so a slow earlier result can never overwrite a newer one on screen.
     val cashLock = remember { kotlinx.coroutines.sync.Mutex() }
-    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}, label: String = "") {
+    fun cashRun(op: () -> CashbookSnapshot, after: () -> Unit = {}, onFail: () -> Unit = {}, label: String = "") {
         scope.launch {
             cashLock.withLock {
                 WriteTrace.log("cashRun[" + label + "] work starts")
@@ -295,6 +295,8 @@ fun QayyidRoot(
                 catch (e: Exception) {
                     val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
                     withContext(Dispatchers.Main.immediate) {
+                        // The screen that asked for the write hears that it did not land, so it keeps the merchant's draft.
+                        onFail()
                         android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
@@ -868,7 +870,7 @@ fun QayyidRoot(
             initialKind = r.kind,
             ledger = sn,
             cash = cashSnap,
-            onSave = { kind, cat, cur, minor, dateIso, note ->
+            onSave = { kind, cat, cur, minor, dateIso, note, done ->
                 cashRun({
                     val fresh = app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note)
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
@@ -884,7 +886,7 @@ fun QayyidRoot(
                         }
                     }
                     fresh
-                }, after = { pop() }, label = "addCashEntry")
+                }, after = { done(true); pop() }, onFail = { done(false) }, label = "addCashEntry")
             },
             onAddCategory = { kind, name ->
                 cashRun({ app.cashbook.addCategory(kind, name) })
