@@ -686,7 +686,10 @@ modifier = mod.testTag("home_cashbook"),
             }
             if (curs.size >= 2) {
                 add(SquareTileItem("home_est", openEst) { mod ->
-                    EstimateCard(snap, curs, rec, pay, expanded = openEst, onToggle = { openEst = !openEst }, modifier = mod)
+                    // Both sides are what is still owed, the same figures the two cards above show. The payable side used to
+                    // be the NET of its side while the card above it showed open bills, so a supplier's unspent credit pulled
+                    // the estimate down and the two cards disagreed about what the shop still owes.
+                    EstimateCard(snap, curs, rec, payOpen, expanded = openEst, onToggle = { openEst = !openEst }, modifier = mod)
                 })
             }
             add(SquareTileItem("home_aging", openAging) { mod ->
