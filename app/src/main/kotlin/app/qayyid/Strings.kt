@@ -879,7 +879,7 @@ object S {
      * same ones. The count alone read as "new work waiting" after a handoff; this says what it is, and the send button
      * stays live because sending the same day again is the way back from a cancelled handoff.
      */
-    fun boxExportSentAlready(n: Int) = "أُرسل ملف اليوم من قبل، والحركات نفسها: " + moves(n) + ". الإرسال مرة أخرى ممكن إن لم يصل.
+    fun boxExportSentAlready(n: Int) = "أُرسل ملف اليوم من قبل، والحركات نفسها: " + moves(n) + ". الإرسال مرة أخرى ممكن إن لم يصل."
     const val boxNagTitle = "لم ترسل حركات اليوم"
     const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
     const val boxNagAction = "إرسال الآن"
