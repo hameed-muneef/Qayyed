@@ -845,14 +845,14 @@ fun QayyidRoot(
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             onDeleteManual = { id ->
                 // The row the merchant is deleting, read before it goes: the cashbook hard-deletes, so the audit row is the only
-                // record of it afterwards. Written after the delete succeeded, so a refused delete leaves no row claiming one.
+                // record of it afterwards. The log and the cashbook are two files and cannot be one step, so the order decides which
+                // way a failure leaves them: the audit row is written FIRST and its failure stops the delete (the merchant is told
+                // through the write's own failure line), so a row can never disappear unlogged. The rare other way round, the audit
+                // landing and the delete then failing, leaves a log line for a delete that did not happen (the merchant still gets the failure line).
                 val gone = cashSnap.entries.firstOrNull { it.id == id }
                 cashRun({
-                    val fresh = app.cashbook.deleteEntry(id)
-                    if (gone != null) runCatching {
-                        s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
-                    }
-                    fresh
+                    if (gone != null) s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
+                    app.cashbook.deleteEntry(id)
                 }, label = "deleteCashEntry")
             },
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
