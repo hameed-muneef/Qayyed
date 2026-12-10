@@ -43,7 +43,8 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * draft id the moment the write returns, and reads it back on the next composition, so a restored form cannot save
      * the same amount a second time as a new entry. Process death clears nothing: the marker is durable on purpose.
      */
-    fun markSaveLanded(id: String) { sp.edit().putString(k("save_landed_" + id), "1").apply() }
+    /** Written synchronously: the mark has to be on disk before the process can die, and the result is checked. */
+    fun markSaveLanded(id: String): Boolean = sp.edit().putString(k("save_landed_" + id), "1").commit()
     fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
     fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
 

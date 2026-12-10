@@ -355,6 +355,8 @@ object S {
     const val cashSaveRename = "حفظ"
     const val cashResetCats = "استعادة التصنيفات الافتراضية"
     const val cashLastCatHint = "يجب بقاء تصنيف واحد على الأقل"
+    /** Composed by the agent, for Hameed to reword: the category this draft was filed under is no longer in the book. */
+    const val cashCatGone = "تصنيف هذه الحركة لم يبقَ في القائمة. اختر تصنيفًا ثم احفظ."
     // PROPOSAL (needs Hameed's approval): shown when a category name is reserved (automatic payment lines or the opening balance).
     const val cashReservedCatHint = "هذا الاسم يستخدمه التطبيق، اختر اسمًا آخر"
     const val cashDeleteTitle = "حذف حركة الصندوق؟"

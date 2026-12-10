@@ -882,7 +882,7 @@ fun QayyidRoot(
                     val fresh = app.cashbook.addEntry(kind, cat, cur, minor, dateIso, note)
                     // The entry is in the file: marked before anything can cancel this coroutine, so a restored form
                     // reads the marker and closes instead of adding the same movement twice.
-                    app.prefs.markSaveLanded(key)
+                    if (!app.prefs.markSaveLanded(key)) app.prefs.recordWriteFailure(java.io.IOException("save marker not persisted"))
                     // A manual cash movement is added to a file that keeps no history of its own, so the book's log records it:
                     // the entry the write just made is the one named, and nothing is written if the write was refused.
                     fresh.entries.firstOrNull()?.let { added ->
@@ -988,7 +988,7 @@ fun QayyidRoot(
                     // Marked the moment the write returns, on the same IO hop and with no suspension point between: a
                     // recreation that cancels the coroutine before then() runs still leaves this evidence behind, so the
                     // restored form cannot save the same amount again.
-                    if (r is Result.Ok) app.prefs.markSaveLanded(key)
+                    if (r is Result.Ok && !app.prefs.markSaveLanded(key)) app.prefs.recordWriteFailure(java.io.IOException("save marker not persisted"))
                     r
                 }, { done(Result.Err(LedgerError.UnknownEntry)) }) { res, _ -> done(res) }
             },

@@ -1942,7 +1942,9 @@ fun AddCashEntryScreen(
         }
         return
     }
-    var cur by remember(curs) { mutableStateOf(curs.first()) }
+    // The currency and the date decide what the amount MEANS: a restored form that fell back to the first currency would save
+    // the merchant's figure in a currency he did not choose. Both are part of the draft.
+    var cur by rememberSaveable(curs) { mutableStateOf(curs.first()) }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
     // The note is the other half of the draft: with only the amount surviving a recreate, the form came back holding an amount
@@ -1982,8 +1984,11 @@ fun AddCashEntryScreen(
     var selectedCat by rememberSaveable(kind, categories) {
         mutableStateOf(categories.firstOrNull() ?: "")
     }
+    // A category the book no longer has: on an empty form the first one is a fine start, but on a restored draft the
+    // merchant's pick is gone and substituting another would save his amount under a category he never chose. Clear it and
+    // ask him to pick again, rather than pick for him.
     if (selectedCat !in categories && categories.isNotEmpty()) {
-        selectedCat = categories.first()
+        if (text.isBlank() && note.isBlank()) selectedCat = categories.first() else selectedCat = ""
     }
     var addingCat by remember { mutableStateOf(false) }
     var newCatName by remember { mutableStateOf("") }
@@ -2002,7 +2007,7 @@ fun AddCashEntryScreen(
         else leaveCash(onBack)
         catHint = null
     }
-    var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
+    var dateIso by rememberSaveable { mutableStateOf(LocalClock.today().toString()) }
     val semanticColor = if (kind == CashKind.INCOME) c.inc else c.exp
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -2357,7 +2362,10 @@ fun AddCashEntryScreen(
                 ) {
                     focusManager.clearFocus()
                     val minor = typedMinor()
-                    if (minor <= 0L) {
+                    if (selectedCat.isEmpty()) {
+                        // The category this draft was filed under is gone from the book: he picks again, the app never picks for him.
+                        error = S.cashCatGone
+                    } else if (minor <= 0L) {
                         error = S.errAmount
                     } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                         // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
