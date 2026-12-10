@@ -214,7 +214,7 @@ class ScreensTest {
             // are clipped to the window, so a card extending past the list edge reports a short rect here whatever its real height.
             runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).performScrollTo() }
             settle()
-            val card = rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode()
+            val card = nodeOf(cardTag, true)
             val cardSize = card.layoutInfo.coordinates.size
             val cardFullyVisible = card.boundsInRoot.height >= cardSize.height - 0.5f && card.boundsInRoot.width >= cardSize.width - 0.5f
             val notes = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
@@ -494,7 +494,7 @@ class ScreensTest {
         try {
             val merged = rule.onAllNodesWithTag(tag).fetchSemanticsNodes()
             val unmerged = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
-            val root = rule.onRoot().fetchSemanticsNode()
+            val root = rootNode()
             val sb = StringBuilder()
             sb.append("tag=").append(tag).append(" phase=").append(phase)
                 .append(" existsMerged=").append(merged.size)
@@ -809,7 +809,7 @@ class ScreensTest {
 
     /** The first scrollable's own viewport in the root: the box that clips whatever sits below the fold. */
     private fun listViewport(): androidx.compose.ui.geometry.Rect? = runCatching {
-        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst().fetchSemanticsNode().boundsInRoot
+        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
     }.getOrNull()
 
     /** For rows of a lazy list that sit below the fold: scrolls the first scrollable to the tagged node, then waits for it. */
@@ -859,10 +859,66 @@ class ScreensTest {
      * be absent keep the best-effort behaviour, and a caller that must have the item gets an assertion naming the matcher, the list and
      * every scrollable on screen.
      */
+    /**
+     * The one list carrying [listTag] scrolled until a node carrying [tag] is composed, with no Compose call that can build an error
+     * message by walking the tree.
+     *
+     * Why: performScrollToNode's give-up path builds its message with fetchOneOrThrow -> printToString, which walks every
+     * SemanticsNode. That walk rebuilds LayoutNode.collapsedSemantics on our thread (LayoutNode.kt:433 -> observeSemanticsReads ->
+     * SnapshotStateObserver.observeReads), and if main is inside a measure at that instant the guard throws and the app process dies:
+     * run 48495191917, customerListReachesTheLastParty. So everything here is enumerated with fetchSemanticsNodes, which builds
+     * nothing, and the count is decided here: zero lists or more than one and nothing is moved, said in our own line.
+     *
+     * The move is the list's own ScrollBy action invoked on main. That is the one call here that needs main, and it is the call
+     * Compose itself makes inside its own runOnUiThread (Actions.kt:128): the action mutates the list's state, and Compose only ever
+     * runs it there.
+     *
+     * Returns true when the tag is composed. False means: not exactly one list with that tag, no vertical range, or the list reached
+     * its end without the tag, and the line written here says which.
+     */
+    private fun scrollNamedListToTag(listTag: String, tag: String): Boolean {
+        var moves = 0
+        while (moves < 24) {
+            val lists = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
+            if (lists.size != 1) {
+                android.util.Log.w("QAYYID_CLICK", "scroll " + tag + " in " + listTag + ": lists=" + lists.size + " after " + moves + " move(s), so nothing was moved")
+                return false
+            }
+            val node = lists[0]
+            if (rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return true
+            val range = node.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+            val value = range?.value()
+            val max = range?.maxValue()
+            if (range == null || value == null || max == null || value >= max) {
+                android.util.Log.w("QAYYID_CLICK", "scroll " + tag + " in " + listTag + ": lists=1 moves=" + moves +
+                    " range=" + (if (range == null) "none" else "value=" + value + " max=" + max) + ", nothing left to move")
+                return false
+            }
+            val dy = minOf(node.boundsInRoot.height, max - value)
+            rule.runOnIdle { node.config[androidx.compose.ui.semantics.SemanticsActions.ScrollBy].action?.invoke(0f, dy) }
+            moves++
+            settle()
+        }
+        return rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+    }
+
+    /**
+     * One node by tag, read by enumeration. Never through onNodeWithTag(..).fetchSemanticsNode(): that path builds a tree-walking
+     * error message when the count is not one, on the test thread, while main may be inside a measure, which is the collision that
+     * killed run 48495191917. A missing node fails here with our own message and the step, built from what we already hold.
+     */
+    private fun nodeOf(tag: String, unmerged: Boolean = false): androidx.compose.ui.semantics.SemanticsNode =
+        rule.onAllNodesWithTag(tag, unmerged).fetchSemanticsNodes().firstOrNull()
+            ?: throw AssertionError("no node with tag " + tag + " on screen; step: " + Step.name)
+
+    /** The root's semantics node, read by enumeration for the same reason as [nodeOf]. */
+    private fun rootNode(): androidx.compose.ui.semantics.SemanticsNode =
+        rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().firstOrNull()
+            ?: throw AssertionError("no compose root on screen; step: " + Step.name)
+
     private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false) {
         Step.begin("reveal " + tag)
         if (placed(tag)) return
-        val target = androidx.compose.ui.test.hasTestTag(tag)
         var listSaid: String? = null
         var stackSaid: String? = null
         var moves = 0
@@ -886,9 +942,12 @@ class ScreensTest {
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " " + listTag + " is now " + (list.firstOrNull()?.boundsInRoot?.height ?: -1f) + " px tall")
             }
             val bounds = list.first().boundsInRoot.toString()
-            // ScrollToNode waits for idle between its own steps, on the thread that calls it, so it runs here on the test thread and
-            // never on a worker: an off-main scroll is what put two threads into one SnapshotStateObserver and killed the process.
-            // The step name still goes to the watchdog, and a throw is still reported with both threads and its stack.
+            // Our own scroll, not performScrollToNode. That call's give-up path builds an error message by walking every
+            // SemanticsNode (fetchOneOrThrow -> printToString), and that walk is what killed run 48495191917: it rebuilds
+            // LayoutNode.collapsedSemantics on our thread (LayoutNode.kt:433 -> observeSemanticsReads ->
+            // SnapshotStateObserver.observeReads) while main is inside a measure, and the guard throws. So the walk is gone from
+            // this path: we enumerate, decide zero/one/many ourselves, and move the list ourselves. A give-up here costs one case
+            // instead of the whole leg.
             val ranOn = java.util.concurrent.atomic.AtomicReference("no thread: the block never started")
             val attempt: Throwable? = try {
                 uiStep("reveal " + tag + " in " + listTag) {
@@ -898,7 +957,7 @@ class ScreensTest {
                     // block's identity is taken at entry, the catch site's identity is taken where it catches, and the frames are the
                     // exception's own, recorded where it was built. The exception itself is untouched and the give-up path is unchanged.
                     ranOn.set(threadLabel(Thread.currentThread()))
-                    rule.onNodeWithTag(listTag).performScrollToNode(target)
+                    scrollNamedListToTag(listTag, tag)
                 }
                 settle()
                 null
@@ -907,7 +966,7 @@ class ScreensTest {
                 e
             }
             if (placed(tag)) {
-                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by " + listTag + " scroll-to-node, list bounds=" + bounds)
+                android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by " + listTag + " scroll, list bounds=" + bounds)
                 return
             }
             listSaid = attempt?.let { it.javaClass.simpleName + ": " + (it.message ?: "").take(300) }
@@ -944,6 +1003,9 @@ class ScreensTest {
                 }.getOrDefault("unreadable")
                 var sweepBefore = sweepProbe()
                 while (moves < 12 && !placed(tag)) {
+                    // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
+                    // tree-walking message when the list has gone. This way nothing of ours reaches that path.
+                    if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
@@ -953,6 +1015,9 @@ class ScreensTest {
                     sweepBefore = sweepAfter
                 }
                 while (moves < 24 && !placed(tag)) {
+                    // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
+                    // tree-walking message when the list has gone. This way nothing of ours reaches that path.
+                    if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
                     settle(); moves++
@@ -1033,7 +1098,7 @@ class ScreensTest {
             " isPlaced=" + runCatching { n.layoutInfo.isPlaced }.getOrDefault(false) +
             " size=" + n.size + " bounds=" + n.boundsInRoot +
             " fraction=" + visibleFraction(tag) +
-            " root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() +
+            " root=" + runCatching { rootNode().boundsInRoot }.getOrNull() +
             " scrollables=" + runCatching { rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).fetchSemanticsNodes().size }.getOrDefault(-1)
     }
 
@@ -1069,7 +1134,7 @@ class ScreensTest {
         val imeBefore = runCatching { imeShown() }.getOrNull()
         rememberListHeight(before, label + " before")
         android.util.Log.w("QAYYID_LIST", label + ": party list " + before + " (" + (before?.height ?: -1f) + "px) keyboard up=" +
-            imeBefore + " root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull())
+            imeBefore + " root=" + runCatching { rootNode().boundsInRoot }.getOrNull())
         if (before == null || before.height >= PARTY_LIST_MIN_PX) {
             saveRoom(label, before, imeBefore, null, null)
             return before
@@ -1108,7 +1173,7 @@ class ScreensTest {
      * says which reading applies.
      */
     private fun placeInList(tag: String, label: String): ListPlace {
-        val list = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode()
+        val list = nodeOf(PARTY_LIST)
         val scrollable = (list.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.maxValue() ?: 0f) > 0f
         if (scrollable) {
             // Back to the top first, so the two readings start from the same place and the offset is the row's own.
@@ -1127,7 +1192,7 @@ class ScreensTest {
         val node = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().firstOrNull()
             ?: throw AssertionError("the party list does not hold " + label + " (" + tag + ") after being asked to scroll to it; rows " +
                 "composed under the list now: " + placedPartyRows() + "; list=" + layoutRectOfTag(PARTY_LIST) + "; step: " + Step.name)
-        val offset = rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode()
+        val offset = nodeOf(PARTY_LIST)
             .config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)?.value() ?: 0f
         val top = node.layoutInfo.coordinates.positionInRoot().y
         android.util.Log.w("QAYYID_LIST", "order: " + label + " offset=" + offset + " top=" + top + " scrollable=" + scrollable +
@@ -1145,7 +1210,7 @@ class ScreensTest {
      * sits inside the window, so every check that stops at the window says it is on screen while the list is showing nothing of it.
      */
     private fun insideListViewport(tag: String): Boolean = runCatching {
-        val list = laidOutRect(rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode())
+        val list = laidOutRect(nodeOf(PARTY_LIST))
         val r = laidOutRect(rule.onAllNodesWithTag(tag).fetchSemanticsNodes().first())
         r.top >= list.top - 0.5f && r.bottom <= list.bottom + 0.5f
     }.getOrDefault(false)
@@ -1196,8 +1261,8 @@ class ScreensTest {
     /** How much of the node is inside the root, or -1 when it cannot be measured (several roots, several matches): then the caller keeps the old behaviour. */
     private fun visibleFraction(tag: String): Float {
         return try {
-            val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-            val r = rule.onRoot().fetchSemanticsNode().boundsInRoot
+            val b = nodeOf(tag).boundsInRoot
+            val r = rootNode().boundsInRoot
             if (b.width <= 0f || b.height <= 0f) 0f
             else { val vis = b.intersect(r); (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) }
         } catch (_: Throwable) { -1f }
@@ -1210,7 +1275,7 @@ class ScreensTest {
         try { rule.onNodeWithTag(tag).performScrollTo() } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
-        try { val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot; val r = rule.onRoot().fetchSemanticsNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
+        try { val b = nodeOf(tag).boundsInRoot; val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
         // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
         // So wait, bounded, until it is placed on screen; anything unmeasurable (-1) keeps the old behaviour.
         var waited = 0L
@@ -1226,7 +1291,7 @@ class ScreensTest {
         // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the
         // typed text lands). Wait, bounded, for it to enable, and say so in the log when it never does.
         var off = 0L
-        fun disabled() = try { rule.onNodeWithTag(tag).fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) } catch (_: Throwable) { false }
+        fun disabled() = try { nodeOf(tag).config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) } catch (_: Throwable) { false }
         while (disabled() && off < 5_000L) { Step.begin("click " + tag + " (waiting for it to enable)"); Thread.sleep(100); off += 100; settle() }
         if (off > 0L) android.util.Log.w("QAYYID_CLICK", (if (disabled()) "still disabled after " else "enabled after ") + off + "ms: tag=" + tag)
         Step.begin("click " + tag + " (tapping)")
@@ -1452,7 +1517,7 @@ class ScreensTest {
 
     /** A text field's text exactly as the person can edit it (an exact comparison, never a substring). */
     private fun fieldText(tag: String): String =
-        rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        nodeOf(tag, true)
             .config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
 
     private fun amountText(): String = fieldText("amount_text")
@@ -1475,7 +1540,7 @@ class ScreensTest {
             if (n.config.contains(k)) n.config[k].forEach { out += plain(it.text) }
             n.children.forEach { walk(it) }
         }
-        walk(rule.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode())
+        walk(nodeOf(tag, true))
         return out
     }
 
@@ -1525,7 +1590,7 @@ class ScreensTest {
         // A card that is not on screen at all is a different failure from a number that does not fit, and it used to end the test with
         // "semantics not found" and no evidence. Look for it without throwing, and when it is missing dump every root so the next run
         // shows what was on screen.
-        fun cardNow() = runCatching { rule.onNodeWithTag(cardTag, useUnmergedTree = true).fetchSemanticsNode() }.getOrNull()
+        fun cardNow() = runCatching { nodeOf(cardTag, true) }.getOrNull()
         val card = cardNow()
         if (card == null) {
             dumpTree("card_missing_" + slug(cardTag))
@@ -1578,7 +1643,7 @@ class ScreensTest {
     private fun assertTextFits(text: String, parentTag: String) {
         val node = nodeWithPlainText(text, parentTag)
         val b = node.boundsInRoot
-        val card = rule.onNodeWithTag(parentTag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val card = nodeOf(parentTag, true).boundsInRoot
         check(b.width > 0f && b.height > 0f) { "\"" + text + "\" is not laid out at all: " + b }
         check(b.left >= card.left - 0.5f && b.right <= card.right + 0.5f && b.top >= card.top - 0.5f && b.bottom <= card.bottom + 0.5f) {
             "\"" + text + "\" does not fit its card: text " + b + ", card " + card
@@ -1595,7 +1660,7 @@ class ScreensTest {
      * an amount the person cannot read because a button covers it is the same defect as a clipped one.
      */
     private fun assertNoAmountUnderTheNewTransactionButton() {
-        val fab = rule.onNodeWithTag("new_tx", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val fab = nodeOf("new_tx", true).boundsInRoot
         val amounts = rule.onAllNodes(
             androidx.compose.ui.test.SemanticsMatcher("a number on its own") { n ->
                 val k = androidx.compose.ui.semantics.SemanticsProperties.Text
@@ -1835,7 +1900,7 @@ class ScreensTest {
 
     /** The list's viewport and the party rows laid out fully inside it, top first: the numbers a "the list is a strip" failure has to carry. */
     private fun partyRowsInsideList(): Pair<androidx.compose.ui.geometry.Rect, List<String>> {
-        val list = laidOutRect(rule.onNodeWithTag(PARTY_LIST).fetchSemanticsNode())
+        val list = laidOutRect(nodeOf(PARTY_LIST))
         // The list's own tag starts with "party_" too, so it is excluded by name: a rect that IS the viewport can never be a row inside it, and
         // counting it made the row count one higher than the rows on screen.
         val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_ and is not the list") { node ->
@@ -1865,11 +1930,11 @@ class ScreensTest {
         runCatching { rule.onNodeWithTag(PARTY_LIST).performScrollToIndex(0) }
         settle()
         val (list, inside) = partyRowsInsideList()
-        val rowH = runCatching { laidOutRect(rule.onNodeWithTag("party_أحمد").fetchSemanticsNode()).height }.getOrNull() ?: -1f
+        val rowH = runCatching { laidOutRect(nodeOf("party_أحمد")).height }.getOrNull() ?: -1f
         check(inside.isNotEmpty()) {
             label + ": the list is " + list.height + " px tall at its top and no party row is laid out fully inside it; a row is " + rowH +
                 " px, the one-currency line is " + layoutRectOfTag("tab_total") + ", list=" + list + ", rows laid out inside=" + inside +
-                ", root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
+                ", root=" + runCatching { rootNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
     }
 
@@ -1881,7 +1946,7 @@ class ScreensTest {
      */
     private fun checkThreePartyRows(label: String) {
         reveal("party_أحمد", PARTY_LIST); settle()
-        val rowH = laidOutRect(rule.onNodeWithTag("party_أحمد").fetchSemanticsNode()).height
+        val rowH = laidOutRect(nodeOf("party_أحمد")).height
         // The list lays its rows out 12.dp apart (Screens.kt), so the gap is converted from dp here rather than written as a px constant: 12 px was
         // right only at density 1, which is what both sizes in these cases happen to use.
         val gap = with(rule.density) { 12.dp.toPx() }
@@ -1889,7 +1954,7 @@ class ScreensTest {
         val three = 3f * rowH + 2f * gap
         check(list.height >= three) {
             label + ": the party list is " + list.height + " px tall and three rows need " + three + " px (" + rowH + " px each, " + gap + " px apart); list=" +
-                list + ", root=" + runCatching { rule.onRoot().fetchSemanticsNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
+                list + ", root=" + runCatching { rootNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
         reveal("party_مريم", PARTY_LIST); settle()
         val (after, inside) = partyRowsInsideList()
@@ -1951,7 +2016,7 @@ class ScreensTest {
             shot("party_empty_one_currency")
             val chip = rule.onAllNodesWithTag("one_currency_debtors").fetchSemanticsNodes()
             check(chip.isNotEmpty()) { "the empty customer list has no one-currency control; step: " + Step.name }
-            val empty = rule.onNodeWithTag("add_party").fetchSemanticsNode()
+            val empty = nodeOf("add_party")
             check(laidOutRect(chip.first()).bottom <= laidOutRect(empty).top) {
                 "the one-currency control is not above the empty-state action: control=" + laidOutRect(chip.first()) + ", action=" + laidOutRect(empty)
             }
@@ -2267,7 +2332,7 @@ class ScreensTest {
             fun textsOf(n: androidx.compose.ui.semantics.SemanticsNode, depth: Int = 0): List<String> =
                 n.config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty() +
                     if (depth < 4) n.children.flatMap { textsOf(it, depth + 1) } else emptyList()
-            val card = rule.onNodeWithTag("cash_card_expenses").fetchSemanticsNode()
+            val card = nodeOf("cash_card_expenses")
             val shown = textsOf(card)
             // The figures are wrapped in bidi isolates (LRI ... PDI) so a right-to-left line cannot reorder them, so the
             // marks come off before the line is read, so a leading mark cannot hide a sign.
@@ -3218,7 +3283,7 @@ class ScreensTest {
             fun backOnRight(label: String) {
                 val b = rule.onAllNodesWithTag("back").fetchSemanticsNodes().firstOrNull() ?: rule.onAllNodesWithTag("page_back").fetchSemanticsNodes().firstOrNull()
                 check(b != null) { "$label: no back button found" }
-                val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+                val root = rootNode().boundsInRoot
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
