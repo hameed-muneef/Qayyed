@@ -53,7 +53,7 @@ class SharedBoxScreenTest {
      * the file was already sent, and the button stays live because a re-send is the recovery path for a cancelled handoff.
      */
     @Test fun afterAHandoffTheScreenSaysTheSameRowsWereAlreadySentAndKeepsTheResend() {
-        view(ready = 3, handedOff = true)
+        view(inBox = true, ready = 3, handedOff = true)
         rule.expectTextIs("box_export_ready", S.boxExportSentAlready(3), "already sent")
         rule.expectEnabled("box_export", "re-send stays available")
     }
