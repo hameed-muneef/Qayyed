@@ -125,6 +125,33 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The AVD needs about 7.4 GB for its userdata partition and the runner has been starting with about 7.1 GB free, so the
+      # emulator dies with "Not enough space to create userdata partition" and the action then polls ten minutes for a device
+      # that will never appear. That failure looks like a broken build and is really the disk. So: say what there is, drop what
+      # this job does not need, and refuse to start an emulator that cannot be created, naming both numbers.
+      - name: Disk space for the AVD
+        run: |
+          set -x
+          df -h /
+          # What this job does not use: the SDK's other system images and platforms, the emulator's cached snapshots, and the
+          # toolchains the runner image ships for languages this project does not build. The one system image under test
+          # (android-${{ matrix.api }}) and build-tools/platform-tools stay.
+          for d in "$ANDROID_HOME"/system-images/*/*/*; do
+            case "$d" in *"android-${{ matrix.api }}/google_apis/x86_64") ;; *) sudo rm -rf "$d" ;; esac
+          done
+          sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/sources" "$ANDROID_HOME/docs" 2>/dev/null || true
+          rm -rf "$HOME/.android/avd"/*.avd/snapshots 2>/dev/null || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL 2>/dev/null || true
+          df -h /
+          # 7.4 GB is what the AVD asked for on run 48670120471 (7372.80 MB) with 7098.92 MB free. Anything under 8 GB is a
+          # device that will not boot, and it is cheaper to say so here than to find out ten minutes later.
+          AVAIL_KB=$(df --output=avail -k / | tail -1 | tr -d ' ')
+          NEED_KB=$(( 8 * 1024 * 1024 ))
+          echo "available: ${AVAIL_KB} KB, required: ${NEED_KB} KB"
+          if [ "$AVAIL_KB" -lt "$NEED_KB" ]; then
+            echo "::error title=Not enough disk for the emulator::the AVD needs about 7.4 GB of userdata and this runner has $(( AVAIL_KB / 1024 )) MB free after cleanup (want $(( NEED_KB / 1024 )) MB). The emulator would fail to create its userdata partition and the step would poll for a device that never appears."
+            exit 1
+          fi
       - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
         uses: reactivecircus/android-emulator-runner@v2
         # A per-API step cap, because one number cannot fit both legs: both legs repeat the suite once now (21 minutes
@@ -144,6 +171,9 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
+          # A device that has not booted in three minutes is not going to: run 48670120471 spent ten minutes polling one that
+          # had already died at AVD creation. Fail fast, with the boot log, instead of burning the leg.
+          emulator-boot-timeout: 180
           script: bash ci/emulator.sh
       - name: Upload screenshots
         if: always()
