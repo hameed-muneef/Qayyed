@@ -83,6 +83,14 @@ class QayyidApp : Application() {
     @Volatile var fallback: ModeFallback? = null
 
     /**
+     * One line about the last restore, for the merchant: a staging copy that was discarded, or a book put back as it was. Read
+     * once by the screen that shows it, then cleared, the way the cashbook's recovery notice works.
+     */
+    @Volatile private var restoreNotice: String? = null
+
+    fun takeRestoreNotice(): String? = restoreNotice.also { restoreNotice = null }
+
+    /**
      * Records the fallback once per (book, reason): mode() is asked on nearly every screen, and reading the cashbook file each
      * time would open a store for a question whose answer cannot change within the launch.
      */
@@ -245,17 +253,28 @@ class QayyidApp : Application() {
         val abandonedStaged = run {
             val dir = getDatabasePath(m.slot.db).parentFile
             // The staged key is NOT required: an ordinary restore stages no key (only a lost-key recovery does), and its abandoned staged
-            // book must be recorded just the same.
-            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
+            // book must be recorded just the same. Neither is the active book's absence: an abandoned stage over a book that IS there is
+            // discarded exactly the same way, and that is the case that used to leave no trace at all, so the merchant was told nothing
+            // while a restore he had started quietly did not happen.
+            dir != null && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
         }
-        if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
+        if (abandonedStaged) {
+            runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
+            // Said once, on the first screen that asks. Only here: the marker branches in recover() are a restore that finished or is
+            // about to, and telling the merchant "it did not happen" there would be false.
+            restoreNotice = app.qayyid.S.restoreAbandonedNotice
+        }
         if (!st0.recovered) {
             try {
                 val rolledBack = app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
                 st0.recovered = true
                 // The book this mode has now is the OLD one, so a cashbook a half-finished restore staged or marked is owed to a ledger that
                 // is not there: applying it would put one restore's cashbook on the other book's ledger. Dropped with its flags.
-                if (rolledBack) runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
+                if (rolledBack) {
+                    runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
+                    // The book the merchant is about to see is the one from before the attempt, and nothing used to say so.
+                    restoreNotice = app.qayyid.S.restoreRolledBackNotice
+                }
                 // recover() keeps a staged key in one state only: the active database is present and its key is not, so that key is the only one
                 // that opens the book and is left on disk for a human instead of deleted. Invisible otherwise (the owner gets the key screen, support
                 // sees nothing), so it is recorded once per mode per process.

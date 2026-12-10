@@ -303,6 +303,10 @@ fun QayyidRoot(
         if (app.cashbook.takeRecoveryNotice()) android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(app, S.cashRecoveredFromCopy, android.widget.Toast.LENGTH_LONG).show()
         }
+        // The same one-line treatment for a restore that was discarded or put back: the merchant is told what happened to his book.
+        app.takeRestoreNotice()?.let { line -> android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
+        } }
         opened
     }
     var cashbookEnabled by remember { mutableStateOf(app.prefs.cashbookEnabled) }
