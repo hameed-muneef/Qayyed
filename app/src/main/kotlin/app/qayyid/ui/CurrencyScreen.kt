@@ -62,7 +62,9 @@ fun CurrenciesScreen(
     val codes = snap.allCurrencies.map { it.code }.distinct()
         .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
     // Gated silently: the plan decides what is offered, and no purchase wording appears while the licensing decision is open.
-    val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct()
+    // Every currency the table knows, not a shortlist of four countries plus two: the merchant's own currencies come first
+    // (they are already on the screen above), then the rest of the world in the table's order.
+    val addable = app.qayyid.domain.Currencies.codes
         .filter { it.isNotEmpty() && it !in codes && CurrencyPolicy.allowed(it, country, emptySet(), Entitlement.pro) }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }

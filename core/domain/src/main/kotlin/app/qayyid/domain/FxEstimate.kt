@@ -6,8 +6,10 @@ import java.math.RoundingMode
 
 /**
  * Display-only exchange-rate estimate (owner; spec SCREEN_SPECS section 8).
- * It never touches the ledger. Rates are integers scaled by 10^6: "1 USD = 500 YER" is stored as 500_000_000.
- * Amounts are integer minor units, the same exponent for every currency (D-1). Rounding: half away from zero, once per currency.
+ * It never touches the ledger. Rates are integers scaled by 10^6 and are per whole unit: "1 USD = 500 YER" is stored as
+ * 500_000_000. Amounts are integer minor units of their own currency, and currencies do not share an exponent ([Currencies]),
+ * so a conversion carries both sides' exponents: the amount is scaled up to whole units of its own currency and down to
+ * minor units of the target. Rounding: half away from zero, once per conversion, at the target's smallest unit.
  */
 object FxEstimate {
     const val SCALE = 1_000_000L
@@ -41,11 +43,22 @@ object FxEstimate {
 
     fun parseRate(text: String): Long? = (parseRateChecked(text) as? Parsed.Ok)?.scaled
 
-    /** Converts minor units of a foreign currency into minor units of the base currency. Half away from zero. */
-    fun convert(amountMinor: Long, rateScaled: Long): Long {
+    /**
+     * Converts minor units of a foreign currency into minor units of the base currency. Half away from zero.
+     *
+     * [fromExponent] and [toExponent] are the two currencies' decimal places ([Currencies.exponent]). The rate is per whole
+     * unit, so the amount leaves its own minor unit before the rate is applied and lands in the target's:
+     * result = amount * rate * 10^to / (10^6 * 10^from), rounded once at the end. With two 2-decimal currencies the two
+     * powers cancel and this is the arithmetic the app has always done.
+     */
+    fun convert(amountMinor: Long, rateScaled: Long, fromExponent: Int, toExponent: Int): Long {
         require(rateScaled > 0)
-        val num = BigInteger.valueOf(amountMinor).multiply(BigInteger.valueOf(rateScaled))
-        val den = BigInteger.valueOf(SCALE)
+        val from = fromExponent.coerceIn(0, Currencies.MAX_EXPONENT)
+        val to = toExponent.coerceIn(0, Currencies.MAX_EXPONENT)
+        var num = BigInteger.valueOf(amountMinor).multiply(BigInteger.valueOf(rateScaled))
+        var den = BigInteger.valueOf(SCALE)
+        if (to > 0) num = num.multiply(BigInteger.TEN.pow(to))
+        if (from > 0) den = den.multiply(BigInteger.TEN.pow(from))
         val qr = num.abs().divideAndRemainder(den)
         var q = qr[0]
         if (qr[1].shiftLeft(1) >= den) q = q.add(BigInteger.ONE)
@@ -53,6 +66,12 @@ object FxEstimate {
         if (q.bitLength() > 63) throw ArithmeticException("overflow")
         return q.toLong()
     }
+
+    /** The same conversion between two currencies that share an exponent, which is every conversion the app made before
+     *  the per-currency table existed. Kept for callers that already know both sides are two-decimal (and for the tests that
+     *  pin the rounding rule); a real money path passes both exponents explicitly. */
+    fun convertSameExponent(amountMinor: Long, rateScaled: Long): Long =
+        convert(amountMinor, rateScaled, Currencies.DEFAULT_EXPONENT, Currencies.DEFAULT_EXPONENT)
 
     class Result(val totalMinor: Long, val missing: List<String>)
 
@@ -70,7 +89,7 @@ object FxEstimate {
             // An estimate that cannot be represented in a Long is not clamped to a made-up number:
             // that currency degrades to the same unavailable state a missing rate produces.
             sum = try {
-                Math.addExact(sum, if (cur == base) v else convert(v, r))
+                Math.addExact(sum, if (cur == base) v else convert(v, r, Currencies.exponent(cur), Currencies.exponent(base)))
             } catch (_: ArithmeticException) {
                 missing += cur
                 continue

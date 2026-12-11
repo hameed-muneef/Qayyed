@@ -67,9 +67,16 @@ class BackupService(private val db: QayyidDatabase) {
         // No default: a call site that forgets it must not compile, or personal data would be written as a business v5 file.
         mode: BackupMode,
         formatVersion: Int = if (mode == BackupMode.PERSONAL) Qyb.MODE_FROM_VERSION else Qyb.BUSINESS_FORMAT_VERSION,
+        /**
+         * Whether this book holds an amount in a currency whose smallest unit is not a hundredth. Such a file is written at
+         * [Qyb.SCALE_FROM_VERSION], which an older build refuses whole; an ordinary book keeps the older version, so it still
+         * restores into a phone that has not updated. Read from the currency rows, not guessed.
+         */
+        carriesNonHundredthScale: Boolean = false,
     ): RestoreSummary {
+        val containerVersion = if (carriesNonHundredthScale) maxOf(formatVersion, Qyb.SCALE_FROM_VERSION) else formatVersion
         // A personal file below container 6 would carry no mode key and read back as business.
-        require(mode != BackupMode.PERSONAL || formatVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
+        require(mode != BackupMode.PERSONAL || containerVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
@@ -80,11 +87,11 @@ class BackupService(private val db: QayyidDatabase) {
             boxes = dao.boxes(); ops = dao.allSharedOps()
         }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to DB_SCHEMA_VERSION)
-        if (formatVersion >= Qyb.MODE_FROM_VERSION) meta["mode"] = mode.key
+        if (containerVersion >= Qyb.MODE_FROM_VERSION) meta["mode"] = mode.key
         val md = MessageDigest.getInstance("SHA-256")
         // Version 3 carries payment_allocation.origin. An older app refuses the file ("update the app") instead of
         // restoring rows whose meaning it does not know, which is the right answer for a money file.
-        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = formatVersion)
+        val sink = Qyb.encrypt(out, password, recoveryKey, meta, iterations, formatVersion = containerVersion)
         fun line(type: String, row: Map<String, Any?>) {
             val bytes = (MiniJson.write(linkedMapOf("t" to type, "r" to row)) + "\n").toByteArray(Charsets.UTF_8)
             md.update(bytes); sink.write(bytes)
@@ -98,16 +105,16 @@ class BackupService(private val db: QayyidDatabase) {
         aud.forEach { line("audit_log", Rows.toMap(it)) }
         // Only a version 4 file carries rates: writing them into a file labelled 3 would be a file no build ever made,
         // and the test that proves an old backup still restores has to see the shape an old build actually wrote.
-        if (formatVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
+        if (containerVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
         // The shared box rows (box, shared_op) are written from format 5 on. A book with no box writes none.
-        val withBox = formatVersion >= Qyb.BOX_FROM_VERSION
+        val withBox = containerVersion >= Qyb.BOX_FROM_VERSION
         if (withBox) boxes.forEach { line("box", Rows.toMap(it)) }
         if (withBox) ops.forEach { line("shared_op", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
             "party" to par.size.toLong(), "ledger_entry" to ent.size.toLong(), "payment_allocation" to alo.size.toLong(),
             "reference_counter" to cnt.size.toLong(), "audit_log" to aud.size.toLong(),
-            "fx_rate" to (if (formatVersion >= 4) fx.size.toLong() else 0L))
+            "fx_rate" to (if (containerVersion >= 4) fx.size.toLong() else 0L))
         if (withBox && boxes.isNotEmpty()) counts["box"] = boxes.size.toLong()
         if (withBox && ops.isNotEmpty()) counts["shared_op"] = ops.size.toLong()
         extras.groupingBy { it.type }.eachCount().forEach { (k, v) -> counts[k] = v.toLong() }
@@ -118,7 +125,7 @@ class BackupService(private val db: QayyidDatabase) {
             "audit_head" to (aud.lastOrNull()?.hash?.let { hex(it) }))
         sink.write((MiniJson.write(linkedMapOf("t" to "manifest", "r" to manifest)) + "\n").toByteArray(Charsets.UTF_8))
         sink.close()
-        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, formatVersion, mode = if (formatVersion >= Qyb.MODE_FROM_VERSION) mode else BackupMode.BUSINESS)
+        return RestoreSummary(now, counts, balances.size, extras.firstOrNull { it.type == CASHBOOK }?.row, containerVersion, mode = if (containerVersion >= Qyb.MODE_FROM_VERSION) mode else BackupMode.BUSINESS)
     }
 
     companion object {
@@ -190,7 +197,16 @@ class BackupService(private val db: QayyidDatabase) {
                         when (val t = obj["t"] as? String) {
                             "manifest" -> manifest = row
                             "business" -> d.insertBusiness(Rows.business(row))
-                            "currency" -> d.insertCurrency(Rows.currency(row))
+                            "currency" -> {
+                                val c = Rows.currency(row)
+                                // The row declares the currency's decimal places. A file written before this key meant anything
+                                // cannot legitimately carry anything but hundredths, and a row that says otherwise is a file
+                                // this build would read at the wrong scale: refused whole, never rescaled.
+                                if (fileVersion < Qyb.SCALE_FROM_VERSION && c.minorExponent != app.qayyid.domain.Currencies.DEFAULT_EXPONENT) {
+                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file")
+                                }
+                                d.insertCurrency(c)
+                            }
                             "party" -> d.insertParty(Rows.party(row))
                             "ledger_entry" -> {
                                 val e = Rows.entry(row)

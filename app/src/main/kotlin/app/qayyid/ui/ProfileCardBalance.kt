@@ -53,8 +53,8 @@ internal fun balanceCardHeader(customers: Boolean, netMinor: Long, personal: Boo
  * [personal] picks the book's words: the business book's phrases name a customer or a supplier, the personal book's pair
  * names the direction only.
  */
-internal fun rowUnderHeaderText(customers: Boolean, headerOwed: Boolean, side: Side, minor: Long, personal: Boolean = false): String {
-    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(minor))
+internal fun rowUnderHeaderText(customers: Boolean, headerOwed: Boolean, side: Side, minor: Long, currency: String, personal: Boolean = false): String {
+    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(minor), currency)
     // A zero stands neither way, so it carries no word under either header: it is bare on both. It was not, and one state had two
     // renderings - "0.00" under a debt header and " 0.00" under a credit one, the second being the space the missing word left
     // behind. Zero is bare wherever it appears, and the row is built from the parts that exist, so a word that is not there cannot

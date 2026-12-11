@@ -32,7 +32,9 @@ object DisplayRates {
         val b = base
         if (b.isEmpty() || amountMinor == 0L || currency.trim().uppercase() == b) return null
         val r = SessionRates.rates[currency.trim().uppercase()] ?: return null
-        val converted = runCatching { FxEstimate.convert(amountMinor, r) }.getOrNull() ?: return null
+        val converted = runCatching {
+            FxEstimate.convert(amountMinor, r, app.qayyid.domain.Currencies.exponent(currency), app.qayyid.domain.Currencies.exponent(b))
+        }.getOrNull() ?: return null
         return if (converted == 0L) null else converted
     }
 }

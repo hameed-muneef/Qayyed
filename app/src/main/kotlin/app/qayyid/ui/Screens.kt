@@ -474,7 +474,7 @@ fun HomeScreen(
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
                         summaryText = if (netOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
-                        else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0)),
+                        else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0), c0),
                         summaryNote = estimateNotes(oneBase, netOne?.second),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
@@ -489,12 +489,12 @@ modifier = mod.testTag("card_net"),
                             val amtCol = onCardColor(if (v < 0) Color(0xFFFCA5A5) else if (i == 0) Color(0xFF6EE7B7) else Color(0xFFD1FAE5))
                             if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) {
                                 Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-                                    FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v)), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                                    FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v), c), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                                     Text(netRowCaption(v, S.currencyShort(c)), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                             } else
                             Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
-                                FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v)), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
+                                FitAmountText(formatMinor(app.qayyid.export.Unsigned.magnitude(v), c), amtCol, if (i == 0) 32f else 15f, FontWeight.ExtraBold, Modifier.weight(1f, fill = false))
                                 Text(netRowCaption(v, S.currencyShort(c)), color = netMuted, fontSize = 11.sp, maxLines = 1, softWrap = false)
                             }
                         }
@@ -536,7 +536,7 @@ modifier = mod.testTag("card_net"),
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
                     summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
-                    else if (recCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary)),
+                    else if (recCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur),
                     summaryNote = estimateNotes(oneBase, recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
@@ -549,7 +549,7 @@ modifier = mod.testTag("card_receivable"),
                 ) {
                     val rows = if (rec.isNotEmpty()) rec else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.teal, 20f, S.currencyShort(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v, c), t.teal, 20f, S.currencyShort(c), t.textSecondary, 12f)
                     }
                     // What the shop is holding for its customers, on its own line and in the colour of money it owes
                     // back. Never added into the total above: a deposit is already a payment inside that total, so
@@ -560,7 +560,7 @@ modifier = mod.testTag("card_receivable"),
                         Text(if (personal) P.walletHeldByPeople else S.walletHeldByShop, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.testTag("wallet_held_label"))
                         held.forEach { (c, v) ->
-                            AmountWithCurrency(formatMinor(v), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
+                            AmountWithCurrency(formatMinor(v, c), t.rust, 15f, S.currencyShort(c), t.textSecondary, 12f,
                                 modifier = Modifier.testTag("wallet_held_" + c))
                         }
                     }
@@ -587,7 +587,7 @@ modifier = mod.testTag("card_receivable"),
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
                     summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
-                    else if (payCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary)),
+                    else if (payCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur),
                     summaryNote = estimateNotes(oneBase, payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
@@ -600,7 +600,7 @@ modifier = mod.testTag("card_payable"),
                 ) {
                     val rows = if (payOpen.isNotEmpty()) payOpen else if (c0.isNotEmpty()) listOf(c0 to 0L) else emptyList()
                     rows.forEach { (c, v) ->
-                        AmountWithCurrency(formatMinor(v), t.rust, 20f, S.currencyShort(c), t.textSecondary, 12f)
+                        AmountWithCurrency(formatMinor(v, c), t.rust, 20f, S.currencyShort(c), t.textSecondary, 12f)
                     }
                 }
             })
@@ -622,7 +622,7 @@ modifier = mod.testTag("card_payable"),
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
                     summaryText = if (collOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
-                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary)),
+                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary), c0),
                     summaryNote = estimateNotes(oneBase, collOne?.second),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
@@ -889,7 +889,7 @@ fun AgingCard(
         glyphColor = Color.White,
         sheetGlyphBg = if (lateTotal > 0L) t.amberTint else t.tealTint,
         sheetGlyphColor = if (lateTotal > 0L) t.amber else t.teal,
-        summaryText = if (total > 0L) formatMinor(total) + " " + shortCur else null,
+        summaryText = if (total > 0L) formatMinor(total, currency) + " " + shortCur else null,
         summaryColor = Color(0xFFF5D491),
         heroGradient = bronzeGrad,
         borderColor = Color(0x42F5D491),
@@ -952,7 +952,7 @@ fun AgingCard(
                 ) {
                     Text(S.agingRecentLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
-                    FitAmountText(formatMinor(recentTotal) + " " + shortCur, t.teal, 14f, FontWeight.Bold)
+                    FitAmountText(formatMinor(recentTotal, currency) + " " + shortCur, t.teal, 14f, FontWeight.Bold)
                 }
                 val lateBg = if (lateTotal > 0L) rowBgs[3] else rowBgs[0]
                 val lateBorder = if (lateTotal > 0L) rowBorders[3] else rowBorders[0]
@@ -965,7 +965,7 @@ fun AgingCard(
                     Text(S.agingLateLabel, color = t.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(2.dp))
                     if (lateTotal > 0L) {
-                        FitAmountText(formatMinor(lateTotal) + " " + shortCur, t.rust, 14f, FontWeight.Bold)
+                        FitAmountText(formatMinor(lateTotal, currency) + " " + shortCur, t.rust, 14f, FontWeight.Bold)
                     } else {
                         Text(S.agingNoLate, color = t.teal, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
@@ -1049,7 +1049,7 @@ fun AgingCard(
                                 )
                             }
                             Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
-                                FitAmountText(formatMinor(v), amtColor, 12f, FontWeight.Bold, Modifier.testTag("aging_$i"))
+                                FitAmountText(formatMinor(v, currency), amtColor, 12f, FontWeight.Bold, Modifier.testTag("aging_$i"))
                             }
                         }
 
@@ -1073,7 +1073,7 @@ fun AgingCard(
                                             Text(S.daysAgo(c.maxDays), color = t.textSecondary, fontSize = 10.sp)
                                         }
                                         Spacer(Modifier.width(8.dp))
-                                        FitAmountText(formatMinor(c.amountMinor), accentTexts[i], 12f, FontWeight.Bold)
+                                        FitAmountText(formatMinor(c.amountMinor, currency), accentTexts[i], 12f, FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1095,7 +1095,7 @@ fun AgingCard(
                     Text(report.totalCustomers.toString(), color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.6f))
                 }
                 Box(Modifier.weight(1.15f), contentAlignment = Alignment.CenterEnd) {
-                    FitAmountText(formatMinor(total), t.teal, 13f, FontWeight.Bold)
+                    FitAmountText(formatMinor(total, currency), t.teal, 13f, FontWeight.Bold)
                 }
             }
             Text(if (isPersonalBook()) P.agingHint else S.agingHint, color = t.textSecondary, fontSize = 10.sp)
@@ -1746,11 +1746,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 // card is the customer's card. The words are the book's: the personal book's party is neither a customer nor a
                 // supplier, so its rows carry its own pair and never a supplier's.
                 val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
-                fun rowUnderHeader(v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v, personalBook)
+                fun rowUnderHeader(c: String, v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v, c, personalBook)
                 val primaryBalText = cardState.primary?.let { (c, v) ->
-                    listOf(rowUnderHeader(v), S.currencyShort(c))
+                    listOf(rowUnderHeader(c, v), S.currencyShort(c))
                         .filter { it.isNotEmpty() }.joinToString(" ")
-                } ?: formatMinor(0)
+                } ?: formatMinor(0, bal.firstOrNull()?.first.orEmpty())
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
@@ -1777,11 +1777,11 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         // the balance is zero, and the figure drawn here has to follow the same rule or the open card says
                         // the opposite of the closed one.
                         val figureColor = if (nothingOwed) t.textSecondary else accent
-                        if (bal.isEmpty()) Text(formatMinor(0), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                        if (bal.isEmpty()) Text(formatMinor(0, bal.firstOrNull()?.first.orEmpty()), color = figureColor, fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
                         bal.forEach { (c, v) ->
                             // Same rule as the collapsed card: the header says the direction, so the row is the figure alone,
                             // unless the row stands the other way from the header and has to say so itself.
-                            val shown = rowUnderHeader(v)
+                            val shown = rowUnderHeader(c, v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                     }
@@ -1819,7 +1819,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var showProfileRemind by remember { mutableStateOf(false) }
                 val showContactReminder = customers && positiveBals.isNotEmpty()
                 val contactReminderAmt = positiveBals.joinToString(" و ") { (c, v) ->
-                    formatMinor(v).filter { it != '\u2066' && it != '\u2069' } + " " + S.currencyShort(c)
+                    formatMinor(v, c).filter { it != '\u2066' && it != '\u2069' } + " " + S.currencyShort(c)
                 }
                 if (showProfileRemind && waNumber != null) {
                     ReminderConfirmDialog(reminderMessageTextFor(p.name, positiveBals), waNumber, onDismiss = { showProfileRemind = false }, onSend = {
@@ -1894,18 +1894,18 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         glyph = "◍",
                         glyphBg = t.tealTint,
                         glyphColor = t.teal,
-                        summaryText = formatMinor(ws.total).filter { it != '\u2066' && it != '\u2069' },
+                        summaryText = formatMinor(ws.total, walletCur).filter { it != '\u2066' && it != '\u2069' },
                         summaryColor = if (ws.total > 0) t.teal else t.textSecondary,
                         expanded = openWallet,
                         onToggle = { openWallet = !openWallet },
                         modifier = mod,
                     ) {
-                        Text(S.walletBalance + ": " + formatMinor(ws.total) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
-                        OutlinedTextField(amount, { amount = sanitizeAmountInput(it); walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
+                        Text(S.walletBalance + ": " + formatMinor(ws.total, walletCur) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
+                        OutlinedTextField(amount, { amount = sanitizeAmountInput(it, walletCur); walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"))
                         walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
                         BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
-                            val amt = parseAmount(amount)
+                            val amt = parseAmount(amount, walletCur)
                             when {
                                 amt == null || amt <= 0 -> walletMsg = S.errAmount
                                 else -> { amount = ""; onWalletDeposit(walletCur, amt) }
@@ -2425,7 +2425,7 @@ fun AddEntryScreen(
         return
     }
 
-    val amount = parseAmount(text)
+    val amount = parseAmount(text, currency)
     // Back on a form with typed content asks before it throws the content away; an empty form closes as it always did.
     val hasUnsaved = entryFormIsDirty(text, note, partyId, presetParty, currency, defaultCur, entryDate, initialDate)
     // One guard for every exit this form has: the arrow, the system back gesture, the gear and the mode switch. It asks only when something was typed.
@@ -2467,11 +2467,10 @@ fun AddEntryScreen(
                         }
                     }
                 } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
-                // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
-                // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
+                // Currency is chosen per transaction, from every currency the app knows: the book's own currencies and the
+                // ones it already holds entries in come first, then the rest of the table in its own order.
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
+                    items((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.codes).distinct()) { c ->
                         val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
                         FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
                             label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
@@ -2515,7 +2514,7 @@ fun AddEntryScreen(
                                 BasicTextField(
                                     value = text,
                                     onValueChange = { raw ->
-                                        text = sanitizeAmountInput(raw)
+                                        text = sanitizeAmountInput(raw, currency)
                                         error = null
                                     },
                                     singleLine = true,
@@ -2559,7 +2558,7 @@ fun AddEntryScreen(
                 }
                 if (!isDebt && partyId != null) {
                     val due = snap.balance(partyId!!, side, currency)
-                    if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due), "full_amount") { text = formatMinor(due).filter { it.isDigit() || it == '.' } }
+                    if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due, currency), "full_amount") { text = formatMinor(due, currency).filter { it.isDigit() || it == '.' } }
                 }
                 QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
                 OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
@@ -2853,10 +2852,10 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                         reps[r.partyId + "|" + r.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_remind_" + r.name + "_" + r.currency, Modifier.padding(top = 3.dp)) }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        FitAmountText(formatMinor(r.openMinor), t.teal, 14f, FontWeight.Bold)
+                                        FitAmountText(formatMinor(r.openMinor, r.currency), t.teal, 14f, FontWeight.Bold)
                                         Text(S.currencyName(r.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
                                         // What the shop holds for him is its own line, never folded into the amount above.
-                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
+                                        if (ci.heldMinor > 0L) Text(heldCreditText(ci.heldMinor, r.currency, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("remind_held_" + r.name + "_" + r.currency))
                                     }
                                 }
                                 if (lastDays != null) Text(S.remindOpened + " - " + S.remindLast(S.daysAgo(lastDays)), color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("remind_last_" + r.name + "_" + r.currency))
@@ -2912,10 +2911,10 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                 reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                FitAmountText(formatMinor(it0.openMinor), t.teal, 14f, FontWeight.Bold)
+                                FitAmountText(formatMinor(it0.openMinor, it0.currency), t.teal, 14f, FontWeight.Bold)
                                 Text(S.currencyName(it0.currency), color = t.textSecondary, fontSize = 10.sp, maxLines = 1, softWrap = false)
                                 // What the shop holds for him is its own line, never folded into the amount above.
-                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
+                                if (it0.heldMinor > 0L) Text(heldCreditText(it0.heldMinor, it0.currency, isPersonalBook()), color = t.textSecondary, fontSize = 11.sp, maxLines = 1, softWrap = false, modifier = Modifier.testTag("collect_held_" + it0.name))
                             }
                         }
                     }

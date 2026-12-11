@@ -20,13 +20,13 @@ class FormatTest {
     }
 
     @Test fun twoDecimalsAndThousandsSeparators() {
-        assertEquals("0", bare(formatMinor(0)))
-        assertEquals("0.05", bare(formatMinor(5)))
-        assertEquals("1", bare(formatMinor(100)))
-        assertEquals("12.50", bare(formatMinor(1_250)))
-        assertEquals("999.99", bare(formatMinor(99_999)))
-        assertEquals("1,000", bare(formatMinor(100_000)))
-        assertEquals("1,234,567.89", bare(formatMinor(123_456_789)))
+        assertEquals("0", bare(formatMinor(0, "YER")))
+        assertEquals("0.05", bare(formatMinor(5, "YER")))
+        assertEquals("1", bare(formatMinor(100, "YER")))
+        assertEquals("12.50", bare(formatMinor(1_250, "YER")))
+        assertEquals("999.99", bare(formatMinor(99_999, "YER")))
+        assertEquals("1,000", bare(formatMinor(100_000, "YER")))
+        assertEquals("1,234,567.89", bare(formatMinor(123_456_789, "YER")))
     }
 
     /**
@@ -36,32 +36,32 @@ class FormatTest {
      */
     @Test fun theHeldLineSaysBalanceAndNotDebt() {
         for (held in listOf(400L, 3_000L, 40_000L)) {
-            val text = heldCreditText(held)
-            assertEquals("held " + held, "رصيد " + formatMinor(held), text)
+            val text = heldCreditText(held, "YER")
+            assertEquals("held " + held, "رصيد " + formatMinor(held, "YER"), text)
             assertTrue("held " + held + " must not say he owes it: " + text, !text.contains("دين عنده"))
         }
         // The personal book is unchanged: what the shop holds there is what that party is owed.
-        assertEquals(app.qayyid.P.partyCreditor + " " + formatMinor(400L), heldCreditText(400L, personal = true))
+        assertEquals(app.qayyid.P.partyCreditor + " " + formatMinor(400L, "YER"), heldCreditText(400L, "YER", personal = true))
         // Zero carries no word, in either book.
-        assertEquals(formatMinor(0L), heldCreditText(0L))
-        assertEquals(formatMinor(0L), heldCreditText(0L, personal = true))
+        assertEquals(formatMinor(0L, "YER"), heldCreditText(0L, "YER"))
+        assertEquals(formatMinor(0L, "YER"), heldCreditText(0L, "YER", personal = true))
     }
 
     @Test fun bigYerAmountsKeepGrouping() {
-        assertEquals("100,000,000,000", bare(formatMinor(10_000_000_000_000L)))
-        assertEquals("85,000", bare(formatMinor(8_500_000)))
+        assertEquals("100,000,000,000", bare(formatMinor(10_000_000_000_000L, "YER")))
+        assertEquals("85,000", bare(formatMinor(8_500_000, "YER")))
     }
 
     @Test fun negativeAmountsKeepTheMinusInsideTheUnit() {
-        val s = formatMinor(-250_00)
+        val s = formatMinor(-250_00, "YER")
         assertTrue(s.startsWith(lri) && s.endsWith(pdi))
         assertEquals("-250", bare(s))
-        assertEquals("-250.25", bare(formatMinor(-250_25)))
+        assertEquals("-250.25", bare(formatMinor(-250_25, "YER")))
     }
 
     @Test fun digitsAreAlwaysWestern() {
         for (v in listOf(0L, 5L, 123_456_789L, -99L, 10_000_000_000_000L)) {
-            val s = bare(formatMinor(v))
+            val s = bare(formatMinor(v, "YER"))
             assertTrue(s, s.none { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' })
             assertTrue(s, s.all { it.isDigit() && it in '0'..'9' || it in ",.-" })
         }
@@ -85,41 +85,44 @@ class FormatTest {
     }
 
     @Test fun typedAmountsParseToMinorUnitsWithoutRounding() {
-        assertEquals(1250L, parseAmount("12.5"))
-        assertEquals(1205L, parseAmount("12.05"))
-        assertEquals(1200L, parseAmount("12."))
-        assertEquals(1234L, parseAmount("12.345")) // extra decimals are cut by the pad, never rounded up
-        assertEquals(5L, parseAmount(".05"))
-        assertNull(parseAmount(""))
-        assertNull(parseAmount("."))
-        assertNull(parseAmount("1.2.3"))
+        assertEquals(1250L, parseAmount("12.5", "YER"))
+        assertEquals(1205L, parseAmount("12.05", "YER"))
+        assertEquals(1200L, parseAmount("12.", "YER"))
+        // A third decimal in a two-decimal currency is a typed mistake, and it is refused rather than cut: dropping the
+        // digit would quietly change the amount. The field stops it at the second decimal as it is typed; this is the
+        // last line, for text that reached the parser another way.
+        assertNull(parseAmount("12.345", "YER"))
+        assertEquals(5L, parseAmount(".05", "YER"))
+        assertNull(parseAmount("", "YER"))
+        assertNull(parseAmount(".", "YER"))
+        assertNull(parseAmount("1.2.3", "YER"))
         // The field keeps what was typed up to fifteen whole digits, so twelve digits parse; the cap is enforced on save.
-        assertEquals(12_345_678_901_200L, parseAmount("123456789012"))
-        assertNull(parseAmount("1234567890123456")) // sixteen whole digits is past what the field keeps
+        assertEquals(12_345_678_901_200L, parseAmount("123456789012", "YER"))
+        assertNull(parseAmount("1234567890123456", "YER")) // sixteen whole digits is past what the field keeps
     }
 
     @Test fun aRawAmountFromAnUnsantitisedFieldIsRefusedInsteadOfThrowing() {
         // The wallet deposit field took its text raw, so a grouping separator, Arabic-Indic digits or a space reached parseAmount from a
         // button handler with nothing catching it. It now refuses them; the field sanitises, so they never get here from a pad-less field.
-        assertNull(parseAmount("1,000"))
-        assertNull(parseAmount("1 000"))
+        assertNull(parseAmount("1,000", "YER"))
+        assertNull(parseAmount("1 000", "YER"))
         // Arabic-Indic digits are NOT a refusal: Kotlin's toLongOrNull reads any Unicode decimal digit, so a keyboard that types them
         // already parsed before this change and still does. Asserted so nobody "fixes" that into a refusal by accident.
-        assertEquals(100_000L, parseAmount("\u0661\u0660\u0660\u0660"))
-        assertNull(parseAmount("1.2.3"))
-        assertEquals("and a third decimal is still cut, not rounded", 1234L, parseAmount("12.345"))
+        assertEquals(100_000L, parseAmount("\u0661\u0660\u0660\u0660", "YER"))
+        assertNull(parseAmount("1.2.3", "YER"))
+        assertNull(parseAmount("12.345", "YER")) // a third decimal is refused, not cut
     }
 
     @Test fun anArabicDecimalMarkAndThousandsSeparatorAreReadAsOneNumber() {
         // An Arabic keyboard does not type "." for a decimal: it types U+066B (٫), and for thousands U+066C (٬). "١٢٫٥٠" has no dot in it at
         // all, so the split saw one part and the whole text went to toLongOrNull, which refuses U+066B: the amount read as "not a number".
-        assertEquals(1250L, parseAmount("\u0661\u0662\u066B\u0665\u0660"))          // ١٢٫٥٠
-        assertEquals(1250L, parseAmount("12\u066B50"))                                  // 12٫50, Latin digits with the Arabic mark
+        assertEquals(1250L, parseAmount("\u0661\u0662\u066B\u0665\u0660", "YER"))          // ١٢٫٥٠
+        assertEquals(1250L, parseAmount("12\u066B50", "YER"))                                  // 12٫50, Latin digits with the Arabic mark
         // The thousands separator is dropped the way the amount field drops it, so it never reaches the number; the ASCII comma stays a
         // refusal (the test above), because that is the mark a field nobody sanitised carries.
-        assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664"))       // ١٬٢٣٤
-        assertEquals(123_400L, parseAmount("1\u066C234"))                               // 1٬234
-        assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667")) // ١٢٣٤٬٥٦٧ = 1,234,567
+        assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664", "YER"))       // ١٬٢٣٤
+        assertEquals(123_400L, parseAmount("1\u066C234", "YER"))                               // 1٬234
+        assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER")) // ١٢٣٤٬٥٦٧ = 1,234,567
     }
 
     /**
@@ -153,12 +156,12 @@ class FormatTest {
         // The amount field hands parseAmount the digits the person typed, never a grouped figure, so these are the values
         // whose shown form is the same digits and the round trip has to hold for them exactly.
         for (v in listOf(0L, 5L, 50L, 100L, 1_250L, 12_345L, 99_999L)) {
-            val shown = bare(formatMinor(v))
-            assertEquals("$v shown as \"$shown\" must read back as itself", v, parseAmount(shown))
+            val shown = bare(formatMinor(v, "YER"))
+            assertEquals("$v shown as \"$shown\" must read back as itself", v, parseAmount(shown, "YER"))
         }
         // Above that the figure is grouped for reading. The field is not where a grouped figure goes back in, and the
         // ASCII comma stays a refusal: a field nobody sanitised carries that mark, and reading it as money hides the bug.
-        assertEquals("1,000", bare(formatMinor(100_000L)))
-        assertNull(parseAmount("1,000"))
+        assertEquals("1,000", bare(formatMinor(100_000L, "YER")))
+        assertNull(parseAmount("1,000", "YER"))
     }
 }

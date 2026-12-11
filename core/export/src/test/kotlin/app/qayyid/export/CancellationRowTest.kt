@@ -37,7 +37,7 @@ class CancellationRowTest {
             ?: error("no cell in column $col: the writer emits every column on every row")
 
     @Test fun theCancellationRowHasItsFigureInTheCancelColumnOnly() {
-        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
+        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         val cancel = rowXml(sheet, "X-2")
         assertEquals("", cell(cancel, "D"), "not a payment")
         assertEquals("", cell(cancel, "E"), "not a debt")
@@ -46,7 +46,7 @@ class CancellationRowTest {
     }
 
     @Test fun aCancelledPairSitsInItsColumnAndItsCancelTotalTakesItBackOut() {
-        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
+        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         // The cancelled 70 debt still stands on its own row, so the debt total is the whole column and a SUM over
         // it is right; the cancellation total below takes the same 70 back out.
         assertTrue(rowXml(sheet, ">إجمالي دين عنده<").contains("<f>SUM(E"), "the debts total is a real sum over the debts column")
@@ -60,7 +60,7 @@ class CancellationRowTest {
 
     @Test fun withNoCancellationTheTotalsStayRealFormulasAndNoCancelLineIsPrinted() {
         val plain = listOf(rows[2], rows[3])
-        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, plain, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
+        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, plain, 2_000L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         assertTrue(sheet.contains("SUM("), "unchanged when nothing is cancelled")
         assertFalse(sheet.contains(">" + Unsigned.CANCEL_DEBT_TOTAL + "<") || sheet.contains(">" + Unsigned.CANCEL_PAYMENT_TOTAL + "<"), "no cancellation, no cancellation total")
     }

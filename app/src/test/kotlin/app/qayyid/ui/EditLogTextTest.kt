@@ -42,9 +42,9 @@ class EditLogTextTest {
     }
 
     @Test fun anAmountIsShownAsMoneyNotAsCents() {
-        assertEquals(formatMinor(120_000L), field("""{"amount":"120000"}"""))
-        assertEquals(formatMinor(1_250L), field("""{"placed":"1250","currency":"YER"}"""))
-        assertEquals(formatMinor(90_000L), field("""{"available":"90000"}"""))
+        assertEquals(formatMinor(120_000L, "YER"), field("""{"amount":"120000"}"""))
+        assertEquals(formatMinor(1_250L, "YER"), field("""{"placed":"1250","currency":"YER"}"""))
+        assertEquals(formatMinor(90_000L, "YER"), field("""{"available":"90000"}"""))
     }
 
     @Test fun aStoredRateIsShownAsADecimal() {

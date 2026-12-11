@@ -54,7 +54,7 @@ class StatementNoteTest {
     )
 
     @Test fun theSheetHasTheNoteInColumnIAndTheEightFiguresStayWhereTheyWere() {
-        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 8_500L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
+        val sheet = sheetOf(XlsxStatement.build(null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, 8_500L, debtLabel = "دين عنده", paymentLabel = "دفع لي"))
         val first = rowXml(sheet, "D-1")
         assertEquals("بضاعة", cell(first, "I"))
         assertEquals("100", cell(first, "E"), "the debt is still in E")

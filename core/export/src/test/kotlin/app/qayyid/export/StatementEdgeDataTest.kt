@@ -27,15 +27,15 @@ class StatementEdgeDataTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         val rows = lines(csv)
         assertEquals(10_002, rows.size, "the header, ten thousand rows, and the closing line")
-        assertEquals(StatementCsv.amount(l.balance(acc)), rows[rows.size - 2].split(",")[5], "the balance column, not the word column")
-        assertEquals(StatementCsv.amount(l.balance(acc)), rows.last().split(",")[5], "and the closing line agrees with the last row")
+        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows[rows.size - 2].split(",")[5], "the balance column, not the word column")
+        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows.last().split(",")[5], "and the closing line agrees with the last row")
         assertTrue(ms < 5_000, "CSV of 10k rows took $ms ms")
     }
 
     @Test fun tenThousandRowXlsxIsWellFormedWithoutBidiControls() {
         var run = 0L
         val rows = (0 until 10_000).map { i -> run += 100L + i; XlsxStatement.Row("2026-01-01", "DEBT-%06d".format(i), "دين عنده", 100L + i, run) }
-        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "2026-11-29", "باقي الدين عنده", rows, run)
+        val bytes = XlsxStatement.build("محل", "علي", "العميل", "ريال يمني", "YER", "2026-11-29", "باقي الدين عنده", rows, run)
         val db = DocumentBuilderFactory.newInstance().newDocumentBuilder()
         ZipInputStream(ByteArrayInputStream(bytes)).use { z ->
             while (true) {
@@ -119,7 +119,7 @@ class StatementEdgeDataTest {
     }
 
     @Test fun biggestAmountIsWrittenExactly() {
-        assertEquals("99999999999.99", StatementCsv.amount(9_999_999_999_999L))
-        assertEquals("-0.05", StatementCsv.amount(-5L))
+        assertEquals("99999999999.99", StatementCsv.amount(9_999_999_999_999L, "YER"))
+        assertEquals("-0.05", StatementCsv.amount(-5L, "YER"))
     }
 }

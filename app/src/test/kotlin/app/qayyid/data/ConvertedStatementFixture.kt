@@ -135,7 +135,7 @@ object ConvertedStatementFixture {
 
     // ---- the page, as the exact strings its renderer hands to the table ----
 
-    fun pdf() = app.qayyid.export.StatementConverted.pdfCells(document()) { minor -> StatementPdf.money(minor) }
+    fun pdf() = app.qayyid.export.StatementConverted.pdfCells(document()) { minor, currency -> StatementPdf.money(minor, currency) }
 
     /** "54,000" and "54000" are the same figure in two shapes; this reads either. */
     fun minor(text: String): Long = BigDecimal(text.replace(",", "").trim()).movePointRight(2).longValueExact()

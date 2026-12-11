@@ -33,10 +33,8 @@ object CashbookExport {
      * [netWords] on a total. A negative cannot print a minus here even if one is passed by mistake.
      */
     private fun fmtAmount(minor: Long, cur: String): String {
-        val a = kotlin.math.abs(minor)
-        val whole = (a / 100L).toString().reversed().chunked(3).joinToString(",").reversed()
-        val rem = (a % 100L).toInt()
-        val num = if (rem == 0) whole else "$whole.${rem.toString().padStart(2, '0')}"
+        // The app's one amount rule, in its readable shape: the currency's own decimals, no sign, grouped thousands.
+        val num = app.qayyid.domain.amountText(kotlin.math.abs(minor), app.qayyid.domain.Currencies.exponent(cur))
         return "$num ${S.currencyShort(cur)}"
     }
 
@@ -53,7 +51,8 @@ object CashbookExport {
      * instead of counting digits of its own; the strings it returns are the ones this function always returned
      * (12000, 12000.50, 0, -12000.50), and CashbookExportAmountShapeTest pins them and proves the two agree.
      */
-    internal fun plainDecimal(minor: Long): String = app.qayyid.domain.amountText(minor, grouped = false)
+    internal fun plainDecimal(minor: Long, currency: String): String =
+        app.qayyid.domain.amountText(minor, app.qayyid.domain.Currencies.exponent(currency), grouped = false)
 
     /** The book's own base currency; a book with none is refused rather than given a code that may not be its own. */
     internal fun reportBase(ledger: Snapshot): String {
@@ -220,18 +219,18 @@ object CashbookExport {
                     guardText(it.category + if (it.cancelled) " - ${S.cancelled}" else ""),
                     sourceLabel(ledger, it.source),
                     guardText(detail),
-                    if (isInc) plainDecimal(it.amountMinor) else "",
-                    if (isInc) "" else plainDecimal(it.amountMinor),
+                    if (isInc) plainDecimal(it.amountMinor, cur) else "",
+                    if (isInc) "" else plainDecimal(it.amountMinor, cur),
                     "",
                     "",
                 ).joinToString(",") { csvCell(it) }
             }
-            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor), "", "", "").joinToString(",") { csvCell(it) }
-            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", "", plainDecimal(sum.expenseMinor), "", "").joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalIncome, periodLabel, "", plainDecimal(sum.incomeMinor, cur), "", "", "").joinToString(",") { csvCell(it) }
+            lines += listOf(cur, "", "ملخص", S.cashTotalExpense, periodLabel, "", "", plainDecimal(sum.expenseMinor, cur), "", "").joinToString(",") { csvCell(it) }
             // The net has its own column, as a figure without a sign, and its word sits beside it. It is never placed in
             // the income or the expense column, so summing either column cannot count it twice.
             lines += listOf(cur, "", "ملخص", S.cashNetTitle, periodLabel, "", "", "",
-                plainDecimal(Unsigned.magnitude(sum.netMinor)),
+                plainDecimal(Unsigned.magnitude(sum.netMinor), cur),
                 if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "").joinToString(",") { csvCell(it) }
         }
         val bytes = ("\uFEFF" + lines.joinToString("\r\n")).toByteArray(Charsets.UTF_8)
@@ -300,19 +299,19 @@ object CashbookExport {
                         (it.category + if (it.cancelled) " - ${S.cancelled}" else "") to false,
                         sourceLabel(ledger, it.source) to false,
                         detail to false,
-                        (if (isInc) plainDecimal(it.amountMinor) else "") to true,
-                        (if (isInc) "" else plainDecimal(it.amountMinor)) to true,
+                        (if (isInc) plainDecimal(it.amountMinor, cur) else "") to true,
+                        (if (isInc) "" else plainDecimal(it.amountMinor, cur)) to true,
                         "" to true,
                         "" to false,
                     ),
                 )
             }
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor) to true, "" to true, "" to true, "" to false), style = 1)
-            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, "" to true, plainDecimal(sum.expenseMinor) to true, "" to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalIncome to false, "" to false, "" to false, plainDecimal(sum.incomeMinor, cur) to true, "" to true, "" to true, "" to false), style = 1)
+            addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashTotalExpense to false, "" to false, "" to false, "" to true, plainDecimal(sum.expenseMinor, cur) to true, "" to true, "" to false), style = 1)
             addRow(listOf(S.currencyName(cur) to false, "" to false, "ملخص" to false, S.cashNetTitle to false, "" to false, "" to false,
                 "" to true,
                 "" to true,
-                plainDecimal(Unsigned.magnitude(sum.netMinor)) to true,
+                plainDecimal(Unsigned.magnitude(sum.netMinor), cur) to true,
                 (if (sum.netMinor > 0L) S.cashSurplus else if (sum.netMinor < 0L) S.cashDeficit else "") to false), style = 1)
             addRow(listOf("" to false))
         }

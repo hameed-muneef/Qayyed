@@ -66,7 +66,7 @@ class PersonalStatementWordsTest {
     )
 
     /** The word and figure the held line draws for money the shop is holding, on both cards that show it. */
-    private fun heldLine(minor: Long, personal: Boolean) = app.qayyid.ui.heldCreditText(minor, personal)
+    private fun heldLine(minor: Long, personal: Boolean) = app.qayyid.ui.heldCreditText(minor, "YER", personal)
 
     @Test
     fun aPersonalStatementSaysTheDirectionInItsOwnPair() {
@@ -148,12 +148,12 @@ class PersonalStatementWordsTest {
      */
     @Test
     fun noPersonalSurfacePrintsABusinessWord() {
-        val figure = app.qayyid.ui.formatMinor(50_000L)
+        val figure = app.qayyid.ui.formatMinor(50_000L, "YER")
         val surfaces = linkedMapOf(
             "card header, debtor" to app.qayyid.ui.balanceCardHeader(customers = true, netMinor = 250_000L, personal = true),
             "card header, creditor" to app.qayyid.ui.balanceCardHeader(customers = false, netMinor = 250_000L, personal = true),
-            "card row, other way" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, personal = true),
-            "card row, agreeing" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true),
+            "card row, other way" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, personal = true, currency = "YER"),
+            "card row, agreeing" to app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true, currency = "YER"),
             "party list row" to app.qayyid.ui.balanceWords(Side.PAYABLE, 250_000L, personal = true),
             "held line (collection card, reminders card)" to heldLine(40_000L, personal = true),
             "receipt line, payment" to app.qayyid.ui.receiptTxWord("PAYMENT", customers = false, personal = true) + " " + figure,
@@ -195,7 +195,7 @@ class PersonalStatementWordsTest {
             val text = surfaces.getValue(surface)
             assertTrue("$surface did not carry «$word»: $text", text.contains(word))
         }
-        assertEquals("the agreeing card row is the figure alone", app.qayyid.ui.formatMinor(250_000L), surfaces.getValue("card row, agreeing"))
+        assertEquals("the agreeing card row is the figure alone", app.qayyid.ui.formatMinor(250_000L, "YER"), surfaces.getValue("card row, agreeing"))
     }
 
     /**
@@ -205,17 +205,17 @@ class PersonalStatementWordsTest {
      */
     @Test
     fun theBusinessSurfacesSayTheBusinessWords() {
-        fun fig(minor: Long) = app.qayyid.ui.formatMinor(minor)
+        fun fig(minor: Long) = app.qayyid.ui.formatMinor(minor, "YER")
         val expected = linkedMapOf(
             "card header, customer owed" to (app.qayyid.ui.balanceCardHeader(true, 250_000L, false) to "باقي الدين عنده"),
             "card header, customer credit" to (app.qayyid.ui.balanceCardHeader(true, -250_000L, false) to "باقي رصيده"),
             "card header, supplier owed" to (app.qayyid.ui.balanceCardHeader(false, 250_000L, false) to "دين للمورد"),
             "card header, supplier credit" to (app.qayyid.ui.balanceCardHeader(false, -250_000L, false) to "رصيد المورد"),
-            "card row, customer surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(true, true, Side.RECEIVABLE, -20_000L) to ("رصيد زائد " + fig(20_000L))),
-            "card row, customer debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(true, false, Side.RECEIVABLE, 20_000L) to ("دين على العميل " + fig(20_000L))),
-            "card row, supplier surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(false, true, Side.PAYABLE, -20_000L) to ("رصيد زائد " + fig(20_000L))),
+            "card row, customer surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(true, true, Side.RECEIVABLE, -20_000L, "YER") to ("رصيد زائد " + fig(20_000L))),
+            "card row, customer debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(true, false, Side.RECEIVABLE, 20_000L, "YER") to ("دين على العميل " + fig(20_000L))),
+            "card row, supplier surplus under debt header" to (app.qayyid.ui.rowUnderHeaderText(false, true, Side.PAYABLE, -20_000L, "YER") to ("رصيد زائد " + fig(20_000L))),
             // The owner's pair for a supplier row that stands against its header, given in this shape on 10 Dec.
-            "card row, supplier debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(false, false, Side.PAYABLE, 20_000L) to ("دين على المورد " + fig(20_000L))),
+            "card row, supplier debt under credit header" to (app.qayyid.ui.rowUnderHeaderText(false, false, Side.PAYABLE, 20_000L, "YER") to ("دين على المورد " + fig(20_000L))),
             "party list row, customer owed" to (app.qayyid.ui.balanceWords(Side.RECEIVABLE, 250_000L) to "دين عنده"),
             "party list row, customer credit" to (app.qayyid.ui.balanceWords(Side.RECEIVABLE, -250_000L) to "رصيد"),
             "party list row, supplier owed" to (app.qayyid.ui.balanceWords(Side.PAYABLE, 250_000L) to "دين للمورد"),
@@ -243,14 +243,14 @@ class PersonalStatementWordsTest {
     fun aPersonalCardRowUnderItsHeaderUsesThePair() {
         // The card's header states the direction, so a row that agrees with it is bare; a row that stands the other way
         // says so, and in the personal book it says so in its own pair rather than in a phrase about a supplier.
-        assertEquals(app.qayyid.P.partyDebtor + " " + app.qayyid.ui.formatMinor(20_000L),
-            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, personal = true))
-        assertEquals(app.qayyid.P.partyCreditor + " " + app.qayyid.ui.formatMinor(20_000L),
-            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 20_000L, personal = true))
-        assertEquals(app.qayyid.ui.formatMinor(250_000L),
-            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true))
+        assertEquals(app.qayyid.P.partyDebtor + " " + app.qayyid.ui.formatMinor(20_000L, "YER"),
+            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, personal = true, currency = "YER"))
+        assertEquals(app.qayyid.P.partyCreditor + " " + app.qayyid.ui.formatMinor(20_000L, "YER"),
+            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 20_000L, personal = true, currency = "YER"))
+        assertEquals(app.qayyid.ui.formatMinor(250_000L, "YER"),
+            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 250_000L, personal = true, currency = "YER"))
         // The business book's rows are unchanged.
-        assertEquals(Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L),
-            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
+        assertEquals(Unsigned.ROW_EXCESS + " " + app.qayyid.ui.formatMinor(20_000L, "YER"),
+            app.qayyid.ui.rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L, currency = "YER"))
     }
 }

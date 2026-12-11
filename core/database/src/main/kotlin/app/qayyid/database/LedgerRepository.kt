@@ -73,7 +73,7 @@ class LedgerRepository(
         val clean = app.qayyid.domain.ShopName.clean(name) ?: return Result.Err(LedgerError.BusinessNameInvalid)
         return tx {
             dao.insertBusiness(BusinessEntity(name = clean, country = country, createdAt = clock()))
-            currencies.forEach { dao.insertCurrency(CurrencyEntity(it)) }
+            currencies.forEach { dao.insertCurrency(currencyRow(it)) }
             audit("business.create", "business", "1", null, json("name" to clean, "country" to country))
             Result.Ok(Unit)
         }
@@ -117,7 +117,7 @@ class LedgerRepository(
     /** Adds [code] to the book when it is not there. Only for use inside a transaction the caller already holds. */
     private fun useCurrencyInTx(code: String) {
         if (dao.currency(code) == null) {
-            dao.insertCurrency(CurrencyEntity(code))
+            dao.insertCurrency(currencyRow(code))
             audit("currency.enable", "currency", code, null, json("code" to code))
         }
     }
@@ -131,7 +131,7 @@ class LedgerRepository(
         if (c.isEmpty()) return@tx err(LedgerError.UnknownEntry)
         val existing = dao.currency(c)
         if (existing == null) {
-            dao.insertCurrency(CurrencyEntity(c))
+            dao.insertCurrency(currencyRow(c))
             audit("currency.enable", "currency", c, null, json("code" to c))
         } else if (!existing.enabled) {
             dao.setCurrencyEnabled(c, true)
@@ -167,7 +167,7 @@ class LedgerRepository(
         val c = code.trim().uppercase()
         if (c.isEmpty()) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
-        if (dao.currency(c) == null) { dao.insertCurrency(CurrencyEntity(c)); audit("currency.enable", "currency", c, null, json("code" to c)) }
+        if (dao.currency(c) == null) { dao.insertCurrency(currencyRow(c)); audit("currency.enable", "currency", c, null, json("code" to c)) }
         else if (dao.currency(c)?.enabled == false) { dao.setCurrencyEnabled(c, true); audit("currency.enable", "currency", c, json("enabled" to "false"), json("enabled" to "true")) }
         dao.setDefaultCurrency(c)
         audit("currency.default", "business", "1", json("default_currency" to b.defaultCurrency.ifEmpty { null }), json("default_currency" to c))
@@ -368,7 +368,9 @@ class LedgerRepository(
         val e = LedgerEntryEntity(newId(), reference(kind), type.name, partyId, side.name, currency, amount.units, effect,
             date, due, text, clock(), reverses, correctionOf, actor, purpose)
         dao.insertEntry(e)
-        audit("entry.create", "ledger_entry", e.id, null, json("reference" to e.reference, "type" to e.type, "amount" to e.amountMinor.toString()))
+        // The currency rides along so the edit log can print the amount at that currency's own decimals: the stored integer
+        // alone does not say whether its last digits are hundredths, thousandths or nothing.
+        audit("entry.create", "ledger_entry", e.id, null, json("reference" to e.reference, "type" to e.type, "amount" to e.amountMinor.toString(), "currency" to e.currency))
         return e
     }
 
@@ -1166,7 +1168,7 @@ class LedgerRepository(
         val id = newId()
         dao.insertAllocation(AllocationEntity(id, paymentId, debtId, a.units, clock(), null, origin))
         audit("allocation.create", "payment_allocation", id, null,
-            json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString(), "origin" to origin))
+            json("payment" to paymentId, "debt" to debtId, "amount" to a.units.toString(), "origin" to origin, "currency" to (dao.entry(paymentId)?.currency ?: "")))
         return id
     }
 
@@ -1328,5 +1330,17 @@ class LedgerRepository(
     fun recordRestore(backupCreatedAt: Long): Result<Unit> = tx {
         audit("backup.restore", "backup_meta", "restore", null, json("created_at" to backupCreatedAt.toString()))
         Result.Ok(Unit)
+    }
+
+    /**
+     * The currency row for [code], carrying that currency's real scale. The row used to be written with the default two
+     * decimals for every code, which was harmless while nothing else could hold an amount, but it is what a backup file and
+     * the shared box read the amounts against: a Kuwaiti dinar row saying two would make a file that lies about its scale.
+     * The amounts themselves are unchanged integers of the smallest unit; only this metadata gets the true number.
+     */
+    private fun currencyRow(code: String): CurrencyEntity {
+        val c = code.trim().uppercase()
+        val n = app.qayyid.domain.Currencies.exponent(c)
+        return CurrencyEntity(c, n, n)
     }
 }

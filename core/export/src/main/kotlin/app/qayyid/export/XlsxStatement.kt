@@ -27,8 +27,8 @@ object XlsxStatement {
               val note: String = "")
 
     /** The amount as its cell will read, grouped ("12,000", "12,000.50"), to size the columns so nothing shows as ###. */
-    private fun shown(minor: Long): String {
-        val t = StatementCsv.amount(kotlin.math.abs(minor)); val dot = t.indexOf('.')
+    private fun shown(minor: Long, currency: String): String {
+        val t = StatementCsv.amount(kotlin.math.abs(minor), currency); val dot = t.indexOf('.')
         // A whole amount comes back with no decimal point at all, so there is nothing after it to keep.
         val whole = (if (dot < 0) t else t.substring(0, dot)).reversed().chunked(3).joinToString(",").reversed()
         return (if (minor < 0) "-" else "") + whole + (if (dot < 0) "" else t.substring(dot))
@@ -49,7 +49,7 @@ object XlsxStatement {
     private fun paymentsCellMinor(x: Row): Long? = if (!x.cancel && x.amountMinor < 0) -x.amountMinor else null
 
     fun build(
-        shopName: String?, partyName: String, partyRole: String, currencyName: String, createdDate: String,
+        shopName: String?, partyName: String, partyRole: String, currencyName: String, currencyCode: String, createdDate: String,
         remainingLabel: String, rows: List<Row>, closingMinor: Long,
         /** Balance before the first row of a period statement; 0 for a full-history statement. */
         openingMinor: Long = 0L,
@@ -77,9 +77,9 @@ object XlsxStatement {
         val lastData = headerRow + rows.size // an empty statement gets an empty range
         val totalRow = lastData + 1 // total of debts; payments one row below; net below that
         var wide = 17
-        for (x in rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
-        wide = maxOf(wide, shown(closingMinor).length + 4, shown(openingMinor).length + 4)
-        val sumW = maxOf(wide, shown(rows.sumOf { maxOf(it.amountMinor, 0L) }).length + 4, shown(rows.sumOf { maxOf(-it.amountMinor, 0L) }).length + 4)
+        for (x in rows) wide = maxOf(wide, shown(x.amountMinor, currencyCode).length + 4, shown(x.balanceMinor, currencyCode).length + 4)
+        wide = maxOf(wide, shown(closingMinor, currencyCode).length + 4, shown(openingMinor, currencyCode).length + 4)
+        val sumW = maxOf(wide, shown(rows.sumOf { maxOf(it.amountMinor, 0L) }, currencyCode).length + 4, shown(rows.sumOf { maxOf(-it.amountMinor, 0L) }, currencyCode).length + 4)
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
         sheet.append("""<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>""")
@@ -91,8 +91,10 @@ object XlsxStatement {
         /** The cells are built AFTER the row number moves, so every cell ref matches its row. */
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
-        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor)}"><v>${plain(minor)}</v></c>"""
-        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="${numStyle(style, v)}"><f>$f</f><v>${plain(v)}</v></c>"""
+        // The sheet's own currency: a cell's value and its number format both follow that currency's decimal places.
+        val moneyCur = currencyCode
+        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor, moneyCur)}"><v>${plain(minor, moneyCur)}</v></c>"""
+        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="${numStyle(style, v, moneyCur)}"><f>$f</f><v>${plain(v, moneyCur)}</v></c>"""
         /** The two cancellation totals, each only when the statement has one: the figure sits in the إلغاء column. */
         fun cancelTotalRows(effects: List<Long>) {
             val offDebts = StatementTotals.cancelledDebts(effects)
@@ -205,9 +207,9 @@ object XlsxStatement {
         val totalRows = table.dropWhile { !it.total }
         val frozenRows = 6 + (if (periodLine == null) 0 else 1)
         var wide = 17
-        for (x in dataRows) wide = maxOf(wide, shown(x.debtMinor ?: 0L).length + 4, shown(x.paymentMinor ?: 0L).length + 4, shown(x.balanceMinor ?: 0L).length + 4)
-        for (x in doc.real) wide = maxOf(wide, shown(x.minor).length + 4)
-        for (x in totalRows) wide = maxOf(wide, shown(x.balanceMinor ?: 0L).length + 4, shown(x.debtMinor ?: 0L).length + 4, shown(x.paymentMinor ?: 0L).length + 4)
+        for (x in dataRows) wide = maxOf(wide, shown(x.debtMinor ?: 0L, doc.base).length + 4, shown(x.paymentMinor ?: 0L, doc.base).length + 4, shown(x.balanceMinor ?: 0L, doc.base).length + 4)
+        for (x in doc.real) wide = maxOf(wide, shown(x.minor, x.currencyCode).length + 4)
+        for (x in totalRows) wide = maxOf(wide, shown(x.balanceMinor ?: 0L, doc.base).length + 4, shown(x.debtMinor ?: 0L, doc.base).length + 4, shown(x.paymentMinor ?: 0L, doc.base).length + 4)
         val sheet = StringBuilder()
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
@@ -219,7 +221,9 @@ object XlsxStatement {
         var r = 0
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
-        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor)}"><v>${plain(minor)}</v></c>"""
+        // The converted table is entirely in the base currency, so every cell follows the base currency's decimals.
+        val moneyCur = doc.base
+        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor, moneyCur)}"><v>${plain(minor, moneyCur)}</v></c>"""
 
         row(26) { str("B", "كشف حساب", 1) }
         row(22) { str("B", shopName ?: "", 5) }
@@ -341,8 +345,8 @@ object XlsxStatement {
         val hasOpening = periodLine != null
         var wide = 17
         for (sec in sections) {
-            wide = maxOf(wide, shown(sec.openingMinor).length + 4, shown(sec.closingMinor).length + 4)
-            for (x in sec.rows) wide = maxOf(wide, shown(x.amountMinor).length + 4, shown(x.balanceMinor).length + 4)
+            wide = maxOf(wide, shown(sec.openingMinor, sec.currencyCode).length + 4, shown(sec.closingMinor, sec.currencyCode).length + 4)
+            for (x in sec.rows) wide = maxOf(wide, shown(x.amountMinor, sec.currencyCode).length + 4, shown(x.balanceMinor, sec.currencyCode).length + 4)
         }
         sheet.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
         sheet.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">""")
@@ -359,8 +363,11 @@ object XlsxStatement {
         var r = 0
         fun row(ht: Int? = null, cells: () -> String) { r++; sheet.append("""<row r="$r"${if (ht != null) """ ht="$ht" customHeight="1"""" else ""}>""").append(cells()).append("</row>") }
         fun str(col: String, text: String, style: Int = 0) = """<c r="$col$r" s="$style" t="inlineStr"><is><t xml:space="preserve">${esc(text)}</t></is></c>"""
-        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor)}"><v>${plain(minor)}</v></c>"""
-        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="${numStyle(style, v)}"><f>$f</f><v>${plain(v)}</v></c>"""
+        // A combined file carries one section per currency, and two currencies do not share decimal places: the currency a
+        // figure belongs to is set as its section is written, and every cell reads it when it is built.
+        var moneyCur = sections.firstOrNull()?.currencyCode.orEmpty()
+        fun num(col: String, minor: Long, style: Int = 3) = """<c r="$col$r" s="${numStyle(style, minor, moneyCur)}"><v>${plain(minor, moneyCur)}</v></c>"""
+        fun formula(col: String, f: String, v: Long, style: Int) = """<c r="$col$r" s="${numStyle(style, v, moneyCur)}"><f>$f</f><v>${plain(v, moneyCur)}</v></c>"""
         /** The two cancellation totals, each only when the statement has one: the figure sits in the إلغاء column. */
         fun cancelTotalRows(effects: List<Long>) {
             val offDebts = StatementTotals.cancelledDebts(effects)
@@ -388,6 +395,7 @@ object XlsxStatement {
                 str(if (anyWallet) "E" else "D", Unsigned.BALANCE_WORD_COLUMN, 2)
         }
         for (sec in sections) {
+            moneyCur = sec.currencyCode
             val owedLine = StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, words = words).first(); val owed = owedLine.minor
             row {
                 str("A", sec.currencyCode, 9) + str("B", sec.currencyName, 9) + num("C", owed, 4) +
@@ -398,6 +406,7 @@ object XlsxStatement {
 
         check(r == frozenRows) { "the summary ends at row $r, the frozen pane was drawn below row $frozenRows" }
         for (sec in sections) {
+            moneyCur = sec.currencyCode
             r++ // blank separator
             row(24) { str("A", "العملة: ${sec.currencyName}", 1) }
             val openRowNum = if (hasOpening) {
@@ -468,7 +477,7 @@ object XlsxStatement {
     }
 
     /** 1250 -> "12.5"-free plain decimal "12.50" (Excel reads it as a number; the cell format shows 2 decimals with grouping). */
-    internal fun plain(units: Long): String = StatementCsv.amount(units)
+    internal fun plain(units: Long, currency: String): String = StatementCsv.amount(units, currency)
 
     /**
      * The number format a figure is shown in, chosen from the value rather than from the column: a whole amount takes
@@ -476,9 +485,18 @@ object XlsxStatement {
      * 164 ("#,##0.00"), the currency's two minor digits. The cell stays a number either way; only its style changes, and
      * the style it gets keeps the fill and border of the cell it replaces (3 plain, 4 total, 7 zebra).
      */
-    internal fun numStyle(style: Int, minor: Long): Int =
-        if (app.qayyid.domain.hasFraction(minor)) style
-        else when (style) { 3 -> 16; 4 -> 17; 7 -> 18; else -> style }
+    internal fun numStyle(style: Int, minor: Long, currency: String): Int {
+        val exponent = app.qayyid.domain.Currencies.exponent(currency)
+        // A whole amount prints with no decimals at all, whatever the currency: "#,##0" cannot show a trailing point.
+        if (!app.qayyid.domain.hasFraction(minor, exponent)) return when (style) { 3 -> 16; 4 -> 17; 7 -> 18; else -> style }
+        // A real fraction prints at the currency's own number of decimals. Styles 3, 4 and 7 are already "#,##0.00"; a
+        // currency with three or four places needs its own cells, or Excel would round the visible figure to two.
+        return when {
+            exponent <= 2 -> style
+            exponent == 3 -> when (style) { 3 -> 19; 4 -> 20; 7 -> 21; else -> style }
+            else -> when (style) { 3 -> 22; 4 -> 23; 7 -> 24; else -> style }
+        }
+    }
 
     /** Escapes for XML 1.0 text/attributes and drops what the spec forbids: C0 controls (except tab, LF, CR), lone surrogates, U+FFFE and U+FFFF. */
     internal fun esc(t: String): String = buildString {
@@ -517,5 +535,5 @@ object XlsxStatement {
      */
     private const val LOGO_ANCHOR = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>76200</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from><xdr:ext cx="609600" cy="609600"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Qayyid" descr="Qayyid logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="609600" cy="609600"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"""
 
-    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="d/m/yyyy"/><numFmt numFmtId="166" formatCode="#,##0"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF1E1B4B"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E1B4B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="19"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf><xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="166" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="166" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
+    private const val STYLES = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="5"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="d/m/yyyy"/><numFmt numFmtId="166" formatCode="#,##0"/><numFmt numFmtId="167" formatCode="#,##0.000"/><numFmt numFmtId="168" formatCode="#,##0.0000"/></numFmts><fonts count="4"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="16"/><color rgb="FF1E1B4B"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts><fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1E1B4B"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF5F3FF"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF9FAFB"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="thin"><color rgb="FFE5E7EB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="25"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="164" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="0" fontId="3" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="165" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" readingOrder="2"/></xf><xf numFmtId="165" fontId="3" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyAlignment="1"><alignment horizontal="right" readingOrder="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf><xf numFmtId="0" fontId="0" fillId="4" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="top" wrapText="1" readingOrder="2"/></xf><xf numFmtId="166" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="166" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="166" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="167" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="167" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="167" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/><xf numFmtId="168" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="168" fontId="3" fillId="3" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf><xf numFmtId="168" fontId="0" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>"""
 }

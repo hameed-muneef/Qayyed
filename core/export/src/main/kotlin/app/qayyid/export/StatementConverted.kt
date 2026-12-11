@@ -114,8 +114,10 @@ object StatementConverted {
      * Converts one amount, or null when the product does not fit: the currency then degrades to the same state a missing
      * rate produces (named, not converted, not counted), never to a made-up number.
      */
-    private fun convert(amountMinor: Long, rateScaled: Long): Long? =
-        try { FxEstimate.convert(amountMinor, rateScaled) } catch (_: ArithmeticException) { null }
+    private fun convert(amountMinor: Long, rateScaled: Long, from: String, to: String): Long? =
+        try {
+            FxEstimate.convert(amountMinor, rateScaled, app.qayyid.domain.Currencies.exponent(from), app.qayyid.domain.Currencies.exponent(to))
+        } catch (_: ArithmeticException) { null }
 
     /**
      * The document for [sections], converted into [base] with [rates] (currency code to a rate scaled by 10^6, the same
@@ -153,16 +155,16 @@ object StatementConverted {
             if (s.currencyCode == base) baseName = s.currencyName
             val rate = if (s.currencyCode == base) FxEstimate.SCALE else rates[s.currencyCode.trim().uppercase()]
             if (rate == null || rate <= 0L) { unconverted += Unconverted(s.currencyCode, s.currencyName); continue }
-            val open = convert(s.openingMinor, rate)
+            val open = convert(s.openingMinor, rate, s.currencyCode, base)
             val converted = ArrayList<Long>(s.rows.size)
             var fits = open != null
             for (row in s.rows) {
-                val one = convert(row.amountMinor, rate)
+                val one = convert(row.amountMinor, rate, s.currencyCode, base)
                 if (one == null) { fits = false; break }
                 converted += one
             }
             if (!fits || open == null) { unconverted += Unconverted(s.currencyCode, s.currencyName); continue }
-            val held = convert(s.walletMinor, rate)
+            val held = convert(s.walletMinor, rate, s.currencyCode, base)
             if (held == null) { unconverted += Unconverted(s.currencyCode, s.currencyName); continue }
             // The display currency is not a rate: it counts at 1, and printing "1 YER = 1 YER" in the rates block would
             // say nothing. Every other currency the estimate used is listed there.
@@ -278,18 +280,19 @@ object StatementConverted {
         fun line(s: String) { text.append(s).append("\r\n") }
         line(row(doc.labels.realTitle))
         line(row("العملة", "البيان", Unsigned.BALANCE_COLUMN))
-        for (r in doc.real) line(row(r.currencyName, r.label, StatementCsv.amount(r.minor)))
+        for (r in doc.real) line(row(r.currencyName, r.label, StatementCsv.amount(r.minor, r.currencyCode)))
         line("")
         line(row(doc.labels.estimateTitle))
         line(row("العملة", doc.baseName))
         line(row("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN))
         for (t in table(doc, words))
             line(row(t.date, t.reference, t.label,
-                t.paymentMinor?.let { StatementCsv.amount(it) }.orEmpty(),
-                t.debtMinor?.let { StatementCsv.amount(it) }.orEmpty(),
-                t.balanceMinor?.let { StatementCsv.amount(it) }.orEmpty(),
+                // The converted table is entirely in the base currency.
+                t.paymentMinor?.let { StatementCsv.amount(it, doc.base) }.orEmpty(),
+                t.debtMinor?.let { StatementCsv.amount(it, doc.base) }.orEmpty(),
+                t.balanceMinor?.let { StatementCsv.amount(it, doc.base) }.orEmpty(),
                 t.word.orEmpty(),
-                t.cancelMinor?.let { StatementCsv.amount(it) }.orEmpty(),
+                t.cancelMinor?.let { StatementCsv.amount(it, doc.base) }.orEmpty(),
                 t.note))
         for (u in doc.unconverted) line(row(doc.noRateLine(u)))
         line(row(doc.ratesLine()))
@@ -333,20 +336,22 @@ object StatementConverted {
     )
 
     /**
-     * [money] is the page's own formatter, passed in so the page keeps its grouped figures; the sheet and the file carry
-     * the plain machine shape, and both are the same numbers.
+     * [money] is the page's own formatter, passed in so the page keeps its grouped figures; it takes the currency as well
+     * as the amount, because the two tables print at different decimal places. The sheet and the file carry the plain
+     * machine shape, and both are the same numbers.
      */
-    fun pdfCells(doc: Doc, words: StatementWords = Unsigned, money: (Long) -> String = StatementCsv::amount): PdfCells {
-        val realRows = doc.real.map { PdfRow(arrayOf(it.currencyName, it.label, money(it.minor)), total = true) }
+    fun pdfCells(doc: Doc, words: StatementWords = Unsigned, money: (Long, String) -> String = StatementCsv::amount): PdfCells {
+        // Table one prints each currency at its own decimals; table two is entirely in the base currency.
+        val realRows = doc.real.map { PdfRow(arrayOf(it.currencyName, it.label, money(it.minor, it.currencyCode)), total = true) }
         val converted = table(doc, words).map { t ->
             PdfRow(
                 cells = arrayOf(
                     t.date, t.reference, t.label,
-                    t.paymentMinor?.let(money).orEmpty(),
-                    t.debtMinor?.let(money).orEmpty(),
-                    t.balanceMinor?.let(money).orEmpty(),
+                    t.paymentMinor?.let { money(it, doc.base) }.orEmpty(),
+                    t.debtMinor?.let { money(it, doc.base) }.orEmpty(),
+                    t.balanceMinor?.let { money(it, doc.base) }.orEmpty(),
                     t.word.orEmpty(),
-                    t.cancelMinor?.let(money).orEmpty(),
+                    t.cancelMinor?.let { money(it, doc.base) }.orEmpty(),
                 ),
                 note = t.note,
                 total = t.total,

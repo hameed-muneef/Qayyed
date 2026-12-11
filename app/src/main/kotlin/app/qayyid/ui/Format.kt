@@ -6,21 +6,26 @@ import app.qayyid.domain.Side
 private const val LRI = "\u2066"
 private const val PDI = "\u2069"
 
-/** Omit trailing .00 for whole amounts; show two decimals when non-zero fractions exist. Latin digits (OD-19), isolated for RTL. */
-fun formatMinor(minor: Long): String = LRI + app.qayyid.domain.amountText(minor) + PDI
+/**
+ * Omit trailing zeros for whole amounts; show the currency's own number of decimals when a non-zero fraction exists
+ * (2 for a riyal, 3 for a Kuwaiti dinar, none at all for a yen). Latin digits (OD-19), isolated for RTL. The currency is
+ * required: the same integer is a different amount in a 3-decimal currency, so there is no default to fall back on.
+ */
+fun formatMinor(minor: Long, currency: String): String =
+    LRI + app.qayyid.domain.amountText(minor, app.qayyid.domain.Currencies.exponent(currency)) + PDI
 
 /** Amount with currency code and optional sign as one left-to-right unit, e.g. "-5.00 YER". */
 fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String {
     // The digits come off the formatted figure rather than from negating: -Long.MIN_VALUE is still negative, so negating it
     // printed a double minus. The formatted text always carries the right digits, whatever the value.
-    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
+    val plain = formatMinor(minor, currency).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     val sign = if (!signed) (if (minor < 0) "-" else "") else if (minor < 0) "-" else "+"
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
 /** Amount with its sign inside the same left-to-right unit as the number and code, e.g. "+5.00 YER" (the sign must not float to the far side in a right-to-left line). */
 fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
-    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
+    val plain = formatMinor(minor, currency).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
@@ -132,8 +137,8 @@ fun largestBalanceRow(rows: List<Pair<String, Long>>): Pair<String, Long>? =
  * read «دين عنده» in the business book until 10 Dec, because the positive magnitude went through the row word for a debt,
  * which states the opposite of the truth for money the shop is holding. The owner approved the fix.
  */
-fun heldCreditText(minor: Long, personal: Boolean = false): String =
-    rowWithWord(balanceWords(Side.RECEIVABLE, -minor, personal), formatMinor(minor))
+fun heldCreditText(minor: Long, currency: String, personal: Boolean = false): String =
+    rowWithWord(balanceWords(Side.RECEIVABLE, -minor, personal), formatMinor(minor, currency))
 
 /**
  * The word the saved screen puts in front of a receipt's amount. A debt names its direction; a payment made to a supplier
@@ -161,7 +166,7 @@ fun reminderMessageText(name: String, amountMinor: Long, currency: String): Stri
  */
 fun reminderMessageTextFor(name: String, amounts: List<Pair<String, Long>>): String {
     val joined = amounts.joinToString(" و ") { (cur, minor) ->
-        formatMinor(minor).filter { c -> c != '\u2066' && c != '\u2069' } + " " + app.qayyid.S.currencyShort(cur)
+        formatMinor(minor, cur).filter { c -> c != '\u2066' && c != '\u2069' } + " " + app.qayyid.S.currencyShort(cur)
     }
     return app.qayyid.S.customerReminderText(isolateName(name), joined, "")
 }
@@ -202,8 +207,14 @@ fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefau
     return app.qayyid.export.StatementCsv.dateText(at.toLocalDate().toString()) + " " + Clock12.format(at.toLocalTime())
 }
 
-/** Digits typed on the pad ("12.5") to minor units, or null when empty or not a number. */
-fun parseAmount(text: String): Long? {
+/**
+ * Digits typed on the pad ("12.5") to minor units of [currency], or null when empty or not a number.
+ *
+ * The number of decimals the field may carry is the currency's own: 2 for a riyal, 3 for a Kuwaiti dinar, none for a yen.
+ * A third decimal typed in a two-decimal currency is refused here rather than truncated, so a typed fils can never be
+ * saved as a hundredth.
+ */
+fun parseAmount(text: String, currency: String): Long? {
     // An Arabic keyboard types U+066B (٫) for the decimal mark, not ".", and U+066C (٬) between thousands. Without this the whole text
     // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. The thousands separator is dropped here exactly as the
     // amount field drops it; the ASCII comma is still a refusal below, because that is the mark of a field nobody sanitised.
@@ -213,11 +224,15 @@ fun parseAmount(text: String): Long? {
     if (parts.size > 2) return null
     val whole = parts[0].ifEmpty { "0" }
     if (whole.length > 15) return null
-    val frac = (parts.getOrElse(1) { "" } + "00").take(2)
+    val exponent = app.qayyid.domain.Currencies.exponent(currency)
+    val typed = parts.getOrElse(1) { "" }
+    // More decimals than the currency has is a refusal, not a silent cut: the caller shows "not a valid amount".
+    if (typed.length > exponent) return null
+    val frac = typed.padEnd(exponent, '0')
     // toLongOrNull, not toLong: a caller that has not sanitised its field can hand this "1,000" or "1 000", and a throw there reaches the
     // UI thread from a button handler. The length cap above is not enough on its own: a separator or a letter passes it. Arabic-Indic
     // digits are not in that set: toLongOrNull reads any Unicode decimal digit, so they were never a throw.
     val w = whole.toLongOrNull() ?: return null
-    val f = frac.toLongOrNull() ?: return null
-    return w * 100 + f
+    val f = if (exponent == 0) 0L else (frac.toLongOrNull() ?: return null)
+    return w * app.qayyid.domain.Currencies.scale(exponent) + f
 }

@@ -62,7 +62,7 @@ object StatementPdf {
      * [app.qayyid.export.Unsigned]), so the sign is dropped on purpose: this cannot print a minus even if a negative
      * slips in.
      */
-    internal fun money(minor: Long): String = app.qayyid.domain.amountText(kotlin.math.abs(minor))
+    internal fun money(minor: Long, currency: String): String = app.qayyid.domain.amountText(kotlin.math.abs(minor), app.qayyid.domain.Currencies.exponent(currency))
 
     /**
      * A row's figure in the debts column, or null when the row writes nothing there: a cancellation is in neither column,
@@ -83,8 +83,8 @@ object StatementPdf {
      * where a cancellation row's figure sits. No label carries a figure, and every number is in the column it belongs to,
      * as in the sheet and the CSV.
      */
-    internal fun cancelTotalCells(label: String, minor: Long): Array<String> =
-        arrayOf("", "", label, "", "", "", "", money(minor))
+    internal fun cancelTotalCells(label: String, minor: Long, currency: String): Array<String> =
+        arrayOf("", "", label, "", "", "", "", money(minor, currency))
 
     internal fun cancelRowLabel(target: app.qayyid.database.LedgerEntryEntity?): String {
         val type = target?.type?.let { t -> app.qayyid.domain.EntryType.values().firstOrNull { it.name == t } }
@@ -241,7 +241,7 @@ object StatementPdf {
             // The left side is measured too: the figure and the word line under it are placed from the figure's height, so
             // a box sized from the right side alone let the word line fall below the border.
             val wordLine = closingWordLine(side, closing, S.currencyName(currency), words)
-            val amtText = money(closing)
+            val amtText = money(closing, currency)
             val amtPaint = fitted(tp(22f, tone, true), amtText, 200)
             val amtH = layoutOf(amtText, 200, amtPaint, true, false).height.toFloat()
             val wordH = layoutOf(wordLine, 200, tp(10f, grey), false, false).height.toFloat()
@@ -284,7 +284,7 @@ object StatementPdf {
             y += h; zebra++
         }
         var running = openingMinor
-        if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running, words), ""), -1)
+        if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running, currency), word(side, running, words), ""), -1)
         for (e in rows) {
             running += e.effectMinor
             val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> cancelRowLabel(e.reversesEntryId?.let { byId[it] }) } + if (e.type != "REVERSAL" && e.id in reversed) " - ملغى" else ""
@@ -292,29 +292,29 @@ object StatementPdf {
             // A cancellation is neither a payment nor a debt: its figure sits in the إلغاء column, and its label names the
             // entry it cancels and that entry's date, the same words the CSV and the text file print.
             val cancel = e.type == "REVERSAL"
-            val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-            val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running, words), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
+            val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it, currency) } ?: ""
+            val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it, currency) } ?: ""
+            tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running, currency), word(side, running, words), cancelCellMinor(e.type, e.effectMinor)?.let { money(it, currency) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
         }
         // Totals, same labels as the Excel file: total debts, total payments, then the balance. Every row is in its own
         // column's total, including an entry a cancellation undoes: that entry still stands on its own line, and the
         // cancellation line below takes it back out, so nothing is counted twice and the reader can add the column up.
         // The totals sum exactly what the column shows, from the same two functions that write the cells.
         val debts = rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }; val pays = rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
-        tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
-        tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
+        tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts, currency), "", "", ""), 4, true)
+        tableRow(arrayOf("", "", "إجمالي $payW", money(pays, currency), "", "", "", ""), 3, true)
         // The two cancellation totals, each only when the statement has one: a cancelled debt comes off the debts
         // total, a cancelled payment off the payments total, and the figure sits in the إلغاء column exactly as a
         // cancellation row's does. Opening + debts - payments - إلغاء دين + إلغاء دفعة reaches the balance below.
         val cancelEffects = rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
         val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
         val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
-        if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
-        if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
+        if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts, currency), 7, true)
+        if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays, currency), 7, true)
         // One line when the customer holds no money with the shop, two when he does, from the same object the other
         // three exporters ask. money() formats both lines, so the two numbers always look alike.
         for (line in app.qayyid.export.StatementTotals.bottom(closing, walletMinor, side, words = words))
-            tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: "", ""), -1, true)
+            tableRow(arrayOf("", "", line.label, "", "", money(line.minor, currency), line.word ?: "", ""), -1, true)
         page?.let { footer(); doc.finishPage(it) }
         if (totalPages > 0) doc.writeTo(out) // the counting pass only needs the page count: skip encoding a whole discarded PDF
         doc.close()
@@ -488,7 +488,7 @@ object StatementPdf {
             var by = y + 26f
             for (sec in sections) {
                 if (sec.walletMinor <= 0L) {
-                    val one = listOfNotNull(words.balanceWord(side, sec.closingMinor), money(sec.closingMinor) + " " + S.currencyShort(sec.currency)).joinToString(" ")
+                    val one = listOfNotNull(words.balanceWord(side, sec.closingMinor), money(sec.closingMinor, sec.currency) + " " + S.currencyShort(sec.currency)).joinToString(" ")
                     block(one, bx, 220, fitted(tp(13f, tone, true), one, 220), ltr = true, right = false, atY = by)
                     by += 20f
                 } else {
@@ -496,7 +496,7 @@ object StatementPdf {
                     // cannot disagree with the single-currency statement about the same customer on the same day.
                     val lines = app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, words = words)
                     for ((i, line) in lines.withIndex()) {
-                        val text = line.label + " " + (line.word?.let { "$it " } ?: "") + money(line.minor) + " " + S.currencyShort(sec.currency)
+                        val text = line.label + " " + (line.word?.let { "$it " } ?: "") + money(line.minor, sec.currency) + " " + S.currencyShort(sec.currency)
                         block(text, bx, 220, fitted(tp(if (i == 0) 13f else 10f, if (i == 0) tone else grey, i == 0), text, 220),
                             ltr = true, right = false, atY = by)
                         by += if (i == 0) 20f else 16f
@@ -520,7 +520,7 @@ object StatementPdf {
             if (y + h + 30f > bottom && y > M + 40f) newPage()
             rect(M.toFloat(), y, CW.toFloat(), h, Color.rgb(0xE8, 0xEE, 0xFB))
             block("العملة: ${S.currencyName(sec.currency)}", M + 180f, CW - 190, tp(10.5f, navy, true), atY = y + 5)
-            block(listOfNotNull(words.balanceWord(side, sec.closingMinor + sec.walletMinor), money(sec.closingMinor + sec.walletMinor) + " " + S.currencyShort(sec.currency)).joinToString(" "), M + 8f, 165, tp(10.5f, tone, true), right = false, atY = y + 5)
+            block(listOfNotNull(words.balanceWord(side, sec.closingMinor + sec.walletMinor), money(sec.closingMinor + sec.walletMinor, sec.currency) + " " + S.currencyShort(sec.currency)).joinToString(" "), M + 8f, 165, tp(10.5f, tone, true), right = false, atY = y + 5)
             hline(y + h, Color.rgb(0xCB, 0xD5, 0xEB))
             y += h; zebra = 0
         }
@@ -542,29 +542,29 @@ object StatementPdf {
         for (sec in sections) {
             sectionBanner(sec)
             var running = sec.openingMinor
-            if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running), word(side, running, words), ""), -1)
+            if (period != null) tableRow(arrayOf(StatementCsv.dateText(period.from), "", StatementCsv.OPENING_LABEL, "", "", money(running, sec.currency), word(side, running, words), ""), -1)
             for (e in sec.rows) {
                 running += e.effectMinor
                 val label = when (e.type) { "DEBT" -> debtW; "PAYMENT" -> payW; else -> cancelRowLabel(e.reversesEntryId?.let { byId[it] }) } + if (e.type != "REVERSAL" && e.id in sec.reversedIds) " - ملغى" else ""
                 val cancel = e.type == "REVERSAL"
-                val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-                val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""
-                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running), word(side, running, words), cancelCellMinor(e.type, e.effectMinor)?.let { money(it) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
+                val pay = paymentsCellMinor(e.type, e.effectMinor)?.let { money(it, sec.currency) } ?: ""
+                val debt = debtsCellMinor(e.type, e.effectMinor)?.let { money(it, sec.currency) } ?: ""
+                tableRow(arrayOf(StatementCsv.dateText(e.entryDate), e.reference, label, pay, debt, money(running, sec.currency), word(side, running, words), cancelCellMinor(e.type, e.effectMinor)?.let { money(it, sec.currency) } ?: ""), if (cancel) -1 else if (e.effectMinor < 0) 3 else 4, note = e.description?.trim().orEmpty())
             }
             val debts = sec.rows.sumOf { debtsCellMinor(it.type, it.effectMinor) ?: 0L }
             val pays = sec.rows.sumOf { paymentsCellMinor(it.type, it.effectMinor) ?: 0L }
-            tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts), "", "", ""), 4, true)
-            tableRow(arrayOf("", "", "إجمالي $payW", money(pays), "", "", "", ""), 3, true)
+            tableRow(arrayOf("", "", "إجمالي $debtW", "", money(debts, sec.currency), "", "", ""), 4, true)
+            tableRow(arrayOf("", "", "إجمالي $payW", money(pays, sec.currency), "", "", "", ""), 3, true)
             val cancelEffects = sec.rows.filter { it.type == "REVERSAL" }.map { it.effectMinor }
             val offDebts = app.qayyid.export.StatementTotals.cancelledDebts(cancelEffects)
             val offPays = app.qayyid.export.StatementTotals.cancelledPayments(cancelEffects)
-            if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts), 7, true)
-            if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays), 7, true)
+            if (offDebts > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_DEBT_TOTAL, offDebts, sec.currency), 7, true)
+            if (offPays > 0L) tableRow(cancelTotalCells(app.qayyid.export.Unsigned.CANCEL_PAYMENT_TOTAL, offPays, sec.currency), 7, true)
             if (sec.walletMinor <= 0L) {
-                tableRow(arrayOf("", "", "${closingLabelLine(side, sec.closingMinor, words)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor), word(side, sec.closingMinor, words), ""), -1, true)
+                tableRow(arrayOf("", "", "${closingLabelLine(side, sec.closingMinor, words)} (${S.currencyName(sec.currency)})", "", "", money(sec.closingMinor, sec.currency), word(side, sec.closingMinor, words), ""), -1, true)
             } else {
                 for (line in app.qayyid.export.StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, " (${S.currencyName(sec.currency)})", words = words))
-                    tableRow(arrayOf("", "", line.label, "", "", money(line.minor), line.word ?: "", ""), -1, true)
+                    tableRow(arrayOf("", "", line.label, "", "", money(line.minor, sec.currency), line.word ?: "", ""), -1, true)
             }
         }
         page?.let { footer(); doc.finishPage(it) }

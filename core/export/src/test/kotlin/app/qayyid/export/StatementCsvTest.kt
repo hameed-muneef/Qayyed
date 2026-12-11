@@ -189,8 +189,8 @@ class StatementCsvTest {
         assertEquals(Unsigned.CUSTOMER_OWED_SUMMARY, rows.last()[1]) // and the file's own closing line says it
         assertEquals("75", rows.last()[5])
         val (opening, closing) = l.statement(customerYer, "2026-01-01", "2026-01-31")
-        assertEquals(StatementCsv.amount(opening), rows[1][5])
-        assertEquals(StatementCsv.amount(closing), rows.last()[5])
+        assertEquals(StatementCsv.amount(opening, "YER"), rows[1][5])
+        assertEquals(StatementCsv.amount(closing, "YER"), rows.last()[5])
     }
 
     @Test fun currencyColumnShowsArabicNamesForEveryKnownCurrency() {
@@ -213,11 +213,13 @@ class StatementCsvTest {
     }
 
     @Test fun unknownCurrencyFallsBackToItsCodeInsteadOfDroppingTheRow() {
-        val l = Ledger(setOf("KWD"))
-        val acc = AccountKey("p1", Side.RECEIVABLE, "KWD")
+        // "ZZZ" is a code the currency table does not know: the row still exports, named by its code, at the default two
+        // decimals. KWD used to be this test's example and is now a named currency with three decimals, so it moved below.
+        val l = Ledger(setOf("ZZZ"))
+        val acc = AccountKey("p1", Side.RECEIVABLE, "ZZZ")
         l.recordDebt(acc, Minor(1_000), "2026-01-01").ok()
         val rows = StatementCsv.exportAccount(l, acc).rows()
-        assertEquals("KWD", rows[1][2])
+        assertEquals("ZZZ", rows[1][2])
         assertEquals("10", rows[1][3]) // the row still exports with its amount, in the debt column
         assertEquals("10", rows[1][5])
     }
@@ -353,10 +355,10 @@ class StatementCsvTest {
     }
 
     @Test fun amountsArePlainTwoDecimalsAndFormulaGuardHolds() {
-        assertEquals("1234567.89", StatementCsv.amount(123_456_789))
-        assertEquals("-1000.05", StatementCsv.amount(-100_005))
-        assertEquals("0.05", StatementCsv.amount(5))
-        assertEquals("0", StatementCsv.amount(0))
+        assertEquals("1234567.89", StatementCsv.amount(123_456_789, "YER"))
+        assertEquals("-1000.05", StatementCsv.amount(-100_005, "YER"))
+        assertEquals("0.05", StatementCsv.amount(5, "YER"))
+        assertEquals("0", StatementCsv.amount(0, "YER"))
         val l = ledger()
         l.recordDebt(customerYer, Minor(123_456_789), "2026-01-01")
         val csv = StatementCsv.exportAccount(l, customerYer).text()
@@ -386,6 +388,6 @@ class StoredLedgerExportTest {
         live.recordDebt(acc, Minor(123_456), "2026-01-01")
         val view = Ledger.ofStoredEntries(setOf("YER"), live.entries)
         assertEquals(String(StatementCsv.exportAccount(live, acc), Charsets.UTF_8), String(StatementCsv.exportAccount(view, acc), Charsets.UTF_8))
-        assertEquals("1234.56", StatementCsv.amount(123_456))
+        assertEquals("1234.56", StatementCsv.amount(123_456, "YER"))
     }
 }

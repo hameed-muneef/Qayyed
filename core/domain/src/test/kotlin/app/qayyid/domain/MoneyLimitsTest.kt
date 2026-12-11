@@ -64,37 +64,37 @@ class MoneyLimitsTest {
 
     @Test fun conversionRoundsHalfAwayFromZeroOnBothSigns() {
         // 1 minor unit at half a base unit: 0.5 rounds to 1, -0.5 rounds to -1 (never toward zero)
-        assertEquals(1L, FxEstimate.convert(1, 500_000))
-        assertEquals(-1L, FxEstimate.convert(-1, 500_000))
+        assertEquals(1L, FxEstimate.convertSameExponent(1, 500_000))
+        assertEquals(-1L, FxEstimate.convertSameExponent(-1, 500_000))
         // just under and just over the half: the boundary is exactly at .5, not near it
-        assertEquals(0L, FxEstimate.convert(1, 499_999))
-        assertEquals(1L, FxEstimate.convert(1, 500_001))
-        assertEquals(0L, FxEstimate.convert(-1, 499_999))
-        assertEquals(-1L, FxEstimate.convert(-1, 500_001))
+        assertEquals(0L, FxEstimate.convertSameExponent(1, 499_999))
+        assertEquals(1L, FxEstimate.convertSameExponent(1, 500_001))
+        assertEquals(0L, FxEstimate.convertSameExponent(-1, 499_999))
+        assertEquals(-1L, FxEstimate.convertSameExponent(-1, 500_001))
         // 1.5 and -1.5
-        assertEquals(2L, FxEstimate.convert(3, 500_000))
-        assertEquals(-2L, FxEstimate.convert(-3, 500_000))
+        assertEquals(2L, FxEstimate.convertSameExponent(3, 500_000))
+        assertEquals(-2L, FxEstimate.convertSameExponent(-3, 500_000))
     }
 
     /** A conversion never flips a sign and never invents one: the sign of the input decides the sign of the output. */
     @Test fun conversionKeepsTheSignOfTheAmount() {
         val rate = FxEstimate.parseRate("530.005")!!
-        val positive = FxEstimate.convert(100, rate)
-        val negative = FxEstimate.convert(-100, rate)
+        val positive = FxEstimate.convertSameExponent(100, rate)
+        val negative = FxEstimate.convertSameExponent(-100, rate)
         assertEquals(53_001L, positive)
         assertEquals(-53_001L, negative)
-        assertEquals(0L, FxEstimate.convert(0, rate))
+        assertEquals(0L, FxEstimate.convertSameExponent(0, rate))
         // the magnitude is rounded identically on both sides, so a sum and its negative stay exact opposites
         var sum = 0L
-        for (i in 1L..97L) sum += FxEstimate.convert(i, rate)
+        for (i in 1L..97L) sum += FxEstimate.convertSameExponent(i, rate)
         var negativeSum = 0L
-        for (i in 1L..97L) negativeSum += FxEstimate.convert(-i, rate)
+        for (i in 1L..97L) negativeSum += FxEstimate.convertSameExponent(-i, rate)
         assertEquals(sum, -negativeSum)
     }
 
     /** An estimate that does not fit a Long is refused, never clamped to a made-up figure, and [FxEstimate.total] degrades. */
     @Test fun anUnrepresentableConversionIsRefusedRatherThanClamped() {
-        assertFailsWith<ArithmeticException> { FxEstimate.convert(Ledger.MAX_UNITS, FxEstimate.MAX_RATE_SCALED) }
+        assertFailsWith<ArithmeticException> { FxEstimate.convertSameExponent(Ledger.MAX_UNITS, FxEstimate.MAX_RATE_SCALED) }
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to Ledger.MAX_UNITS), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
         assertEquals(100L, r.totalMinor)
         assertEquals(listOf("USD"), r.missing)

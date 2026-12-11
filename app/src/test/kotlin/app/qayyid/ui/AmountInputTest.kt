@@ -15,19 +15,19 @@ class AmountInputTest {
     private fun bare(s: String) = s.replace(lri, "").replace(pdi, "")
 
     @Test fun westernArabicIndicAndPersianDigitsAreTheSame() {
-        assertEquals("12", sanitizeAmountInput("12"))
-        assertEquals("12", sanitizeAmountInput("\u0661\u0662"))      // ١٢
-        assertEquals("12", sanitizeAmountInput("\u06F1\u06F2"))      // ۱۲
-        assertEquals("12.50", sanitizeAmountInput("\u0661\u0662\u066B\u0665\u0660")) // ١٢٫٥٠ with the Arabic decimal mark
+        assertEquals("12", sanitizeAmountInput("12", "YER"))
+        assertEquals("12", sanitizeAmountInput("\u0661\u0662", "YER"))      // ١٢
+        assertEquals("12", sanitizeAmountInput("\u06F1\u06F2", "YER"))      // ۱۲
+        assertEquals("12.50", sanitizeAmountInput("\u0661\u0662\u066B\u0665\u0660", "YER")) // ١٢٫٥٠ with the Arabic decimal mark
     }
 
     @Test fun leadingZerosCollapseAndABareDotGetsAZero() {
-        assertEquals("0", sanitizeAmountInput("00"))
-        assertEquals("7", sanitizeAmountInput("007"))
-        assertEquals("0.", sanitizeAmountInput("0."))
-        assertEquals("0.5", sanitizeAmountInput(".5"))
-        assertEquals("0.5", sanitizeAmountInput("0000.5"))
-        assertEquals("", sanitizeAmountInput(""))
+        assertEquals("0", sanitizeAmountInput("00", "YER"))
+        assertEquals("7", sanitizeAmountInput("007", "YER"))
+        assertEquals("0.", sanitizeAmountInput("0.", "YER"))
+        assertEquals("0.5", sanitizeAmountInput(".5", "YER"))
+        assertEquals("0.5", sanitizeAmountInput("0000.5", "YER"))
+        assertEquals("", sanitizeAmountInput("", "YER"))
     }
 
     /**
@@ -35,25 +35,25 @@ class AmountInputTest {
      * is enforced when the entry is saved (AmountTooLarge), not by silently dropping digits here.
      */
     @Test fun wholeDigitsAreKeptSoATypedAmountIsNeverReinterpreted() {
-        assertEquals("123456789012", sanitizeAmountInput("123456789012"))
-        assertEquals("100000000000", sanitizeAmountInput("100000000000"))        // exactly the ledger cap of 10^13 minor units
-        assertEquals("100000000001", sanitizeAmountInput("100000000001"))        // one above it
-        assertEquals("12345678901234", sanitizeAmountInput("12345678901234"))    // fourteen digits, kept in full
-        assertEquals("123456789012345", sanitizeAmountInput("1234567890123456")) // sixteen are cut at fifteen, far above the cap
-        assertEquals("99999999999.99", sanitizeAmountInput("99999999999.999"))
-        assertEquals("12.34", sanitizeAmountInput("12.345"))
-        assertEquals(10_000_000_000_000L, parseAmount(sanitizeAmountInput("100000000000")))
-        assertEquals(app.qayyid.domain.Ledger.MAX_UNITS, parseAmount(sanitizeAmountInput("100000000000")))
-        assertEquals(10_000_000_000_100L, parseAmount(sanitizeAmountInput("100000000001")))  // 100,000,000,001.00, one above the cap
-        assertEquals(1_234_567_890_123_400L, parseAmount(sanitizeAmountInput("12345678901234")))
-        assertEquals(9_999_999_999_999L, parseAmount(sanitizeAmountInput("99999999999.99")))
+        assertEquals("123456789012", sanitizeAmountInput("123456789012", "YER"))
+        assertEquals("100000000000", sanitizeAmountInput("100000000000", "YER"))        // exactly the ledger cap of 10^13 minor units
+        assertEquals("100000000001", sanitizeAmountInput("100000000001", "YER"))        // one above it
+        assertEquals("12345678901234", sanitizeAmountInput("12345678901234", "YER"))    // fourteen digits, kept in full
+        assertEquals("123456789012345", sanitizeAmountInput("1234567890123456", "YER")) // sixteen are cut at fifteen, far above the cap
+        assertEquals("99999999999.99", sanitizeAmountInput("99999999999.999", "YER"))
+        assertEquals("12.34", sanitizeAmountInput("12.345", "YER"))
+        assertEquals(10_000_000_000_000L, parseAmount(sanitizeAmountInput("100000000000", "YER"), "YER"))
+        assertEquals(app.qayyid.domain.Ledger.MAX_UNITS, parseAmount(sanitizeAmountInput("100000000000", "YER"), "YER"))
+        assertEquals(10_000_000_000_100L, parseAmount(sanitizeAmountInput("100000000001", "YER"), "YER"))  // 100,000,000,001.00, one above the cap
+        assertEquals(1_234_567_890_123_400L, parseAmount(sanitizeAmountInput("12345678901234", "YER"), "YER"))
+        assertEquals(9_999_999_999_999L, parseAmount(sanitizeAmountInput("99999999999.99", "YER"), "YER"))
     }
 
     @Test fun spacesLettersAndThousandsMarksAreDropped() {
-        assertEquals("12", sanitizeAmountInput("  1 2 "))
-        assertEquals("12", sanitizeAmountInput("abc1b2"))
-        assertEquals("12500", sanitizeAmountInput("12\u066C500")) // ٬ Arabic thousands mark
-        assertEquals("1234.56", sanitizeAmountInput("1,234.56"))
+        assertEquals("12", sanitizeAmountInput("  1 2 ", "YER"))
+        assertEquals("12", sanitizeAmountInput("abc1b2", "YER"))
+        assertEquals("12500", sanitizeAmountInput("12\u066C500", "YER")) // ٬ Arabic thousands mark
+        assertEquals("1234.56", sanitizeAmountInput("1,234.56", "YER"))
     }
 
     /**
@@ -62,17 +62,17 @@ class AmountInputTest {
      * change the function and these three lines together.
      */
     @Test fun currentBehaviour_signCommaAndSecondDot() {
-        assertEquals("50", sanitizeAmountInput("-50"))
-        assertEquals("125", sanitizeAmountInput("12,5"))
-        assertEquals("1.23", sanitizeAmountInput("1.2.3"))
+        assertEquals("50", sanitizeAmountInput("-50", "YER"))
+        assertEquals("125", sanitizeAmountInput("12,5", "YER"))
+        assertEquals("1.23", sanitizeAmountInput("1.2.3", "YER"))
     }
 
     @Test fun sanitisedTextAlwaysParsesOrIsEmptyOrEndsInADot() {
         for (raw in listOf("", "0", "0.", "12.5", "\u0661\u0662", "99999999999.99", "1.2.3", "-50", "12,5")) {
-            val s = sanitizeAmountInput(raw)
-            if (s.isNotEmpty()) assertTrue("'$s' from '$raw'", parseAmount(s) != null)
+            val s = sanitizeAmountInput(raw, "YER")
+            if (s.isNotEmpty()) assertTrue("'$s' from '$raw'", parseAmount(s, "YER") != null)
         }
-        assertNull(parseAmount(""))
+        assertNull(parseAmount("", "YER"))
     }
 
     @Test fun signedMoneyKeepsTheSignInsideTheNumbersUnit() {
@@ -86,6 +86,6 @@ class AmountInputTest {
     }
 
     @Test fun largestLongStillFormats() {
-        assertEquals("92,233,720,368,547,758.07", bare(formatMinor(Long.MAX_VALUE)))
+        assertEquals("92,233,720,368,547,758.07", bare(formatMinor(Long.MAX_VALUE, "YER")))
     }
 }

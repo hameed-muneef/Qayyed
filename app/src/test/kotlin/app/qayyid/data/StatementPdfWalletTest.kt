@@ -18,18 +18,18 @@ class StatementPdfWalletTest {
 
     @Test fun aCustomerHoldingMoneyDrawsWhatHeOwesAndWhatHeHoldsWithNoMinusSign() {
         // 1,000 debt, 1,500 paid into his wallet: net -500.00, wallet 500.00.
-        val drawn = StatementTotals.bottom(-50_000, 50_000).map { it.label to StatementPdf.money(it.minor) }
+        val drawn = StatementTotals.bottom(-50_000, 50_000).map { it.label to StatementPdf.money(it.minor, "YER") }
         assertEquals(listOf(remaining to "0", "رصيد المحفظة عنده" to "500"), drawn)
         assertTrue("no line the customer reads carries a minus sign", drawn.none { it.second.startsWith("-") })
     }
 
     @Test fun theTwoLinesUseTheSameFormattingAsEveryOtherFigure() {
         // 12,345.67: grouped thousands and two decimals, the same shape the rows and the other totals use.
-        val drawn = StatementTotals.bottom(-1_234_567, 1_234_567).map { it.label to StatementPdf.money(it.minor) }
+        val drawn = StatementTotals.bottom(-1_234_567, 1_234_567).map { it.label to StatementPdf.money(it.minor, "YER") }
         assertEquals(listOf(remaining to "0", "رصيد المحفظة عنده" to "12,345.67"), drawn)
     }
 
     @Test fun aCustomerWithNoWalletDrawsTheOneLineItAlwaysDid() {
-        assertEquals(listOf(remaining to "12,345.67"), StatementTotals.bottom(1_234_567, 0).map { it.label to StatementPdf.money(it.minor) })
+        assertEquals(listOf(remaining to "12,345.67"), StatementTotals.bottom(1_234_567, 0).map { it.label to StatementPdf.money(it.minor, "YER") })
     }
 }

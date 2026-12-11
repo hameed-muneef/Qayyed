@@ -40,11 +40,11 @@ class StatementPdfCancelLabelTest {
      * belong to.
      */
     @Test fun aCancellationTotalPutsItsFigureInTheCancelColumnAndWordsInTheLabel() {
-        val debt = StatementPdf.cancelTotalCells("إلغاء دين", 70_000L)
+        val debt = StatementPdf.cancelTotalCells("إلغاء دين", 70_000L, "YER")
         assertEquals("إلغاء دين", debt[2], "the label column carries the words only")
         assertEquals("700", debt[7], "the figure sits in the إلغاء column")
         assertEquals(listOf("", "", "إلغاء دين", "", "", "", ""), debt.take(7).toList(), "no other cell carries anything")
-        val pays = StatementPdf.cancelTotalCells("إلغاء دفعة", 25_000L)
+        val pays = StatementPdf.cancelTotalCells("إلغاء دفعة", 25_000L, "YER")
         assertEquals("إلغاء دفعة", pays[2])
         assertEquals("250", pays[7])
         assertEquals(listOf("", "", "إلغاء دفعة", "", "", "", ""), pays.take(7).toList())
@@ -57,8 +57,8 @@ class StatementPdfCancelLabelTest {
      * the same either way: 700 for the 70_000 minor the fixture carries, and 70 at a tenth of the size.
      */
     @Test fun theCancellationFigureIsTheEntrysAmountAndOnlyInTheCancelColumn() {
-        assertEquals("700", StatementPdf.cancelCellMinor("REVERSAL", -70_000L)?.let { StatementPdf.money(it) })
-        assertEquals("70", StatementPdf.cancelCellMinor("REVERSAL", -7_000L)?.let { StatementPdf.money(it) })
+        assertEquals("700", StatementPdf.cancelCellMinor("REVERSAL", -70_000L)?.let { StatementPdf.money(it, "YER") })
+        assertEquals("70", StatementPdf.cancelCellMinor("REVERSAL", -7_000L)?.let { StatementPdf.money(it, "YER") })
         // A debt and a payment have their own columns; the cancel column stays empty for both.
         assertNull(StatementPdf.cancelCellMinor("DEBT", 70_000L))
         assertNull(StatementPdf.cancelCellMinor("PAYMENT", -70_000L))
