@@ -73,13 +73,15 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A hard limit per instrumented test. The emulator has wedged inside a single test before and cost the
         // whole job: the runner fails that test and moves on instead of stalling the suite. One place, every test.
-        // 300 s is deliberate headroom above the heaviest case as measured, not a bound anyone measured. The UI waits in
-        // ScreensTest no longer run under their own 20 s bound, so the suite is slow: cashbookEntriesAndTiles (the relaunch
-        // after a corrupted cashbook) took 232.3 s on API 30 in run 48686661205 and 240.8 s in run 48713333070, where the
-        // old 240 s cap failed it; sweepScenarios is next at 159.3 s. The number was 240 s when the heaviest case measured
-        // 171.5 s, and the suite has grown past that since. Five minutes is enough for the worst case on a loaded runner and
-        // still cheap for a real hang, which now names the test instead of paying the old 900 s.
-        testInstrumentationRunnerArguments["timeout_msec"] = "300000"
+        // The cap is headroom above the heaviest case as measured on a loaded runner, not a bound anyone measured. The UI
+        // waits in ScreensTest do not run under their own 20 s bound, so the suite is slow: cashbookEntriesAndTiles (the
+        // relaunch after a corrupted cashbook) took 232.3 s in run 48686661205, 240.8 s in run 48713333070 where the old
+        // 240 s cap failed it, 253.16 s at ae1c8f7 and 238.07 s at d84da02; sweepScenarios is next at 159.3 s. It was raised
+        // from 240 s to 300 s when the heaviest case measured 171.5 s, and the headroom that left is gone: in run 48850233431
+        // the same test ran 300.792 s against a 300 s cap and failed by eight tenths of a second, on a leg whose whole suite
+        // ran 58% slower than the run forty minutes before it (1596.76 s to 2521.77 s), so the emulator was the variable.
+        // Seven minutes restores the headroom that 240 s gave 171.5 s and still names a real hang instead of paying 900 s.
+        testInstrumentationRunnerArguments["timeout_msec"] = "420000"
     }
     buildFeatures { compose = true }
     lint { abortOnError = true; warningsAsErrors = false }
