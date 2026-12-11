@@ -136,6 +136,8 @@ object S {
     const val addNewCustomerNamed = "إضافة عميل جديد باسم"
     const val addNewSupplierNamed = "إضافة مورد جديد باسم"
     const val addNewByPhone = "إضافة بهذا الرقم"
+    // Dormant: no screen shows these any more. Every currency is free (owner, 11 Dec 2026), so the pro prompt they worded
+    // was removed; they stay for the 300-entry model, which brings a limit back with its own wording to settle.
     const val proTitle = "عملة إضافية تحتاج تفعيل النسخة"
     const val proText = "هذه النسخة تعمل بعملة بلدك، ومع أي عملة استخدمتها من قبل. لإضافة عملة جديدة يلزم تفعيل النسخة من شاشة حالة النسخة."
     const val ok = "حسنًا"
@@ -200,6 +202,8 @@ object S {
     const val activate = "تفعيل"
     const val activated = "تم التفعيل"
     const val errLimit = "وصلت إلى حد 30 عميلًا في هذه النسخة. يمكنك متابعة التسجيل لعملائك الحاليين."
+    // Dormant: the licence screen no longer prints it. "30 customers and your country's currency" stopped being true on
+    // 11 Dec 2026, when the owner made every feature free. A replacement line is the owner's wording to choose.
     const val freeNote = "في هذه النسخة: حتى 30 عميلًا وعملة بلدك. بياناتك لا تُحذف أبدًا."
     const val callWord = "اتصال"
     const val statementSaved = "تم حفظ كشف الحساب"

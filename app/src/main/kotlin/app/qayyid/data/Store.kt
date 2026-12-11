@@ -8,7 +8,6 @@ import app.qayyid.database.PartyEntity
 import app.qayyid.database.QayyidDatabase
 import app.qayyid.database.CurrencyEntity
 import app.qayyid.domain.CollectionReminders
-import app.qayyid.domain.CurrencyPolicy
 import app.qayyid.domain.LedgerError
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
@@ -467,18 +466,12 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
 
     /**
      * [cashbookRecords] is the cashbook's count in that currency; the repository adds the ledger's own count itself.
-     * The plan is checked here, on the write path, not only on the chip that asked: a currency the plan does not allow
-     * is refused even if some screen offers it. A currency the book already holds entries in is always allowed, so a
-     * lapsed plan can never make the merchant's own records unreachable.
+     * No plan check: any book switches on any currency the app knows, with or without a token (owner, 11 Dec 2026; the
+     * D-11 split is not enforced until the 300-entry counter is built). What still refuses is the data, in the
+     * repository: a currency holding records is never switched off.
      */
-    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int, countryCurrency: String): Result<Unit> {
-        if (enabled) {
-            val c = code.trim().uppercase()
-            val inUse = if (dao.entryCountInCurrency(c) > 0) setOf(c) else emptySet()
-            if (!CurrencyPolicy.allowed(c, countryCurrency, inUse, Entitlement.pro)) return Result.Err(LedgerError.CurrencyNeedsPro)
-        }
-        return if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency)
-    }
+    fun setCurrencyEnabled(code: String, enabled: Boolean, cashbookRecords: Int): Result<Unit> =
+        if (enabled) repo.enableCurrency(code) else repo.disableCurrency(code, cashbookRecords, countryCurrency())
 
     fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
     /** The every-open rate cleanup: see [LedgerRepository.clearStoredRates]. Returns how many records went. */
@@ -514,12 +507,12 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         return imported
     }
 
-    /** Free plan: the 31st customer is refused (D-11). Suppliers and existing customers are never blocked. */
-    fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> {
-        if (customer && !Entitlement.canAddCustomer(dao.allParties().count { it.isCustomer && it.archivedAt == null }))
-            return Result.Err(app.qayyid.domain.LedgerError.FreeLimitReached)
-        return repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
-    }
+    /**
+     * No plan cap: the 31st customer is added like the first on a book with no token (owner, 11 Dec 2026; the D-11 cap
+     * is not enforced until the 300-entry counter is built). The name and phone rules in the repository still apply.
+     */
+    fun addParty(name: String, phone: String?, customer: Boolean, supplier: Boolean): Result<String> =
+        repo.addParty(name.trim(), phone?.trim()?.ifEmpty { null }, customer, supplier)
 
     /** Rename a customer or change his phone. Audited in the repo with the old and the new value. */
     fun editParty(id: String, name: String, phone: String?, reason: String? = null): Result<Unit> = repo.editParty(id, name, phone, reason)

@@ -3,6 +3,8 @@
 Status updated after the owner's answers (Nov 29, 2026). Decided items are in section "Decided" and are removed from the open tables. Each remaining item is **[OPEN]** (owner decides) or **[ASSUMPTION]** (working default). "Proposal" is a recommendation, not a decision.
 
 ## Decided by the owner
+
+> **Enforcement suspended (11 Dec 2026).** The owner ordered every free-tier gate removed from the app. D-6, D-10, D-11, D-13 and D-15 stay on the record as the plan, but nothing is blocked until the 300-entry counter is built: `CurrencyPolicy.allowed` allows every code, `Store.setCurrencyEnabled` takes every currency, `Store.addParty` takes every customer, and the licence screen gates nothing while still taking a token. See docs/monetization.md section 8.
 | ID | Decision | Applied in |
 |---|---|---|
 | D-1 | At most 2 decimals for every currency (minor exponent 2); display hides `.00`. | LEDGER_AND_DATABASE_DESIGN |

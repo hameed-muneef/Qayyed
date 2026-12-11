@@ -30,9 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
-import app.qayyid.data.Entitlement
 import app.qayyid.data.Snapshot
-import app.qayyid.domain.CurrencyPolicy
 import app.qayyid.domain.LedgerError
 
 /**
@@ -61,9 +59,10 @@ fun CurrenciesScreen(
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
     val codes = snap.allCurrencies.map { it.code }.distinct()
         .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
-    // Gated silently: the plan decides what is offered, and no purchase wording appears while the licensing decision is open.
+    // Nothing is gated and no purchase wording appears here: every currency the app knows can be added to any book, with
+    // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
     val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct()
-        .filter { it.isNotEmpty() && it !in codes && CurrencyPolicy.allowed(it, country, emptySet(), Entitlement.pro) }
+        .filter { it.isNotEmpty() && it !in codes }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(t.bg)) {

@@ -953,12 +953,12 @@ fun QayyidRoot(
             refusal = currencyRefusal,
             onDismissRefusal = { currencyRefusal = null },
             onToggle = { code, on ->
-                io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }, sn.countryCurrencyCode) }) { res, _ ->
+                io({ s.setCurrencyEnabled(code, on, cashSnap.entries.count { it.currency == code }) }) { res, _ ->
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }
             },
             onAdd = { code ->
-                io({ s.setCurrencyEnabled(code, true, 0, sn.countryCurrencyCode) }) { res, _ ->
+                io({ s.setCurrencyEnabled(code, true, 0) }) { res, _ ->
                     if (res is app.qayyid.domain.Result.Err) currencyRefusal = res.error
                 }
             },

@@ -2300,7 +2300,6 @@ fun AddEntryScreen(
     var currency by rememberSaveable { mutableStateOf(defaultCur) }
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by rememberSaveable { mutableStateOf(initialDate) }
-    var proPrompt by remember { mutableStateOf(false) }
     var text by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -2467,21 +2466,15 @@ fun AddEntryScreen(
                         }
                     }
                 } else Text(snap.party(presetParty)?.name ?: "", color = t.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                // Currency is chosen per transaction. The plan rule lives in CurrencyPolicy, the same object the currencies
-                // screen and the Store write path use: the country currency, USD, and anything the books already hold entries
-                // in are free; everything else asks for Pro. "Already used" is the data, so a lapsed plan never hides records.
+                // Currency is chosen per transaction. No plan rule and no purchase wording: every currency the app knows is
+                // offered on every book, with or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until
+                // the 300-entry counter is built).
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items((S.countries.map { it.third } + snap.currencies + snap.inUseCurrencies + "USD").distinct()) { c ->
-                        val ok = app.qayyid.domain.CurrencyPolicy.allowed(c, snap.countryCurrencyCode, snap.inUseCurrencies.toSet(), app.qayyid.data.Entitlement.pro)
-                        FilterChip(currency == c, { if (ok) currency = c else proPrompt = true },
-                            label = { Text(S.currencyName(c) + if (!ok) " 🔒" else "") }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
+                        FilterChip(currency == c, { currency = c },
+                            label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                     }
                 }
-                if (proPrompt) QayyidDialog(
-                    onDismiss = { proPrompt = false }, title = S.proTitle,
-                    confirmButton = { TextButton({ proPrompt = false }, modifier = Modifier.testTag("pro_ok")) { Text(S.ok) } },
-                    dismissButton = {}, content = { Text(S.proText, modifier = Modifier.testTag("pro_text")) },
-                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(isDebt, { isDebt = true }, label = { Text(S.debtWord(customers)) }, shape = RoundedCornerShape(12.dp),
                         colors = qChipColors(), border = qChipBorder(isDebt), modifier = Modifier.weight(1f).testTag("act_debt"))

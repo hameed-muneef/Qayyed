@@ -3091,7 +3091,10 @@ class ScreensTest {
         pad("100"); waitTag("cur_EGP"); shot("newtx_5b_amount_typed")
         click("act_payment"); settle(); shot("newtx_5c_kind_payment")
         rule.expectTextContains("save", "دفع لي", Step.name, substring = true)
-        click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
+        // No plan gate: a currency the old split locked is simply selected now, and no purchase prompt exists to appear.
+        click("cur_EGP"); settle(); shot("newtx_5d_currency_egp")
+        check(rule.onAllNodesWithTag("pro_text").fetchSemanticsNodes().isEmpty()) { "a purchase prompt appeared for a free currency" }
+        click("cur_SAR"); settle() // back to the book's currency, which the receipt below is read in
         click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
         rule.expectTextContains("saved_balance", "ر.س", Step.name, substring = true)
         // the chip is wired to the save, not just to its own label: a PAYMENT of 100.00 is in the books for that person
@@ -3179,7 +3182,7 @@ class ScreensTest {
         // to produce a two-currency Home on one API level and a one-currency Home on another from identical code. Enabling SAR here
         // is what makes the seeded book the same book everywhere; a currency the book already holds rows in is always allowed, so
         // this does not depend on the plan.
-        val sarOn = st.setCurrencyEnabled("SAR", true, 0, st.snapshot().countryCurrencyCode)
+        val sarOn = st.setCurrencyEnabled("SAR", true, 0)
         check(sarOn is app.qayyid.domain.Result.Ok) { "seed could not enable SAR, so the book would read as one currency: " + sarOn }
         // What the store actually holds after seeding, per leg, as evidence rather than as a screen reading. A book that shows one
         // currency can be three different things and they look identical in a screenshot: rows in SAR that the screen does not show,
@@ -4177,8 +4180,8 @@ class ScreensTest {
         reminders(qApp, st)
     }
 
-    /** Free plan cap (D-11) and the licence screen: the 31st customer is refused, Pro lifts it, a junk token never turns Pro on. */
-    @Test fun licenseFreeLimit() = runPart("license") {
+    /** No plan cap and the licence screen: the 31st customer is added, a token changes nothing, and a junk token never turns Pro on. */
+    @Test fun licenseScreenWithNoCap() = runPart("license") {
         val qApp = seedShop()
         val st = qApp.store()
         try { freeLimitAndLicense(st) } finally { setPro(false) }
@@ -4374,7 +4377,7 @@ class ScreensTest {
 
     /** Statement PDF and CSV from the stored rows: PDF rendered back to pictures (RTL shaping check), CSV bytes checked. */
     private fun statements(st: Store) {
-        setPro(true) // the free cap (30 customers) was filled by the previous test
+        setPro(false) // nothing is gated now: the statement has to come out the same on a free book
         // One row in a second currency on the customer the converted statement is made for, so its estimate converts a real
         // row at a real rate (1 USD = 500 YER) instead of restating one currency, and long enough (12,345,678,901.23 USD)
         // that a figure which could wrap is in the artifact rather than only in the widths' arithmetic. Added before the
@@ -4534,18 +4537,22 @@ class ScreensTest {
         p.chosenBase = null
     }
 
-    /** Free plan cap (D-11), the licence screen, and that a junk token never turns Pro on. */
+    /**
+     * No plan cap (D-11 lifted by the owner, 11 Dec 2026), the licence screen, and that a junk token never turns Pro on.
+     * The add that used to be refused at 31 is an ordinary add now, with a token and without one, because nothing asks the
+     * plan before a write.
+     */
     private fun freeLimitAndLicense(st: app.qayyid.data.Store) {
         setPro(false)
         val have = st.snapshot().parties.count { it.isCustomer }
-        for (i in have until 30) check(st.addParty("عميل $i", null, true, false) is app.qayyid.domain.Result.Ok) { "customer $i refused too early" }
-        val over = st.addParty("عميل زيادة", null, true, false)
-        check(over is app.qayyid.domain.Result.Err && over.error == app.qayyid.domain.LedgerError.FreeLimitReached) { "31st customer was not refused" }
-        check(st.addParty("مورد جديد", null, false, true) is app.qayyid.domain.Result.Ok) { "supplier must not be limited" }
+        for (i in have until 30) check(st.addParty("عميل $i", null, true, false) is app.qayyid.domain.Result.Ok) { "customer $i refused on a free book" }
+        check(st.addParty("عميل زيادة", null, true, false) is app.qayyid.domain.Result.Ok) { "the 31st customer was refused on a free book" }
+        check(st.addParty("عميل بعد الحد", null, true, false) is app.qayyid.domain.Result.Ok) { "the 32nd customer was refused on a free book" }
+        check(st.addParty("مورد جديد", null, false, true) is app.qayyid.domain.Result.Ok) { "supplier add refused" }
         val first = st.snapshot().parties.first { it.isCustomer }.id
-        check(st.addPayment(first, Side.RECEIVABLE, "YER", 100, null) is app.qayyid.domain.Result.Ok) { "payment on an existing customer must work above the cap" }
+        check(st.addPayment(first, Side.RECEIVABLE, "YER", 100, null) is app.qayyid.domain.Result.Ok) { "payment on an existing customer must work" }
         setPro(true)
-        check(st.addParty("عميل زيادة", null, true, false) is app.qayyid.domain.Result.Ok) { "Pro must lift the cap" }
+        check(st.addParty("عميل بعد التفعيل", null, true, false) is app.qayyid.domain.Result.Ok) { "an add under a token failed" }
         setPro(false)
         ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable")

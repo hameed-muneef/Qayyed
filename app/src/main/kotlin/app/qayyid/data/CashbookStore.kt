@@ -178,8 +178,8 @@ object CashbookAggregator {
 
     /**
      * What the cashbook bar offers: the book's currencies, the ones the cashbook already holds (so a switched-off
-     * currency's expenses never disappear), and USD. USD is not invented here: it is the free foreign currency in
-     * [app.qayyid.domain.CurrencyPolicy], asked the same question the transaction chips ask.
+     * currency's expenses never disappear), and USD. USD is not invented here: it is [app.qayyid.domain.CurrencyPolicy]'s
+     * free foreign currency, and that object allows every code now, so the bar offers it on every book.
      */
     fun currencies(ledger: Snapshot, cash: CashbookSnapshot): List<String> {
         val set = LinkedHashSet<String>()

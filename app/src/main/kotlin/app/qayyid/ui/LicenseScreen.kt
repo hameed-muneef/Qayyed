@@ -66,7 +66,6 @@ fun LicenseScreen(app: QayyidApp, note: String?, onBack: () -> Unit) {
                     LicenseStatus.INVALID -> S.planInvalid
                 }
                 Text(label, color = t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.testTag("license_status"))
-                if (!state.pro) { Spacer(Modifier.height(6.dp)); Text(S.freeNote, color = heroMuted(), fontSize = 13.sp) }
             }
             GroupCard {
                 Text(S.deviceCode, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
