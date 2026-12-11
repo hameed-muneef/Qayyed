@@ -458,6 +458,12 @@ object S {
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
+    /**
+     * A paste or fill the field could not read in this currency, refused whole so nothing the merchant did not type lands.
+     * It is true for both reasons a paste is refused (the decimals and the grouping), says nothing about zero, and is
+     * neutral. Composed by the agent as a stand-in, for Hameed to replace with his own wording.
+     */
+    const val errPasteCurrency = "هذا الرقم لا يناسب هذه العملة"
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
     // The refusal names both ways out, because a debt held by a payment cannot be cancelled until that payment is gone: the

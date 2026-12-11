@@ -1958,7 +1958,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             onValueChange = { v ->
                                 if (refusesPastedAmount(amount, v.text, walletCur)) {
                                     // Refused, and said so: the field keeps what it had. A typed extra digit stays silent.
-                                    walletMsg = S.errAmount
+                                    walletMsg = S.errPasteCurrency
                                 } else {
                                     val g = groupedAmountInput(v.text, walletCur, v.selection.end)
                                     amount = g.text
@@ -2585,7 +2585,7 @@ fun AddEntryScreen(
                                         if (refusesPastedAmount(text, v.text, currency)) {
                                             // Refused, and said so with the form's own invalid-amount message: the field keeps
                                             // what it had. A typed extra digit stays silent, as it always was.
-                                            error = S.errAmount
+                                            error = S.errPasteCurrency
                                         } else {
                                             val g = groupedAmountInput(v.text, currency, v.selection.end)
                                             text = g.text

@@ -2191,7 +2191,7 @@ fun AddCashEntryScreen(
                                         if (refusesPastedAmount(text, v.text, cur)) {
                                             // Refused, and said so with the form's own invalid-amount message: the field keeps
                                             // what it had. A typed extra digit stays silent, as it always was.
-                                            error = S.errAmount
+                                            error = S.errPasteCurrency
                                         } else {
                                             val g = groupedAmountInput(v.text, cur, v.selection.end)
                                             text = g.text
