@@ -57,10 +57,10 @@ class SummaryLinesTest {
         )
         // assertExists, not assertIsDisplayed: this host has no size of its own, so the card is laid out but off the visible
         // area, and "displayed" would be a claim about the test host rather than about the card.
-        rule.onNodeWithTag("summary_line_0").assertExists().assertTextEquals("\u20661,200\u2069")
-        rule.onNodeWithTag("summary_line_1").assertExists().assertTextEquals("\u2066300\u2069")
-        rule.onNodeWithTag("summary_line_2").assertDoesNotExist()
-        rule.onNodeWithText("\u20661,500\u2069").assertDoesNotExist()
+        rule.onNodeWithTag("summary_line_0", useUnmergedTree = true).assertExists().assertTextEquals("\u20661,200\u2069")
+        rule.onNodeWithTag("summary_line_1", useUnmergedTree = true).assertExists().assertTextEquals("\u2066300\u2069")
+        rule.onNodeWithTag("summary_line_2", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("\u20661,500\u2069", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -70,15 +70,15 @@ class SummaryLinesTest {
             more = "+2",
             text = null,
         )
-        rule.onNodeWithTag("summary_line_0").assertExists()
-        rule.onNodeWithTag("summary_more").assertExists().assertTextEquals("+2")
+        rule.onNodeWithTag("summary_line_0", useUnmergedTree = true).assertExists()
+        rule.onNodeWithTag("summary_more", useUnmergedTree = true).assertExists().assertTextEquals("+2")
     }
 
     @Test
     fun aSingleCurrencyCardDrawsItsFigureAndNoLine() {
         show(lines = null, more = null, text = "\u20661,200\u2069")
-        rule.onNodeWithTag("summary_line_0").assertDoesNotExist()
-        rule.onNodeWithTag("summary_more").assertDoesNotExist()
-        rule.onNodeWithText("\u20661,200\u2069").assertExists()
+        rule.onNodeWithTag("summary_line_0", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithTag("summary_more", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("\u20661,200\u2069", useUnmergedTree = true).assertExists()
     }
 }

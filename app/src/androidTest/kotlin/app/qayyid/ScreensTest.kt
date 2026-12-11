@@ -3089,11 +3089,14 @@ class ScreensTest {
         click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
         rule.expectTextContains("save", "دين عنده", Step.name, substring = true) // preset to a debt, in the customer's words
         // the amount first, while the field still has the focus it took on entry; the chip is tapped after the typing
-        pad("100"); waitTag("cur_EGP"); shot("newtx_5b_amount_typed")
+        // The currency chips are a LazyRow in the app's order now (display, SAR, USD, EUR, then alphabetical), so a currency
+        // late in that order is not composed on a 320px screen and cannot be waited for. USD is on screen, and it proves the
+        // same thing: a currency the old split locked is simply selectable now, with no purchase prompt.
+        pad("100"); waitTag("cur_USD"); shot("newtx_5b_amount_typed")
         click("act_payment"); settle(); shot("newtx_5c_kind_payment")
         rule.expectTextContains("save", "دفع لي", Step.name, substring = true)
         // No plan gate: a currency the old split locked is simply selected now, and no purchase prompt exists to appear.
-        click("cur_EGP"); settle(); shot("newtx_5d_currency_egp")
+        click("cur_USD"); settle(); shot("newtx_5d_currency_usd")
         check(rule.onAllNodesWithTag("pro_text").fetchSemanticsNodes().isEmpty()) { "a purchase prompt appeared for a free currency" }
         click("cur_SAR"); settle() // back to the book's currency, which the receipt below is read in
         click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
@@ -4335,7 +4338,10 @@ class ScreensTest {
                 }
                 // keyboard on a full page: the search field must stay visible above the keyboard
                 openPage("cash_card_ledger", label)
-                waitTag("cashbook_search"); rule.tapTag("cashbook_search", Step.name); rule.typeTag("cashbook_search", "مواد", Step.name)
+                // The ledger page searches inside the currency it is showing, and "مواد" only appears in notes of rows in another
+                // currency, so the search emptied the page and there were no day headers to measure. A fragment of the date
+                // matches every row of the page, which is what the width check needs.
+                waitTag("cashbook_search"); rule.tapTag("cashbook_search", Step.name); rule.typeTag("cashbook_search", "20", Step.name)
                 settle(); Thread.sleep(800); shot("cardlook_${label}_page_keyboard")
                 back(); Thread.sleep(400)   // the first Back hides the keyboard; the page stays
                 check(pageOpen()) { "$label: the first Back must hide the keyboard and keep the page open" }
