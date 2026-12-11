@@ -1980,7 +1980,8 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("prof_statement", openStatement) { mod ->
                     val stmtSub = if (pFrom.isNotBlank() || pTo.isNotBlank()) {
-                        "${S.periodFrom} ${if (pFrom.isNotBlank()) isolate(pFrom) else "البداية"} ${S.periodTo} ${if (pTo.isNotBlank()) isolate(pTo) else "اليوم"}"
+                        // Day/month/year, the shape every other screen prints: the stored value stays ISO, the screen never shows it.
+                        "${S.periodFrom} ${if (pFrom.isNotBlank()) isolate(app.qayyid.export.StatementCsv.dateText(pFrom)) else "البداية"} ${S.periodTo} ${if (pTo.isNotBlank()) isolate(app.qayyid.export.StatementCsv.dateText(pTo)) else "اليوم"}"
                     } else {
                         "تصدير ومشاركة الكشف"
                     }
@@ -2863,9 +2864,14 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
         app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
     }
-    // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given.
+    // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given. It carries every
+    // currency this customer owes, the same message his profile sends, because this text leaves the app: two screens must
+    // not remind one customer about one debt in two different ways.
     fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String =
-        reminderMessageText(it0.name, it0.openMinor, it0.currency)
+        reminderMessageTextFor(it0.name, snap.currencies.mapNotNull { c ->
+            val owed = snap.openDebts(it0.partyId, Side.RECEIVABLE, c).sumOf { it.second }
+            if (owed > 0L) c to owed else null
+        })
     fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
         val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessage(it0))
         try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
@@ -2884,7 +2890,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
     }
     var openRemind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var openAllDebtors by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    val remindCount = remindGroups.sumOf { it.rows.size }
+    // People, not rows: one row per person and currency, and the card counts customers.
+    val remindCount = remindGroups.flatMap { g -> g.rows }.map { it.partyId }.distinct().size
     val collectionTiles = listOf(
         SquareTileItem("col_remind", openRemind) { mod ->
             CollapsibleCard(
@@ -2955,7 +2962,9 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                 glyph = "◉",
                 glyphBg = t.tealTint,
                 glyphColor = t.teal,
-                summaryText = shown.size.toString(),
+                // People, not currency rows: snap.collection holds one item per party and currency, so counting items made a
+                // customer who owes in two currencies count twice under a title that says customers.
+                summaryText = shown.distinctBy { it.partyId }.size.toString(),
                 summaryColor = t.teal,
                 expanded = openAllDebtors,
                 onToggle = { openAllDebtors = !openAllDebtors },
@@ -2978,7 +2987,8 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
                                 // The last-payment column of the summary: the date of the newest payment that still stands,
                                 // read off the same age the engine already computed so the two can never disagree.
                                 it0.lastPaymentDays?.let { d ->
-                                    Text(S.lastPaymentHeader + ": " + isolate(todayD.minusDays(d).toString()), color = t.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("collect_lastpay_" + it0.name))
+                                    // The app's own date shape, the same one every other screen prints: never a raw ISO date.
+                                    Text(S.lastPaymentHeader + ": " + isolate(app.qayyid.export.StatementCsv.dateText(todayD.minusDays(d).toString())), color = t.textSecondary, fontSize = 10.sp, modifier = Modifier.testTag("collect_lastpay_" + it0.name))
                                 }
                                 reps[it0.partyId + "|" + it0.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_" + it0.name + "_" + it0.currency, Modifier.padding(top = 3.dp)) }
                             }

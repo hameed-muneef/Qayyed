@@ -125,7 +125,12 @@ fun NewTxScreen(
             // flips: an item disposed while its re-measure is still pending leaves Compose reporting a pending measure for ever,
             // and anything waiting for the UI to be idle then waits until it is killed. Eight rows never needed the recycling.
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (shown.isNotEmpty()) Text(S.suggestions, color = t.textSecondary, fontSize = 13.sp)
+                // The list is cut at eight, so it says so: the count of what is shown over what matched, beside the same
+                // heading, with no new sentence invented.
+                if (shown.isNotEmpty()) Text(
+                    if (all.size > shown.size) S.suggestions + " " + isolate(shown.size.toString() + "/" + all.size.toString()) else S.suggestions,
+                    color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("newtx_suggestions"),
+                )
                 shown.forEach { p ->
                     // A person can be a customer, a supplier, or both; both means one row per side, never a guess.
                     val sides = listOfNotNull(
@@ -151,7 +156,8 @@ fun NewTxScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (sides.size > 1 || mixed) Text(if (personal) (if (cust) P.kindDebtor else P.kindCreditor) else if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
-                                    largestBalanceRow(snap.balances(p.id, sd))?.let { (c, v) ->
+                                    val bals = snap.balances(p.id, sd)
+                                    largestBalanceRow(bals)?.let { (c, v) ->
                                         // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks
                                         // the currency and types the amount, and a second converted figure beside each balance
                                         // competes with the number about to be entered. Do not wrap this as a tidy-up.
@@ -159,6 +165,12 @@ fun NewTxScreen(
                                         // is the same one the party list uses for that side, so the two screens agree.
                                         Text(rowWithWord(balanceWords(sd, v, personal), formatMinor(app.qayyid.export.Unsigned.magnitude(v), c)) + " " + S.currencyShort(c),
                                             color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                    }
+                                    // The same line his profile carries: one figure is shown here, so the row says when there
+                                    // is more than one currency behind it instead of hiding the others.
+                                    if (bals.size > 1) {
+                                        Text(S.currenciesCount(bals.size.toLong()), color = t.textSecondary, fontSize = 11.sp,
+                                            maxLines = 1, softWrap = false, modifier = Modifier.testTag("person_curs_" + p.id))
                                     }
                                 }
                             }

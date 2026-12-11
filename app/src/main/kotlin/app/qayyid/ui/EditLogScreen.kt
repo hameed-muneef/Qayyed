@@ -91,7 +91,9 @@ internal fun field(json: String?): String? {
     // A figure the merchant typed is never shown as a bare count of minor units. The decimals are the currency's own, read
     // from the record when it names one: an entry written before this key existed was written by a build whose only rule
     // was hundredths, which is what an unnamed currency falls back to.
-    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMinor(it, currencyIn(json)) }
+    // With its currency on the figure: this is the screen where a change to an amount is checked, and a bare "5,000 → 6,000"
+    // says nothing about which money moved.
+    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMoney(it, currencyIn(json)) }
     if (key == "scaled_rate") raw.toLongOrNull()?.let { return rateText(it) }
     return raw
 }

@@ -263,20 +263,25 @@ internal fun malformedSeparator(raw: String): Boolean {
     return !validThousands(n.substringBefore('.'))
 }
 
+/** True when [raw] carries more decimals than [currency] has. */
+internal fun overlongFraction(raw: String, currency: String): Boolean {
+    val frac = app.qayyid.domain.Digits.toAscii(raw).substringAfter('.', "")
+    return frac.count { it.isDigit() } > app.qayyid.domain.Currencies.exponent(currency)
+}
+
 /**
- * A change that adds characters and carries a separator grouping would not put there is refused: a pasted "12,5" must not
- * be quietly turned into 125.
+ * A change that arrives as a paste or a fill and cannot be read as money is refused whole, so the field keeps what it had:
+ * a pasted "12,5" is never turned into 125, and a pasted "1,234.567" in a two-decimal currency is never shortened to
+ * "1,234.56". Nothing is saved that the merchant did not type.
  *
- * Two allowances keep ordinary editing working, and both matter more than the paste case:
- *  - a deletion is always allowed, because deleting inside a grouped figure leaves a comma that no longer groups ("1,23"),
- *  - typing one more digit at the end of a grouped figure does the same ("1,234" + "5" reads "1,2345"), and that is the
- *    app's own comma plus a new digit, not a malformed paste: when the text without its last character groups correctly the
- *    change came from typing.
+ * Typing keeps the rules it always had. A single added character is a keystroke: an extra decimal digit is still dropped by
+ * the sanitiser, and a digit typed at the end of a grouped figure ("1,234" + "5" reads "1,2345") is accepted and regrouped.
+ * A deletion is always allowed, because it leaves a comma that no longer groups ("1,23") and that has to stay editable.
  */
-internal fun refusesPastedSeparator(previous: String, raw: String): Boolean {
-    if (raw.length <= previous.length) return false
-    if (!malformedSeparator(raw)) return false
-    return malformedSeparator(raw.dropLast(1))
+internal fun refusesPastedAmount(previous: String, raw: String, currency: String): Boolean {
+    if (raw.length <= previous.length + 1) return false
+    if (overlongFraction(raw, currency)) return true
+    return malformedSeparator(raw) && malformedSeparator(raw.dropLast(1))
 }
 
 /**
@@ -562,11 +567,14 @@ private fun CashSummaryHeroCard(
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
-                        netMinor >= 0L && marginPct != null && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
-                        netMinor >= 0L -> "فائض صافي في الصندوق"
+                        // Exactly nothing is neither a surplus nor a shortfall, so the card makes no claim: it used to say
+                        // «فائض صافي في الصندوق» over a figure of zero. The words for an honest zero are the owner's to choose.
+                        netMinor == 0L -> ""
+                        netMinor > 0L && marginPct != null && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
+                        netMinor > 0L -> "فائض صافي في الصندوق"
                         else -> "المصروفات أعلى من المدخولات"
                     },
-                    color = if (count == 0) c.text3 else if (netMinor >= 0L) c.inc else c.exp,
+                    color = if (count == 0) c.text3 else if (netMinor > 0L) c.inc else if (netMinor < 0L) c.exp else c.text2,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -882,6 +890,9 @@ private fun CashDateGroupedLedger(
             // money in the base currency, and the row itself says so instead of being counted as if it were.
             val dayNet = dayItems.filter { !it.cancelled && (base == null || it.currency == base) }
                 .sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
+            // In the one-currency view a day total adds only the rows that are already in the base currency. The rows say so
+            // one by one; the total has to say it too, or the figure reads as the whole day.
+            val dayExcluded = if (base == null) 0 else dayItems.count { !it.cancelled && it.currency != base }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -892,12 +903,19 @@ private fun CashDateGroupedLedger(
                     }
                 }
                 val dayTotal: @Composable () -> Unit = {
-                    Text(
-                        dayNetText(dayNet, currency),
-                        color = if (dayNet >= 0L) c.inc else c.exp,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            dayNetText(dayNet, currency),
+                            color = if (dayNet >= 0L) c.inc else c.exp,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        if (dayExcluded > 0) {
+                            // The same words the excluded rows carry, so the total and the rows cannot say different things.
+                            Text(S.noRateShort, color = c.text3, fontSize = 10.5.sp, maxLines = 1,
+                                modifier = Modifier.testTag("cash_day_norate"))
+                        }
+                    }
                 }
                 if (bigHeader) {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -2170,7 +2188,7 @@ fun AddCashEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (!refusesPastedSeparator(text, v.text)) {
+                                        if (!refusesPastedAmount(text, v.text, cur)) {
                                             val g = groupedAmountInput(v.text, cur, v.selection.end)
                                             text = g.text
                                             amountSelOffset = g.cursor

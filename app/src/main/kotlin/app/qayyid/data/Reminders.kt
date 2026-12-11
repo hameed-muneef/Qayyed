@@ -39,9 +39,14 @@ object ReminderPlanner {
 
     private fun openItems(snap: Snapshot): List<CollectionReminders.OpenItem> {
         val items = ArrayList<CollectionReminders.OpenItem>()
-        // The currencies that HOLD data, not the enabled list: a merged row from the other phone can land in a currency
-        // this phone never enabled (LedgerRepository.applyEntry writes the entry, no currency row), and that debt is still
-        // money owed. Snapshot.inUseCurrencies is the rule every other money surface reads for exactly this reason.
+        // The currencies that HOLD data, not the enabled list. On every book that can exist the two sets are equal: the
+        // currency trigger in QayyidDatabase refuses a ledger entry whose currency has no enabled row, and
+        // LedgerRepository.disableCurrency refuses to switch off a currency that holds records. So this read and the enabled
+        // list the money screens use give the same set today.
+        //
+        // It is written this way because a reminder is about money owed, and the data is what says which currencies carry
+        // it. Do not swap this read for the enabled list without deciding what a reminder covers: that changes which debts
+        // a customer is chased for, which is not a tidy-up.
         for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.inUseCurrencies)
             for ((d, amt) in snap.openDebts(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, d, amt)
         return items

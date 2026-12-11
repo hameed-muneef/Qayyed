@@ -76,9 +76,14 @@ class Snapshot(
     fun party(id: String) = partyById[id]
     fun balance(partyId: String, side: Side, currency: String) = sums[Triple(partyId, side.name, currency)] ?: 0L
 
-    /** Currencies in which this party has any entry on this side, with the current balance. */
+    /**
+     * Currencies in which this party has any entry on this side, with the current balance, in [app.qayyid.domain.CurrencyOrder]'s
+     * order: the display currency first, then SAR, USD, EUR, then the rest by code. The rows a profile and a debt list show
+     * used to come out in ISO order, so AED could sit above the display currency while the cards above them led with it.
+     */
     fun balances(partyId: String, side: Side): List<Pair<String, Long>> =
-        currencies.filter { sums.containsKey(Triple(partyId, side.name, it)) }.map { it to balance(partyId, side, it) }
+        app.qayyid.domain.CurrencyOrder.of(displayBase, currencies.filter { sums.containsKey(Triple(partyId, side.name, it)) })
+            .map { it to balance(partyId, side, it) }
 
     /** Total per currency for a side. Never summed across currencies. */
     fun totals(side: Side): List<Pair<String, Long>> =

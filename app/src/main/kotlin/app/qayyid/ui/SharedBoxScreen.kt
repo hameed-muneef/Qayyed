@@ -90,7 +90,8 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             // The count says how many; the rows say which, so the merchant can open each one and compare it with the other phone.
             val listed = r.keptLocalRows.take(KEPT_LISTED)
-            val keptRows = listed.joinToString("") { "\n" + it.date + " · " + it.partyName + " · " + formatMinor(it.amountMinor, it.currency) + " " + S.currencyShort(it.currency) } +
+            // The date in the app's own shape, never the stored ISO value.
+            val keptRows = listed.joinToString("") { "\n" + app.qayyid.export.StatementCsv.dateText(it.date) + " · " + it.partyName + " · " + formatMinor(it.amountMinor, it.currency) + " " + S.currencyShort(it.currency) } +
                 (if (c.entriesKeptLocal > listed.size) "\n" + S.boxImportKeptMore(c.entriesKeptLocal - listed.size) else "")
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
