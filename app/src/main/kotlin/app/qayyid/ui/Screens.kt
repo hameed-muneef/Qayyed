@@ -2091,7 +2091,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         OutlinedTextField(
                             value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
                             onValueChange = { v ->
-                                if (refusesPastedAmount(amount, v.text, walletCur)) {
+                                if (refusesAmountChange(amount, v.text, walletCur)) {
                                     // Refused, and said so: the field keeps what it had. A typed extra digit stays silent.
                                     walletMsg = S.errPasteCurrency
                                 } else {
@@ -2720,7 +2720,7 @@ fun AddEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (refusesPastedAmount(text, v.text, currency)) {
+                                        if (refusesAmountChange(text, v.text, currency)) {
                                             // Refused, and said so with the form's own invalid-amount message: the field keeps
                                             // what it had. A typed extra digit stays silent, as it always was.
                                             error = S.errPasteCurrency

@@ -148,6 +148,31 @@ class AmountInputTest {
     }
 
     /**
+     * The keystroke half of the rule, which used to be a silent cut: a typed separator that does not group and a typed digit
+     * past the currency's decimals are refused, so the field keeps what he typed and he can fix it. A deletion is still allowed.
+     */
+    @Test fun aTypedSeparatorOrAnExtraDecimalIsRefusedRatherThanCut() {
+        // A typed comma that does not group: "12" + "," would read 12,5 as 125 after the sanitiser dropped it.
+        assertTrue(refusesAmountChange("12", "12,", "YER"))
+        assertTrue(refusesAmountChange("12,", "12,5", "YER"))
+        // The app's own grouping is not something he types, but a comma that does group is allowed if it arrives.
+        assertFalse(refusesAmountChange("1,23", "1,234", "YER"))
+        // A digit past the currency's decimals: refused, not dropped.
+        assertTrue(refusesAmountChange("0.50", "0.505", "YER"))
+        assertFalse(refusesAmountChange("0.50", "0.505", "KWD"))   // three decimals are the dinar's own
+        // Ordinary typing is untouched.
+        assertFalse(refusesAmountChange("", "1", "YER"))
+        assertFalse(refusesAmountChange("1,234", "1,2345", "YER"))
+        assertFalse(refusesAmountChange("0.5", "0.50", "YER"))
+        // A deletion is always allowed.
+        assertFalse(refusesAmountChange("1,234", "1,23", "YER"))
+        assertFalse(refusesAmountChange("0.505", "0.50", "YER"))
+        // A paste is still the paste rule, unchanged.
+        assertTrue(refusesAmountChange("", "12,5", "YER"))
+        assertTrue(refusesAmountChange("", "1,234.567", "YER"))
+    }
+
+    /**
      * A change that adds characters and carries a separator grouping would not put there is refused, so a pasted "12,5"
      * cannot become 125. A deletion is always allowed: deleting inside a grouped figure leaves a comma that no longer
      * groups ("1,23"), and that has to stay editable.

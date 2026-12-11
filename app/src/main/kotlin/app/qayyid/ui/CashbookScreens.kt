@@ -284,6 +284,32 @@ internal fun refusesPastedAmount(previous: String, raw: String, currency: String
     return malformedSeparator(raw) && malformedSeparator(raw.dropLast(1))
 }
 
+/** The one character [raw] has that [previous] does not, when exactly one was inserted, or null. */
+internal fun insertedChar(previous: String, raw: String): Char? {
+    if (raw.length != previous.length + 1) return null
+    var i = 0
+    while (i < previous.length && raw[i] == previous[i]) i++
+    return raw.getOrNull(i)
+}
+
+/**
+ * One rule for every amount field, typed or pasted: a change that cannot be read as money in this currency is refused and the
+ * field keeps what it had, so the app never saves a figure the merchant did not type and never silently drops one he did.
+ *
+ * The pasted case is [refusesPastedAmount], unchanged. What this adds is the keystroke, which used to be cut instead of
+ * refused: an extra decimal digit was dropped by the sanitiser, and a typed separator was deleted by it, which is how a typed
+ * "12,5" ended as 125. Both are refused now, with the same message, and the field keeps the text he typed so he can fix it.
+ * A deletion is always allowed, because it can leave a comma that no longer groups and that has to stay editable.
+ */
+internal fun refusesAmountChange(previous: String, raw: String, currency: String): Boolean {
+    if (raw.length > previous.length + 1) return refusesPastedAmount(previous, raw, currency)
+    if (raw.length != previous.length + 1) return false
+    if (overlongFraction(raw, currency)) return true
+    val added = insertedChar(previous, raw)
+    if (added == ',' || added == '\u066C') return malformedSeparator(raw)
+    return false
+}
+
 /**
  * Where the caret goes when a form is restored: the offset it was saved with, clamped to the text that came back, or the
  * end of the amount when nothing was saved. A restored field with the caret at zero prepends the next digit instead of
@@ -2080,14 +2106,12 @@ fun AddCashEntryScreen(
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
     var openingAgain by remember { mutableStateOf(false) }
     // The opening balance is parsed by the currency's own decimals, exactly as the entry field above it is.
-    fun typedMinor(): Long {
-        val exponent = app.qayyid.domain.Currencies.exponent(cur)
-        val parts = text.split('.')
-        // The field groups the whole part as it is typed; the separator is presentation and never part of the number.
-        val whole = parts[0].replace(",", "").ifEmpty { "0" }.toLongOrNull() ?: 0L
-        val frac = (parts.getOrNull(1) ?: "").take(exponent).padEnd(exponent, '0').toLongOrNull() ?: 0L
-        return whole * app.qayyid.domain.Currencies.scale(exponent) + frac
-    }
+    /**
+     * The typed amount, read by the same parser the ledger form uses (parseAmount): one rule for both fields, so the cashbook
+     * cannot read a figure the ledger refuses. The hand parser that stood here turned an unreadable whole part into 0 and cut a
+     * fraction longer than the currency allows; null means "not money", and the save below says so in the existing words.
+     */
+    fun typedMinor(): Long? = parseAmount(text, cur)
     fun openingBalanceExists(): Boolean = cash.entries.any {
         it.kind == CashKind.INCOME && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
     }
@@ -2212,7 +2236,7 @@ fun AddCashEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (refusesPastedAmount(text, v.text, cur)) {
+                                        if (refusesAmountChange(text, v.text, cur)) {
                                             // Refused, and said so with the form's own invalid-amount message: the field keeps
                                             // what it had. A typed extra digit stays silent, as it always was.
                                             error = S.errPasteCurrency
@@ -2509,7 +2533,7 @@ fun AddCashEntryScreen(
                     if (selectedCat.isEmpty()) {
                         // The category this draft was filed under is gone from the book: he picks again, the app never picks for him.
                         error = S.cashCatGone
-                    } else if (minor <= 0L) {
+                    } else if (minor == null || minor <= 0L) {
                         error = S.errAmount
                     } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                         // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
@@ -2547,6 +2571,7 @@ fun AddCashEntryScreen(
                             submitInFlight = true
                             val amount = typedMinor()
                             val written = note.trim().takeIf { it.isNotEmpty() }
+                            if (amount == null) { saving = false; submitInFlight = false; error = S.errAmount; return@TextButton }
                             // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
                             // write failed, and left nothing to re-save without retyping the amount.
                             onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
