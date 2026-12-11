@@ -124,7 +124,7 @@ class AmountInputTest {
             var caret = 0
             for (k in keys) {
                 val raw = text.substring(0, caret) + k + text.substring(caret)
-                if (refusesPastedSeparator(text, raw)) continue
+                if (refusesPastedAmount(text, raw, currency)) continue
                 val g = groupedAmountInput(raw, currency, caret + 1)
                 text = g.text
                 caret = g.cursor
@@ -154,17 +154,21 @@ class AmountInputTest {
      */
     @Test fun aPastedSeparatorThatIsNotGroupingIsRefused() {
         // A paste carrying its own malformed separator is refused, so "12,5" cannot become 125.
-        assertTrue(refusesPastedSeparator("", "12,5"))
-        assertTrue(refusesPastedSeparator("12", "12,5"))
-        assertTrue(refusesPastedSeparator("1,234", "1,234,56"))
+        assertTrue(refusesPastedAmount("", "12,5", "YER"))
+        assertTrue(refusesPastedAmount("12", "12,5", "YER"))
+        assertTrue(refusesPastedAmount("1,234", "1,234,56", "YER"))
         // Typing one more digit at the end of a grouped figure is not a malformed paste: the app's own comma sits there.
-        assertFalse(refusesPastedSeparator("1,234", "1,2345"))
-        assertFalse(refusesPastedSeparator("12", "123"))
-        assertFalse(refusesPastedSeparator("", "1234"))
+        assertFalse(refusesPastedAmount("1,234", "1,2345", "YER"))
+        assertFalse(refusesPastedAmount("12", "123", "YER"))
+        assertFalse(refusesPastedAmount("", "1234", "YER"))
         // A deletion is always allowed, because it leaves a comma that no longer groups and that has to stay editable.
-        assertFalse(refusesPastedSeparator("1,234", "1,23"))
-        assertFalse(refusesPastedSeparator("1,234", "1,2"))
+        assertFalse(refusesPastedAmount("1,234", "1,23", "YER"))
+        assertFalse(refusesPastedAmount("1,234", "1,2", "YER"))
         // Nothing malformed, nothing refused.
-        assertFalse(refusesPastedSeparator("", "1,234"))
+        assertFalse(refusesPastedAmount("", "1,234", "YER"))
+        // The currency decides how many decimals a paste may carry: the same text is refused for a two-decimal currency
+        // and accepted whole for a three-decimal one, which the two-argument helper could not tell apart.
+        assertTrue(refusesPastedAmount("", "1,234.567", "YER"))
+        assertFalse(refusesPastedAmount("", "1,234.567", "KWD"))
     }
 }
