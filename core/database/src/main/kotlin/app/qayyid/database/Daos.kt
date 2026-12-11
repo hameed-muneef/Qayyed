@@ -37,6 +37,15 @@ interface LedgerDao {
     @Query("UPDATE party SET archived_at = NULL WHERE id = :id") fun unarchiveParty(id: String)
     @Query("UPDATE party SET name = :name, phone = :phone WHERE id = :id") fun renameParty(id: String, name: String, phone: String?)
 
+    /**
+     * Gives a party the role a chosen side needs. The entry trigger refuses a row whose party lacks that role, and the
+     * answer to that refusal is this: the merchant picked the side, so the party gains the role in the same transaction as
+     * the row, rather than the row being written on the other side. Hameed, 12 Dec 2026: one person may be a customer and a
+     * supplier at the same time.
+     */
+    @Query("UPDATE party SET is_customer = 1 WHERE id = :id") fun grantCustomerRole(id: String)
+    @Query("UPDATE party SET is_supplier = 1 WHERE id = :id") fun grantSupplierRole(id: String)
+
     // entries
     @Insert fun insertEntry(e: LedgerEntryEntity)
     @Query("SELECT * FROM ledger_entry WHERE id = :id") fun entry(id: String): LedgerEntryEntity?

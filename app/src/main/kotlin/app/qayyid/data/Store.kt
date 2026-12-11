@@ -533,7 +533,10 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         // This lives at the save path, never in the repository's own write: a debt arriving in a shared-box file must
         // not create placements here, or this phone would hold placements the sending phone does not have.
         // The cover is part of the same transaction as the debt (collectWallet), so neither can be saved without the other.
-        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true)
+        // grantMissingRole: the side is the merchant's choice (the chooser asked for it), so a party who does not hold that
+        // role yet gains it in the same transaction as the row. Never the other way round: the row is not moved to the side
+        // the party already has, which is what made «عليك دين» for a customer land as another debt owed to the shop.
+        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true, grantMissingRole = true)
     }
 
     /**
@@ -545,7 +548,7 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
      * rows, and stored rows always win over the FIFO spread. So: rows mean manual, no rows mean automatic.
      */
     fun addPayment(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
-        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null }, useCurrency = true)
+        return repo.recordPayment(partyId, side, currency, Minor(amount), date, emptyMap(), note?.trim()?.ifEmpty { null }, useCurrency = true, grantMissingRole = true)
     }
 
     fun changeCountry(code: String) = repo.changeCountry(code)

@@ -92,8 +92,6 @@ fun NewTxScreen(
         PersonSearch.sameName(it.name, q) &&
             (if (newSide == Side.RECEIVABLE) it.isCustomer else it.isSupplier)
     }
-    // when the results mix customers and suppliers, every row says which one it is, so the side is never a guess
-    val mixed = shown.any { it.isCustomer } && shown.any { it.isSupplier }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.newTx.removePrefix("＋ "), onBack)
         Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,8 +144,13 @@ fun NewTxScreen(
                     color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("newtx_suggestions"),
                 )
                 shown.forEach { p ->
-                    // A person can be a customer, a supplier, or both; both means one row per side, never a guess.
-                    val sides = listOfNotNull(
+                    // The side this row will write. When the chooser already asked for one, that is the side, whatever roles
+                    // the party holds today: a customer chosen under «عليك دين» is written on the payable side and gains the
+                    // supplier role with the row (Store.addDebt/addPayment -> recordDebt/recordPayment, grantMissingRole).
+                    // Building the sides from the party's roles instead is what silently turned «عليك دين» into a debt owed
+                    // to the shop (Hameed, 12 Dec 2026). Opened without a preset, a person who is both still gets one row per
+                    // side, never a guess.
+                    val sides = presetSide?.let { listOf(it) } ?: listOfNotNull(
                         if (p.isCustomer) Side.RECEIVABLE else null,
                         if (p.isSupplier) Side.PAYABLE else null,
                     ).ifEmpty { listOf(Side.RECEIVABLE) }
@@ -169,7 +172,9 @@ fun NewTxScreen(
                                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 14.sp) }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (sides.size > 1 || mixed) Text(if (personal) (if (cust) P.kindDebtor else P.kindCreditor) else if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
+                                    // Always: the row says which side it will write. Drawn only for a mixed or two-sided row before,
+                                    // which is exactly how a substituted side stayed invisible (Hameed, 12 Dec 2026).
+                                    Text(if (personal) (if (cust) P.kindDebtor else P.kindCreditor) else if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
                                     val bals = snap.balances(p.id, sd)
                                     largestBalanceRow(bals)?.let { (c, v) ->
                                         // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks

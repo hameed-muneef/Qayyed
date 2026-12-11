@@ -2263,6 +2263,38 @@ class ScreensTest {
     }
 
     /**
+     * The mirror of [aDebtIOweACustomerDeductsFromHisBalance]: a supplier the shop owes 100, then «لك دين» of 30 for the same
+     * person. The chosen side is the receivable one, the person gains the customer role with the row, and the net is 70 the
+     * shop's way, which is -70 in receivable-minus-payable terms. Before the fix the row was filed payable and the shop's debt
+     * grew to 130.
+     */
+    @Test fun aDebtOwedToMeByASupplierDeductsFromWhatTheShopOwes() {
+        val qApp = seedBook()
+        val st = qApp.store()
+        val p = newId(st.addParty("مورد الاختبار", null, false, true))
+        check(st.addDebt(p, Side.PAYABLE, "YER", 100_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        var sc = unlocked(home = "card_payable")
+        try {
+            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me")
+            waitTag("person_search"); type("person_search", "مورد الاختبار"); waitTag("person_مورد الاختبار"); settle()
+            shot("money_for_me_pick")
+            click("person_مورد الاختبار"); waitTag("amount_text"); settle(); shot("money_for_me_amount")
+            rule.expectTextContains("save", "دين عنده", Step.name, substring = true)
+            amount("30"); click("save"); waitTag("saved_title"); settle(); click("done"); settle()
+            val after = st.snapshot()
+            val rows = after.entries.filter { it.partyId == p }
+            val rec = after.balance(p, Side.RECEIVABLE, "YER")
+            val pay = after.balance(p, Side.PAYABLE, "YER")
+            val dump = "rows: " + rows.joinToString(" | ") { it.type + "/" + it.side + "/" + it.effectMinor } +
+                "; receivable " + rec + ", payable " + pay
+            check(rows.size == 2) { "expected the seed debt and one more entry, got " + rows.size + "; " + dump }
+            check(rec - pay == -70_000L) { "a debt of 30 owed to the shop must leave the net at -70, not " + (rec - pay) + "; " + dump }
+            val party = after.party(p)
+            check(party != null && party.isCustomer && party.isSupplier) { "the person does not hold both roles after the entry; " + dump }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * The cashbook amount field: it keeps what was typed (twelve and fourteen digits are not cut to eleven, which would silently
      * turn the typed number into a different one), and an amount above the ledger cap is refused with the existing message.
      * Since 11 Dec 2026 the field groups the whole part with commas as it is typed, so the expected text below carries them.

@@ -354,6 +354,27 @@ class LedgerRepository(
         return null
     }
 
+    /**
+     * Gives the party the role the chosen side needs, in the caller's own transaction, and audits it.
+     *
+     * The entry trigger refuses a row whose party lacks the matching role (QayyidDatabase entry_shape). The picker used to
+     * answer that refusal by writing the row on the party's other side, so «عليك دين» for a customer became another debt he
+     * owed the shop: his balance grew instead of falling and every surface read «لك دين» (Hameed's report, 12 Dec 2026). The
+     * side is the merchant's choice, so the role follows it. Returns the error that stops the write, or null when the role
+     * was already there or has just been granted.
+     */
+    private fun grantRoleInTx(partyId: String, side: Side): LedgerError? {
+        val p = dao.party(partyId) ?: return LedgerError.UnknownParty
+        val has = if (side == Side.RECEIVABLE) p.isCustomer else p.isSupplier
+        if (has) return null
+        if (side == Side.RECEIVABLE) dao.grantCustomerRole(partyId) else dao.grantSupplierRole(partyId)
+        val role = if (side == Side.RECEIVABLE) "customer" else "supplier"
+        audit("party.role", "party", partyId, json("roles" to rolesOf(p)), json("roles" to role + (if (p.isCustomer || p.isSupplier) "+" else "") + " granted"))
+        return null
+    }
+
+    private fun rolesOf(p: PartyEntity): String = listOfNotNull(if (p.isCustomer) "customer" else null, if (p.isSupplier) "supplier" else null).joinToString("+")
+
     private fun checkCorrection(id: String?, partyId: String, side: Side, currency: String): LedgerError? {
         if (id == null) return null
         val o = dao.entry(id) ?: return LedgerError.InvalidCorrection
@@ -376,11 +397,13 @@ class LedgerRepository(
 
     fun recordDebt(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                    due: String? = null, description: String? = null, correctionOf: String? = null,
-                   collectWallet: Boolean = false, useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
+                   collectWallet: Boolean = false, useCurrency: Boolean = false,
+                   grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
         // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
+        if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
@@ -393,11 +416,12 @@ class LedgerRepository(
     fun recordPayment(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                       allocs: Map<String, Minor> = emptyMap(), description: String? = null,
                       correctionOf: String? = null, purpose: String = LedgerEntryEntity.PURPOSE_NONE,
-                      useCurrency: Boolean = false): Result<LedgerEntryEntity> = tx {
+                      useCurrency: Boolean = false, grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
         // Adding the currency is part of this transaction: if the payment is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
+        if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
         checkAccount(partyId, side, currency)?.let { return@tx err(it) }
         checkCorrection(correctionOf, partyId, side, currency)?.let { return@tx err(it) }
         // Each amount is checked (and capped) before they are added, so the sum cannot overflow.
