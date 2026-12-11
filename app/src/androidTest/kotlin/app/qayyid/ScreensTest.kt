@@ -3093,7 +3093,10 @@ class ScreensTest {
     private fun newTransactionFlow() {
         val st = (ctx as QayyidApp).store()
         waitTag("new_tx"); shot("newtx_0_home")
-        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search"); settle(); shot("newtx_1_pick")
+        // The type chooser itself is photographed here, before the debt choice is tapped: it is the one screen in this flow that
+        // had no picture, and the owner judges it by eye. All four choices show because this book has its cashbook on.
+        click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shot("newtx_0b_type_chooser")
+        click("ntx_debt_for_me"); waitTag("person_search"); settle(); shot("newtx_1_pick")
 
         // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
         type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
