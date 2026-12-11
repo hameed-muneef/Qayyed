@@ -373,12 +373,12 @@ fun CollapsibleCard(
                     val c = line.color?.let { onCardColor(it) } ?: (summaryColor ?: titleColor)
                     // FitAmountText for every line, not an ellipsis: a figure that does not fit shrinks to the 9sp floor and is
                     // never cut with "...", which would be a number the merchant cannot read.
-                    FitAmountText(line.text, c, if (i == 0) 17f else 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                    FitAmountText(line.text, c, if (i == 0) 17f else 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth().testTag("summary_line_$i"))
                 }
                 if (!summaryMore.isNullOrBlank()) {
                     // The rest are in the card when it is open. A count, not a sentence: the wording for it is the owner's to
                     // choose, and this marker has to exist now so a fifth currency cannot vanish without a trace.
-                    Text(summaryMore, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(summaryMore, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.testTag("summary_more"))
                 }
             } else if (!summaryText.isNullOrBlank()) {
                 // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.
