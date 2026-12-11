@@ -93,7 +93,12 @@ internal fun field(json: String?): String? {
     // was hundredths, which is what an unnamed currency falls back to.
     // With its currency on the figure: this is the screen where a change to an amount is checked, and a bare "5,000 → 6,000"
     // says nothing about which money moved.
-    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMoney(it, currencyIn(json)) }
+    if (key in moneyKeys) raw.toLongOrNull()?.let {
+        val cur = currencyIn(json)
+        // With its currency when the record names one, and alone when it does not: an empty label left "1,200 " with a trailing
+        // space and no currency, which reads as a figure whose currency was lost rather than one that never had any.
+        return if (cur.isBlank()) formatMinor(it, cur) else formatMoney(it, cur)
+    }
     if (key == "scaled_rate") raw.toLongOrNull()?.let { return rateText(it) }
     return raw
 }

@@ -567,8 +567,10 @@ private fun CashSummaryHeroCard(
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
-                        // Exactly nothing is neither a surplus nor a shortfall, so the card makes no claim: it used to say
-                        // «فائض صافي في الصندوق» over a figure of zero. The words for an honest zero are the owner's to choose.
+                        // Exactly nothing is neither a surplus nor a shortfall: it used to say «فائض صافي في الصندوق» over a figure
+                        // of zero. It now says so in words for the month; for any other period the sentence's own «هذا الشهر» would
+                        // be false, so the card stays silent rather than print a claim that does not fit the period.
+                        netMinor == 0L && periodTitle == S.periodThisMonth -> S.cashNetBalanced
                         netMinor == 0L -> ""
                         netMinor > 0L && marginPct != null && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
                         netMinor > 0L -> "فائض صافي في الصندوق"
@@ -1245,7 +1247,7 @@ fun CashbookScreen(
             CollapsibleCard(
                 title = S.cashBalanceTitle,
                 subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · " + S.entriesCount(summary.items.size.toLong()),
-                glyph = "₪",
+                glyph = "▦",   // a neutral ledger mark: the owner asked for no currency sign here, and a word will not fit the badge
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
                 sheetGlyphBg = c.accentTint,

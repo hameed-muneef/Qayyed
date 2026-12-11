@@ -40,9 +40,12 @@ class ImportResultTextTest {
     @Test fun theEntriesThatStayedAsTheyWereAreNamedByDayPartyAndAmount() {
         val rows = (1..7).map { LedgerRepository.KeptRow("2026-12-0$it", "أبو أحمد", "YER", it * 1_000L) }
         val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts(added = 1, kept = 7), keptLocalRows = rows))
-        assertTrue(text, text.contains("2026-12-01 · أبو أحمد · " + formatMinor(1_000L, "YER")))
-        assertTrue("the fifth is named", text.contains("2026-12-05"))
-        assertFalse("the sixth is counted, not named", text.contains("2026-12-06"))
+        // The app's own date shape, as every other screen prints it: the stored ISO value never reaches the screen. Flagged as a
+        // changed assertion, because the date shape changed on purpose in the same batch.
+        val day = app.qayyid.export.StatementCsv.dateText("2026-12-01")
+        assertTrue(text, text.contains(day + " · أبو أحمد · " + formatMinor(1_000L, "YER")))
+        assertTrue("the fifth is named", text.contains(app.qayyid.export.StatementCsv.dateText("2026-12-05")))
+        assertFalse("the sixth is counted, not named", text.contains(app.qayyid.export.StatementCsv.dateText("2026-12-06")))
         assertTrue(text, text.contains(S.boxImportKeptMore(2)))
     }
 

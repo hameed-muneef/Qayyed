@@ -121,7 +121,12 @@ class FormatTest {
     @Test fun aRawAmountFromAnUnsantitisedFieldIsRefusedInsteadOfThrowing() {
         // The wallet deposit field took its text raw, so a grouping separator, Arabic-Indic digits or a space reached parseAmount from a
         // button handler with nothing catching it. It now refuses them; the field sanitises, so they never get here from a pad-less field.
-        assertNull(parseAmount("1,000", "YER"))
+        // A grouped figure is now well formed and parses: the field groups as it is typed, so refusing every comma would refuse
+        // what the field itself shows. What is refused is grouping that is not grouping ("12,5", "1,23") and a space, which is
+        // not a thousands mark here. Flagged as a changed assertion: the rule changed on purpose, the refusal is still pinned.
+        assertEquals(100_000L, parseAmount("1,000", "YER"))
+        assertNull(parseAmount("12,5", "YER"))
+        assertNull(parseAmount("1,23", "YER"))
         assertNull(parseAmount("1 000", "YER"))
         // Arabic-Indic digits are NOT a refusal: Kotlin's toLongOrNull reads any Unicode decimal digit, so a keyboard that types them
         // already parsed before this change and still does. Asserted so nobody "fixes" that into a refusal by accident.

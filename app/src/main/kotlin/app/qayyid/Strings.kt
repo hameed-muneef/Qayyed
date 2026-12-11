@@ -332,6 +332,9 @@ object S {
     /** The cashbook net is a word, never a sign: a surplus, a shortfall, or a zero that says neither. */
     const val cashSurplus = "زيادة"
     const val cashDeficit = "نقص"
+    /** A cashbook month whose net is exactly zero, in words: a bare 0 beside "الشهر" reads like a figure that failed to load.
+     *  Composed by the agent side, standing in for Hameed's wording. */
+    const val cashNetBalanced = "لا فائض ولا عجز هذا الشهر"
     const val cashDaySurplus = "زيادة اليوم"
     const val cashDayDeficit = "نقص اليوم"
     /** The column that names which of the two a net figure is. */

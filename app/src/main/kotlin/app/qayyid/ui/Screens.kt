@@ -657,6 +657,20 @@ modifier = mod.testTag("card_payable"),
                 val collPrimary = coll.firstOrNull { it.first == c0 }?.second ?: 0L
                 // One-currency view: this month's collections added up in the chosen currency, same rule as the cards above.
                 val collOne = oneBase?.let { totalInBase(coll, it) }
+                // Every currency that collected something this month, on its own line, display currency first - the same shape
+                // as the net card above. One currency's collections used to be printed as the month's, so 200,000 collected in
+                // USD read as 0 in YER with nothing on the face of the card saying another currency existed.
+                val collAll = currencyOrder(c0, coll.filter { it.second != 0L }.map { it.first })
+                    .mapNotNull { c -> coll.firstOrNull { it.first == c } }
+                val collCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
+                val collShown = collAll.take(collCap)
+                val collLines = if (collOne != null) null else collShown.map { (c, v) ->
+                    SummaryLine(
+                        rowWithWord(netRowWord(v), formatMinor(app.qayyid.export.Unsigned.magnitude(v), c)),
+                        if (v < 0L) Color(0xFFF3B3AD) else Color(0xFFA8CCFF),
+                    )
+                }
+                val collMore = if (collOne != null) 0 else collAll.size - collShown.size
                 val sapphireGrad = if (t.isDark) {
                     listOf(Color(0xFF1C3258), Color(0xFF254170), Color(0xFF22355C))
                 } else {
@@ -670,8 +684,14 @@ modifier = mod.testTag("card_payable"),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
-                    summaryText = if (collOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
-                    else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary), c0),
+                    summaryText = when {
+                        collOne != null -> formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
+                        !collLines.isNullOrEmpty() -> null
+                        c0.isNotEmpty() -> formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
+                        else -> formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
+                    },
+                    summaryLines = collLines,
+                    summaryMore = if (collMore > 0) "+" + collMore else null,
                     summaryNote = estimateNotes(oneBase, collOne?.second),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
@@ -699,6 +719,25 @@ modifier = mod.testTag("card_payable"),
                     val monthCash = remember(cashSum, cashCur, monthStart) {
                         app.qayyid.data.CashbookAggregator.summarize(cashSum, cashCur, monthStart, today.toString())
                     }
+                    // The face of this card speaks for the month in every currency the cashbook holds: one currency's net and one
+                    // currency's entry count were printed as the month's, so a month spent only in USD read as nothing in YER.
+                    val cashCurs = remember(snap, cashSnap) { app.qayyid.data.CashbookAggregator.currencies(snap, cashSnap) }
+                    val monthPerCur = remember(cashSum, cashCurs, monthStart) {
+                        cashCurs.map { cc -> cc to app.qayyid.data.CashbookAggregator.summarize(cashSum, cc, monthStart, today.toString()) }
+                    }
+                    val monthEntries = monthPerCur.sumOf { it.second.items.size }
+                    val cashCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
+                    val cashAll = if (oneBase != null) emptyList() else currencyOrder(c0, monthPerCur.filter { it.second.netMinor != 0L }.map { it.first })
+                        .mapNotNull { code -> monthPerCur.firstOrNull { it.first == code } }
+                    val cashShown = cashAll.take(cashCap)
+                    val cashLines = if (cashUnreadable || oneBase != null || cashShown.isEmpty()) null else cashShown.map { (code, s) ->
+                        SummaryLine(
+                            rowWithWord(netRowWord(s.netMinor), formatMinor(app.qayyid.export.Unsigned.magnitude(s.netMinor), code)),
+                            if (s.netMinor < 0L) Color(0xFFF3B3AD) else Color(0xFF8BE0D2),
+                        )
+                    }
+                    val cashMore = cashAll.size - cashShown.size
+                    val monthNetZero = monthPerCur.all { it.second.netMinor == 0L }
                     val posNet = monthCash.netMinor >= 0L
                     val lagoonGrad = if (t.isDark) {
                         listOf(Color(0xFF143342), Color(0xFF1C4654), Color(0xFF193E48))
@@ -707,13 +746,22 @@ modifier = mod.testTag("card_payable"),
                     }
                     CollapsibleCard(
                         title = S.cashbookTitle,
-                        subtitle = if (cashUnreadable) cashUnreadableTitle else S.periodThisMonth + " · " + S.entriesCount(monthCash.items.size.toLong()),
-                        glyph = "₪",
+                        subtitle = if (cashUnreadable) cashUnreadableTitle else S.periodThisMonth + " · " + S.entriesCount(monthEntries.toLong()),
+                        // A neutral ledger mark, not a currency sign: the slot is a single-character badge, so the owner's word
+                        // «صندوق» cannot sit in it and the card's own title carries it.
+                        glyph = "▦",
                         glyphBg = Color(0x29FFFFFF),
                         glyphColor = Color.White,
                         sheetGlyphBg = if (posNet) t.tealTint else t.rustTint,
                         sheetGlyphColor = if (posNet) t.teal else t.rust,
-                        summaryText = if (cashUnreadable) S.cashHomeUnreadable else netText(monthCash.netMinor, cashCur),
+                        summaryText = when {
+                            cashUnreadable -> S.cashHomeUnreadable
+                            !cashLines.isNullOrEmpty() -> null
+                            (if (oneBase != null) monthCash.netMinor == 0L else monthNetZero) -> S.cashNetBalanced
+                            else -> netText(monthCash.netMinor, cashCur)
+                        },
+                        summaryLines = cashLines,
+                        summaryMore = if (cashMore > 0) "+" + cashMore else null,
                         summaryNote = if (cashUnreadable) null else estimateNotes(oneBase, cashOne?.second),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
