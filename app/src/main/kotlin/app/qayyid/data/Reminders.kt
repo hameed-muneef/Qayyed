@@ -39,7 +39,10 @@ object ReminderPlanner {
 
     private fun openItems(snap: Snapshot): List<CollectionReminders.OpenItem> {
         val items = ArrayList<CollectionReminders.OpenItem>()
-        for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.currencies)
+        // The currencies that HOLD data, not the enabled list: a merged row from the other phone can land in a currency
+        // this phone never enabled (LedgerRepository.applyEntry writes the entry, no currency row), and that debt is still
+        // money owed. Snapshot.inUseCurrencies is the rule every other money surface reads for exactly this reason.
+        for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.inUseCurrencies)
             for ((d, amt) in snap.openDebts(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, d, amt)
         return items
     }
@@ -66,6 +69,14 @@ object Reminders {
 
     /** One notification slot per mode, so one mode's reminder never replaces the other's. Business keeps the id it always had. */
     fun notifId(mode: Mode): Int = if (mode == Mode.BUSINESS) NOTIF_ID else NOTIF_ID + 1
+
+    /**
+     * The body of the reminder: who is due, under the book's own label. The business book's label names the customer's
+     * side of the debt («باقي الدين عنده»); the personal book's party is neither a customer nor a supplier, so it names
+     * the direction with the owner's pair instead. A pure function, so a test reads exactly what the notification says.
+     */
+    fun notificationBody(names: List<String>, personal: Boolean): String =
+        (if (personal) app.qayyid.P.partyDebtor else S.remainingWord(true)) + ": " + names.joinToString("، ")
 
     /** The modes a background run may act on: they exist on disk. A run never makes a mode. */
     fun modes(app: QayyidApp): List<Mode> = Mode.values().filter { app.modeExists(it) }
@@ -132,7 +143,7 @@ object Reminders {
         val names = due.map { it.name }.distinct()
         val open = PendingIntent.getActivity(ctx, 2, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         // Names stay off the lock screen: the public version shows only the title (OD-23: private by default).
-        val text = S.remainingWord(true) + ": " + names.joinToString("، ")
+        val text = notificationBody(names, mode == Mode.PERSONAL)
         // The title names the mode in the public version too: the body names customers and stays private, but the owner must be able to
         // tell a personal reminder from a business one on a lock screen.
         val title = S.reminderTitle(if (mode == Mode.PERSONAL) S.modePersonal else S.modeBusiness)

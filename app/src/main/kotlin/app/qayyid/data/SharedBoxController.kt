@@ -57,6 +57,8 @@ class SharedBoxController(
         /** No 0, 1, I or O: the characters a person misreads or mistypes. */
         const val ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
         const val CODE_LENGTH = 8
+        /** How many past days the unsent count looks at: two weeks, because a longer look reads the whole book on every screen open. */
+        const val UNSENT_LOOKBACK = 14
         private val CODE = Regex("^[2-9A-HJ-NP-Z]{$CODE_LENGTH}$")
     }
 
@@ -103,13 +105,27 @@ class SharedBoxController(
      * The file for [day], or null when this phone is not in a box or the day has nothing new. The merchant sends the
      * text; nothing leaves the phone until they pick a conversation in the share sheet.
      */
-    fun exportDay(day: LocalDate): String? {
+    fun exportDay(day: LocalDate): String? = buildDay(day)?.text
+
+    /**
+     * The file for [day] and the stamps it earns, built without writing anything: counting the days that were never sent must
+     * not stamp them, or the count would consume what it counts and those days could never be produced again.
+     */
+    private fun buildDay(day: LocalDate): app.qayyid.database.LedgerRepository.BuiltFile? {
         val box = id.boxId ?: return null
         val (from, to) = dayWindow(day)
-        val text = store.exportBox(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
+        val built = store.buildBoxFile(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
             day.toString(), day.toString(), from, to)
         // A day with only a rename or an archive has no operations but still has something to send.
-        return if (changesIn(text) == 0) null else text
+        return if (changesIn(built.text) == 0) null else built
+    }
+
+    /**
+     * Stamps the rows of [day]'s file, and only after that file has actually left the phone. Rebuilding is a read: the same day
+     * yields the same rows and the same stamps.
+     */
+    fun stampDay(day: LocalDate) {
+        buildDay(day)?.let { store.applyStamps(it.stamps) }
     }
 
     /** What a file holds that is worth sending: its operations, or, when it has none, the customers it carries. */
@@ -117,6 +133,14 @@ class SharedBoxController(
         val f = SharedBox.decode(text, id.boxId ?: "").file ?: return 0
         return if (f.ops.isEmpty()) f.parties.size else f.ops.size
     }
+
+    /**
+     * How many of the [lookback] days before [today] hold something to send that this phone never handed off. The export is one day
+     * at a time, so a day nobody sent is otherwise invisible: the other phone simply never gets it. A day is counted once it has
+     * changes ([exportDay] non-null) and is not in [sent].
+     */
+    fun unsentDays(today: LocalDate, sent: Set<String>, lookback: Int = UNSENT_LOOKBACK): Int =
+        (1..lookback).count { back -> val d = today.minusDays(back.toLong()); d.toString() !in sent && exportDay(d) != null }
 
     /** What exporting a day came to. A failure is its own answer: it must never read as an empty day. */
     sealed class DayFile {

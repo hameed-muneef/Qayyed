@@ -32,6 +32,7 @@ class SharedBoxScreenTest {
         joinError: String? = null,
         members: List<Pair<String, String>> = emptyList(),
         ready: Int = 0,
+        dayIso: String? = null,
         handedOff: Boolean = false,
         result: Pair<String, Boolean>? = null,
         onCreate: () -> Unit = {},
@@ -41,38 +42,48 @@ class SharedBoxScreenTest {
             SharedBoxView(
                 inBox = inBox, boxName = "محل الحاج سالم", code = if (inBox) "ABCD2345" else "",
                 name = "", onName = {}, joinCode = "", onJoinCode = {}, joinError = joinError,
-                createdCode = createdCode, members = members, ready = ready, handedOff = handedOff, result = result,
+                createdCode = createdCode, members = members, ready = ready, dayIso = dayIso, handedOff = handedOff, result = result,
                 onCreate = onCreate, onJoin = {}, onCopy = {}, onExport = onExport, onImport = {}, onLeave = {}, onBack = {},
             )
         }
     }
 
+    /**
+     * After a handoff the window still holds the same rows. The count alone read as "new work waiting", so the screen says
+     * the file was already sent, and the button stays live because a re-send is the recovery path for a cancelled handoff.
+     */
+    @Test fun afterAHandoffTheScreenSaysTheSameRowsWereAlreadySentAndKeepsTheResend() {
+        view(inBox = true, ready = 3, handedOff = true)
+        rule.expectTextIs("box_export_ready", S.boxExportSentAlready(3), "already sent")
+        rule.expectEnabled("box_export", "re-send stays available")
+    }
+
     @Test fun outOfABoxTheScreenOffersBothWaysInAndSaysWhatABoxDoes() {
         view()
-        rule.onNodeWithTag("box_off").assertIsDisplayed()
-        rule.onNodeWithTag("box_name").assertIsDisplayed()
-        rule.onNodeWithTag("box_create").assertIsDisplayed()
-        rule.onNodeWithTag("box_code").assertIsDisplayed()
-        rule.onNodeWithTag("box_join").assertIsDisplayed()
-        rule.onNodeWithText(S.boxOffNote).assertIsDisplayed()
+        rule.expectTagShown("box_off", "box")
+        rule.expectTagShown("box_name", "box")
+        rule.expectTagShown("box_create", "box")
+        rule.expectTagShown("box_code", "box")
+        rule.expectTagShown("box_join", "box")
+        rule.expectTextShown(S.boxOffNote, "box")
     }
 
     @Test fun aCodeThatWasRefusedSaysSoOnTheScreen() {
         view(joinError = S.boxWrongCode)
-        rule.onNodeWithTag("box_join_error").assertIsDisplayed()
+        rule.expectTagShown("box_join_error", "box")
     }
 
     @Test fun theCodeIsShownAfterItIsMadeSoItCanBeCopied() {
         view(createdCode = "ABCD2345")
-        rule.onNodeWithTag("box_created").assertIsDisplayed()
-        rule.onNodeWithTag("box_copy").assertIsDisplayed()
+        rule.expectTagShown("box_created", "box")
+        rule.expectTagShown("box_copy", "box")
     }
 
     @Test fun inABoxWithNothingToSendTheSendButtonIsOffAndTheScreenSaysWhy() {
         var tapped = false
         view(inBox = true, ready = 0, onCreate = {}, onExport = { tapped = true })
-        rule.onNodeWithTag("box_export").assertIsNotEnabled()
-        rule.onNodeWithText(S.boxExportNothing).assertIsDisplayed()
+        rule.expectDisabled("box_export", "box")
+        rule.expectTextShown(S.boxExportNothing, "box")
         rule.tapTag("box_export", "box")
         assertTrue("the send must not open anything on an empty day", !tapped)
     }
@@ -80,33 +91,48 @@ class SharedBoxScreenTest {
     @Test fun inABoxWithADayReadyTheSendButtonWorks() {
         var tapped = false
         view(inBox = true, ready = 3, onExport = { tapped = true })
-        rule.onNodeWithTag("box_export").assertIsEnabled()
-        rule.onNodeWithText(S.boxExportReady(3)).assertIsDisplayed()
+        rule.expectEnabled("box_export", "box")
+        rule.expectTextShown(S.boxExportReady(3), "box")
         rule.tapTag("box_export", "box")
         assertTrue("the send must be reachable when there is something to send", tapped)
     }
 
     @Test fun theMembersListAlwaysCarriesTheNoteThatWeOnlyKnowWhatArrived() {
         view(inBox = true, members = listOf("هاتف سالم" to "2026-12-03"))
-        rule.onNodeWithTag("box_members_note").assertIsDisplayed()
-        rule.onNodeWithText(S.boxMemberLastFile("هاتف سالم", "2026-12-03")).assertIsDisplayed()
+        rule.expectTagShown("box_members_note", "box")
+        rule.expectTextShown(S.boxMemberLastFile("هاتف سالم", "2026-12-03"), "box")
     }
 
     @Test fun aRefusedFileIsShownAsARefusal() {
         view(inBox = true, result = S.boxImportForeign to true)
-        rule.onNodeWithTag("box_result").assertIsDisplayed()
-        rule.onNodeWithText(S.boxImportForeign).assertIsDisplayed()
+        rule.expectTagShown("box_result", "box")
+        rule.expectTextShown(S.boxImportForeign, "box")
     }
 
     @Test fun afterWhatsappOpensTheScreenDoesNotClaimTheFileWasSent() {
         view(inBox = true, ready = 2, handedOff = true)
-        rule.onNodeWithTag("box_export_handed_off").assertIsDisplayed()
-        rule.onNodeWithText(S.boxExportHandedOff).assertIsDisplayed()
+        rule.expectTagShown("box_export_handed_off", "box")
+        rule.expectTextShown(S.boxExportHandedOff, "box")
+    }
+
+    @Test fun aPastDayIsOfferedNextToTodayAndSaysWhatReSendingItDoes() {
+        view(inBox = true, ready = 2, dayIso = "2026-12-03")
+        rule.expectTagShown("box_day_today", "box")
+        rule.expectTagShown("box_day_other", "box")
+        rule.expectTagShown("box_export_past_note", "box")
+        rule.expectTextShown(S.boxExportPastNote, "box")
+        rule.expectEnabled("box_export", "box")
+    }
+
+    @Test fun aPickedPastDayWithNothingInItSaysSoWithoutSayingToday() {
+        view(inBox = true, ready = 0, dayIso = "2026-12-03")
+        rule.expectDisabled("box_export", "box")
+        rule.expectTextShown(S.boxExportPastNothing, "box")
     }
 
     @Test fun theWayInIsStatedOnTheScreen() {
         view(inBox = true)
-        rule.onNodeWithTag("box_import_hint").assertIsDisplayed()
-        rule.onNodeWithText(S.boxImportHint).assertIsDisplayed()
+        rule.expectTagShown("box_import_hint", "box")
+        rule.expectTextShown(S.boxImportHint, "box")
     }
 }

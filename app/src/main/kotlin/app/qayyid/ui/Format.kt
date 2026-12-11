@@ -11,14 +11,16 @@ fun formatMinor(minor: Long): String = LRI + app.qayyid.domain.amountText(minor)
 
 /** Amount with currency code and optional sign as one left-to-right unit, e.g. "-5.00 YER". */
 fun formatMoney(minor: Long, currency: String, signed: Boolean = false): String {
-    val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
+    // The digits come off the formatted figure rather than from negating: -Long.MIN_VALUE is still negative, so negating it
+    // printed a double minus. The formatted text always carries the right digits, whatever the value.
+    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     val sign = if (!signed) (if (minor < 0) "-" else "") else if (minor < 0) "-" else "+"
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
 /** Amount with its sign inside the same left-to-right unit as the number and code, e.g. "+5.00 YER" (the sign must not float to the far side in a right-to-left line). */
 fun formatMoneySigned(minor: Long, currency: String, sign: String): String {
-    val plain = formatMinor(if (minor < 0) -minor else minor).filter { it != '\u2066' && it != '\u2069' }
+    val plain = formatMinor(minor).filter { it != '\u2066' && it != '\u2069' }.removePrefix("-")
     return LRI + sign + plain + " " + app.qayyid.S.currencyShort(currency) + PDI
 }
 
@@ -76,7 +78,8 @@ fun dayNetText(minor: Long, currency: String): String =
  * stands in the party's favour, and nothing at all at zero. The long words («باقي الدين عنده», «رصيدك عند المورد») belong to
  * the statement's summary line and to the balance card's header, not to a list row.
  */
-fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.rowWord(side, minor) ?: ""
+fun balanceWords(side: Side, minor: Long, personal: Boolean = false): String =
+    app.qayyid.data.StatementExport.words(personal).rowWord(side, minor) ?: ""
 
 /**
  * A row built from the word that is there and the figure, with the word left out when there is none.
@@ -88,10 +91,62 @@ fun balanceWords(side: Side, minor: Long): String = app.qayyid.export.Unsigned.r
 fun rowWithWord(word: String, figure: String): String = if (word.isEmpty()) figure else word + " " + figure
 
 /**
- * The money the shop holds for a party, on its own line beside the amount: "رصيد 400". It is never folded into the
- * amount owed and never shown as a minus, so the two figures can be read and checked apart.
+ * A margin as a whole percentage of income, or null when there is no income for it to be a share of. The cashbook used to
+ * fall back to -100 there, so a month with expenses and no income read «عجز 100%»: a share of an income that does not exist.
+ * Null means the screen shows a dash instead of a figure nobody can work out.
  */
-fun heldCreditText(minor: Long): String = balanceWords(Side.RECEIVABLE, minor) + " " + formatMinor(minor)
+fun marginPctOf(incomeMinor: Long, netMinor: Long): Int? =
+    if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else null
+
+/**
+ * The word a per-currency net row carries instead of a minus sign: the card's own two short words («لك», «عليك»), the same
+ * two its split bar already uses. A minus under a header that already says «الصافي عليك» states the debt twice, and a bare
+ * positive figure beside it reads as though it were owed the same way; the word says which way each currency stands and the
+ * figure stays a magnitude. Empty at zero, where the row stands neither way.
+ */
+fun netRowWord(minor: Long): String = when {
+    minor > 0L -> app.qayyid.S.splitOwedToMe
+    minor < 0L -> app.qayyid.S.splitIOwe
+    else -> ""
+}
+
+/** A per-currency net row's caption: the currency's short name and the direction word, never a sign. */
+fun netRowCaption(minor: Long, currencyShort: String): String =
+    currencyShort + netRowWord(minor).let { if (it.isEmpty()) "" else " \u00B7 " + it }
+
+/**
+ * The balance row the new-transaction picker shows for a person: the currency he stands in most, by magnitude, not whichever
+ * currency happens to come first. A man who owes 900 dollars and 1,000 riyals used to be listed with the riyal figure because
+ * that is the order the rows arrived in, so the picker could show the smaller of his two balances as if it were the balance.
+ */
+fun largestBalanceRow(rows: List<Pair<String, Long>>): Pair<String, Long>? =
+    rows.filter { it.second != 0L }.maxByOrNull { kotlin.math.abs(it.second) }
+
+/**
+ * The money the shop holds for a party, on its own line beside the amount. [minor] is the magnitude held, always positive
+ * where this is drawn. It is never folded into the amount owed and never shown as a minus, so the two figures can be read
+ * and checked apart.
+ *
+ * The word is the row word for that money as a balance: a magnitude held stands the receivable side the other way, so the
+ * business book says «رصيد» (a balance the shop holds) and the personal book says «له دين» (what that party is owed). It
+ * read «دين عنده» in the business book until 10 Dec, because the positive magnitude went through the row word for a debt,
+ * which states the opposite of the truth for money the shop is holding. The owner approved the fix.
+ */
+fun heldCreditText(minor: Long, personal: Boolean = false): String =
+    rowWithWord(balanceWords(Side.RECEIVABLE, -minor, personal), formatMinor(minor))
+
+/**
+ * The word the saved screen puts in front of a receipt's amount. A debt names its direction; a payment made to a supplier
+ * says so in the business book («دفعة للمورد»), and the personal book's party is nobody's supplier, so it says «دفعة».
+ */
+fun receiptTxWord(type: String, customers: Boolean, personal: Boolean): String = when {
+    // A debt names the direction, in the book's own words: the personal book's party is neither a customer nor a supplier,
+    // so it says «عليه دين» / «له دين» there instead of the business book's «دين عنده» / «دين له عندي».
+    type == "DEBT" && personal -> if (customers) app.qayyid.P.partyDebtor else app.qayyid.P.partyCreditor
+    type == "DEBT" -> app.qayyid.S.debtWord(customers)
+    customers || personal -> app.qayyid.export.Unsigned.PAYMENT_COLUMN
+    else -> app.qayyid.export.Unsigned.SUPPLIER_PAYMENT_ROW
+}
 
 /**
  * The reminder sentence for one account, built once so the sheet that shows it and the link that carries it cannot

@@ -214,6 +214,12 @@ class BackupService(private val db: QayyidDatabase) {
                             counts.merge(obj["t"] as String, 1L, Long::plus)
                         }
                     }
+                    // Void-before-reverse, the same rule the box import applies: a cancellation in the file whose row still
+                    // carries a live placement would leave money placed on a row that no longer stands, and the restored book
+                    // would show a spread on a cancelled entry. App-written files never carry this (reverse() voids a payment's
+                    // placements and refuses a debt that still has any), so this refuses only a hand-edited or broken file, and
+                    // the whole restore rolls back with it.
+                    restoreReversalViolation(d.allEntries()) { id -> d.liveAllocationsOn(id).isNotEmpty() }?.let { throw RestoreReversalNeedsVoidException(it) }
                 }
             } catch (e: RestoreFailedException) {
                 throw e
@@ -413,3 +419,22 @@ internal object Rows {
         entityType = s(m, "entity_type"), entityId = s(m, "entity_id"), beforeJson = sn(m, "before_json"),
         afterJson = sn(m, "after_json"), reason = sn(m, "reason"), prevHash = unb64(s(m, "prev_hash")), hash = unb64(s(m, "hash")))
 }
+
+/**
+ * The void-before-reverse rule, decided in one place so a test can hold it to its shape: the id of the first cancellation
+ * whose row still carries a live placement, or null when the file is clean. A file written by this app never returns one
+ * (reverse() voids a payment's placements and refuses a debt that still has any), so a hit means the file was edited or
+ * written by a broken build, and the restore is refused whole rather than landing a book that shows a spread on a
+ * cancelled row.
+ */
+internal fun restoreReversalViolation(entries: List<LedgerEntryEntity>, livePlacement: (String) -> Boolean): String? {
+    for (e in entries) {
+        if (e.type != "REVERSAL") continue
+        val target = e.reversesEntryId ?: continue
+        if (livePlacement(target)) return target
+    }
+    return null
+}
+
+/** A restore refused because a cancellation in the file still has money placed on the row it cancels. Named, so the screen can say it. */
+class RestoreReversalNeedsVoidException(val entryId: String) : Exception("reversal on a row with a live placement: " + entryId)

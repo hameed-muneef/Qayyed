@@ -37,6 +37,17 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
         sp.edit().putString("write_failures", next.joinToString("\n")).apply()
     }
 
+    /**
+     * A write that reached the book but whose screen may never hear the result: an activity recreation cancels the
+     * coroutine after the row is committed inside the IO hop, before the success callback runs. The screen marks its own
+     * draft id the moment the write returns, and reads it back on the next composition, so a restored form cannot save
+     * the same amount a second time as a new entry. Process death clears nothing: the marker is durable on purpose.
+     */
+    /** Written synchronously: the mark has to be on disk before the process can die, and the result is checked. */
+    fun markSaveLanded(id: String): Boolean = sp.edit().putString(k("save_landed_" + id), "1").commit()
+    fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
+    fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
+
     /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
         get() = sp.getString("startup_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
@@ -217,8 +228,19 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     var autoBackupSharedFailedAt: Long get() = sp.getLong(k("auto_backup_shared_failed_at"), 0L); set(v) { sp.edit().putLong(k("auto_backup_shared_failed_at"), v).apply() }
     // ---- shared box: which box this book belongs to, and who this phone is inside it. Ids and names only. ----
     /** The box this book is in, or null when the book is on this phone alone. */
-    var boxId: String? get() = sp.getString("box_id", null); set(v) { sp.edit().apply { if (v == null) remove("box_id") else putString("box_id", v) }.apply() }
-    var boxName: String get() = sp.getString("box_name", "") ?: ""; set(v) { sp.edit().putString("box_name", v).apply() }
+    // Written with commit(), not apply(): the box row is already in the book when this line runs, and a phone whose identity is
+    // lost to a kill in between reads as "not in a box" while the row sits there. The write is tiny and happens only when a box is
+    // created, joined or left.
+    var boxId: String? get() = sp.getString("box_id", null)
+        set(v) {
+            val e = sp.edit()
+            if (v == null) e.remove("box_id") else e.putString("box_id", v)
+            // commit() says whether the value reached the disk. A false here is a storage failure, not a quiet nothing: the
+            // session keeps the value in memory, so the box screen looks right, and the identity can be gone after a restart.
+            if (!e.commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_id"))
+        }
+    var boxName: String get() = sp.getString("box_name", "") ?: ""
+        set(v) { if (!sp.edit().putString("box_name", v).commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_name")) }
     /**
      * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
      * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone
@@ -238,6 +260,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * know what another phone sent, and the members list must never suggest otherwise.
      */
     fun boxMemberSeen(deviceId: String, name: String, date: String) { sp.edit().putString("box_seen_$deviceId", name + "|" + date).apply() }
+    /**
+     * The days this phone handed to WhatsApp for [boxId], ISO dates. "Handed off" only: the app cannot know the other phone
+     * received it. Keyed by the box so joining another box does not inherit the old one's days.
+     */
+    fun boxSentDays(boxId: String): Set<String> = sp.getStringSet("box_sent_$boxId", emptySet())?.toSet() ?: emptySet()
+    fun boxDaySent(boxId: String, day: String) { sp.edit().putStringSet("box_sent_$boxId", boxSentDays(boxId) + day).apply() }
     fun boxMembersSeen(): Map<String, String> =
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
 
@@ -260,9 +288,11 @@ sealed interface PinResult {
 class PinManager(
     private val prefs: Prefs, private val iterations: Int = 100_000,
     elapsed: () -> Long = { android.os.SystemClock.elapsedRealtime() },
-    bootId: () -> Long = { -1L },
+    // No default on purpose: a PinManager built without the boot count loses the reboot protection silently, so every
+    // construction site has to say where the count comes from.
+    bootId: () -> Long,
     private val wallNow: () -> Long = { System.currentTimeMillis() },
-) {
+) : app.qayyid.domain.PinReset.Pin {
     private val sp = prefs.sp
     private val lockout = PinLockout(object : LockoutStore {
         override var fails: Int get() = sp.getInt("pin_fails", 0); set(v) { sp.edit().putInt("pin_fails", v).apply() }
@@ -274,7 +304,7 @@ class PinManager(
         val legacy = sp.getLong("pin_locked_until", 0L)
         if (legacy != 0L) { lo.migrateLegacy(legacy, wallNow()); sp.edit().remove("pin_locked_until").apply() }
     }
-    val hasPin: Boolean get() = sp.contains("pin_hash")
+    override val hasPin: Boolean get() = sp.contains("pin_hash")
     val length: Int get() = sp.getInt("pin_len", 6)
 
     fun set(pin: String) {
@@ -286,7 +316,11 @@ class PinManager(
         lockout.reset()
     }
 
-    fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").apply(); lockout.reset() }
+    /**
+     * Removes the PIN and the wait that belonged to it. This is the only thing the forgotten-PIN reset does to the app:
+     * see [app.qayyid.domain.PinReset], which reaches nothing else.
+     */
+    override fun clear() { sp.edit().remove("pin_hash").remove("pin_salt").remove("pin_len").apply(); lockout.reset() }
 
     /** Milliseconds the user still has to wait, 0 when a try is allowed. */
     fun lockRemainingMs(): Long = lockout.remainingMs()

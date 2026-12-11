@@ -280,6 +280,13 @@ class CashbookFiles(
     /** True once after the current file was missing and the last saved copy was opened instead: the app tells the merchant in one line. */
     fun takeRecoveryNotice(): Boolean { val r = recovered; recovered = false; return r }
 
+    /**
+     * The day the copy that was opened belongs to, as ISO text, so the notice can say it. A line that only says a copy was opened
+     * leaves the merchant guessing how much of the day is missing; null means no copy was used in this store's life.
+     */
+    @Volatile var recoveredCopyDay: String? = null
+        private set
+
     private val main = File(dir, "$base.enc")
     private val bak = File(dir, "$base.enc.bak")
     private val tmp = File(dir, "$base.enc.tmp")
@@ -322,7 +329,12 @@ class CashbookFiles(
                 val repaired = try { f.copyTo(rec, overwrite = true); rename(rec, main) } catch (_: Exception) { false }
                 if (!repaired) runCatching { rec.delete() }
             }
-            if (!recoveryNoticed) { recovered = true; recoveryNoticed = true }
+            if (!recoveryNoticed) {
+                recovered = true; recoveryNoticed = true
+                // The day the copy is from, taken from the file itself: it is the one fact that says how much may be missing.
+                recoveredCopyDay = java.time.Instant.ofEpochMilli(f.lastModified())
+                    .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            }
             return snap
         }
         return CashbookSnapshot.emptyFor(mode)
@@ -448,6 +460,8 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
 
     /** True once after the last saved copy was opened because the current file was missing. */
     fun takeRecoveryNotice(): Boolean = files.takeRecoveryNotice()
+    /** The day of the copy the notice is about, when one was used. */
+    val recoveredCopyDay: String? get() = files.recoveredCopyDay
 
     /**
      * The currencies a new entry may be written in, asked from the same list the bar's picker offers ([CashbookAggregator.currencies]), so the

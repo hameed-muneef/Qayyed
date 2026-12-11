@@ -55,6 +55,23 @@ object ConvertedStatementFixture {
 
     fun document() = StatementExport.convertedDocument(SNAP, PARTY, Side.RECEIVABLE, CURRENCIES, BASE, RATES, TODAY, null)!!
 
+    /**
+     * The same book with a rate typed for every currency, so nothing is left out of the estimate.
+     *
+     * It is what separates the two closing lines: with a currency missing the total is partial and states no direction (see
+     * [PARTIAL_CLOSING]); with every currency converted it is the whole account and closes in the book's own words, exactly
+     * as every other statement does.
+     */
+    val RATES_ALL: Map<String, Long> = RATES + mapOf("SAR" to 300_000_000L)
+
+    fun documentAllRates() = StatementExport.convertedDocument(SNAP, PARTY, Side.RECEIVABLE, CURRENCIES, BASE, RATES_ALL, TODAY, null)!!
+
+    /**
+     * The label the closing line of this fixture's estimate carries. This fixture has a currency with no rate typed, so the
+     * converted total is a sum of what could be converted and states no direction: it says so in the app's own words.
+     */
+    val PARTIAL_CLOSING = app.qayyid.S.noRateTail
+
     // ---- the CSV, read the way a reader's tool reads it: by label, not by position ----
 
     fun csvRows(): List<List<String>> =

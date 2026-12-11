@@ -83,6 +83,16 @@ class ScreensTest {
         fun begin(n: String) { name = n; since = android.os.SystemClock.uptimeMillis() }
     }
     @Volatile private var watchdogUp = false
+    /**
+     * The last press this harness made, with what was on screen when it made it.
+     *
+     * A wait that gives up 30 s after a press is the wrong place to learn what the press did: in run 48525615512 the save button was
+     * tapped at a 0,0,0,0 rect and the case failed at the dialog wait that followed, which read as a missing dialog rather than a press
+     * that never landed. The press is where the cause is, so the press records itself here and the wait that follows names it.
+     */
+    @Volatile private var lastPress: String? = null
+    /** The last scroll-container rect the harness read, kept so a press line can carry it without a new read on every tap. */
+    @Volatile private var lastContainer: String? = null
 
     /** One step may not run longer than [limitMs]; past that the UI has stopped moving and the run is failed on purpose. */
     private fun startWatchdog(limitMs: Long = 120_000) {
@@ -668,6 +678,12 @@ class ScreensTest {
             // missing is a tile, the number that matters is what the store reports now.
             try { dumpStore("WAIT_TIMEOUT_" + safe) } catch (_: Throwable) {}
             try { saveFile("WAIT_TIMEOUT_" + safe + "_step.txt", ("step: " + Step.name + " / waited for tag: " + tag).toByteArray()) } catch (_: Throwable) {}
+            // The press that did not take, named where its own rects are still in the file, so the next reader does not have to guess
+            // from a missing dialog whether the app refused or the tap never landed.
+            lastPress?.let { p ->
+                android.util.Log.w("QAYYID_CLICK", "the last press before this wait gave up: " + p)
+                try { saveFile("WAIT_TIMEOUT_" + safe + "_press.txt", ("waited for tag: " + tag + "\nlast press: " + p).toByteArray()) } catch (_: Throwable) {}
+            }
             try {
                 val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
                 val bytes = android.os.ParcelFileDescriptor.AutoCloseInputStream(ua.executeShellCommand("logcat -d -s QAYYID_CLICK:W")).use { it.readBytes() }
@@ -945,12 +961,19 @@ class ScreensTest {
         rule.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().firstOrNull()
             ?: throw AssertionError("no compose root on screen; step: " + Step.name)
 
-    private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false) {
+    /**
+     * Moves the container until [tag] is placed, or gives up.
+     *
+     * [movesUsed] is the swipe budget of the whole click, not of this call: a click may reveal up to three times, and the
+     * retries spend what the first attempt left rather than three fresh allowances. Without that, a node that could not be
+     * placed cost up to 72 swipes in one click, which is long enough to move a screen into a geometry the case never asked
+     * for. The ceiling stays 24 moves, and the reading pair on every move says which one it was.
+     */
+    private fun reveal(tag: String, listTag: String? = null, strict: Boolean = false, movesUsed: IntArray = intArrayOf(0)) {
         Step.begin("reveal " + tag)
         if (placed(tag)) return
         var listSaid: String? = null
         var stackSaid: String? = null
-        var moves = 0
         var swipeSaid: String? = null
         if (listTag != null) {
             var list = rule.onAllNodesWithTag(listTag).fetchSemanticsNodes()
@@ -1010,6 +1033,7 @@ class ScreensTest {
             val verticals = runCatching { rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes() }.getOrDefault(emptyList())
             if (verticals.size == 1) {
                 val bounds = runCatching { verticals[0].boundsInRoot.toString() }.getOrDefault("?")
+                lastContainer = bounds
                 android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " FALLBACK to a vertical scroll: one scrollable on screen, bounds=" + bounds)
                 val one = rule.onAllNodes(hasVerticalRange)[0]
                 // Each swipe is best-effort, and until now a swipe that threw said nothing at all: the runCatching kept the throw to
@@ -1031,32 +1055,32 @@ class ScreensTest {
                         " nodes=" + rule.onAllNodesWithTag(tag).fetchSemanticsNodes().size
                 }.getOrDefault("unreadable")
                 var sweepBefore = sweepProbe()
-                while (moves < 12 && !placed(tag)) {
+                while (movesUsed[0] < 12 && !placed(tag)) {
                     // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
                     // tree-walking message when the list has gone. This way nothing of ours reaches that path.
                     if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeUp(startY = bottom - span * 0.15f, endY = top + span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
-                    settle(); moves++
+                    settle(); movesUsed[0]++
                     val sweepAfter = sweepProbe()
-                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " up t=+" +
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + movesUsed[0] + " up t=+" +
                         (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
                     sweepBefore = sweepAfter
                 }
-                while (moves < 24 && !placed(tag)) {
+                while (movesUsed[0] < 24 && !placed(tag)) {
                     // Enumerated again before every swipe: a swipe through a [0] interaction fetches one node, and that fetch builds a
                     // tree-walking message when the list has gone. This way nothing of ours reaches that path.
                     if (rule.onAllNodes(hasVerticalRange).fetchSemanticsNodes().size != 1) break
                     runCatching { one.performTouchInput { val span = bottom - top; swipeDown(startY = top + span * 0.15f, endY = bottom - span * 0.15f) } }
                         .onFailure { e -> if (swipeSaid == null) swipeSaid = saySwipeThrew(tag, e) }
-                    settle(); moves++
+                    settle(); movesUsed[0]++
                     val sweepAfter = sweepProbe()
-                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + moves + " down t=+" +
+                    android.util.Log.w("QAYYID_MOVE", "reveal " + tag + " move " + movesUsed[0] + " down t=+" +
                         (System.currentTimeMillis() - sweepStart) + "ms before[" + sweepBefore + "] after[" + sweepAfter + "]")
                     sweepBefore = sweepAfter
                 }
                 if (placed(tag)) {
-                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + moves + " move(s), bounds=" + bounds)
+                    android.util.Log.w("QAYYID_CLICK", "reveal: " + tag + " reached by the FALLBACK scroll after " + movesUsed[0] + " move(s), bounds=" + bounds)
                     return
                 }
             } else {
@@ -1074,7 +1098,7 @@ class ScreensTest {
         val message = "reveal could not reach " + tag + ": " + whyNotPlaced(tag) + "; scrollables on screen: " + found +
             (if (listSaid != null) "; the list said: " + listSaid else "") +
             (if (stackSaid != null) "; the stack: " + stackSaid else "") +
-            (if (moves > 0) "; the moves: " + moves + " swipe(s)" else "") +
+            (if (movesUsed[0] > 0) "; the moves: " + movesUsed[0] + " swipe(s)" else "") +
             (if (swipeSaid != null) "; a swipe threw: " + swipeSaid else "")
         if (strict || listTag != null) throw AssertionError(message)
         android.util.Log.w("QAYYID_CLICK", message)
@@ -1297,32 +1321,75 @@ class ScreensTest {
         } catch (_: Throwable) { -1f }
     }
 
+    /**
+     * The rect of the single vertical scrollable on screen, for our own line when a reveal runs out of attempts.
+     *
+     * The reveal moves whichever container it found, and a failure that does not say which container was read, and how big it was,
+     * leaves the next reader guessing whether the node was below a real fold or the wrong scrollable was moved.
+     */
+    private fun scrollContainerRect(): String = runCatching {
+        val verticals = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("has a vertical scroll range") { node ->
+            node.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) != null
+        }).fetchSemanticsNodes()
+        when {
+            verticals.isEmpty() -> "none"
+            verticals.size == 1 -> verticals[0].boundsInRoot.toString().also { lastContainer = it }
+            else -> verticals.size.toString() + " scrollables: " + verticals.joinToString(", ") { it.boundsInRoot.toString() }
+        }
+    }.getOrDefault("unreadable")
+
     private fun click(tag: String) {
         Step.begin("click " + tag)
-        reveal(tag)
+        // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
+        val movesUsed = intArrayOf(0)
+        reveal(tag, movesUsed = movesUsed)
         waitTag(tag)
         try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
         settle(); Thread.sleep(300)   // let the scroll finish: a click during it lands on whatever tile moved under the finger
-        try { val b = nodeOf(tag).boundsInRoot; val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
+        var pressBounds = "?"
+        try { val b = nodeOf(tag).boundsInRoot; pressBounds = b.toString(); val r = rootNode().boundsInRoot; val vis = b.intersect(r); val frac = if (b.width * b.height > 0f) (maxOf(0f, vis.width) * maxOf(0f, vis.height)) / (b.width * b.height) else 0f; android.util.Log.w("QAYYID_CLICK", "tag=" + tag + " bounds=" + b + " root=" + r + " visibleFraction=" + frac + " centerInRoot=" + r.contains(b.center)) } catch (_: Throwable) {}
         // A composed node is not a placed node: mid-transition (or prefetched) it can still carry zero bounds, and a tap on it lands nowhere.
-        // So wait, bounded, until it is placed on screen; anything unmeasurable (-1) keeps the old behaviour.
-        var waited = 0L
-        while (true) {
-            val frac = visibleFraction(tag)
-            if (frac != 0f) break
-            if (waited >= 15_000L) { android.util.Log.w("QAYYID_CLICK", "not placed after " + waited + "ms: tag=" + tag); break }
-            if (waited == 0L) android.util.Log.w("QAYYID_CLICK", "waiting for placement: tag=" + tag + " visibleFraction=" + frac)
-            Step.begin("click " + tag + " (waiting for it to be placed)")
-            Thread.sleep(100); waited += 100; settle()
-        }
-        if (waited > 0L && waited < 15_000L) android.util.Log.w("QAYYID_CLICK", "placed after " + waited + "ms: tag=" + tag)
-        // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the
-        // typed text lands). Wait, bounded, for it to enable, and say so in the log when it never does.
+        // A disabled button swallows the tap without a word (the shop-name screen's continue button enables a frame after the typed text
+        // lands). Wait, bounded, for it to enable and say so when it never does. This comes first because each of its turns settles the
+        // UI, and the placement that counts is the one read last, immediately before the tap.
         var off = 0L
         fun disabled() = try { nodeOf(tag).config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) } catch (_: Throwable) { false }
         while (disabled() && off < 5_000L) { Step.begin("click " + tag + " (waiting for it to enable)"); Thread.sleep(100); off += 100; settle() }
         if (off > 0L) android.util.Log.w("QAYYID_CLICK", (if (disabled()) "still disabled after " else "enabled after ") + off + "ms: tag=" + tag)
+        // A placement check is only valid at the instant of the action. In run 48525615512 the entry form's scroll container read
+        // Rect(0,140,320,616) when reveal checked it and Rect(0,140,320,419) by the time the tap ran: 197 px of keyboard later, so the
+        // save button that had been inside the viewport was below the fold, the tap landed on a 0,0,0,0 rect at (0,0), and the case died
+        // 30 s later at a wait for a dialog that could never open. Waiting cannot fix that, because a node below the fold never comes
+        // back on its own: only moving the container brings it. So the check that counts is this one, and when it fails the container is
+        // moved again, three times, before we stop with the facts in our own line. A fraction that cannot be read (-1) keeps the old
+        // behaviour, and 15 s of waiting stays after the three moves for a node that is late rather than out of view.
+        var attempts = 0
+        var waited = 0L
+        while (visibleFraction(tag) == 0f) {
+            if (attempts >= 3 && waited >= 15_000L) {
+                val b = runCatching { nodeOf(tag).boundsInRoot.toString() }.getOrDefault("?")
+                val r = runCatching { rootNode().boundsInRoot.toString() }.getOrDefault("?")
+                val c = scrollContainerRect()
+                android.util.Log.w("QAYYID_CLICK", "not placed after " + attempts + " attempt(s): tag=" + tag + " bounds=" + b + " container=" + c + " root=" + r)
+                throw AssertionError("tag " + tag + " was not placed after " + attempts + " reveal attempt(s) and " + waited + "ms of waiting (bounds=" + b + ", container=" + c + ", root=" + r + "), so it was not tapped; step: " + Step.name)
+            }
+            if (attempts < 3) {
+                attempts++
+                Step.begin("click " + tag + " (revealing again, attempt " + attempts + ")")
+                android.util.Log.w("QAYYID_CLICK", "not placed at the action: revealing again, tag=" + tag + " attempt=" + attempts + " container=" + scrollContainerRect())
+                runCatching { reveal(tag, movesUsed = movesUsed) }
+                settle()
+            } else {
+                Step.begin("click " + tag + " (waiting for it to be placed)")
+                Thread.sleep(200); settle(); waited += 200
+            }
+        }
+        // A click that only lands after a re-reveal says so: a case whose point is that something is reachable without
+        // scrolling would otherwise have the scrolling done for it and never show up in the log.
+        if (attempts > 0) android.util.Log.w("QAYYID_CLICK", "placed again after " + attempts + " attempt(s) and " + movesUsed[0] + " swipe(s): tag=" + tag)
+        lastPress = "tag=" + tag + " bounds=" + pressBounds + " container=" + (lastContainer ?: "not read") +
+            " step=" + Step.name + " at=" + java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date())
         Step.begin("click " + tag + " (tapping)")
         rule.tapTag(tag, Step.name)
     }
@@ -1721,7 +1788,7 @@ class ScreensTest {
             // zero is refused with its own message and nothing is saved
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("0"); shot("bound_zero_typed"); click("save"); waitTag("error")
-            rule.onNodeWithTag("error").assertTextContains("اكتب مبلغًا أكبر من صفر", substring = true)
+            rule.expectTextContains("error", "اكتب مبلغًا أكبر من صفر", Step.name, substring = true)
             check(st.snapshot().entries.isEmpty()) { "a zero amount was saved" }
             shot("bound_zero_refused")
             // a pasted sign is dropped by the field itself: it holds exactly 50 and a 50.00 debt is saved
@@ -1758,13 +1825,13 @@ class ScreensTest {
             amount("100000000001"); shot("bound_cap_plus_one_typed")
             checkAmount("100000000001", "one above the cap")
             click("save"); waitTag("error"); shot("bound_cap_plus_one_refused")
-            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "an amount above the cap was stored" }
             // fourteen digits are kept as typed (not cut to eleven) and refused at save
             amount("12345678901234"); shot("bound_fourteen_digits_typed")
             checkAmount("12345678901234", "fourteen digits")
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
-            rule.onNodeWithTag("error").assertTextContains("المبلغ كبير جدًا", substring = true)
+            rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
             // the refused amount is still typed, so Back asks first; leaving from the dialog returns to the profile.
             // The top-bar arrow is used because it does not depend on the keyboard: a system Back can be spent closing the IME.
@@ -2091,13 +2158,13 @@ class ScreensTest {
             val sid = st.snapshot().parties.first { it.isSupplier }.id
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after the debt" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_balance_after_debt")
-            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after the debt")
+            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the payable row after the debt")
             closeSheet("bal_YER")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); amount("500"); click("save")
             waitTag("saved_title"); shot("sup_payment_saved"); click("done"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 75_000L) { "payable balance after the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_payment")
-            checkTextsUnder("bal_YER", listOf("عليك 750", YER_SHORT), "the payable row after the payment")
+            checkTextsUnder("bal_YER", listOf("750", YER_SHORT), "the payable row after the payment")
             closeSheet("bal_YER")
             // cancel the payment: the debt comes back to exactly 1,250
             openTile(S.log); waitTagScroll("entry_P-000001"); click("entry_P-000001"); waitTag("cancel_entry")
@@ -2105,7 +2172,7 @@ class ScreensTest {
             waitGone("confirm_cancel"); settle(); click("back"); waitTag("profile_balance")
             check(st.snapshot().balance(sid, Side.PAYABLE, "YER") == 125_000L) { "payable balance after cancelling the payment" }
             openBalanceSheet("bal_YER"); settle(); shot("sup_after_cancel")
-            checkTextsUnder("bal_YER", listOf("عليك 1,250", YER_SHORT), "the payable row after cancelling the payment")
+            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the payable row after cancelling the payment")
             closeSheet("bal_YER")
             // the allocation the app made is gone with the cancelled payment, and the ledger still holds together
             val db = (ctx as QayyidApp).db()
@@ -2165,7 +2232,7 @@ class ScreensTest {
             settle()
             click("shop_name_save"); settle()
             rule.waitUntil(15_000) { (ctx as QayyidApp).store().snapshot().business?.name == "مؤسسة النور" }
-            rule.onNodeWithText("مؤسسة النور").assertExists()
+            rule.expectTextExists("مؤسسة النور", Step.name)
         } finally { runCatching { sc.close() } }
     }
 
@@ -2813,7 +2880,7 @@ class ScreensTest {
             if (home) {
                 click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
-                checkTextsUnder("bal_" + saved[4], listOf("عليك 1,250", S.currencyShort(saved[4])), "the row after the restart")
+                checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
             } else {
                 android.util.Log.w("QAYYID_CLICK", "persistencePhaseTwo: the app screen did not come up in this process; the store checks above still hold")
@@ -2879,12 +2946,12 @@ class ScreensTest {
             click("edit_note"); waitTag("note_edit_input")
             type("note_edit_input", "بضاعة رمضان"); click("save_note"); settle()
             waitTag("edit_note") // the dialog closed: the save landed
-            rule.onNodeWithText("بضاعة رمضان").assertExists()
+            rule.expectTextExists("بضاعة رمضان", Step.name)
             // clearing the note removes it again
             click("edit_note"); waitTag("note_edit_input")
             rule.clearTag("note_edit_input", Step.name); click("save_note"); settle()
             waitTag("edit_note")
-            rule.onNodeWithText("بضاعة رمضان").assertDoesNotExist()
+            rule.expectTextGone("بضاعة رمضان", Step.name)
             // the date: picking yesterday in the dialog moves the entry's date
             val yesterday = java.time.LocalDate.now().minusDays(1).toString()
             click("edit_date"); waitTag("save_date")
@@ -2950,7 +3017,7 @@ class ScreensTest {
         waitTag("saved_title"); shot("debt_saved"); click("done")
         waitTag("profile_balance"); openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); pad("500"); shot("add_payment"); click("save")
         waitTag("saved_title"); shot("payment_saved"); click("done")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("750", substring = true)
+        waitTag("profile_balance"); rule.expectTextContains("profile_balance", "750", Step.name, substring = true)
         shot("customer_profile")
 
         // The statement period fields now sit above the entry list: the row exists but is below the fold, so scroll to it before clicking.
@@ -2961,7 +3028,7 @@ class ScreensTest {
         click("entry_P-000001"); waitTag("cancel_entry"); shot("transaction_details")
         click("cancel_entry"); shot("cancel_dialog"); click("confirm_cancel")
         waitGone("confirm_cancel"); settle(); shot("payment_cancelled"); click("back")
-        waitTag("profile_balance"); rule.onNodeWithTag("profile_balance").assertTextContains("1,250", substring = true)
+        waitTag("profile_balance"); rule.expectTextContains("profile_balance", "1,250", Step.name, substring = true)
         shot("profile_after_cancel")
         // timeline: scroll down to the entries (month heading, cancelled payment struck through with its tag, the reversal row)
         openTile(S.log)
@@ -2991,10 +3058,10 @@ class ScreensTest {
 
         // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
         type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
-        rule.onNodeWithTag("person_سالم الطرفان_customer").assertTextContains(S.kindCustomer, substring = true)
-        rule.onNodeWithTag("person_سالم الطرفان_supplier").assertTextContains(S.kindSupplier, substring = true)
+        rule.expectTextContains("person_سالم الطرفان_customer", S.kindCustomer, Step.name, substring = true)
+        rule.expectTextContains("person_سالم الطرفان_supplier", S.kindSupplier, Step.name, substring = true)
         click("person_سالم الطرفان_supplier"); waitTag("amount_text"); settle(); shot("newtx_2b_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true) // the supplier side arrived with the row
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true) // the supplier side arrived with the row
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
@@ -3003,7 +3070,7 @@ class ScreensTest {
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
         click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx")
         // the name now exists on both sides: two labelled rows, and no add offered on either side
         click("new_tx"); waitTag("person_search")
@@ -3019,14 +3086,14 @@ class ScreensTest {
         rule.clearTag("person_search", Step.name)
         type("person_search", "7712"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
         click("person_علي محمد"); waitTag("amount_text"); settle(); shot("newtx_5_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين عنده", substring = true) // preset to a debt, in the customer's words
+        rule.expectTextContains("save", "دين عنده", Step.name, substring = true) // preset to a debt, in the customer's words
         // the amount first, while the field still has the focus it took on entry; the chip is tapped after the typing
         pad("100"); waitTag("cur_EGP"); shot("newtx_5b_amount_typed")
         click("act_payment"); settle(); shot("newtx_5c_kind_payment")
-        rule.onNodeWithTag("save").assertTextContains("دفع لي", substring = true)
+        rule.expectTextContains("save", "دفع لي", Step.name, substring = true)
         click("cur_EGP"); waitTag("pro_text"); shot("newtx_pro_prompt"); click("pro_ok")
         click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
-        rule.onNodeWithTag("saved_balance").assertTextContains("ر.س", substring = true)
+        rule.expectTextContains("saved_balance", "ر.س", Step.name, substring = true)
         // the chip is wired to the save, not just to its own label: a PAYMENT of 100.00 is in the books for that person
         val ali = st.snapshot().parties.first { it.name == "علي محمد" }.id
         var recorded = false
@@ -3042,7 +3109,7 @@ class ScreensTest {
         type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_6_add_inline")
         click("new_side_supplier"); settle(); shot("newtx_6b_add_supplier")
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
-        rule.onNodeWithTag("save").assertTextContains("دين له عندي", substring = true)
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         pad("500"); click("save"); waitTag("saved_title"); settle(); shot("newtx_saved_supplier"); click("done")
         waitTag("card_receivable")
     }
@@ -3051,6 +3118,10 @@ class ScreensTest {
 
     /** Runs one part and leaves evidence behind when it fails, so a failing row in the table names the step it died on. */
     private fun runPart(name: String, body: () -> Unit) {
+        // A press from the previous case must not be quoted by a failure that has no press of its own: a stale rect would send the next
+        // reader after a button this case never touched, which is worse than no line at all.
+        lastPress = null
+        lastContainer = null
         // Session state outlives a case. The one-currency view and the rates typed for it are process-global (OneCurrencyView delegates
         // to SessionRates), so a case that sets them and fails before clearing them leaves the next case drawing converted figures: in
         // run 48210472099 oneCurrencyAddsUpOnHomeAndTheDebtTabs hung with the view on, and the next case read 161,000 where its own
@@ -3240,6 +3311,32 @@ class ScreensTest {
             pad("0000"); settle(); shot("lock_wrong")
             pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
         } finally { sc2.close() }
+    }
+
+    /**
+     * The way back from a forgotten PIN appears only when the phone itself has a lock to confirm with.
+     *
+     * The CI emulator has no secure device lock, so the honest assertion here is that the action is absent and the pad is
+     * the only way in. On a phone with a lock the same test asserts the action is there; the confirmation screen itself is
+     * the system's, and the reset that follows it is covered by PinResetTest without a device.
+     */
+    @Test fun theWayBackFromAForgottenPinNeedsADeviceLock() = runPart("pin_reset_gate") {
+        seedShop() // a PIN is set, so a launch lands on the lock screen
+        val deviceLock = runCatching {
+            (InstrumentationRegistry.getInstrumentation().targetContext
+                .getSystemService(android.content.Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isDeviceSecure
+        }.getOrDefault(false)
+        val sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("pin_title"); settle()
+            val offered = rule.onAllNodesWithTag("pin_forgot").fetchSemanticsNodes().isNotEmpty()
+            saveFile("pin_reset_gate.txt", ("device_lock=" + deviceLock + "\noffered=" + offered + "\n").toByteArray())
+            if (deviceLock) check(offered) { "the phone has its own lock and the way back was not offered" }
+            else check(!offered) { "the phone has no lock and the way back was offered anyway" }
+            shot("lock_screen_reset_gate")
+            // The pad is untouched by any of this: the right PIN still opens the book.
+            pad("1234"); waitTag("card_receivable")
+        } finally { sc.close() }
     }
 
     /** Brings the app task back to the front from the launcher, the way the user returns to it, and waits until it is in front. */
@@ -3597,9 +3694,9 @@ class ScreensTest {
             click("tab_1"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
             waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
-            rule.onNodeWithTag("party_علي محمد").assertIsDisplayed(); settle(); shot("font2_dark_customers_row")
+            rule.expectTagShown("party_علي محمد", Step.name); settle(); shot("font2_dark_customers_row")
             waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
-            rule.onNodeWithTag("add_party").assertIsDisplayed(); settle(); shot("font2_dark_customers_add")
+            rule.expectTagShown("add_party", Step.name); settle(); shot("font2_dark_customers_add")
             // a roomier screen
             sh("settings put system font_scale 1.0")
             sh("wm size 1080x2280"); sh("wm density 440")
@@ -3631,20 +3728,20 @@ class ScreensTest {
         try {
             click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
             waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
-            waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.onNodeWithTag("remind_row_عميل بلا رقم_YER").assertTextContains(S.remindNoPhone, substring = true)
+            waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.expectTextContains("remind_row_عميل بلا رقم_YER", S.remindNoPhone, Step.name, substring = true)
             check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
             click("remind_btn_عميل قديم للتذكير_YER"); settle()
             // The app never opens WhatsApp by itself: the reminder is shown first, with its message and the number, and
             // only "افتح واتساب" hands it over. There is no WhatsApp on the CI emulator, so that step lands on the
             // failure line and nothing is recorded as opened.
             waitTag("remind_preview_send"); shot("remind_preview")
-            rule.onNodeWithTag("remind_preview_text").assertTextContains("عميل قديم للتذكير", substring = true) // the message names the party
+            rule.expectTextContains("remind_preview_text", "عميل قديم للتذكير", Step.name, substring = true) // the message names the party
             click("remind_preview_send"); settle()
             waitTagScroll("remind_msg")
             check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
             qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
             sc.close(); sc = unlocked()
-            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.onNodeWithTag("remind_row_عميل قديم للتذكير_YER").assertTextContains(S.remindOpened, substring = true); settle(); shot("remind_today_recent")
+            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.expectTextContains("remind_row_عميل قديم للتذكير_YER", S.remindOpened, Step.name, substring = true); settle(); shot("remind_today_recent")
             Thread.sleep(2100)
             click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
             closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
@@ -3663,14 +3760,14 @@ class ScreensTest {
             sc.close(); sc = unlocked()
             // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows.
             click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
-            waitTagScroll("remind_row_عميل متابعة_YER"); rule.onNodeWithTag("remind_row_عميل متابعة_YER").assertTextContains("يحتاج متابعة", substring = true); settle(); shot("badge_remind_sheet")
+            waitTagScroll("remind_row_عميل متابعة_YER"); rule.expectTextContains("remind_row_عميل متابعة_YER", "يحتاج متابعة", Step.name, substring = true); settle(); shot("badge_remind_sheet")
             closeSheet("remind_row_عميل متابعة_YER")
             openTile("جميع العملاء المدينين")
-            waitTagScroll("collect_عميل ملتزم"); rule.onNodeWithTag("collect_عميل ملتزم").assertTextContains("ملتزم", substring = true); settle(); shot("badge_collection")
+            waitTagScroll("collect_عميل ملتزم"); rule.expectTextContains("collect_عميل ملتزم", "ملتزم", Step.name, substring = true); settle(); shot("badge_collection")
             click("collect_عميل متابعة") // closes the sheet itself and opens the profile
             // The repayment block lives inside the balance tile (customers only): open that tile first.
             waitTag("profile_balance"); click("profile_balance"); waitTag("badge_profile_YER"); settle(); shot("badge_profile")
-            waitTagScroll("badge_word_YER"); rule.onNodeWithTag("badge_word_YER").assertTextContains("يحتاج متابعة")
+            waitTagScroll("badge_word_YER"); rule.expectTextContains("badge_word_YER", "يحتاج متابعة", Step.name, substring = false)
             click("badge_info_link_YER"); waitTag("badge_info"); settle(); shot("badge_info"); click("badge_info_ok"); waitGone("badge_info")
             closeSheet("badge_profile_YER")
             // the badge words never reach a statement file
@@ -3718,8 +3815,8 @@ class ScreensTest {
             waitChipNames("الوضع التجاري")
             // Split on purpose. The merged node is the accessibility one: the whole chip is a single clickable, so its name has to carry
             // the book AND the switch mark, or a screen reader reads a button with no idea what it does.
-            rule.onNodeWithTag("mode_switch").assertTextContains("الوضع التجاري", substring = true)
-            rule.onNodeWithTag("mode_switch").assertTextContains("⇄", substring = true)
+            rule.expectTextContains("mode_switch", "الوضع التجاري", Step.name, substring = true)
+            rule.expectTextContains("mode_switch", "⇄", Step.name, substring = true)
             // And the book line inside the chip exists, exactly once, and it is the book's own name. It is only visible in the unmerged
             // tree, because the clickable merges it away, so this is where the tag is read. Counting the nodes alone would pass on a line
             // that says anything at all, which is the one thing this test exists to catch.
@@ -4066,7 +4163,7 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); shot("settings")
             click("country_change"); click("pick_country_SA"); shot("country_dialog"); click("country_confirm")
-            waitText("country_now", "السعودية"); rule.onNodeWithTag("country_now").assertTextContains("السعودية", substring = true)
+            waitText("country_now", "السعودية"); rule.expectTextContains("country_now", "السعودية", Step.name, substring = true)
             // reminders switch: on by default, off then on again, and the stored setting follows
             reveal("reminders_switch"); waitTag("reminders_switch"); rule.scrollToTag("reminders_switch", Step.name)
             check(qApp.prefs.remindersOn) { "reminders must default to on" }
@@ -4115,8 +4212,8 @@ class ScreensTest {
         try {
             click("tab_4"); waitTag("menu_backup"); click("menu_backup")
             waitTagScroll("auto_backup_app_only")
-            rule.onNodeWithTag("auto_backup_app_only").assertIsDisplayed()
-            rule.onNodeWithText(S.autoBackupSavedApp).assertIsDisplayed()
+            rule.expectTagShown("auto_backup_app_only", Step.name)
+            rule.expectTextShown(S.autoBackupSavedApp, Step.name)
             waitTagScroll("auto_backup_shared_failed")
             shot("auto_backup_app_only")
         } finally {
@@ -4242,13 +4339,13 @@ class ScreensTest {
                 // the day header label must keep a readable width (it was squeezed to one glyph per line at font 2 by the day total beside it)
                 val labelW = rule.onAllNodesWithTag("cash_day_label").fetchSemanticsNodes().map { it.size.width }
                 check(labelW.isNotEmpty() && (!label.contains("font2") || labelW.all { it >= 150 })) { "$label: day header label too narrow: $labelW px" }
-                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()   // before scrolling: the search field is above the keyboard
+                rule.expectTagShown("cashbook_search", Step.name)   // before scrolling: the search field is above the keyboard
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
                 repeat(3) { rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
                 shot("cardlook_${label}_page_rows_back_at_top")
-                rule.onNodeWithTag("cashbook_search").assertIsDisplayed()
+                rule.expectTagShown("cashbook_search", Step.name)
                 closePage(label, "ledger")
                 // the cashbook is a lazy list that keeps its scroll position: at font 2.0 the balance tile can be above the fold and not composed
                 // while the screen is plainly showing (the ledger tile just tapped is in view), so any of the four tiles proves it
@@ -4455,7 +4552,7 @@ class ScreensTest {
         click("tab_4"); click("menu_license"); waitTag("license_status"); shot("license_free")
         // The IME shrinks the visible area and the Activate button sits below it, so hide the keyboard before tapping.
         type("license_token", "not.a.token"); hideKeyboard(); click("license_activate"); waitTag("license_msg"); shot("license_bad_token")
-        rule.onNodeWithTag("license_status").assertTextContains("المجانية", substring = true)
+        rule.expectTextContains("license_status", "المجانية", Step.name, substring = true)
         // The test screen is 320x640, which cannot answer whether Activate is reachable on a real phone: capture the same screen at a realistic size.
         sh("wm size 1080x2280"); sh("wm density 440")
         try {

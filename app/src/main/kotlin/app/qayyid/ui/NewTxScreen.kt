@@ -66,7 +66,7 @@ fun NewTxScreen(
     // be added. A name that exists only in the other role still offers the add for this side; the same name on this side
     // does not, so the same person is never recorded twice on one side.
     val exactOnSide = all.any {
-        PersonSearch.normalize(it.name) == PersonSearch.normalize(q) &&
+        PersonSearch.sameName(it.name, q) &&
             (if (newSide == Side.RECEIVABLE) it.isCustomer else it.isSupplier)
     }
     // when the results mix customers and suppliers, every row says which one it is, so the side is never a guess
@@ -123,7 +123,7 @@ fun NewTxScreen(
                     ).ifEmpty { listOf(Side.RECEIVABLE) }
                     // two separate records can share a name (a customer X and a supplier X); the row tag carries the side
                     // whenever the name alone would not be unique, so no two rows ever answer to the same tag
-                    val sameName = all.any { it.id != p.id && PersonSearch.normalize(it.name) == PersonSearch.normalize(p.name) }
+                    val sameName = all.any { it.id != p.id && PersonSearch.sameName(it.name, p.name) }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         sides.forEach { sd ->
                             val cust = sd == Side.RECEIVABLE
@@ -140,11 +140,14 @@ fun NewTxScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (sides.size > 1 || mixed) Text(if (personal) (if (cust) P.kindDebtor else P.kindCreditor) else if (cust) S.kindCustomer else S.kindSupplier, color = t.textSecondary, fontSize = 12.sp)
-                                    snap.balances(p.id, sd).filter { it.second != 0L }.firstOrNull()?.let { (c, v) ->
+                                    largestBalanceRow(snap.balances(p.id, sd))?.let { (c, v) ->
                                         // Deliberately plain, not formatMoneyEquivalent: this is the screen where the merchant picks
                                         // the currency and types the amount, and a second converted figure beside each balance
                                         // competes with the number about to be entered. Do not wrap this as a tidy-up.
-                                        Text(formatMoney(v, c), color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                        // The figure is a magnitude with the row's own word beside it, never a minus sign: the word
+                                        // is the same one the party list uses for that side, so the two screens agree.
+                                        Text(rowWithWord(balanceWords(sd, v, personal), formatMinor(app.qayyid.export.Unsigned.magnitude(v))) + " " + S.currencyShort(c),
+                                            color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     }
                                 }
                             }

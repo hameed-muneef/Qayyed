@@ -32,10 +32,12 @@ object StatementTotals {
      */
     fun cancelledPayments(effects: List<Long>): Long = effects.filter { it > 0L }.sumOf { it }
 
-    fun bottom(netMinor: Long, walletMinor: Long, side: Side = Side.RECEIVABLE, suffix: String = ""): List<Line> =
-        if (walletMinor <= 0L) listOf(Line(Unsigned.summaryLabel(side, netMinor) + suffix, Unsigned.magnitude(netMinor)))
+    fun bottom(netMinor: Long, walletMinor: Long, side: Side = Side.RECEIVABLE, suffix: String = "",
+               /** The vocabulary of the book the statement belongs to. The business book is the default. */
+               words: StatementWords = Unsigned): List<Line> =
+        if (walletMinor <= 0L) listOf(Line(words.summaryLabel(side, netMinor) + suffix, Unsigned.magnitude(netMinor)))
         else listOf(
-            Line(Unsigned.summaryLabel(side, netMinor + walletMinor) + suffix, netMinor + walletMinor),
-            Line(StatementCsv.WALLET_LABEL, walletMinor),
+            Line(words.summaryLabel(side, netMinor + walletMinor) + suffix, netMinor + walletMinor),
+            Line(words.walletLabel, walletMinor),
         )
 }

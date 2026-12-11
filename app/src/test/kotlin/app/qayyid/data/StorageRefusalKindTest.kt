@@ -15,7 +15,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * A refusal and a phone that cannot store are two different failures in the log, and neither changes the merchant's line.
+ * A refusal and a phone that cannot store are two different failures in the log, and they now read differently on screen:
+ * the refusal keeps the generic line, the phone's failure says what to do instead of asking for a retry.
  * Robolectric because these are Android classes: this is the one place the mapping can be built and read.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -43,9 +44,12 @@ class StorageRefusalKindTest {
         assertNotEquals("one line must not stand for both", fullLine, corruptLine)
     }
 
-    @Test fun theMerchantsLineIsTheSameForEveryKind() {
+    @Test fun theMerchantsLineFollowsTheKindOfFailure() {
+        assertEquals("a refusal with no line of its own keeps the generic one", S.errGeneric, WriteFailure.textOf(refused))
+        for (t in listOf(full, corrupt, other)) {
+            assertEquals("the phone, not the value: " + t::class.java.simpleName, S.errStorageSave, WriteFailure.textOf(t))
+        }
         for (t in listOf(refused, full, corrupt, other)) {
-            assertEquals("the merchant's line does not change: " + t::class.java.simpleName, S.errGeneric, WriteFailure.textOf(t))
             assertFalse("the exception's own words never reach the screen", WriteFailure.textOf(t).contains("RAISE"))
         }
     }

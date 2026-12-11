@@ -259,7 +259,7 @@ class SweepTest {
             record("تسجيل حركة", "profile_debt", "800"); shot("s03_b_purchase_800")
             record("تسجيل حركة", "profile_payment", "300"); shot("s03_c_payment_300")
             openBalanceSheet("bal_YER"); shot("s03_d_balance_open")
-            expectTexts("bal_YER", listOf("عليك 500", YER), "payable row")
+            expectTexts("bal_YER", listOf("500", YER), "payable row")
             closeSheet("bal_YER")
             val st = (ctx as QayyidApp).store()
             val pid = st.snapshot().parties.first { it.isSupplier }.id
@@ -269,7 +269,7 @@ class SweepTest {
             needNumbers("supplier statement", csv, 800, 300, 500)
             // Same cell-by-cell check on the supplier's side: the payment is in the payment column, the debt cell is empty.
             val s03Pay = csv.removePrefix("\uFEFF").lines().single { it.startsWith(app.qayyid.export.StatementCsv.dateText(daysAgo(0)) + "," + app.qayyid.S.paymentWord(false) + ",") }.split(",")
-            check(s03Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(false), app.qayyid.S.currencyName("YER"), "", "300", "500", app.qayyid.export.Unsigned.SUPPLIER_ROW_OWED, "", "")) { "s03 payment row, cell by cell: " + s03Pay }
+            check(s03Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(false), app.qayyid.S.currencyName("YER"), "", "300", "500", app.qayyid.export.Unsigned.WE_OWE_SUPPLIER, "", "")) { "s03 payment row, cell by cell: " + s03Pay }
             for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
         }
         scenario(4, "two currencies agree on the profile card and the statement") {

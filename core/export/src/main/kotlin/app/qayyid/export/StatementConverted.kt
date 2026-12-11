@@ -45,7 +45,17 @@ object StatementConverted {
      * The four strings this document needs that the app did not already have. They are passed in so this module keeps no
      * copy of the owner's wording: the app holds each one in one place, and a change there reaches every format.
      */
-    class Labels(val realTitle: String, val estimateTitle: String, val ratesOn: String, val noRate: String)
+    class Labels(
+        val realTitle: String,
+        val estimateTitle: String,
+        val ratesOn: String,
+        val noRate: String,
+        /**
+         * The words that say the total below table two is not the whole account, because a currency was left out for want of a
+         * rate. The app's own sentence, passed in like the other four, so this module keeps no copy of the owner's wording.
+         */
+        val partial: String,
+    )
 
     /**
      * A line of table one: one currency's own figure, in its own currency, and the label that says what the figure is
@@ -124,6 +134,8 @@ object StatementConverted {
         side: Side,
         debtLabel: String,
         paymentLabel: String,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): Doc {
         val real = ArrayList<RealLine>()
         val unconverted = ArrayList<Unconverted>()
@@ -136,7 +148,7 @@ object StatementConverted {
         var baseName = base
         for (s in sections) {
             // Table one always states the real figures, whether or not this currency could be converted.
-            for (line in StatementTotals.bottom(s.closingMinor, s.walletMinor, side))
+            for (line in StatementTotals.bottom(s.closingMinor, s.walletMinor, side, words = words))
                 real += RealLine(s.currencyCode, s.currencyName, line.label, line.minor)
             if (s.currencyCode == base) baseName = s.currencyName
             val rate = if (s.currencyCode == base) FxEstimate.SCALE else rates[s.currencyCode.trim().uppercase()]
@@ -181,7 +193,12 @@ object StatementConverted {
             openingDate = openingDate,
             closingMinor = running,
             walletMinor = wallet,
-            bottom = StatementTotals.bottom(running, wallet, side),
+            // The closing block of table two. With every currency converted it is the same block every other statement
+            // prints. With one left out for want of a rate it is a single line that states no direction: the figure is a sum
+            // of what could be converted, and a word like «باقي الدين عنده» on it would claim a direction for an account
+            // whose remainder is not in the sum at all. The line says so in the app's own words instead.
+            bottom = if (unconverted.isEmpty()) StatementTotals.bottom(running, wallet, side, words = words)
+            else listOf(StatementTotals.Line(labels.partial, Unsigned.magnitude(running))),
             ratesUsed = used,
             rateDate = StatementCsv.dateText(rateDate),
             unconverted = unconverted,
@@ -224,11 +241,11 @@ object StatementConverted {
      * closing block. Opening + debts - payments - إلغاء دين + إلغاء دفعة is the balance on the last row and the figure the
      * closing block states, so the column adds up.
      */
-    fun table(doc: Doc): List<TableRow> {
+    fun table(doc: Doc, words: StatementWords = Unsigned): List<TableRow> {
         val out = ArrayList<TableRow>()
         if (doc.openingDate != null)
             out += TableRow(StatementCsv.dateText(doc.openingDate), doc.openingDate, "", StatementCsv.OPENING_LABEL,
-                balanceMinor = doc.openingMinor, word = Unsigned.rowWord(doc.side, doc.openingMinor))
+                balanceMinor = doc.openingMinor, word = words.rowWord(doc.side, doc.openingMinor))
         for (r in doc.rows) {
             out += TableRow(
                 date = StatementCsv.dateText(r.date),
@@ -238,7 +255,7 @@ object StatementConverted {
                 debtMinor = if (!r.cancel && r.amountMinor >= 0L) r.amountMinor else null,
                 paymentMinor = if (!r.cancel && r.amountMinor < 0L) Unsigned.magnitude(r.amountMinor) else null,
                 balanceMinor = r.balanceMinor,
-                word = Unsigned.rowWord(doc.side, r.balanceMinor),
+                word = words.rowWord(doc.side, r.balanceMinor),
                 cancelMinor = if (r.cancel) Unsigned.magnitude(r.amountMinor) else null,
                 note = r.note,
             )
@@ -256,7 +273,7 @@ object StatementConverted {
     }
 
     /** The CSV: both tables, then the currencies that could not be converted, then the rates and their date. */
-    fun csv(doc: Doc): ByteArray {
+    fun csv(doc: Doc, words: StatementWords = Unsigned): ByteArray {
         val text = StringBuilder()
         fun line(s: String) { text.append(s).append("\r\n") }
         line(row(doc.labels.realTitle))
@@ -266,7 +283,7 @@ object StatementConverted {
         line(row(doc.labels.estimateTitle))
         line(row("العملة", doc.baseName))
         line(row("التاريخ", "الرقم", "البيان", doc.paymentLabel, doc.debtLabel, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN))
-        for (t in table(doc))
+        for (t in table(doc, words))
             line(row(t.date, t.reference, t.label,
                 t.paymentMinor?.let { StatementCsv.amount(it) }.orEmpty(),
                 t.debtMinor?.let { StatementCsv.amount(it) }.orEmpty(),
@@ -319,9 +336,9 @@ object StatementConverted {
      * [money] is the page's own formatter, passed in so the page keeps its grouped figures; the sheet and the file carry
      * the plain machine shape, and both are the same numbers.
      */
-    fun pdfCells(doc: Doc, money: (Long) -> String = StatementCsv::amount): PdfCells {
+    fun pdfCells(doc: Doc, words: StatementWords = Unsigned, money: (Long) -> String = StatementCsv::amount): PdfCells {
         val realRows = doc.real.map { PdfRow(arrayOf(it.currencyName, it.label, money(it.minor)), total = true) }
-        val converted = table(doc).map { t ->
+        val converted = table(doc, words).map { t ->
             PdfRow(
                 cells = arrayOf(
                     t.date, t.reference, t.label,
@@ -353,5 +370,16 @@ object StatementConverted {
     private fun cell(t: String): String =
         if (t.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + t.replace("\"", "\"\"") + "\"" else t
 
-    private fun row(vararg fields: String): String = fields.joinToString(",") { cell(StatementCsv.guarded(it)) }
+    /**
+     * A number cell stays a number. The injection guard prefixes an apostrophe to a cell starting with a minus, which is
+     * right for text and wrong for a figure: a party in credit exported a balance of "'-1000.00", text that a spreadsheet
+     * will not add up. Only a plain number skips the guard, and a plain number cannot be a formula.
+     */
+    private val number = Regex("-?\\d+(\\.\\d+)?")
+
+    /** One cell of the file: a figure as it is, anything else through the injection guard. */
+    internal fun guardedOrNumber(t: String): String = if (number.matches(t)) t else StatementCsv.guarded(t)
+
+    private fun row(vararg fields: String): String =
+        fields.joinToString(",") { cell(guardedOrNumber(it)) }
 }

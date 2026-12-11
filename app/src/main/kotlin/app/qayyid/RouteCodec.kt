@@ -94,8 +94,9 @@ object RouteCodec {
  * nothing to resolve against, and the app shows its own opening state, not a restored screen.
  */
 object RouteResolution {
-    fun keep(stack: List<Route>, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean): List<Route> =
-        stack.filter { resolves(it, partyExists, entryExists) }
+    fun keep(stack: List<Route>, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean,
+             partyOpen: (String) -> Boolean = partyExists): List<Route> =
+        stack.filter { resolves(it, partyExists, entryExists, partyOpen) }
 
     /**
      * One line per screen: which of them can name something that has gone, and which cannot. Route has 21 variants, 13
@@ -103,11 +104,15 @@ object RouteResolution {
      * AddParty, License and AddCash); the 4 that can carry one are checked against the book (Party, Details, Allocate,
      * and AddEntry, which is checked only once a party has been chosen).
      */
-    fun resolves(r: Route, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean): Boolean = when (r) {
+    fun resolves(r: Route, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean,
+                 partyOpen: (String) -> Boolean = partyExists): Boolean = when (r) {
         is Route.Party -> partyExists(r.id)
         is Route.Details -> entryExists(r.entryId)
         is Route.Allocate -> entryExists(r.paymentId)
-        is Route.AddEntry -> r.partyId == null || partyExists(r.partyId)
+        // A form is not restored for a party that is no longer open: a saved route must never land the merchant on a new-entry
+        // screen for somebody he has archived, where he could record against a party that is off every list. His profile still
+        // opens, because that is where his history is and it records nothing.
+        is Route.AddEntry -> r.partyId == null || partyOpen(r.partyId)
         // Everything else carries no id of its own, so there is nothing that can have gone.
         Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
         Route.NewTx, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook,

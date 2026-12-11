@@ -12,12 +12,13 @@ enum class WriteFailureKind { REFUSED, STORAGE, OTHER }
  * away: a merchant who typed an amount above the book's limit and one whose phone was full both read "could not save"
  * and did the same thing again.
  *
- * The merchant's line uses wording the app already has. Only the two amount refusals have their own line today, because
- * those are the only refusals the app has merchant wording for; anything else is the existing generic line, and a new
- * line would be new wording rather than a fix.
+ * The merchant's line comes from the app's own wording: the two amount refusals keep their lines, and a phone that cannot
+ * store the write has its own line, because a retry cannot clear a full disk or a corrupt file. A refusal the app has no
+ * line for keeps the generic one.
  */
 object WriteFailure {
     fun kindOf(t: Throwable): WriteFailureKind = when (t) {
+        is CashLogNotWritten -> kindOf(t.cause ?: t)
         // A constraint is the book refusing the value after the domain checks passed: a trigger's RAISE(ABORT) or a unique
         // index, as when two saves race. It is the only database failure that is a refusal, and its own words carry which
         // trigger or index said no.
@@ -35,8 +36,18 @@ object WriteFailure {
     fun textOf(t: Throwable): String = when {
         t is IllegalArgumentException && t.message?.contains("above the limit") == true -> S.errTooBig
         t is IllegalArgumentException && t.message?.contains("must be positive") == true -> S.errAmount
+        // The cashbook hard-deletes, so the log row is the only record of a deleted movement. When that row cannot be written
+        // the delete has already been stopped, and the merchant needs a different sentence from "the save failed": nothing was
+        // deleted, and trying again is the safe move.
+        t is CashLogNotWritten -> S.errCashLogNotWritten
+        // The phone, not the value: the same save fails the same way until there is space or the file is readable again, so
+        // the line asks for that instead of promising that a retry will help.
+        kindOf(t) == WriteFailureKind.STORAGE -> S.errStorageSave
         else -> S.errGeneric
     }
+
+    /** A cashbook audit row that could not be written. Its cause is what the log records, and its kind is the cause's kind. */
+    class CashLogNotWritten(cause: Throwable) : Exception(cause)
 
     /** Records [t] with [record] and returns the line the merchant sees for it. Every failed write goes through here, so none is shown without being logged. */
     fun report(t: Throwable, record: (Throwable) -> Unit): String { record(t); return textOf(t) }

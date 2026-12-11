@@ -18,7 +18,7 @@ class RestoreCashbookLinesTest {
     @Test fun everyCurrencyRefusalHasALine() {
         assertEquals(null, currencyRefusalText(null))
         assertEquals(S.currencyInUseRefusal, currencyRefusalText(app.qayyid.domain.LedgerError.CurrencyInUse(2)))
-        assertEquals(S.errGeneric, currencyRefusalText(app.qayyid.domain.LedgerError.Storage))
-        assertEquals(S.errGeneric, currencyRefusalText(app.qayyid.domain.LedgerError.CurrencyIsDefault))
+        assertEquals(S.errStorageSave, currencyRefusalText(app.qayyid.domain.LedgerError.Storage))
+        assertEquals(S.currencyLockedDefault, currencyRefusalText(app.qayyid.domain.LedgerError.CurrencyIsDefault))
     }
 }

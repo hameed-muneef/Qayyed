@@ -121,6 +121,44 @@ class SharedBoxControllerTest {
         assertEquals(today.toString(), idB.seen["dev-a"])
     }
 
+    @Test fun aDayThatWasHandedOffIsStillBuiltWhenItIsSentAgainAndEarnsNoNewStamp() {
+        // The only way back from a cancelled handoff: the rows already carry their stamps, and a re-send must still carry
+        // them. A stamp says "this went out", never "this day is closed".
+        val code = a.createBox("المحل")
+        b.joinBox(code)
+        val cust = storeA.addParty("علي", null, customer = true, supplier = false).ok()
+        storeA.addDebt(cust, Side.RECEIVABLE, "YER", 10_000, "دين", today.toString()).ok()
+
+        val first = a.exportDay(today)
+        assertNotNull(first)
+        a.stampDay(today)                                   // the file left the phone
+        val again = a.exportDay(today)
+        assertNotNull("a day that went out is built again when it is sent again", again)
+        assertEquals("with the same rows", 1, SharedBox.decode(again!!, code).file!!.ops.size)
+
+        a.stampDay(today)                                   // stamping a re-send writes nothing
+        val (from, to) = a.dayWindow(today)
+        assertEquals("a re-send earns no new stamp", 0,
+            storeA.buildBoxFile(idA.boxId!!, "dev-a", "هاتف أ", System.currentTimeMillis(), today.toString(), today.toString(), from, to).stamps.size)
+    }
+
+    @Test fun aCancelledHandoffIsRecoveredBySendingTheSameDayAgain() {
+        // The file was written and the share sheet was cancelled: the stamps landed, so this phone counts the day as handed
+        // off, and the partner has nothing. Sending the same day again is the recovery, and it must not be treated as empty.
+        val code = a.createBox("المحل")
+        b.joinBox(code)
+        val cust = storeA.addParty("علي", null, customer = true, supplier = false).ok()
+        storeA.addDebt(cust, Side.RECEIVABLE, "YER", 7_000, "دين", today.toString()).ok()
+        a.exportDay(today)
+        a.stampDay(today)
+        assertEquals("nothing arrived on the other phone", 0, storeB.snapshot().entries.size)
+
+        val outcome = b.importText(a.exportDay(today)!!)!!
+        assertTrue("the re-sent day lands", outcome.ok)
+        assertEquals(1, outcome.counts!!.entriesAdded)
+        assertEquals(7_000L, storeB.snapshot().balance(cust, Side.RECEIVABLE, "YER"))
+    }
+
     @Test fun aDayWithNothingNewSendsNothing() {
         a.createBox("المحل")
         assertNull(a.exportDay(today.minusDays(5)))

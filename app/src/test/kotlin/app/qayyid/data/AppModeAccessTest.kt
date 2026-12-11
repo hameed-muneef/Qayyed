@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.qayyid.QayyidApp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,14 +33,19 @@ class AppModeAccessTest {
         assertEquals(Mode.BUSINESS, app.mode())
     }
 
-    @Test fun theFallbackWritesThePointerSoTheNextLaunchIsQuiet() {
+    @Test fun aLaunchNeverRewritesTheSavedModeAndRecordsTheMissingBook() {
         raw().edit().putString("mode", "personal").commit()
+        // The saved book is not on the phone: the app opens business only so a screen can be drawn.
         assertEquals(Mode.BUSINESS, app.mode())
-        assertEquals("the pointer is corrected, not just returned around", "business", raw().getString("mode", null))
-        // No record is written here: a missing database is not a failure of the book that is open, and the ring must not fill with one
-        // line per screen. The pointer is the whole record of this case.
+        assertEquals("the launch leaves the pointer alone", "personal", raw().getString("mode", null))
+        val missing = app.fallback
+        assertNotNull("the missing book is recorded so a screen can name it", missing)
+        assertEquals(Mode.PERSONAL, missing!!.saved)
+        assertFalse("a file that is simply not there is not an unreadable one", missing.unreadable)
+        // A second call changes nothing and writes no failure line per screen.
         val recorded = app.prefsOf(Mode.BUSINESS).startupFailures.size
         assertEquals(Mode.BUSINESS, app.mode())
+        assertEquals("personal", raw().getString("mode", null))
         assertEquals("a second call writes nothing", recorded, app.prefsOf(Mode.BUSINESS).startupFailures.size)
     }
 

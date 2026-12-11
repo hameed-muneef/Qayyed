@@ -24,6 +24,8 @@ interface LedgerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun putFxRate(r: FxRateEntity)
     @Query("DELETE FROM fx_rate WHERE code = :code") fun deleteFxRate(code: String)
     @Query("DELETE FROM fx_rate") fun clearFxRates()
+    /** An export that failed puts back the stamps it wrote, so no row looks exported that never left the phone. */
+    @Query("DELETE FROM shared_op WHERE entry_id = :entryId") fun deleteSharedOp(entryId: String)
     /** The codes the book still holds a rate for. A keyed read: an empty table answers without a scan. */
     @Query("SELECT code FROM fx_rate") fun fxRateCodes(): List<String>
     /** Deletes the named rate records and nothing else: the predicate names what it removes. */
@@ -91,12 +93,16 @@ interface LedgerDao {
     @Query("""SELECT a.* FROM payment_allocation a JOIN ledger_entry e ON e.id = a.payment_entry_id
               WHERE e.party_id=:p AND e.side=:s AND e.currency=:c AND a.voided_at IS NULL""")
     fun liveAllocationsForAccount(p: String, s: String, c: String): List<AllocationEntity>
+    @Query("SELECT * FROM payment_allocation WHERE (payment_entry_id = :id OR debt_entry_id = :id) AND voided_at IS NULL")
+    fun liveAllocationsOn(id: String): List<AllocationEntity>
     @Query("UPDATE payment_allocation SET voided_at = :at WHERE id = :id AND voided_at IS NULL") fun voidAllocation(id: String, at: Long): Int
 
     // reference counters
     @Query("INSERT OR IGNORE INTO reference_counter(kind, next_value) VALUES(:kind, 1)") fun ensureCounter(kind: String)
     @Query("SELECT next_value FROM reference_counter WHERE kind = :kind") fun counter(kind: String): Long
     @Query("UPDATE reference_counter SET next_value = next_value + 1 WHERE kind = :kind") fun bumpCounter(kind: String)
+    /** Used by an import to step over the numbers a file already carries, so this book never mints one of them again. */
+    @Query("UPDATE reference_counter SET next_value = :value WHERE kind = :kind") fun setCounter(kind: String, value: Long)
 
     // shared boxes: the box itself, and where each operation came from
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertBox(b: BoxEntity)

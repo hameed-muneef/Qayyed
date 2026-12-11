@@ -124,7 +124,11 @@ object CollectionReminders {
         var remaining = paymentsMinor
         val open = ArrayList<Pair<String, Long>>()
         for (d in debts.sortedWith(byDate)) {
-            var left = d.amountMinor
+            // A row whose placements already exceed it arrives here as a negative amount. It must count as nothing: a
+            // negative left made the pool GROW below (applied is negative, so remaining went up) and covered the next
+            // debt with money nobody paid. The write paths refuse to create that state; this keeps the arithmetic honest
+            // for rows rebuilt from storage, where a damaged row can still arrive.
+            var left = if (d.amountMinor > 0L) d.amountMinor else 0L
             if (remaining > 0) {
                 val applied = minOf(remaining, left)
                 left -= applied

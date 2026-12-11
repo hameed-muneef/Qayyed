@@ -50,9 +50,11 @@ import app.qayyid.QayyidApp
 import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.BiometricUnlock
+import app.qayyid.data.DeviceCredential
 import app.qayyid.data.PinResult
 import app.qayyid.data.PinTrace
 import app.qayyid.domain.BiometricRules
+import app.qayyid.domain.PinReset
 import app.qayyid.data.Snapshot
 import kotlinx.coroutines.delay
 
@@ -132,6 +134,18 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
         }
     }
     LaunchedEffect(offerBio) { if (offerBio) askBio() } // once when the lock screen appears
+    // The way back from a forgotten PIN. The phone's own credential (pattern, PIN or fingerprint) confirms it, and only a
+    // confirmed result clears the app PIN and opens the book; a dismissal or a back press changes nothing at all. The book is
+    // not read, written or deleted here, and the PIN's attempt counter and wait stay as they were until a reset succeeds.
+    // Offered only when the phone has a secure lock: without one there is nothing to confirm with, so the action is not shown.
+    val resetOffered = remember(pm.hasPin, ctx) { PinReset.offered(pm.hasPin, DeviceCredential.available(ctx)) }
+    var resetMsg by remember { mutableStateOf<String?>(null) }
+    val resetLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (PinReset.apply(res.resultCode, pm)) { PinTrace.log("pin reset confirmed"); onUnlocked() }
+        else PinTrace.log("pin reset not confirmed: result " + res.resultCode)
+    }
     val dd = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.3f))) {
     BoxWithConstraints(Modifier.fillMaxSize().background(t.bg)) {
@@ -165,8 +179,55 @@ fun LockScreen(app: QayyidApp, onUnlocked: () -> Unit) {
             }
             if (offerBio && !bioBlocked) { Spacer(Modifier.height(8.dp)); SoftButton(S.biometricUse, "bio_use") { askBio() } }
             bioMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("bio_msg")) }
+            if (resetOffered) {
+                Spacer(Modifier.height(8.dp))
+                SoftButton(S.pinForgot, "pin_forgot") {
+                    val a = activity
+                    val intent = a?.let { DeviceCredential.confirmIntent(it, S.pinForgot, S.lockTitle) }
+                    // No intent means the system would not build the confirmation (no device lock, or it refused): say why
+                    // and leave the pad up. A dismissal of the system screen is silent on purpose, the pad is unchanged.
+                    if (intent == null) resetMsg = S.pinResetNoDeviceLock else resetLauncher.launch(intent)
+                }
+            }
+            resetMsg?.let { Spacer(Modifier.height(8.dp)); Text(it, color = t.textSecondary, fontSize = 14.sp, modifier = Modifier.testTag("pin_reset_msg")) }
         }
     }
+    }
+}
+
+/**
+ * The screen a launch shows when the book it was told to open is not on the phone.
+ *
+ * Nothing is recorded in the other book until the merchant presses the button: the fault this closes is an app that opened the
+ * business book as though it were the personal one, so he typed into a book he never chose. The line names the book and the
+ * reason, and a cashbook that outlived its ledger is named too, because those rows are what make an empty replacement look like
+ * his own book.
+ */
+@Composable
+fun BookMissingScreen(fallback: app.qayyid.QayyidApp.ModeFallback, onOpenBusiness: () -> Unit) {
+    val t = LocalTokens.current
+    val book = if (fallback.saved == app.qayyid.data.Mode.PERSONAL) S.modePersonal else S.modeBusiness
+    val other = if (fallback.saved == app.qayyid.data.Mode.PERSONAL) S.modeBusiness else S.modePersonal
+    Column(
+        Modifier.fillMaxSize().background(t.bg).padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text("⚠", fontSize = 40.sp)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            if (fallback.unreadable) S.modeUnreadableLine(book) else S.modeMissingLine(book),
+            color = t.text, fontSize = 16.sp, modifier = Modifier.testTag("book_missing_line"),
+        )
+        if (fallback.cashRows > 0) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                S.modeCashbookLeftBehind(book, fallback.cashRows),
+                color = t.amber, fontSize = 14.sp, modifier = Modifier.testTag("book_missing_cash"),
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        SoftButton(S.modeOpenOther(other), "book_missing_open_other") { onOpenBusiness() }
     }
 }
 

@@ -35,14 +35,14 @@ class RestoreConfirmInstrumentedTest {
     /** Rates are not stored any more, so a restore says nothing about them at all. */
     @Test fun aCurrentFileSaysNothingAboutRates() {
         rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(Qyb.FORMAT_VERSION), false) {} } } }
-        rule.onNodeWithTag("restore_counts").assertIsDisplayed()
-        rule.onNodeWithTag("restore_no_rates").assertDoesNotExist()
+        rule.expectTagShown("restore_counts", "restore")
+        rule.expectTagGone("restore_no_rates", "restore")
     }
 
     @Test fun theReplaceWarningIsStillSaidOnItsOwn() {
         rule.setContent { QayyidTheme { Column { RestoreConfirmBody(summary(3), true) {} } } }
-        rule.onNodeWithTag("replace_warning").assertIsDisplayed().assertTextEquals(S.replaceWarning)
-        rule.onNodeWithTag("restore_no_rates").assertDoesNotExist()
-        rule.onNodeWithTag("restore_rate_count").assertDoesNotExist()
+        rule.expectTagShown("replace_warning", "restore"); rule.expectTextIs("replace_warning", S.replaceWarning, "restore")
+        rule.expectTagGone("restore_no_rates", "restore")
+        rule.expectTagGone("restore_rate_count", "restore")
     }
 }

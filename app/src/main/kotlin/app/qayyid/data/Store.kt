@@ -430,6 +430,13 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
     fun deleteBox(boxId: String) = repo.deleteBox(boxId)
 
+    /**
+     * Records a cashbook action in the book's audit log. The cashbook is a separate file that hard-deletes, so this is how a
+     * manual add or delete appears in the same log as the ledger's own actions instead of leaving no trace at all.
+     */
+    fun auditCashbook(action: String, entryId: String, before: String?, after: String?) =
+        repo.auditExternal(action, "cashbook_entry", entryId, before, after)
+
     /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
     fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
         val subject = when (a.entityType) {
@@ -476,6 +483,11 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     fun setDefaultCurrency(code: String) = repo.setDefaultCurrency(code)
     /** The every-open rate cleanup: see [LedgerRepository.clearStoredRates]. Returns how many records went. */
     fun clearStoredRates(): Int = repo.clearStoredRates()
+
+    fun buildBoxFile(box: String, deviceId: String, deviceName: String, exportedAt: Long,
+                     fromDate: String, toDate: String, from: Long, to: Long) =
+        repo.buildBoxFile(box, deviceId, deviceName, exportedAt, fromDate, toDate, from, to)
+    fun applyStamps(stamps: List<app.qayyid.database.LedgerRepository.PendingStamp>) = repo.applyStamps(stamps)
 
     fun fxRates(): Map<String, Long> = repo.fxRates()
     fun fxDates(): Map<String, String> = repo.fxDates()

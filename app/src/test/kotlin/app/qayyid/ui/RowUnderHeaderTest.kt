@@ -4,6 +4,7 @@ import app.qayyid.S
 import app.qayyid.domain.Side
 import app.qayyid.export.Unsigned
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
@@ -27,13 +28,13 @@ class RowUnderHeaderTest {
         assertEquals(figure(25_000L), rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = -25_000L))
     }
 
-    @Test fun aRowThatStandsTheOtherWayKeepsItsWord() {
+    @Test fun aRowThatStandsTheOtherWaySaysSo() {
         // A customer who owes in one currency and holds a credit in another: the header names the debt, so the credit row
-        // has to say so itself, or 200 under «باقي الدين عنده» reads as 200 owed.
-        assertEquals(Unsigned.ROW_CREDIT + " " + figure(20_000L),
+        // says so itself in the owner's phrase, or 200 under «باقي الدين عنده» reads as 200 owed.
+        assertEquals(Unsigned.ROW_EXCESS + " " + figure(20_000L),
             rowUnderHeaderText(customers = true, headerOwed = true, side = Side.RECEIVABLE, minor = -20_000L))
-        // The same card the other way round: the header names the credit, so the owed row says «دين عنده».
-        assertEquals(Unsigned.ROW_OWED + " " + figure(30_000L),
+        // The same card the other way round: the header names the credit, so the owed row says the debt stands on him.
+        assertEquals(Unsigned.ROW_DEBT_ON_CUSTOMER + " " + figure(30_000L),
             rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = 30_000L))
     }
 
@@ -44,12 +45,17 @@ class RowUnderHeaderTest {
         rows.forEach { assertFalse("a bare row carries no credit word: " + it, it.contains(Unsigned.ROW_CREDIT)) }
     }
 
-    @Test fun aSupplierRowKeepsItsWord() {
-        // A supplier's header does not carry the direction, so its rows keep «عليك» and «لك».
-        assertEquals(Unsigned.SUPPLIER_ROW_OWED + " " + figure(125_000L),
+    @Test fun aSupplierRowIsBareUnderItsHeader() {
+        // A supplier's card is the customer's card: the header carries the direction, the rows are figures. «عليك» and «لك»
+        // are gone from it (the owner's rule, 10 Dec), and a row that stands the other way uses his two phrases.
+        assertEquals(figure(125_000L),
             rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 125_000L))
-        assertEquals(Unsigned.SUPPLIER_ROW_CREDIT + " " + figure(20_000L),
+        assertEquals(Unsigned.ROW_EXCESS + " " + figure(20_000L),
             rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
+        assertEquals(Unsigned.SUPPLIER_OWES_US + " " + figure(125_000L),
+            rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 125_000L))
+        assertEquals(figure(20_000L),
+            rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = -20_000L))
     }
 
     @Test fun aZeroRowIsBareUnderEitherHeader() {
@@ -80,29 +86,32 @@ class RowUnderHeaderTest {
         // The words are pinned as literals here, not through the constants the code reads. Every other case in this file builds its
         // expectation from Unsigned.ROW_OWED and ROW_CREDIT, so a constant that changed to the wrong word would pass them all; this
         // case is the one that would fail. The strings are the ones already in the tree, exactly as they are.
-        assertEquals("دين عنده " + figure(125_000L),
+        assertEquals("دين على العميل " + figure(125_000L),
             rowUnderHeaderText(customers = true, headerOwed = false, side = Side.RECEIVABLE, minor = 125_000L))
-        assertEquals("رصيد " + figure(20_000L),
+        assertEquals("رصيد زائد " + figure(20_000L),
             rowUnderHeaderText(customers = true, headerOwed = true, side = Side.RECEIVABLE, minor = -20_000L))
-        // The supplier's two row words, which are pinned only through the constants everywhere else in this file.
-        assertEquals("عليك " + figure(125_000L),
+        // The supplier's rows: a bare figure under its own header, and the owner's two phrases where a row stands the other way.
+        // These are pinned as literals too, so a constant that changed to the wrong word fails here.
+        assertEquals(figure(125_000L),
             rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = 125_000L))
-        assertEquals("لك " + figure(20_000L),
+        assertEquals("رصيد زائد " + figure(20_000L),
             rowUnderHeaderText(customers = false, headerOwed = true, side = Side.PAYABLE, minor = -20_000L))
-        // and the header's own words, as literals: the customer's two, and the supplier's, which is the same whichever way the
-        // balance stands and is read here through the call the card actually makes.
+        assertEquals("دين على المورد " + figure(125_000L),
+            rowUnderHeaderText(customers = false, headerOwed = false, side = Side.PAYABLE, minor = 125_000L))
+        // and the header's own words, as literals: the customer's two, and the supplier's matched pair.
         assertEquals("باقي الدين عنده", S.remainingWord(true, 125_000L))
         assertEquals("باقي رصيده", S.remainingWord(true, -20_000L))
-        assertEquals("الدين باقي له عندي", S.remainingWord(false, 125_000L))
-        assertEquals("الدين باقي له عندي", S.remainingWord(false, -20_000L))
+        assertEquals("دين للمورد", S.remainingWord(false, 125_000L))
+        assertEquals("رصيد المورد", S.remainingWord(false, -20_000L))
     }
 
     @Test fun theHeaderStatesTheDirection() {
         assertEquals("باقي الدين عنده", S.remainingWord(true, 75_000L))
         assertEquals(S.remainingCustomerCredit, S.remainingWord(true, -25_000L))
         assertEquals("باقي رصيده", S.remainingCustomerCredit)
-        // A supplier's header is unchanged and is the same whichever way the balance stands.
-        assertEquals(S.remainingWord(false), S.remainingWord(false, 75_000L))
-        assertEquals(S.remainingWord(false), S.remainingWord(false, -25_000L))
+        // A supplier's header flips with the sign too, and the two are a matched pair.
+        assertEquals("دين للمورد", S.remainingWord(false, 75_000L))
+        assertEquals("رصيد المورد", S.remainingWord(false, -25_000L))
+        assertNotEquals(S.remainingWord(false, 75_000L), S.remainingWord(false, -25_000L))
     }
 }

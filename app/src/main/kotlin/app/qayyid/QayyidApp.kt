@@ -70,6 +70,47 @@ class QayyidApp : Application() {
         }
     }
 
+    /**
+     * A book the app could not show this launch, so the merchant is told which one and why instead of landing in the other book
+     * as though it were his.
+     *
+     * [unreadable] distinguishes a database or key that would not open from one that is not on the phone at all; [cashRows] is
+     * how many cashbook rows of that book are still on the device, which is what makes a fresh ledger beside old cash rows look
+     * like the merchant's own book.
+     */
+    class ModeFallback(val saved: Mode, val unreadable: Boolean, val cashRows: Int)
+
+    @Volatile var fallback: ModeFallback? = null
+
+    /**
+     * One line about the last restore, for the merchant: a staging copy that was discarded, or a book put back as it was. Read
+     * once by the screen that shows it, then cleared, the way the cashbook's recovery notice works.
+     */
+    @Volatile private var restoreNotice: String? = null
+
+    fun takeRestoreNotice(): String? = restoreNotice.also { restoreNotice = null }
+
+    /**
+     * Records the fallback once per (book, reason): mode() is asked on nearly every screen, and reading the cashbook file each
+     * time would open a store for a question whose answer cannot change within the launch.
+     */
+    private fun noteFallback(m: Mode, unreadable: Boolean) {
+        val cur = fallback
+        if (cur != null && cur.saved == m && cur.unreadable == unreadable) return
+        fallback = ModeFallback(m, unreadable, runCatching { cashbookOf(m).snapshot().entries.size }.getOrDefault(0))
+    }
+
+    /**
+     * Whether this book was on the phone before. A book the merchant made is a book whose loss must not look like a first
+     * creation: the flag is written the first time a book opens or is made, and an install that predates the flag is read from
+     * the mode's own settings, which only that book ever wrote. Business is always present, so it is never "gone".
+     */
+    fun modeSeen(m: Mode): Boolean =
+        m == Mode.BUSINESS || rawPrefs().getBoolean("mode_seen_" + m.key, false) ||
+            prefsOf(m).sp.all.keys.any { it.startsWith(m.prefPrefix) }
+
+    fun markModeSeen(m: Mode) { rawPrefs().edit().putBoolean("mode_seen_" + m.key, true).apply() }
+
     /** The mode the app is showing now. Read from prefs each time: it is written last in a switch, after the target opened. */
     fun mode(): Mode {
         // Read the saved mode STRAIGHT from SharedPreferences, never through [prefs]: prefs is the active mode's settings
@@ -81,12 +122,13 @@ class QayyidApp : Application() {
             // Its restore completion threw earlier in this process. The app opens in business for this launch, and the saved pointer is left
             // ALONE: the next launch must read this mode again, so that its recover() runs and the retry this record promises actually
             // happens. Writing business here would strand the book (the next launch would never look at the mode, so nothing would retry it).
+            noteFallback(m, unreadable = true)
             return Mode.BUSINESS
         }
-        // Its database is not there at all (a createMode that failed, data cleared under it). That is not a retry: open in business and
-        // write the pointer, so the next launch does not repeat the fallback.
-        // commit(), not apply(): this is a correctness pointer, and the process dying right after it would repeat the fallback next launch.
-        rawPrefs().edit().putString("mode", Mode.BUSINESS.key).commit()
+        // Its database is not there at all (a createMode that failed, data cleared under it). The pointer is NOT rewritten: the book
+        // is the merchant's, and a launch is no place to decide he has moved to the other one. The app opens the business book only
+        // so a screen can be drawn, [fallback] says which book is missing, and MainActivity names it before anything is recorded.
+        noteFallback(m, unreadable = false)
         return Mode.BUSINESS
     }
 
@@ -165,6 +207,7 @@ class QayyidApp : Application() {
         // switch makes a book only when modeExists is false, and a fresh-install restore only when the phone has no book at all.
         val st = try {
             val made = store(m, create = true)
+            markModeSeen(m)
             // Room opens lazily, so right after a create the database may still be closed: modeExists would read false for a book that was
             // just made, background runs would skip it, and the launch fallback could send the app back to business. This one trivial query
             // forces it open and the schema created before this returns, and its failure is what says the book was not made.
@@ -210,17 +253,28 @@ class QayyidApp : Application() {
         val abandonedStaged = run {
             val dir = getDatabasePath(m.slot.db).parentFile
             // The staged key is NOT required: an ordinary restore stages no key (only a lost-key recovery does), and its abandoned staged
-            // book must be recorded just the same.
-            dir != null && !dbPresent(m) && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
+            // book must be recorded just the same. Neither is the active book's absence: an abandoned stage over a book that IS there is
+            // discarded exactly the same way, and that is the case that used to leave no trace at all, so the merchant was told nothing
+            // while a restore he had started quietly did not happen.
+            dir != null && !java.io.File(dir, m.slot.marker).exists() && java.io.File(dir, m.slot.staging).exists()
         }
-        if (abandonedStaged) runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
+        if (abandonedStaged) {
+            runCatching { prefsOf(m).recordStartupFailure("abandoned staged restore of " + m.key + " discarded " + System.currentTimeMillis()) }
+            // Said once, on the first screen that asks. Only here: the marker branches in recover() are a restore that finished or is
+            // about to, and telling the merchant "it did not happen" there would be false.
+            restoreNotice = app.qayyid.S.restoreAbandonedNotice
+        }
         if (!st0.recovered) {
             try {
                 val rolledBack = app.qayyid.database.DatabaseSwap.recover(getDatabasePath(m.slot.db).parentFile!!, m.slot.db, m.slot.staging, companion = keyCompanion(m), marker = m.slot.marker)
                 st0.recovered = true
                 // The book this mode has now is the OLD one, so a cashbook a half-finished restore staged or marked is owed to a ledger that
                 // is not there: applying it would put one restore's cashbook on the other book's ledger. Dropped with its flags.
-                if (rolledBack) runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
+                if (rolledBack) {
+                    runCatching { BackupController(this, m).forgetCashbookAfterRollback() }
+                    // The book the merchant is about to see is the one from before the attempt, and nothing used to say so.
+                    restoreNotice = app.qayyid.S.restoreRolledBackNotice
+                }
                 // recover() keeps a staged key in one state only: the active database is present and its key is not, so that key is the only one
                 // that opens the book and is left on disk for a human instead of deleted. Invisible otherwise (the owner gets the key screen, support
                 // sees nothing), so it is recorded once per mode per process.
@@ -260,6 +314,8 @@ class QayyidApp : Application() {
         }
         val d = openBook(this, m)
         st0.db = d
+        // From here on this book is known to have existed: losing it must be told apart from a first creation.
+        markModeSeen(m)
         // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
         // a catch: one line per refusal, the same shape as every other failed write.
         // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is

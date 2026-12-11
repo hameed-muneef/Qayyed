@@ -14,9 +14,15 @@ import org.junit.Test
  * "the copy did not pass the check" sent the merchant to retype a password for a file that was intact.
  */
 class RestoreFailureMessageTest {
-    @Test fun aFileFromTheOtherBookNamesThatBook() {
-        assertEquals(app.qayyid.S.errWrongModeBook(app.qayyid.S.modePersonal), restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
-        assertEquals(app.qayyid.S.errWrongModeBook(app.qayyid.S.modeBusiness), restoreFailureMessage(WrongModeException(BackupMode.BUSINESS, BackupMode.PERSONAL)))
+    @Test fun aFileFromTheOtherBookNamesThatBookAndTheWayToIt() {
+        // Named, and with the next step: a merchant told only "this is the other book's" is left holding a sound file and no
+        // idea what to do with it.
+        val personal = app.qayyid.S.modePersonal
+        assertEquals(app.qayyid.S.errWrongModeBook(personal) + " " + app.qayyid.S.errWrongModeAdvice(personal),
+            restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
+        val business = app.qayyid.S.modeBusiness
+        assertEquals(app.qayyid.S.errWrongModeBook(business) + " " + app.qayyid.S.errWrongModeAdvice(business),
+            restoreFailureMessage(WrongModeException(BackupMode.BUSINESS, BackupMode.PERSONAL)))
         assertNotEquals("not the generic check message", app.qayyid.S.errCheckFailed, restoreFailureMessage(WrongModeException(BackupMode.PERSONAL, BackupMode.BUSINESS)))
     }
 
@@ -43,9 +49,11 @@ class RestoreFailureMessageTest {
 
     @Test fun aSwapThatDidNotFinishKeepsTheOrdinarySentences() {
         val notFinished = app.qayyid.database.SwapIncompleteException("cannot complete the swap: x")
-        assertEquals(app.qayyid.S.errCheckFailed, restoreCommitFailureMessage(notFinished, bookCreatedHere = false))
+        // A commit that failed for another reason says the copy was sound and the book was not replaced: the old generic line
+        // sent the merchant to restore a file that had already passed its check.
+        assertEquals(app.qayyid.S.restoreCommitFailed, restoreCommitFailureMessage(notFinished, bookCreatedHere = false))
         assertEquals(app.qayyid.S.errRestoreBookCreated, restoreCommitFailureMessage(notFinished, bookCreatedHere = true))
         assertEquals(app.qayyid.S.errRestoreBookCreated, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = true))
-        assertEquals(app.qayyid.S.errCheckFailed, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = false))
+        assertEquals(app.qayyid.S.restoreCommitFailed, restoreCommitFailureMessage(RuntimeException("other"), bookCreatedHere = false))
     }
 }

@@ -12,7 +12,7 @@ import app.qayyid.domain.Side
  * Layout and labels follow the reference sample (كشف حساب, التاجر/العميل/المورد, العملة, تاريخ الإنشاء, المرجع).
  */
 object XlsxStatement {
-    private fun word(side: Side, minor: Long) = Unsigned.rowWord(side, minor) ?: ""
+    private fun word(side: Side, minor: Long, words: StatementWords = Unsigned) = words.rowWord(side, minor) ?: ""
 
     /** The header of the column that holds the merchant's note (the same word the combined CSV uses). */
     const val NOTE_COLUMN = "ملاحظة"
@@ -64,6 +64,8 @@ object XlsxStatement {
         walletMinor: Long = 0L,
         /** Which side of the book this statement is: it picks the balance words (customer or supplier). */
         side: Side = Side.RECEIVABLE,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): ByteArray {
         val sheet = StringBuilder()
         // Period statements carry the balance before the period in the top block (above the header, outside the filter,
@@ -105,7 +107,7 @@ object XlsxStatement {
         row { str("A", partyRole, 5) + str("B", partyName, 5) + (if (!partyPhone.isNullOrBlank()) str("E", partyPhone, 10) else "") }
         row { str("A", "العملة", 5) + str("B", currencyName, 0) }
         if (periodLine != null) row { str("A", periodLine) }
-        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(side, openingMinor), 5) }
+        if (hasOpening) row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(openingMinor), 3) + str("C", word(side, openingMinor, words), 5) }
         r++ // blank line
         row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
         check(r == headerRow) { "header row $r, expected $headerRow" }
@@ -115,7 +117,7 @@ object XlsxStatement {
             row {
                 dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                     (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
-                    (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
+                    (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor, words), tx) +
                     (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx)) +
                     str("I", x.note, if (z) 15 else 14)
             }
@@ -139,7 +141,7 @@ object XlsxStatement {
         // are SUM formulas and do. A file opened to be edited can therefore disagree with itself; it is written to be read.
         // The closing figure is the running balance the caller passes, and it is the one the totals above add up to.
         val net = closingMinor
-        StatementTotals.bottom(net, walletMinor, side).forEachIndexed { i, line ->
+        StatementTotals.bottom(net, walletMinor, side, words = words).forEachIndexed { i, line ->
             if (i == 0) row(24) {
                 str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) +
                     num("F", line.minor, 4) + str("G", line.word ?: "", 9)
@@ -194,8 +196,10 @@ object XlsxStatement {
         periodLine: String? = null,
         partyPhone: String? = null,
         logoPng: ByteArray? = null,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): ByteArray {
-        val table = StatementConverted.table(doc)
+        val table = StatementConverted.table(doc, words)
         val hasOpening = doc.openingDate != null
         val dataRows = table.drop(if (hasOpening) 1 else 0).takeWhile { !it.total }
         val totalRows = table.dropWhile { !it.total }
@@ -330,6 +334,8 @@ object XlsxStatement {
         side: Side = Side.RECEIVABLE,
         /** Small PNG shown top right, beside the title. Null: no picture. The single-currency file takes the same one. */
         logoPng: ByteArray? = null,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): ByteArray {
         val sheet = StringBuilder()
         val hasOpening = periodLine != null
@@ -378,11 +384,11 @@ object XlsxStatement {
         val anyWallet = sections.any { it.walletMinor > 0L }
         row(24) {
             str("A", "ملخص $remainingLabel", 2) + str("B", "العملة", 2) + str("C", remainingLabel, 2) +
-                (if (anyWallet) str("D", StatementCsv.WALLET_LABEL, 2) else "") +
+                (if (anyWallet) str("D", words.walletLabel, 2) else "") +
                 str(if (anyWallet) "E" else "D", Unsigned.BALANCE_WORD_COLUMN, 2)
         }
         for (sec in sections) {
-            val owedLine = StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side).first(); val owed = owedLine.minor
+            val owedLine = StatementTotals.bottom(sec.closingMinor, sec.walletMinor, side, words = words).first(); val owed = owedLine.minor
             row {
                 str("A", sec.currencyCode, 9) + str("B", sec.currencyName, 9) + num("C", owed, 4) +
                     (if (anyWallet) (if (sec.walletMinor > 0L) num("D", sec.walletMinor, 4) else str("D", "", 9)) else "") +
@@ -395,7 +401,7 @@ object XlsxStatement {
             r++ // blank separator
             row(24) { str("A", "العملة: ${sec.currencyName}", 1) }
             val openRowNum = if (hasOpening) {
-                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(side, sec.openingMinor), 5) }
+                row { str("A", StatementCsv.OPENING_LABEL, 5) + num("B", Unsigned.magnitude(sec.openingMinor), 3) + str("C", word(side, sec.openingMinor, words), 5) }
                 r
             } else 0
             row(24) { str("A", "التاريخ", 2) + str("B", "الرقم", 2) + str("C", "البيان", 2) + str("D", paymentLabel, 2) + str("E", debtLabel, 2) + str("F", remainingLabel, 2) + str("G", Unsigned.BALANCE_WORD_COLUMN, 2) + str("H", Unsigned.CANCEL_COLUMN, 2) + str("I", NOTE_COLUMN, 2) }
@@ -407,7 +413,7 @@ object XlsxStatement {
                 row {
                     dateCell("A", r, x.date, if (z) 11 else 12) + str("B", x.reference, tx) + str("C", x.label, tx) +
                         (paymentsCellMinor(x)?.let { num("D", it, nm) } ?: str("D", "", tx)) +
-                        (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor), tx) +
+                        (debtsCellMinor(x)?.let { num("E", it, nm) } ?: str("E", "", tx)) + num("F", Unsigned.magnitude(x.balanceMinor), nm) + str("G", word(side, x.balanceMinor, words), tx) +
                         (if (x.cancel) num("H", Unsigned.magnitude(x.amountMinor), nm) else str("H", "", tx)) +
                     str("I", x.note, if (z) 15 else 14)
                 }
@@ -426,9 +432,9 @@ object XlsxStatement {
             // wallet, neither of them negative.
             val net = sec.closingMinor
             if (sec.walletMinor <= 0L) {
-                row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + num("F", Unsigned.magnitude(net), 4) + str("G", word(side, net), 9) }
+                row(24) { str("A", "", 9) + str("B", "", 9) + str("C", "$remainingLabel (${sec.currencyName})", 9) + str("D", "", 9) + str("E", "", 9) + num("F", Unsigned.magnitude(net), 4) + str("G", word(side, net, words), 9) }
             } else {
-                for (line in StatementTotals.bottom(net, sec.walletMinor, side, " (${sec.currencyName})")) {
+                for (line in StatementTotals.bottom(net, sec.walletMinor, side, " (${sec.currencyName})", words = words)) {
                     row(24) { str("A", "", 9) + str("B", "", 9) + str("C", line.label, 9) + str("D", "", 9) + str("E", "", 9) + num("F", line.minor, 4) + str("G", line.word ?: "", 9) }
                 }
             }

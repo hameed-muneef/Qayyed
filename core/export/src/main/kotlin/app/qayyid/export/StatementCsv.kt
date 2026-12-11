@@ -67,8 +67,13 @@ object StatementCsv {
         walletMinor: Long = 0L,
         /** The merchant's note per entry id. It is the last column; an entry with none, and every other row, leaves the cell empty. */
         notes: Map<String, String> = emptyMap(),
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): ByteArray {
-        val w = wording(account.side)
+        // The row labels come from the book's own vocabulary, the same one the closing block already asks: a personal
+        // statement cannot say «دين عنده» on a row and «عليه دين» on the line under it.
+        val debtLabel = words.debtLabel(account.side)
+        val paymentLabel = words.paymentLabel(account.side)
         val currencyName = currencyLabel(account.currency)
         val all = ledger.entries
         // Collected once: asking "is this entry reversed?" per row would make a large statement
@@ -97,15 +102,15 @@ object StatementCsv {
         // domain row to carry both, and then the comparator can sit beside it in core/domain.
         var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), Unsigned.rowWord(account.side, opening) ?: "", "", "")
+            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), words.rowWord(account.side, opening) ?: "", "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
         var running = opening
         for (e in entries) {
             val label = when (e.type) {
-                EntryType.DEBT -> w.debt
-                EntryType.PAYMENT -> w.payment
+                EntryType.DEBT -> debtLabel
+                EntryType.PAYMENT -> paymentLabel
                 EntryType.REVERSAL -> byId[e.reversesId].let { Unsigned.reversalLabel(it?.type, it?.entryDate?.let(::dateText)) }
             } + if (e.type != EntryType.REVERSAL && e.id in reversedIds) " - ملغى" else ""
             running += e.effect
@@ -115,14 +120,14 @@ object StatementCsv {
             val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
             val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), Unsigned.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
+            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), words.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
         }
         // The closing line, always: the same block the other three exporters print, so the file that exists to be
         // imported into an accounting program still says what is left on the account. A customer who holds money with the
         // shop gets two lines and neither carries a minus sign; with nothing held it is the one line. A statement whose
         // period holds no rows keeps its opening row and gets this line too, so the file never ends on a number the
         // reader has to interpret.
-        for (line in StatementTotals.bottom(running, walletMinor, account.side))
+        for (line in StatementTotals.bottom(running, walletMinor, account.side, words = words))
             rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
@@ -134,10 +139,12 @@ object StatementCsv {
     fun exportParty(
         ledger: Ledger, partyId: String, side: Side, from: String? = null, to: String? = null,
         currencyLabel: (String) -> String = CurrencyNames::of,
+        /** The vocabulary of the book: the business words unless the caller's book has its own. */
+        words: StatementWords = Unsigned,
     ): Map<String, ByteArray> =
         ledger.accounts()
             .filter { it.partyId == partyId && it.side == side }
-            .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel) }
+            .associate { it.currency to exportAccount(ledger, it, from, to, currencyLabel, words = words) }
 
     /** A number cell: written as is (a leading minus is a real sign, not a formula). */
     private class Num(val text: String)

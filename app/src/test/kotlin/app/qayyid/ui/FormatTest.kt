@@ -11,6 +11,14 @@ class FormatTest {
     private val pdi = "\u2069"
     private fun bare(s: String) = s.replace(lri, "").replace(pdi, "")
 
+    @Test fun aMarginWithNoIncomeIsNotAShareOfAnything() {
+        // Expenses and no income: the cashbook used to print «عجز 100%», a share of an income that does not exist.
+        assertNull(marginPctOf(incomeMinor = 0L, netMinor = -500_000L))
+        assertEquals(25, marginPctOf(incomeMinor = 400_000L, netMinor = 100_000L))
+        assertEquals(-50, marginPctOf(incomeMinor = 400_000L, netMinor = -200_000L))
+        assertEquals(0, marginPctOf(incomeMinor = 400_000L, netMinor = 0L))
+    }
+
     @Test fun twoDecimalsAndThousandsSeparators() {
         assertEquals("0", bare(formatMinor(0)))
         assertEquals("0.05", bare(formatMinor(5)))
@@ -19,6 +27,24 @@ class FormatTest {
         assertEquals("999.99", bare(formatMinor(99_999)))
         assertEquals("1,000", bare(formatMinor(100_000)))
         assertEquals("1,234,567.89", bare(formatMinor(123_456_789)))
+    }
+
+    /**
+     * The money the shop holds for a party, on the collection card and on the reminders card (one function draws both): it
+     * is a balance the shop holds, so it says «رصيد». It said «دين عنده» — the opposite of the truth — because a positive
+     * magnitude went through the receivable row word. The owner approved the fix on 10 Dec.
+     */
+    @Test fun theHeldLineSaysBalanceAndNotDebt() {
+        for (held in listOf(400L, 3_000L, 40_000L)) {
+            val text = heldCreditText(held)
+            assertEquals("held " + held, "رصيد " + formatMinor(held), text)
+            assertTrue("held " + held + " must not say he owes it: " + text, !text.contains("دين عنده"))
+        }
+        // The personal book is unchanged: what the shop holds there is what that party is owed.
+        assertEquals(app.qayyid.P.partyCreditor + " " + formatMinor(400L), heldCreditText(400L, personal = true))
+        // Zero carries no word, in either book.
+        assertEquals(formatMinor(0L), heldCreditText(0L))
+        assertEquals(formatMinor(0L), heldCreditText(0L, personal = true))
     }
 
     @Test fun bigYerAmountsKeepGrouping() {
@@ -94,6 +120,33 @@ class FormatTest {
         assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664"))       // ١٬٢٣٤
         assertEquals(123_400L, parseAmount("1\u066C234"))                               // 1٬234
         assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667")) // ١٢٣٤٬٥٦٧ = 1,234,567
+    }
+
+    /**
+     * A per-currency net row states its direction in a word, never in a minus sign: the card's header already says
+     * «الصافي عليك» or «الصافي لك», so a signed figure under it states the debt twice, and a bare positive figure beside it
+     * reads as though it stood the same way.
+     */
+    @Test fun aNetRowCarriesItsDirectionInAWordNotASign() {
+        assertEquals(app.qayyid.S.splitOwedToMe, netRowWord(40_000L))
+        assertEquals(app.qayyid.S.splitIOwe, netRowWord(-40_000L))
+        assertEquals("", netRowWord(0L))
+        for (v in listOf(40_000L, -40_000L)) {
+            val caption = netRowCaption(v, "ر.ي")
+            assertTrue("a net row caption carries a sign: $caption", !caption.contains("-"))
+            assertTrue("a net row caption lost its currency: $caption", caption.contains("ر.ي"))
+        }
+        assertEquals("ر.ي", netRowCaption(0L, "ر.ي"))
+    }
+
+    /** The picker shows the balance the person stands in most, not whichever currency came first. */
+    @Test fun thePickerShowsTheLargestBalanceOfTheCurrencies() {
+        assertEquals("USD" to 90_000L, largestBalanceRow(listOf("YER" to 10_000L, "USD" to 90_000L)))
+        assertEquals("YER" to -100_000L, largestBalanceRow(listOf("YER" to -100_000L, "USD" to 90_000L)))
+        assertNull(largestBalanceRow(listOf("YER" to 0L, "USD" to 0L)))
+        assertNull(largestBalanceRow(emptyList()))
+        // A tie keeps the order it was given, so the row does not jump between two equal balances.
+        assertEquals("YER" to 5_000L, largestBalanceRow(listOf("YER" to 5_000L, "USD" to -5_000L)))
     }
 
     @Test fun whatTheFieldShowsReadsBackAsTheSameAmount() {

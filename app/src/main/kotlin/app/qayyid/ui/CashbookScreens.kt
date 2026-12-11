@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -451,7 +452,8 @@ private fun CashSummaryHeroCard(
     val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
     val incFrac = if (totalVol > 0L) (incomeMinor.toFloat() / totalVol.toFloat()).coerceIn(0.04f, 0.96f) else 0.5f
     val expFrac = if (totalVol > 0L) (1f - incFrac).coerceIn(0.04f, 0.96f) else 0.5f
-    val marginPct = if (incomeMinor > 0L) ((netMinor * 100L) / incomeMinor).toInt() else if (expenseMinor > 0L) -100 else 0
+    // A margin is a share of income; with no income there is none, and the card says a dash rather than a figure.
+    val marginPct = marginPctOf(incomeMinor, netMinor)
 
     CashCard(c, padding = PaddingValues(if (compact) 12.dp else 14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
@@ -470,7 +472,7 @@ private fun CashSummaryHeroCard(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("$count حركة", color = c.text3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text(S.entriesCount(count.toLong()), color = c.text3, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -483,7 +485,7 @@ private fun CashSummaryHeroCard(
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
-                        netMinor >= 0L && incomeMinor > 0L && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
+                        netMinor >= 0L && marginPct != null && !compact -> "فائض صافي · \u2066$marginPct%\u2069 من إجمالي الدخل"
                         netMinor >= 0L -> "فائض صافي في الصندوق"
                         else -> "المصروفات أعلى من المدخولات"
                     },
@@ -809,7 +811,7 @@ private fun CashDateGroupedLedger(
                 val dayLabel: @Composable (Modifier) -> Unit = { m ->
                     Row(m.testTag("cash_day_label"), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(cashDateGroupLabel(dateIso), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                        Text("· ${dayItems.size} ${if (dayItems.size == 1) "حركة" else "حركات"}", color = c.text3, fontSize = 11.5.sp)
+                        Text("· " + S.entriesCount(dayItems.size.toLong()), color = c.text3, fontSize = 11.5.sp)
                     }
                 }
                 val dayTotal: @Composable () -> Unit = {
@@ -1011,7 +1013,12 @@ fun CashbookScreen(
     val totalVol = summary.incomeMinor + summary.expenseMinor
     val incPct = if (totalVol > 0L) ((summary.incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
     val expPct = if (totalVol > 0L) (100 - incPct).coerceIn(0, 100) else 50
-    val marginPct = if (summary.incomeMinor > 0L) ((summary.netMinor * 100L) / summary.incomeMinor).toInt() else if (summary.expenseMinor > 0L) -100 else 0
+    // Same rule here: no income, no share, and a dash where the percentage would be.
+    val marginPct = marginPctOf(summary.incomeMinor, summary.netMinor)
+    fun marginText(): String {
+        val m = marginPct ?: return "—"
+        return if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $m%" else "${S.cashDeficitLabel} ${kotlin.math.abs(m)}%"
+    }
 
     val visibleItems = remember(summary, kindFilter, searchQuery) {
         val byKind = if (kindFilter == null) ledgerSource else ledgerSource.filter { it.kind == kindFilter }
@@ -1142,7 +1149,7 @@ fun CashbookScreen(
         SquareTileItem("cash_balance", openBalance) { mod ->
             CollapsibleCard(
                 title = S.cashBalanceTitle,
-                subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · ${summary.items.size} حركة",
+                subtitle = if (summary.items.isEmpty()) "$periodLabel · بدون حركات" else "$periodLabel · " + S.entriesCount(summary.items.size.toLong()),
                 glyph = "₪",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1187,7 +1194,7 @@ fun CashbookScreen(
                                     ) {
                                         Column {
                                             Text(S.currencyName(curCode), color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                                            Text("${cs.items.size} حركة", color = c.text2, fontSize = 11.5.sp)
+                                            Text(S.entriesCount(cs.items.size.toLong()), color = c.text2, fontSize = 11.5.sp)
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text(
@@ -1197,7 +1204,10 @@ fun CashbookScreen(
                                                 fontWeight = FontWeight.ExtraBold,
                                             )
                                             Text(
-                                                "+${formatMoney(cs.incomeMinor, curCode)} / −${formatMoney(cs.expenseMinor, curCode)}",
+                                                // The two columns are already named المدخولات and المصروفات: a + and a − on the
+                                                // figures repeat what the words say, and a minus beside a named expense reads
+                                                // as though the money went out twice.
+                                                "${formatMoney(cs.incomeMinor, curCode)} / ${formatMoney(cs.expenseMinor, curCode)}",
                                                 color = c.text3,
                                                 fontSize = 11.sp,
                                             )
@@ -1230,7 +1240,7 @@ fun CashbookScreen(
         SquareTileItem("cash_incomes", openIncomes) { mod ->
             CollapsibleCard(
                 title = S.cashIncomesPlural,
-                subtitle = "$incCount حركة" + if (totalVol > 0L) " · ${isolate("$incPct%")}" else "",
+                subtitle = S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · ${isolate("$incPct%")}" else "",
                 glyph = "↓",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1255,7 +1265,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("$incCount حركة" + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                            Text(S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
                             label = "+ ${S.cashAddIncomeAction}",
@@ -1294,7 +1304,7 @@ fun CashbookScreen(
         SquareTileItem("cash_expenses", openExpenses) { mod ->
             CollapsibleCard(
                 title = S.cashExpensesPlural,
-                subtitle = "$expCount حركة" + if (totalVol > 0L) " · ${isolate("$expPct%")}" else "",
+                subtitle = S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · ${isolate("$expPct%")}" else "",
                 glyph = "↑",
                 glyphBg = Color(0x29FFFFFF),
                 glyphColor = Color.White,
@@ -1319,7 +1329,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("$expCount حركة" + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
+                            Text(S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
                             label = "+ ${S.cashAddExpenseAction}",
@@ -1364,7 +1374,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = t.blueTint,
                 sheetGlyphColor = t.blue,
-                summaryText = "${summary.items.size} حركة",
+                summaryText = S.entriesCount(summary.items.size.toLong()),
                 summaryColor = Color(0xFFA8CCFF),
                 heroGradient = sapphireGrad,
                 borderColor = Color(0x42A8CCFF),
@@ -1470,11 +1480,7 @@ fun CashbookScreen(
                 glyphColor = Color.White,
                 sheetGlyphBg = t.tealTint,
                 sheetGlyphColor = t.teal,
-                summaryText = when {
-                    summary.items.isEmpty() -> "لا بيانات"
-                    summary.netMinor >= 0L -> "${S.cashSurplusLabel} $marginPct%"
-                    else -> "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%"
-                },
+                summaryText = if (summary.items.isEmpty()) "لا بيانات" else marginText(),
                 summaryColor = Color(0xFF8BE0D2),
                 heroGradient = lagoonGrad,
                 borderColor = Color(0x428BE0D2),
@@ -1499,7 +1505,7 @@ fun CashbookScreen(
                             ) {
                                 Text(S.cashFlowOverview, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                                 Text(
-                                    if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $marginPct%" else "${S.cashDeficitLabel} ${kotlin.math.abs(marginPct)}%",
+                                    marginText(),
                                     color = if (summary.netMinor >= 0L) c.inc else c.exp,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -1647,7 +1653,7 @@ fun CashbookScreen(
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("معاينة ما سيُصدَّر", color = c.text2, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                            Text(if (exportTotalCount == 0) "بدون حركات" else "$exportTotalCount حركة", color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(if (exportTotalCount == 0) "بدون حركات" else S.entriesCount(exportTotalCount.toLong()), color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold)
                         }
                         if (!isAllExport) {
                             val sec = exportSections.firstOrNull()?.second
@@ -1655,11 +1661,11 @@ fun CashbookScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text("المدخولات", color = c.text3, fontSize = 10.5.sp)
-                                        Text("+${formatMoney(sec.incomeMinor, activeExportCur)}", color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        Text(formatMoney(sec.incomeMinor, activeExportCur), color = c.inc, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("المصروفات", color = c.text3, fontSize = 10.5.sp)
-                                        Text("−${formatMoney(sec.expenseMinor, activeExportCur)}", color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
+                                        Text(formatMoney(sec.expenseMinor, activeExportCur), color = c.exp, fontSize = 12.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr))
                                     }
                                     Column(Modifier.weight(1f)) {
                                         Text("الصافي", color = c.text3, fontSize = 10.5.sp)
@@ -1914,15 +1920,20 @@ fun AddCashEntryScreen(
     initialKind: CashKind,
     ledger: Snapshot,
     cash: CashbookSnapshot,
-    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?) -> Unit,
+    onSave: (kind: CashKind, category: String, cur: String, amountMinor: Long, dateIso: String, note: String?, key: String, done: (Boolean) -> Unit) -> Unit,
     onAddCategory: (CashKind, String) -> Unit,
     onRenameCategory: (CashKind, String, String) -> Unit,
     onRemoveCategory: (CashKind, String) -> Unit,
     onResetCategories: (CashKind) -> Unit,
     onBack: () -> Unit,
+    // A write that landed while the activity was being recreated never reached its callback: the marker in prefs says the
+    // entry exists, so the restored form is closed instead of saving the same amount again.
+    wasSaved: (String) -> Boolean = { false },
+    forgetSave: (String) -> Unit = {},
 ) {
     val c = rememberCashTokens()
-    var kind by remember { mutableStateOf(initialKind) }
+    // The kind decides which side of the book the movement lands on, so it is part of the draft and survives a recreate.
+    var kind by rememberSaveable { mutableStateOf(initialKind) }
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(ledger.displayBase).filter { it.isNotEmpty() } } }
     if (curs.isEmpty()) {
         // A book with no currency has nothing to record in: say so and go back, never throw on a money screen.
@@ -1931,11 +1942,37 @@ fun AddCashEntryScreen(
         }
         return
     }
-    var cur by remember(curs) { mutableStateOf(curs.first()) }
-    var text by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
+    // The currency and the date decide what the amount MEANS: a restored form that fell back to the first currency would save
+    // the merchant's figure in a currency he did not choose. Both are part of the draft.
+    var cur by rememberSaveable(curs) { mutableStateOf(curs.first()) }
+    // The typed amount survives a recreate (font size, dark mode, system language).
+    var text by rememberSaveable { mutableStateOf("") }
+    // The note is the other half of the draft: with only the amount surviving a recreate, the form came back holding an amount
+    // whose note was gone, and the merchant saved the movement without what he had written on it.
+    var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) } // a second tap must not add a second entry (and pop twice)
+    // A second tap must not add a second entry (and pop twice), and the guard has to survive a recreate the way the amount does.
+    var saving by rememberSaveable { mutableStateOf(false) }
+    // This draft's own id: it survives a recreation, and it is the key the write marks in prefs the moment it commits.
+    val saveKey = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    // Set the moment a save is asked for and cleared by its callback: after a recreation it is the only sign that a write
+    // was in flight when this form was thrown away.
+    var submitInFlight by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(saveKey) {
+        if (wasSaved(saveKey)) {
+            // The entry is in the cashbook; this form never heard it. Close the form rather than save it again.
+            text = ""
+            note = ""
+            saving = false
+            forgetSave(saveKey)
+            onBack()
+        } else if (submitInFlight) {
+            // The form came back with a submit it never saw the end of and no evidence it landed. The draft stays and the
+            // merchant is told to look before saving again.
+            error = S.saveUncertain
+        }
+        submitInFlight = false
+    }
     // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
     var openingAgain by remember { mutableStateOf(false) }
@@ -1950,11 +1987,16 @@ fun AddCashEntryScreen(
     }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
-    var selectedCat by remember(kind, categories) {
+    // The chosen category is part of the draft too: a restored amount must never be saved under a category the merchant
+    // did not pick.
+    var selectedCat by rememberSaveable(kind, categories) {
         mutableStateOf(categories.firstOrNull() ?: "")
     }
+    // A category the book no longer has: on an empty form the first one is a fine start, but on a restored draft the
+    // merchant's pick is gone and substituting another would save his amount under a category he never chose. Clear it and
+    // ask him to pick again, rather than pick for him.
     if (selectedCat !in categories && categories.isNotEmpty()) {
-        selectedCat = categories.first()
+        if (text.isBlank() && note.isBlank()) selectedCat = categories.first() else selectedCat = ""
     }
     var addingCat by remember { mutableStateOf(false) }
     var newCatName by remember { mutableStateOf("") }
@@ -1973,7 +2015,7 @@ fun AddCashEntryScreen(
         else leaveCash(onBack)
         catHint = null
     }
-    var dateIso by remember { mutableStateOf(LocalClock.today().toString()) }
+    var dateIso by rememberSaveable { mutableStateOf(LocalClock.today().toString()) }
     val semanticColor = if (kind == CashKind.INCOME) c.inc else c.exp
     val amountFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -2328,7 +2370,10 @@ fun AddCashEntryScreen(
                 ) {
                     focusManager.clearFocus()
                     val minor = typedMinor()
-                    if (minor <= 0L) {
+                    if (selectedCat.isEmpty()) {
+                        // The category this draft was filed under is gone from the book: he picks again, the app never picks for him.
+                        error = S.cashCatGone
+                    } else if (minor <= 0L) {
                         error = S.errAmount
                     } else if (minor > app.qayyid.domain.Ledger.MAX_UNITS) {
                         // Same cap as the ledger, and the same existing message: an amount above it is refused, never silently changed.
@@ -2341,7 +2386,14 @@ fun AddCashEntryScreen(
                         openingAgain = true
                     } else {
                         saving = true
-                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() })
+                        submitInFlight = true
+                        // The draft is cleared only once the write reports that it landed: a failed write keeps everything the
+                        // merchant typed, and a recreation inside the window cannot bring back an amount that was already saved.
+                        onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }, saveKey) { ok ->
+                            saving = false
+                            submitInFlight = false
+                            if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
+                        }
                     }
                 }
             }
@@ -2354,7 +2406,19 @@ fun AddCashEntryScreen(
                 confirmButton = {
                     TextButton(onClick = {
                         openingAgain = false
-                        if (!saving) { saving = true; onSave(kind, selectedCat, cur, typedMinor(), dateIso, note.trim().takeIf { it.isNotEmpty() }) }
+                        if (!saving) {
+                            saving = true
+                            submitInFlight = true
+                            val amount = typedMinor()
+                            val written = note.trim().takeIf { it.isNotEmpty() }
+                            // Cleared on the confirmed result, not before it: clearing first lost what the merchant typed when the
+                            // write failed, and left nothing to re-save without retyping the amount.
+                            onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
+                                saving = false
+                                submitInFlight = false
+                                if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
+                            }
+                        }
                     }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {

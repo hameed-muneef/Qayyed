@@ -90,24 +90,24 @@ class AllocationScreensTest {
     @Test fun fixedTotalStaysVisibleWhileTheDebtListScrolls() {
         show(view(12))
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
-        rule.onNodeWithTag("alloc_fixed_total").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_save").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_full").assertIsDisplayed()
+        rule.expectTagShown("alloc_fixed_total", "allocation")
+        rule.expectTagShown("alloc_save", "allocation")
+        rule.expectTagShown("alloc_full", "allocation")
     }
 
     @Test fun fixedTotalAndButtonsSurviveFontScale2() {
         show(view(12), fontScale = 2.0f)
-        rule.onNodeWithTag("alloc_fixed_total").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_distributed_value").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_save").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_full").assertIsDisplayed()
+        rule.expectTagShown("alloc_fixed_total", "allocation")
+        rule.expectTagShown("alloc_distributed_value", "allocation")
+        rule.expectTagShown("alloc_save", "allocation")
+        rule.expectTagShown("alloc_full", "allocation")
     }
 
     @Test fun overThePaymentDisablesSaveAndSaysWhy() {
         show(view(1)) // debt room is huge; the payment is the binding limit
         type("9", "9", "9", "9", "9", "9") // 999,999.00 >> 1,500.00
-        rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
-        rule.onNodeWithTag("alloc_reason").assertIsDisplayed().assertTextEquals("OVER_PAYMENT")
+        rule.expectDisabled("alloc_save", "allocation")
+        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", "OVER_PAYMENT", "allocation")
     }
 
     @Test fun overADebtsRoomDisablesSaveAndSaysWhy() {
@@ -118,38 +118,38 @@ class AllocationScreensTest {
         )
         show(PaymentAllocations.View(entry("p1", "P-000001", "PAYMENT", 150_000, "2026-03-01"), false, lines, 0, 150_000))
         type("5", "0", "0")
-        rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
-        rule.onNodeWithTag("alloc_reason").assertIsDisplayed().assertTextEquals("OVER_DEBT")
+        rule.expectDisabled("alloc_save", "allocation")
+        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", "OVER_DEBT", "allocation")
     }
 
     @Test fun everythingLeftAtZeroShowsTheRemainderNote() {
         show(view(3)) // nothing typed: the whole payment is unallocated
-        rule.onNodeWithTag("alloc_remainder_note").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_save").assertIsEnabled() // an all-zero save is legal: every row is dropped
+        rule.expectTagShown("alloc_remainder_note", "allocation")
+        rule.expectEnabled("alloc_save", "allocation") // an all-zero save is legal: every row is dropped
     }
 
     @Test fun noRemainderShowsNoNoteAndReasonDisappearsWhenFixed() {
         show(view(1, paymentMinor = 500_00))
         type("5", "0", "0") // exactly the payment
-        rule.onNodeWithTag("alloc_remainder_note").assertDoesNotExist()
-        rule.onNodeWithTag("alloc_reason").assertDoesNotExist()
-        rule.onNodeWithTag("alloc_save").assertIsEnabled()
+        rule.expectTagGone("alloc_remainder_note", "allocation")
+        rule.expectTagGone("alloc_reason", "allocation")
+        rule.expectEnabled("alloc_save", "allocation")
         type("9") // 5009.00 > 500.00: the reason appears
-        rule.onNodeWithTag("alloc_reason").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
+        rule.expectTagShown("alloc_reason", "allocation")
+        rule.expectDisabled("alloc_save", "allocation")
         repeat(4) { rule.tapTag("key_back", "allocation") }
-        rule.onNodeWithTag("alloc_reason").assertDoesNotExist() // cleared back to zero: note returns, no reason
-        rule.onNodeWithTag("alloc_remainder_note").assertIsDisplayed()
+        rule.expectTagGone("alloc_reason", "allocation") // cleared back to zero: note returns, no reason
+        rule.expectTagShown("alloc_remainder_note", "allocation")
     }
 
     @Test fun reversedPaymentIsReadOnly() {
         show(view(2, seeded = mapOf("d1" to 50_000), reversed = true))
-        rule.onNodeWithTag("alloc_reversed_note").assertIsDisplayed()
-        rule.onNodeWithTag("alloc_save").assertIsNotEnabled()
+        rule.expectTagShown("alloc_reversed_note", "allocation")
+        rule.expectDisabled("alloc_save", "allocation")
         type("1") // typing is ignored while read-only
         // The second row sits below the fold on a small phone: scroll the list to it, then read its value.
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d2"))
         // The row is clickable, so its children merge into the row node: read the value in the unmerged tree.
-        rule.onNodeWithTag("alloc_value_d2", useUnmergedTree = true).assertTextEquals("0")
+        rule.expectTextIs("alloc_value_d2", "0", "allocation", unmerged = true)
     }
 }

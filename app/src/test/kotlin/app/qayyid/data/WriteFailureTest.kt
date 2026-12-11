@@ -28,9 +28,10 @@ class WriteFailureTest {
     @Test fun theMerchantGetsTheLineForWhatHappened() {
         assertEquals(S.errTooBig, WriteFailure.textOf(tooBig))
         assertEquals(S.errAmount, WriteFailure.textOf(notPositive))
-        // No merchant wording exists for the rest yet, so they get the existing generic line, never the raw message.
+        // A refusal with no line of its own keeps the generic one; the phone's own failure has its own, because a retry
+        // cannot clear a full disk or a corrupt file.
         assertEquals(S.errGeneric, WriteFailure.textOf(other))
-        assertEquals(S.errGeneric, WriteFailure.textOf(full))
+        assertEquals(S.errStorageSave, WriteFailure.textOf(full))
         assertEquals(S.errGeneric, WriteFailure.textOf(unknown))
         for (t in listOf(tooBig, notPositive, other, full, unknown)) {
             val line = WriteFailure.textOf(t)

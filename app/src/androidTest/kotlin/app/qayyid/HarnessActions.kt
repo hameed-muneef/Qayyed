@@ -6,6 +6,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsProperties.Disabled
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.TouchInjectionScope
@@ -207,4 +208,107 @@ internal fun ComposeTestRule.firstScrollable(step: String) = onAllNodes(hasScrol
 internal fun ComposeTestRule.touchOnTag(tag: String, step: String, block: TouchInjectionScope.() -> Unit) {
     oneNodeWithTag(tag, step)
     onNodeWithTag(tag).performTouchInput(block)
+}
+
+/**
+ * The assertions, read the same way: enumerate, decide here, and fail with our own line.
+ *
+ * Every one of Compose's assert helpers fetches its node with fetchSemanticsNode and builds its failure message with
+ * printToString, which is the tree walk this file exists to keep off the harness's failure paths. The decision itself is
+ * small, so it is made here from the node we already hold.
+ *
+ * What each one checks, mirrored from Compose 1.7.5 rather than invented:
+ *  - shown: exactly one node, placed, with clipped bounds in the window that overlap the root (AndroidAssertions.android.kt:26-60
+ *    -> isInScreenBounds: the node's clipped window bounds must intersect the root view's visible rect). The harness has no
+ *    handle on the view's global rect from here, so the overlap is taken against the root's own bounds, which is the same
+ *    rectangle for a full-window compose root.
+ *  - gone: no node at all.
+ *  - exists: exactly one node.
+ *  - text: the node's Text and EditableText items, the two lists Compose's text assertions read; contains is a substring of one
+ *    item (or an exact item when substring is false), and is compares the item list, order-insensitive, as hasTextExactly does.
+ *  - enabled: the Disabled property is absent, which is what Compose's isEnabled() tests.
+ */
+
+/** The text items a node publishes, Text and EditableText. */
+private fun SemanticsNode.texts(): List<String> {
+    val out = mutableListOf<String>()
+    config.getOrNull(SemanticsProperties.Text)?.forEach { out += it.text }
+    config.getOrNull(SemanticsProperties.EditableText)?.let { out += it.text }
+    return out
+}
+
+/** null when the node is displayed, or the reason it is not, built from what we hold. */
+private fun ComposeTestRule.notDisplayedBecause(node: SemanticsNode): String? {
+    if (!node.layoutInfo.isPlaced) return "it is not placed"
+    val window = node.boundsInWindow
+    if (window.width <= 0f || window.height <= 0f) return "its clipped bounds in the window are " + window
+    val roots = onAllNodes(isRoot()).fetchSemanticsNodes()
+    if (roots.isEmpty()) return "there is no compose root to measure it against"
+    val root = roots[0].boundsInRoot
+    val vis = node.boundsInRoot.intersect(root)
+    if (vis.width <= 0f || vis.height <= 0f) return "nothing of it is inside the root: bounds " + node.boundsInRoot + ", root " + root
+    return null
+}
+
+internal fun ComposeTestRule.expectTagShown(tag: String, step: String, unmerged: Boolean = false) {
+    val nodes = onAllNodesWithTag(tag, unmerged).fetchSemanticsNodes()
+    if (nodes.size != 1) throw AssertionError("tag " + tag + " is " + nodes.size + " node(s), not one, so it cannot be shown; step: " + step)
+    notDisplayedBecause(nodes[0])?.let { why -> throw AssertionError("tag " + tag + " is not displayed: " + why + "; step: " + step) }
+}
+
+internal fun ComposeTestRule.expectTextShown(text: String, step: String) {
+    val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
+    if (nodes.size != 1) throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), not one, so it cannot be shown; step: " + step)
+    notDisplayedBecause(nodes[0])?.let { why -> throw AssertionError("text '" + text + "' is not displayed: " + why + "; step: " + step) }
+}
+
+internal fun ComposeTestRule.expectTagGone(tag: String, step: String, unmerged: Boolean = false) {
+    val nodes = onAllNodesWithTag(tag, unmerged).fetchSemanticsNodes()
+    if (nodes.isNotEmpty()) {
+        throw AssertionError("tag " + tag + " is " + nodes.size + " node(s), so it is still on screen; step: " + step)
+    }
+}
+
+internal fun ComposeTestRule.expectTextGone(text: String, step: String) {
+    val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
+    if (nodes.isNotEmpty()) {
+        throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), so it is still on screen; step: " + step)
+    }
+}
+
+internal fun ComposeTestRule.expectTagExists(tag: String, step: String, unmerged: Boolean = false) {
+    val nodes = onAllNodesWithTag(tag, unmerged).fetchSemanticsNodes()
+    if (nodes.size != 1) throw AssertionError("tag " + tag + " is " + nodes.size + " node(s), not one; step: " + step)
+}
+
+internal fun ComposeTestRule.expectTextExists(text: String, step: String) {
+    val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
+    if (nodes.size != 1) throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), not one; step: " + step)
+}
+
+internal fun ComposeTestRule.expectTextContains(tag: String, needle: String, step: String, substring: Boolean = true, unmerged: Boolean = false) {
+    val node = oneNodeWithTag(tag, step, unmerged)
+    val found = node.texts()
+    val ok = found.any { if (substring) it.contains(needle) else it == needle }
+    if (!ok) {
+        throw AssertionError("tag " + tag + " does not " + (if (substring) "contain '" else "equal '") + needle + "'; its text is " + found + "; step: " + step)
+    }
+}
+
+internal fun ComposeTestRule.expectTextIs(tag: String, exact: String, step: String, unmerged: Boolean = false) {
+    val node = oneNodeWithTag(tag, step, unmerged)
+    val found = node.texts()
+    if (found.sorted() != listOf(exact).sorted()) {
+        throw AssertionError("tag " + tag + " is " + found + ", not '" + exact + "'; step: " + step)
+    }
+}
+
+internal fun ComposeTestRule.expectEnabled(tag: String, step: String) {
+    val node = oneNodeWithTag(tag, step)
+    if (node.config.contains(Disabled)) throw AssertionError("tag " + tag + " is disabled; step: " + step)
+}
+
+internal fun ComposeTestRule.expectDisabled(tag: String, step: String) {
+    val node = oneNodeWithTag(tag, step)
+    if (!node.config.contains(Disabled)) throw AssertionError("tag " + tag + " is enabled, and this case needs it disabled; step: " + step)
 }

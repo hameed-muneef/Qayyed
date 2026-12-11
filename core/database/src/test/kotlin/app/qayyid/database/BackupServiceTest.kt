@@ -250,6 +250,20 @@ class BackupServiceTest {
         """"amount_minor":$amount,"effect_minor":${-amount},"entry_date":"2026-01-02","due_date":null,"description":null,"created_at":2,""" +
         """"reverses_entry_id":"$reverses","correction_of_id":null,"actor":"owner"}}"""
 
+    /**
+     * Pin on existing behaviour, no code change: a file carrying a stored rate row out of range restores and discards the row.
+     * Restore maps fx_rate to Unit before anything parses it (BackupService.kt:203-206), so no rate row can refuse a file.
+     */
+    @Test fun anOutOfRangeStoredRateRowIsDiscardedAndTheFileRestores() {
+        val rateRow = """{"t":"fx_rate","r":{"code":"SAR","scaled_rate":${Long.MAX_VALUE},"rate_date":"2026-01-01"}}"""
+        // No entries, so the manifest's empty account list and balance list are what the file actually holds.
+        val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali"), rateRow)
+        val dst = staging()
+        val s = BackupService.restoreInto(dst, crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals("the row is counted and dropped", 1L, s.counts["fx_rate"])
+        assertEquals("no rate reaches the book", 0, dst.ledgerDao().allFxRates().size)
+    }
+
     /** A blank party name in a file: refused, not accepted because the reader only wanted a string. */
     @Test fun aBlankPartyNameIsRefused() {
         val rows = listOf(bizRow, currencyRow("YER", true), partyRowNamed("p1", "   "))

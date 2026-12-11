@@ -152,9 +152,8 @@ fun CurrenciesScreen(
             dismissButton = { TextButton({ pendingOff = null }, modifier = Modifier.testTag("cur_off_cancel")) { Text(S.back) } },
         )
     }
-    // Every refusal on this path is shown. In use has its own line; a storage failure and anything else get the generic
-    // could-not-save line, so a toggle that did not change is never silent. A plan refusal cannot arise from here (the
-    // currency is simply not offered), but if one did it would read as the generic line rather than as nothing.
+    // Every refusal on this path is shown, and each one gets the ledger's own line for it (S.errLine), so a toggle that did
+    // not change is never silent and never reads as a failure a retry would clear.
     currencyRefusalText(refusal)?.let { text ->
         QayyidDialog(
             onDismiss = onDismissRefusal, title = S.currenciesTitle,
@@ -166,11 +165,7 @@ fun CurrenciesScreen(
 }
 
 /** The line for a refused currency change, or null when nothing was refused. */
-fun currencyRefusalText(refusal: LedgerError?): String? = when (refusal) {
-    null -> null
-    is LedgerError.CurrencyInUse -> S.currencyInUseRefusal
-    else -> S.errGeneric
-}
+fun currencyRefusalText(refusal: LedgerError?): String? = refusal?.let { S.errLine(it) }
 
 /** A small label under a currency row. */
 @Composable

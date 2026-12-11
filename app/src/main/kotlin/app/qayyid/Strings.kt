@@ -1,5 +1,8 @@
 package app.qayyid
 
+import app.qayyid.domain.LedgerError
+import app.qayyid.domain.ShopName
+
 /**
  * Draft Arabic copy, all in one place so it can be reviewed by a native speaker and moved to string
  * resources (OD-21). Plain words, no accounting terms.
@@ -291,7 +294,31 @@ object S {
     // The mode switch (d). Wording approved by the owner (2026-12-06); the book names above are already his wording.
     const val modeSwitchRefusedRestore = "لا يمكن تبديل الدفتر الآن: هناك استعادة لم تكتمل. أكملها أو ألغِها أولاً."
     /** A switch whose target would not open: the sentence is shown under the switch chip on Home and the current book is untouched. [book] is the target's name. */
+    // Two restore outcomes the app used to keep to itself: a staging copy that was thrown away, and a book put back as it was.
+    const val restoreAbandonedNotice = "الاستعادة ما تمتش. دفترك زي ما هو. جرّب تاني."
+    const val restoreRolledBackNotice = "رجّعنا دفترك للحالة اللي قبل آخر محاولة، لأن المحاولة ما كملتش."
+    // Said before the merchant taps restore on a file older than placements: the totals still balance, the placements do not come back.
+    const val restoreNoPlacements = "ده ملف قديم. توزيع الدفعات على الديون هيترتب من الأول، وممكن ديون كانت مسددة تظهر مفتوحة."
+    // A commit that failed for any reason other than an unfinished swap: the copy was sound, the book was not replaced.
+    const val restoreCommitFailed = "النسخة سليمة، بس مقدرناش نستبدل الدفتر. دفترك زي ما هو."
     fun modeSwitchFailed(book: String) = "لم يُفتح " + book + ": تعذّر فتح بياناته أو مفتاحه. الدفتر الحالي كما هو."
+    /**
+     * The book the app could not show this launch, and the book it will not create in that book's place without a word.
+     *
+     * Composed in neutral فصحى for the owner to reword; every line names the book, because the fault this closes is a screen
+     * that looked exactly like his own book. The cashbook line is what makes a replacement look real: old cash rows survive the
+     * ledger, so they are named rather than shown beside an empty book.
+     */
+    fun modeMissingLine(book: String) = "لم يُفتح " + book + ": ملفه غير موجود على هذا الجهاز. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
+    fun modeUnreadableLine(book: String) = "لم يُفتح " + book + ": ملفه أو مفتاحه غير صالح. لن تُسجَّل أي حركة في دفتر آخر قبل أن تختاره."
+    fun modeCashbookLeftBehind(book: String, rows: Int) = "حركات صندوق " + book + " ما زالت على الجهاز (" + rows + ") ولم تُعرض، لأن دفترها غير موجود."
+    fun modeOpenOther(book: String) = "افتح " + book
+    const val modeCreateGoneTitle = "الدفتر السابق غير موجود"
+    fun modeCreateGoneBody(book: String, rows: Int) =
+        "دفتر " + book + " كان موجودًا ولم يعد ملفه على هذا الجهاز." +
+            (if (rows > 0) " وحركات صندوقه ما زالت هنا (" + rows + ")." else "") +
+            " إن تابعت سيُنشأ دفتر فارغ جديد، ولن تُنقل الحركات القديمة إليه. لا يمكن التراجع."
+    const val modeCreateGoneConfirm = "أنشئ دفترًا فارغًا"
     const val cashNetTitle = "صافي الصندوق"
     const val cashTotalIncome = "المدخولات"
     const val cashTotalExpense = "المصروفات"
@@ -331,9 +358,20 @@ object S {
     const val cashSaveRename = "حفظ"
     const val cashResetCats = "استعادة التصنيفات الافتراضية"
     const val cashLastCatHint = "يجب بقاء تصنيف واحد على الأقل"
+    /**
+     * Composed by the agent, for Hameed to reword: the form came back with a submit it never saw the end of, and the book
+     * cannot say whether it landed. The merchant is asked to look before saving again, rather than the app guessing.
+     */
+    const val saveUncertain = "لم يتأكد وصول هذه الحركة. راجع الدفتر قبل أن تحفظها مرة أخرى."
+    /** Composed by the agent, for Hameed to reword: the category this draft was filed under is no longer in the book. */
+    const val cashCatGone = "تصنيف هذه الحركة لم يبقَ في القائمة. اختر تصنيفًا ثم احفظ."
     // PROPOSAL (needs Hameed's approval): shown when a category name is reserved (automatic payment lines or the opening balance).
     const val cashReservedCatHint = "هذا الاسم يستخدمه التطبيق، اختر اسمًا آخر"
     const val cashDeleteTitle = "حذف حركة الصندوق؟"
+    // The edit log's names for the two cashbook actions it can show. Composed from the words already here: the delete dialog's
+    // own phrase and the add screens' own verb, with «حركة الصندوق» as the subject.
+    const val cashbookDeleteAction = "حذف حركة الصندوق"
+    const val cashbookAddAction = "إضافة حركة الصندوق"
     const val cashDeleteConfirm = "حذف"
     const val newTxDebtsSection = "الديون والذمم"
     const val newTxCashSection = "الصندوق (كاش)"
@@ -407,10 +445,16 @@ object S {
     /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
     const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
+    /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
+    const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
     const val errAmount = "اكتب مبلغًا أكبر من صفر"
     const val errTooBig = "المبلغ كبير جدًا"
     const val errAlreadyCancelled = "هذا القيد ملغى من قبل"
-    const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا."
+    // The refusal names both ways out, because a debt held by a payment cannot be cancelled until that payment is gone: the
+    // payment itself is cancelled, or its placement is voided on the allocation screen. The screen's own title is quoted so
+    // the merchant is sent to a place he can find; the phrase is the one [allocTitle] holds, written here because a const
+    // cannot be built from a const declared below it.
+    const val errHasPayments = "توجد دفعات مرتبطة بهذا الدين. ألغِ الدفعات المرتبطة أولًا، أو ألغِ توزيعها من «توزيع الدفعة على الديون»."
 
     // Manual payment allocation: the distribution screen's own words. The remainder note reuses badgeInfoLines[4].
     const val allocTitle = "توزيع الدفعة على الديون"
@@ -419,6 +463,65 @@ object S {
     const val allocDebtOpen = "الباقي من الدين"
     const val errAllocExceedsPayment = "مجموع التوزيع أكبر من الدفعة"
     const val errAllocExceedsDebt = "المبلغ أكبر من الباقي من الدين"
+
+    // Refusal lines for the ledger's typed errors. They are composed by the agent, for Hameed to reword. Where the merchant
+    // can act, the line names the condition and the way out; where he cannot, it does not ask him to try again. Values whose
+    // refusals share one way out share one line, so a class of conditions costs one line, not one line per value.
+    /** The row the screen was showing is no longer in the book: another screen changed it. */
+    const val errGone = "لم يعد هذا في الدفتر، فربما تغيّر من شاشة أخرى. أغلق الشاشة وافتحها من جديد."
+    /** The entry's currency was switched off: switching it back on is the way out, or picking another currency. */
+    const val errCurrencyOff = "عملة هذه الحركة موقوفة. فعّلها من «العملات» في الإعدادات، أو اختر عملة أخرى."
+    /** A reversal cannot itself be reversed: the original is already cancelled. */
+    const val errReversalNotReversible = "لا يُلغى قيد إلغاء: القيد الأصلي ملغى بالفعل."
+    /** A payment placed on a debt of another account: the name, the side and the currency have to match. */
+    const val errAllocMismatch = "الدفعة والدين لا بد أن يكونا لنفس الاسم، وبنفس الجهة والعملة."
+    /** The placement was already voided. */
+    const val errAllocAlreadyVoided = "هذا التوزيع ملغى من قبل."
+    /** Nothing in the wallet to place: a deposit comes first. */
+    const val errWalletEmpty = "لا يوجد في المحفظة مبلغ متاح. أودِع في المحفظة أولًا."
+    /** The row is not the kind this screen works on, so there is nothing here to do. */
+    const val errWrongKind = "هذه الحركة ليست من النوع الذي تتعامل معه هذه الشاشة. لم يتغيّر شيء."
+    /** A correction points at another entry on the same account, never at a reversal. */
+    const val errCorrectionRule = "التصحيح لا يكون إلا على حركة أخرى لنفس الاسم والجهة والعملة، ولا على قيد إلغاء."
+    const val errPartyNeedsRole = "لا بد أن يكون الاسم عميلًا أو موردًا، أو كليهما."
+    /** Archiving a name that still shows a balance is refused: the balance is settled first. */
+    const val errPartyHasBalance = "لا يمكن حذف الاسم وعليه رصيد في عملة واحدة على الأقل. سدِّد الرصيد أولًا ثم احذفه."
+    /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */
+    const val errStorageSave = "لم يُحفظ شيء: تعذّر على التطبيق حفظ البيانات. أغلق التطبيق وافتحه، وتأكد من وجود مساحة فارغة على الهاتف."
+
+    /**
+     * The merchant's line for a refused ledger write: the one place [LedgerError] becomes words, so the same refusal reads the
+     * same on every screen. A new value in the ledger's list fails to compile here until it is given a line.
+     */
+    fun errLine(e: LedgerError): String = when (e) {
+        LedgerError.AmountNotPositive -> errAmount
+        LedgerError.AmountTooLarge -> errTooBig
+        LedgerError.UnknownEntry, LedgerError.UnknownParty -> errGone
+        LedgerError.CurrencyDisabled -> errCurrencyOff
+        is LedgerError.CurrencyInUse -> currencyInUseRefusal
+        LedgerError.CurrencyIsCountry -> currencyLockedCountry
+        LedgerError.CurrencyIsDefault -> currencyLockedDefault
+        LedgerError.CurrencyIsDisplay -> currencyLockedDisplay
+        LedgerError.CurrencyNeedsPro -> proText
+        LedgerError.AlreadyReversed, LedgerError.EntryReversed -> errAlreadyCancelled
+        LedgerError.CannotReverseReversal -> errReversalNotReversible
+        LedgerError.AllocationExceedsPayment -> errAllocExceedsPayment
+        LedgerError.AllocationExceedsDebt -> errAllocExceedsDebt
+        LedgerError.AllocationMismatch -> errAllocMismatch
+        LedgerError.AllocationAlreadyVoided -> errAllocAlreadyVoided
+        LedgerError.DebtHasActiveAllocations -> errHasPayments
+        LedgerError.NothingInWallet -> errWalletEmpty
+        LedgerError.NotAPayment, LedgerError.NotADebt -> errWrongKind
+        LedgerError.InvalidDate -> dateInvalid + " 31/1/2026"
+        LedgerError.InvalidCorrection -> errCorrectionRule
+        LedgerError.PartyNeedsRole -> errPartyNeedsRole
+        LedgerError.PartyNameInvalid, LedgerError.BusinessNameInvalid -> shopNameBad
+        LedgerError.PartyNameTooLong -> errPartyNameTooLong(ShopName.PARTY_MAX)
+        LedgerError.FreeLimitReached -> errLimit
+        LedgerError.PartyHasBalance -> errPartyHasBalance
+        LedgerError.Storage -> errStorageSave
+    }
+
     const val details = "تفاصيل الحركة"
     const val reference = "الرقم"
     const val date = "التاريخ"
@@ -460,8 +563,15 @@ object S {
     const val restoreWaitingContinue = "متابعة وحذف الصندوق المنتظر"
     const val restoreWaitingCancel = "إلغاء"
     const val errCheckFailed = "النسخة لم تجتز الفحص. لم يتغير شيء."
+    /**
+     * Composed by the agent, for Hameed to reword: a backup file cancels a row that still carries a placement in the same
+     * file. Nothing is applied; the file is inconsistent and the book is untouched.
+     */
+    const val errRestoreReversalNeedsVoid = "الملف يلغي حركة ما زال عليها توزيع قائم فيه. لم يتغيّر شيء في دفترك."
     // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
+    /** What to do about it: the file is fine and belongs to the other book, so the way to restore it is to go there. */
+    fun errWrongModeAdvice(book: String) = "النسخة دي لـ" + book + ". حوّل لـ" + book + " واستعيدها من هناك."
     const val errRestoreNoKey = "هذا الدفتر لا يملك مفتاحًا صالحًا الآن، فالاستعادة لا تستطيع فتحه. من شاشة المفتاح: استعد من نسخة احتياطية أو ابدأ من جديد. لم يتغير شيء."
     const val errRestoreBookCreated = "لم تكتمل الاستعادة، لكن الدفتر الشخصي أصبح موجودًا على هذا الهاتف. يمكنك إعادة المحاولة من الإعدادات، الاستعادة، وستُرجع النسخة فيه."
     // A restore that is IN PLACE and only failed its last step. Wording approved by the owner on 2026-12-06.
@@ -537,6 +647,9 @@ object S {
     const val pinChange = "تغيير الرمز"
     const val pinDisable = "إيقاف الرمز"
     const val pinSaved = "تم تفعيل الرمز"
+    // The way back from a forgotten PIN: the phone's own credential confirms it and the PIN is cleared, the book untouched.
+    const val pinForgot = "نسيت الرقم؟"
+    const val pinResetNoDeviceLock = "محتاج قفل للجهاز علشان تقدر تستعيد الرقم"
     const val autoLock = "القفل التلقائي"
     const val lockNow = "فورًا"
     const val lockMinute = "بعد دقيقة"
@@ -574,11 +687,24 @@ object S {
     const val remainingCustomerCredit = "باقي رصيده"
 
     /**
+     * The supplier's two headers, a matched pair in the owner's words (10 Dec): what the shop owes him, and what he holds for
+     * the shop. They replace «الدين باقي له عندي», which stated one direction on a card that can stand either way.
+     *
+     * They ARE the statement's two closing words, not a second copy of them: the card and the statement under the same
+     * account read one vocabulary, so a change here reaches both or neither. The strings live in Unsigned because the
+     * writers ask that object, and naming them twice is how two surfaces drift apart.
+     */
+    const val supplierDebtHeader = app.qayyid.export.Unsigned.SUPPLIER_OWED
+    const val supplierCreditHeader = app.qayyid.export.Unsigned.SUPPLIER_CREDIT
+
+    /**
      * The same header for a card whose balance can stand either way. The direction lives here now that the rows under it carry
-     * only the amount and its currency, so the header has to say which way the balance stands.
+     * only the amount and its currency, so the header has to say which way the balance stands. A supplier's card flips too:
+     * «دين للمورد» when the shop owes him, «رصيد المورد» when he holds a surplus. A customer at exactly zero keeps the debt
+     * header over a bare figure, which the owner confirmed.
      */
     fun remainingWord(customer: Boolean, netMinor: Long) = when {
-        !customer -> remainingWord(false)
+        !customer -> if (netMinor < 0L) supplierCreditHeader else supplierDebtHeader
         netMinor < 0L -> remainingCustomerCredit
         else -> remainingWord(true)
     }
@@ -683,6 +809,24 @@ object S {
     const val editLogAfter = "بعد"
     const val editLogEmpty = "لا توجد تعديلات بعد."
 
+    // Edit log action labels. Provisional: these are mine, pending the owner's approval, and every one of them is listed on
+    // the fix list. An action with no label here shows its own id rather than a guess, so a new one is visible, not hidden.
+    const val logPartyReactivate = "إعادة إلى القائمة"
+    const val logEntryCreate = "حركة جديدة"
+    const val logEntryNote = "تعديل ملاحظة حركة"
+    const val logEntryDate = "تعديل تاريخ حركة"
+    const val logAllocationCreate = "توزيع دفعة على الديون"
+    const val logAllocationVoid = "إلغاء توزيع"
+    const val logWalletCollect = "تحصيل من المحفظة"
+    const val logFxRateRemove = "حذف سعر صرف"
+    const val logFxBase = "تغيير عملة العرض"
+    const val logFxImport = "استيراد أسعار"
+    const val logCurrencyEnable = "تشغيل عملة"
+    const val logCurrencyDefault = "تغيير عملة المحل"
+    const val logBusinessCreate = "إنشاء الدفتر"
+    const val logBoxImport = "استيراد ملف الصندوق"
+    const val logBackupRestore = "استعادة نسخة"
+
     // Wallet: the prepaid balance, no screen yet
     const val walletBalance = "الرصيد المقدم"
     const val walletDeposit = "إيداع في المحفظة"
@@ -711,15 +855,18 @@ object S {
     fun boxMemberNoFile(name: String) = "$name، لم يصل منه ملف بعد"
     const val boxMembersNote = "هذا ما وصل إلى هذا الهاتف فقط. لا يستطيع التطبيق أن يعرف هل أرسل غيرك ملفه."
     const val boxExport = "إرسال حركات اليوم"
-    /** Arabic counts: one, two, three to ten, then the singular again. */
-    private fun moves(n: Int) = when {
-        n == 1 -> "حركة واحدة"
-        n == 2 -> "حركتان"
-        n in 3..10 -> "$n حركات"
-        else -> "$n حركة"
-    }
+    /** Arabic counts, the same rule every other count in the app uses: one, two, three to ten, then the singular again. */
+    private fun moves(n: Int) = entriesCount(n.toLong())
     fun boxExportReady(n: Int) = "جاهز للإرسال: " + moves(n)
     const val boxExportNothing = "لا توجد حركات جديدة اليوم. لا شيء يُرسل."
+    /** Composed by the agent, for Hameed to reword: the section now sends the day the merchant picks, not only today, so its title cannot say "today". */
+    const val boxExportSection = "إرسال حركات يوم"
+    /** Composed by the agent, for Hameed to reword: the send button when a past day is picked; it names the day so the merchant knows which file leaves. */
+    fun boxExportDay(day: String) = "إرسال حركات يوم $day"
+    /** Composed by the agent, for Hameed to reword: a picked past day with nothing in it; the today line above says "today" and would be false here. */
+    const val boxExportPastNothing = "لا توجد حركات في هذا اليوم. لا شيء يُرسل."
+    /** Composed by the agent, for Hameed to reword: what re-sending a past day does, and what it does not do, on the other phone. */
+    const val boxExportPastNote = "إعادة إرسال يوم سبق إرساله لا تغيّر شيئًا عند من وصلته حركاته، وتُسلّمها لمن فاته الملف أو أُغلق الإرسال قبله."
     const val boxExportWarnTitle = "الملف يغادر هاتفك"
     /** The warning text exactly as it was given, kept in one copy only, so two versions of the same warning cannot drift apart. */
     const val boxExportWarnText = "الملف فيه أسماء عملاء ومبالغ. سيُرسل إلى جروب واتساب ويُحفظ في نسخ المحادثة. أرسله إلى المعنيين فقط"
@@ -727,6 +874,12 @@ object S {
     /** The one cancel the shared-box dialogs use: the app had no plain "cancel" button to reuse. */
     const val boxCancel = "إلغاء"
     const val boxExportHandedOff = "فُتح واتساب. الملف لم يخرج من هاتفك حتى تختار المحادثة وتؤكد."
+    /**
+     * Composed by the agent, for Hameed to reword: today's file already left the phone, and the rows in the window are the
+     * same ones. The count alone read as "new work waiting" after a handoff; this says what it is, and the send button
+     * stays live because sending the same day again is the way back from a cancelled handoff.
+     */
+    fun boxExportSentAlready(n: Int) = "أُرسل ملف اليوم من قبل، والحركات نفسها: " + moves(n) + ". الإرسال مرة أخرى ممكن إن لم يصل."
     const val boxNagTitle = "لم ترسل حركات اليوم"
     const val boxNagText = "أرسل ملف اليوم إلى من يشاركك الدفتر، وإلا بقي دفتره ناقصًا."
     const val boxNagAction = "إرسال الآن"
@@ -738,6 +891,20 @@ object S {
     fun boxImportDone(added: Int, updated: Int) = "تمّ. الجديد: " + moves(added) + "، والمحدَّث: " + moves(updated) + "."
     const val boxImportNothing = "لم يصل جديد: كل ما في الملف موجود عندك."
     fun boxImportKept(n: Int) = "بقيت نسختك الأحدث في " + moves(n) + "."
+    /** H5, composed by the agent, for Hameed to reword: the rest of the kept entries after the first few are listed. */
+    /** H3, composed by the agent, for Hameed to reword: past days with changes that this phone never sent. */
+    fun boxUnsentDays(n: Int) = counted(n.toLong(), "يوم سابق فيه حركات لم يُرسل", "يومان سابقان فيهما حركات لم يُرسلا", "أيام سابقة فيها حركات لم تُرسل", "يومًا سابقًا فيها حركات لم تُرسل")
+    /** H1, composed by the agent, for Hameed to reword: two people of one name after a sync are named, never merged. */
+    fun boxSameNames(names: List<String>) = "في دفترك أكثر من شخص بالاسم نفسه: " + names.joinToString("، ") + ". قد يكون كلٌّ منهما أُضيف من هاتف مختلف. راجعهما ولا يُدمجان تلقائيًا."
+    fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
+    /** Composed by the agent, for Hameed to reword: a cancellation whose row still carries a live placement here. */
+    fun boxImportReversalNeedsVoid(reference: String) = "في الملف إلغاء لحركة ما زال عليها توزيع قائم في دفترك" +
+        (if (reference.isEmpty()) "" else " (" + reference + ")") + ". ألغِ التوزيع عندك، ثم أرسل الملف نفسه مرة أخرى."
+    /** Composed by the agent, for Hameed to reword: rows left out because the row they depend on is not in this book yet. */
+    fun boxImportExcluded(n: Int) = "لم تُطبَّق " + moves(n) + " لأن الحركة التي تتبعها ليست في دفترك بعد. أرسل يومها من الهاتف الآخر، ثم أرسل هذا الملف مرة أخرى."
+    /** Composed by the agent, for Hameed to reword: a label this book already held, so the incoming row took a new one. */
+    fun boxImportRenumbered(pairs: List<String>) = "أرقام كانت مستعملة عندك لحركات أخرى، فنزلت الحركة الواردة برقم جديد: " +
+        pairs.joinToString("، ")
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     /**
@@ -833,6 +1000,11 @@ object P {
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */
     const val partyDebtor = "عليه دين"
     const val partyCreditor = "له دين"
+    /** A personal balance of exactly zero stands neither way: the owner's word for it (10 Dec). The business book's zero is
+     *  unchanged: a customer settled to zero keeps the debt header over a bare 0, which he confirmed the same morning. */
+    const val settledAccount = "الحساب مصفى"
+    /** The personal statement's wallet line: his words (10 Dec), not the business book's «رصيد المحفظة عنده». */
+    const val walletBalance = "رصيد المحفظة"
     const val receivableTitle = "لك ديون"
     const val payableTitle = "عليك ديون"
     const val walletHeldByPeople = "أرصدة أشخاص عندك"

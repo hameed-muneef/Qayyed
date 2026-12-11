@@ -1,6 +1,7 @@
 package app.qayyid.data
 
 import app.qayyid.S
+import app.qayyid.domain.Side
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -38,6 +39,27 @@ class ConvertedStatementNoRateTest {
         assertFalse("and none stands a zero in its place", data.any { it.contains("<v>0</v>") })
         val real = ConvertedStatementFixture.xlsxRealRows().single { it.contains(">$sar<") }
         assertEquals("50", ConvertedStatementFixture.xlsxValue(real, "C"))
+    }
+
+    /**
+     * The closing line of an estimate that left a currency out states no direction.
+     *
+     * Its figure is the sum of what could be converted, so a word like «باقي الدين عنده» on it would claim a direction for
+     * an account whose remainder is not in the sum at all. It says the total is not the whole account, in the app's own
+     * words, and the direction word is absent. With a rate for every currency the line is the whole account and closes in
+     * the book's own words again, which the second half of this test pins.
+     */
+    @Test fun thePartialEstimateClosesWithoutADirection() {
+        val closingRow = ConvertedStatementFixture.csvConvertedRows().last()
+        assertEquals("the closing line says the total is partial", S.noRateTail, closingRow[2])
+        assertTrue("and carries no direction word", closingRow[6].isBlank())
+        assertEquals("no direction word anywhere on it", "", closingRow[6])
+
+        // Every currency converted: the line is the whole account and states the direction in the book's own words.
+        val full = ConvertedStatementFixture.documentAllRates()
+        assertEquals(1, full.bottom.size)
+        assertEquals(app.qayyid.export.StatementCsv.wording(Side.RECEIVABLE).remaining, full.bottom[0].label)
+        assertTrue("the direction word is back", full.bottom[0].label.contains("باقي"))
     }
 
     @Test fun thePageNamesItAndDrawsNoZeroForIt() {
