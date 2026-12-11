@@ -451,8 +451,14 @@ fun HomeScreen(
                     val netOne = oneBase?.let { totalInBase(net, it) }
                     val rOne = oneBase?.let { totalInBase(recNet, it).first }
                     val pOne = oneBase?.let { totalInBase(pay, it).first }
-                    val r0 = (rOne ?: (recNet.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
-                    val p0 = (pOne ?: (pay.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
+                    // A side can come out negative (a customer holding credit, a supplier paid ahead). Flattening it to zero made a
+                    // book with 500 of customer credit and 200 owed to a supplier read "لي 0% · عليك 100%", which states the opposite
+                    // of where the money stands. The negative amount is netted against the other side instead, so the split describes
+                    // the money actually in play and still adds to 100; when that leaves nothing on either side, no split is printed.
+                    val rRaw = rOne ?: (recNet.firstOrNull { it.first == c0 }?.second ?: 0L)
+                    val pRaw = pOne ?: (pay.firstOrNull { it.first == c0 }?.second ?: 0L)
+                    val r0 = (rRaw - if (pRaw < 0L) -pRaw else 0L).coerceAtLeast(0L)
+                    val p0 = (pRaw - if (rRaw < 0L) -rRaw else 0L).coerceAtLeast(0L)
                     val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
@@ -1934,7 +1940,10 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             // ledger rule as everything else; a deposit is an ordinary payment marked as one.
             if (curs.isNotEmpty()) {
                 add(SquareTileItem("prof_wallet", openWallet) { mod ->
-                    val walletCur = curs.first()
+                    // The deposit's currency is his to see and change. A customer can hold more than one, and this card used to
+                    // write the deposit into whichever currency sorts first, with nothing on the card saying which one that was.
+                    var walletPick by androidx.compose.runtime.saveable.rememberSaveable(p.id) { mutableStateOf(curs.first()) }
+                    val walletCur = if (walletPick in curs) walletPick else curs.first()
                     val ws = snap.wallet(p.id, walletCur)
                     var amount by remember { mutableStateOf("") }
                     var walletSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
@@ -1952,6 +1961,23 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         onToggle = { openWallet = !openWallet },
                         modifier = mod,
                     ) {
+                        if (curs.size > 1) {
+                            // One chip per currency this party holds here. Changing it clears the amount: the same digits mean a
+                            // different sum in a currency with a different exponent.
+                            Row(
+                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                for (c in curs) FilterChip(
+                                    selected = c == walletCur,
+                                    onClick = { walletPick = c; setWalletAmount(""); walletMsg = null },
+                                    label = { Text(S.currencyShort(c)) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = qChipColors(), border = qChipBorder(c == walletCur),
+                                    modifier = Modifier.testTag("wallet_cur_$c"),
+                                )
+                            }
+                        }
                         Text(S.walletBalance + ": " + formatMinor(ws.total, walletCur) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
                         OutlinedTextField(
                             value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
