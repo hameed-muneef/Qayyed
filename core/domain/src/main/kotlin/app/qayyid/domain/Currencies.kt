@@ -68,8 +68,8 @@ object Currencies {
         c("NPR", "روبية نيبالية", "Rs", 2),
         c("AFN", "أفغاني", "؋", 2),
         // The world currencies: what a shop is paid in, quotes in, or holds for a customer abroad.
-        c("USD", "دولار أمريكي", "دولار", 2),
-        c("EUR", "يورو", "يورو", 2),
+        c("USD", "دولار أمريكي", "$", 2),
+        c("EUR", "يورو", "€", 2),
         c("GBP", "جنيه إسترليني", "£", 2),
         c("JPY", "ين ياباني", "¥", 0),
         c("CNY", "يوان صيني", "يوان", 2),
