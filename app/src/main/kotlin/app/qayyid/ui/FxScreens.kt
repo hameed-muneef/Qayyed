@@ -132,8 +132,8 @@ fun EstimateCard(
         sheetGlyphColor = t.lav,
         // The figure is a magnitude with the card's own short word beside it, never a minus sign: the net card on Home says
         // the same thing the same way, and two screens showing the same balance in two shapes is how a merchant misreads one.
-        summaryText = if (sessionBase != null) rowWithWord(netRowWord(netEst), formatMinor(app.qayyid.export.Unsigned.magnitude(netEst))) + " " + S.currencyShort(base)
-        else perCurrency.joinToString(" · ") { rowWithWord(netRowWord(it.second), formatMinor(app.qayyid.export.Unsigned.magnitude(it.second))) + " " + S.currencyShort(it.first) },
+        summaryText = if (sessionBase != null) rowWithWord(netRowWord(netEst), formatMinor(app.qayyid.export.Unsigned.magnitude(netEst), base)) + " " + S.currencyShort(base)
+        else perCurrency.joinToString(" · ") { rowWithWord(netRowWord(it.second), formatMinor(app.qayyid.export.Unsigned.magnitude(it.second), it.first)) + " " + S.currencyShort(it.first) },
         summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
         heroGradient = amethystGrad,
         borderColor = Color(0x42D4C4FF),
@@ -147,12 +147,14 @@ modifier = modifier.testTag("card_estimate"),
             // Off: one row per currency, each in its own money. On: the three totals converted into the session's currency.
             // The two debt totals are what they say they are and carry no direction; the net row and every per-currency row
             // are a balance that can stand either way, so those carry the card's word instead of a minus sign.
-            val rows = if (sessionBase != null) listOf(
-                Triple(S.totalCustomerDebt, r.totalMinor, false),
-                Triple(S.totalSupplierDebt, p.totalMinor, false),
-                Triple(S.netLabel, netEst, true)
-            ) else perCurrency.map { (c, v) -> Triple(S.currencyName(c), v, true) }
-            rows.forEachIndexed { i, (l, v, directed) ->
+            // Every figure on this card is in one currency: the session's base when the one-currency view is on, and its
+            // own currency on each row when it is off. The row carries that code so the decimals follow it.
+            val rows: List<Triple<String, Long, String>> = if (sessionBase != null) listOf(
+                Triple(S.totalCustomerDebt, r.totalMinor, base),
+                Triple(S.totalSupplierDebt, p.totalMinor, base),
+                Triple(S.netLabel, netEst, base)
+            ) else perCurrency.map { (c, v) -> Triple(S.currencyName(c), v, c) }
+            rows.forEachIndexed { i, (l, v, cur) ->
                 Row(
                     Modifier.fillMaxWidth()
                         .background(rowBgs[i], RoundedCornerShape(13.dp))
@@ -166,7 +168,10 @@ modifier = modifier.testTag("card_estimate"),
                         Text(l, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(8.dp))
-                    val figure = if (directed) rowWithWord(netRowWord(v), formatMinor(app.qayyid.export.Unsigned.magnitude(v))) else formatMinor(v)
+                    // The three converted totals are figures, not balances, so only the net row and the per-currency rows
+                    // carry the card's own word instead of a minus sign.
+                    val directed = sessionBase == null || i == 2
+                    val figure = if (directed) rowWithWord(netRowWord(v), formatMinor(app.qayyid.export.Unsigned.magnitude(v), cur)) else formatMinor(v, cur)
                     FitAmountText(figure, valColors[i], 14f, FontWeight.Bold, modifier = Modifier.testTag("est_$i"))
                 }
             }

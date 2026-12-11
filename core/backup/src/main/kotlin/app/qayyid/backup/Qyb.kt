@@ -46,7 +46,17 @@ object Qyb {
      * with this exception ("update the app"): without the bump it reaches the record loop in BackupService, meets a type
      * it does not know and fails the WHOLE restore with the generic "check failed" message.
      */
-    const val FORMAT_VERSION = 6
+    /**
+     * Version 7 = the book may hold amounts in a currency whose smallest unit is not a hundredth, and each currency row says
+     * which. A version 7 file reaching a build that stops at 6 is refused whole ("update the app"), which is the right answer:
+     * that build reads every integer as hundredths and would show a Kuwaiti fils as a tenth of what it is. A book that holds
+     * only two-decimal currencies is still written at the older version, so an ordinary file keeps restoring into a phone that
+     * has not updated yet.
+     */
+    const val FORMAT_VERSION = 7
+
+    /** First version whose files may carry a currency at a scale other than hundredths. */
+    const val SCALE_FROM_VERSION = 7
 
     /**
      * What a business backup is written with. It stays 5 on purpose: a business file from this build must keep opening in a build

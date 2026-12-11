@@ -59,9 +59,11 @@ fun CurrenciesScreen(
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
     val codes = snap.allCurrencies.map { it.code }.distinct()
         .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
-    // Nothing is gated and no purchase wording appears here: every currency the app knows can be added to any book, with
+    // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with
     // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
-    val addable = (S.countries.map { it.third } + "USD" + "EUR").distinct()
+    // Every currency the table knows, not a shortlist of four countries plus two: the merchant's own currencies come first
+    // (they are already on the screen above), then the rest of the world in the table's order.
+    val addable = app.qayyid.domain.Currencies.codes
         .filter { it.isNotEmpty() && it !in codes }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }

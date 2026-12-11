@@ -59,7 +59,11 @@ object OneCurrencyView {
 /** One amount in [base], or null when no rate was typed for that currency: never a guess, and never zero in its place. */
 fun inBase(amountMinor: Long, currency: String, base: String): Long? =
     if (currency == base) amountMinor
-    else OneCurrencyView.rates[currency]?.let { runCatching { FxEstimate.convert(amountMinor, it) }.getOrNull() }
+    else OneCurrencyView.rates[currency]?.let {
+        runCatching {
+            FxEstimate.convert(amountMinor, it, app.qayyid.domain.Currencies.exponent(currency), app.qayyid.domain.Currencies.exponent(base))
+        }.getOrNull()
+    }
 
 /**
  * The total in [base] of per-currency amounts, with the currencies that had no rate named in the second value. They are left out of the

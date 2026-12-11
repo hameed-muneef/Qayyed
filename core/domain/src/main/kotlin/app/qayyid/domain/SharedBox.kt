@@ -46,7 +46,22 @@ import java.security.MessageDigest
  */
 object SharedBox {
     const val MAGIC = "QAYYID-BOX"
-    const val FORMAT = 1
+
+    /**
+     * Highest format this build reads. Format 1 carries amounts in hundredths and says nothing about them; format 2 adds
+     * one header line, `exponents=CODE:n,...`, naming the decimal places of every currency in the file whose smallest unit
+     * is not a hundredth.
+     *
+     * A day file that holds only two-decimal amounts is still written as format 1, so a phone that has not updated keeps
+     * importing ordinary files. A file that holds a three-decimal (or zero-decimal) amount is written as format 2 and an
+     * older build refuses it whole ("update the app") instead of reading a Kuwaiti fils as a hundredth. The same check runs
+     * the other way: a format 1 file that names a currency this build reads at another scale is refused whole, because its
+     * integers were written by a build whose only rule was hundredths.
+     */
+    const val FORMAT = 2
+
+    /** The first format whose files declare their currencies' decimal places. */
+    const val SCALE_FORMAT = 2
     const val MAX_SKEW_MILLIS = 24L * 60 * 60 * 1000
 
     /** One ledger operation as the file carries it. [updatedAt] is what newest-wins compares. */
@@ -143,6 +158,8 @@ object SharedBox {
         CHECKSUM,
         /** The file belongs to another box. */
         FOREIGN_BOX,
+        /** The amounts are in a currency whose decimal places this build does not agree with: refused whole, never rescaled. */
+        SCALE,
     }
 
     class ReadResult(val file: File?, val error: ReadError?) {
@@ -155,8 +172,17 @@ object SharedBox {
         val body = ops.joinToString("\n") { line(it) }
         val partyBody = parties.joinToString("\n") { partyLine(it) }
         val allocBody = allocations.joinToString("\n") { allocLine(it) }
+        // The currencies whose smallest unit is not a hundredth, and what it is instead. Empty means every amount in this
+        // file is hundredths, which is what every build before this one assumed, so the file stays format 1.
+        // Placements carry no currency of their own: their amount is in the currency of the payment they belong to, which
+        // is an operation in this file or already in the book, so the operations are what name the currencies.
+        val scales = ops.map { it.currency }.distinct()
+            .map { it to Currencies.exponent(it) }.filter { it.second != Currencies.DEFAULT_EXPONENT }.sortedBy { it.first }
+        val version = if (scales.isEmpty()) 1 else SCALE_FORMAT
+        val scaleLine = if (scales.isEmpty()) emptyList() else listOf("exponents=" + scales.joinToString(",") { it.first + ":" + it.second })
         val head = listOf(
-            "$MAGIC $FORMAT",
+            "$MAGIC $version",
+            *scaleLine.toTypedArray(),
             "box=" + esc(boxId),
             "device=" + esc(deviceId),
             "device_name=" + esc(deviceName),
@@ -213,6 +239,29 @@ object SharedBox {
         }
         if (allocations.size != (h["allocations"]?.toIntOrNull() ?: 0)) return ReadResult(null, ReadError.CORRUPT)
         if (expectedBox != null && boxId != expectedBox) return ReadResult(null, ReadError.FOREIGN_BOX)
+        // The scale check, after everything else has been read and before anything is applied: every currency in the file
+        // must sit at the number of decimals this build reads it at. A file that declares a different one came from a build
+        // with a different rule, and applying it would store one phone's fils as another phone's hundredths.
+        val declared: Map<String, Int> = if (version >= SCALE_FORMAT) {
+            val line = h["exponents"] ?: return ReadResult(null, ReadError.CORRUPT)
+            val out = HashMap<String, Int>()
+            for (part in line.split(",")) {
+                if (part.isBlank()) continue
+                val i = part.lastIndexOf(':')
+                if (i <= 0) return ReadResult(null, ReadError.CORRUPT)
+                val code = part.substring(0, i).trim()
+                val n = part.substring(i + 1).trim().toIntOrNull() ?: return ReadResult(null, ReadError.CORRUPT)
+                if (code.isEmpty() || n < 0 || n > Currencies.MAX_EXPONENT) return ReadResult(null, ReadError.CORRUPT)
+                out[code] = n
+            }
+            out
+        } else emptyMap()
+        val currenciesInFile = ops.map { it.currency }.distinct()
+        for (c in currenciesInFile) {
+            val mine = Currencies.exponent(c)
+            val theirs = if (version >= SCALE_FORMAT) declared[c] ?: Currencies.DEFAULT_EXPONENT else Currencies.DEFAULT_EXPONENT
+            if (mine != theirs) return ReadResult(null, ReadError.SCALE)
+        }
         return ReadResult(File(Header(boxId, h["device"] ?: "", h["device_name"] ?: "", h["exported_at"]?.toLongOrNull() ?: 0L,
             h["from"] ?: "", h["to"] ?: "", count, h["checksum"] ?: ""), ops, parties, allocations), null)
     }

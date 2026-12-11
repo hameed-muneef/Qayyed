@@ -289,9 +289,9 @@ fun SummaryCard(title: String, rows: List<Pair<String, Long>>, accent: Color, ti
         if (glyph != null) { IconBadge(glyph, tint, accent, 32); Spacer(Modifier.height(8.dp)) }
         Text(title, color = t.text.copy(alpha = 0.82f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         Spacer(Modifier.height(3.dp))
-        if (rows.isEmpty()) Text(formatMinor(0), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        if (rows.isEmpty()) Text(formatMinor(0, ""), color = accent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
         rows.forEach { (cur, v) ->
-            val txt = formatMinor(v)
+            val txt = formatMinor(v, cur)
             // Long amounts get a smaller size instead of being cut off.
             val base = if (big) 26f else if (txt.length <= 9) 18f else if (txt.length <= 11) 15f else 12f
             // Shrinks until the amount fits its card, whatever the screen or font size (fixes clipped amounts).

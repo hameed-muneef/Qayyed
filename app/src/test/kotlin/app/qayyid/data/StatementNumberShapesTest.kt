@@ -32,7 +32,7 @@ class StatementNumberShapesTest {
 
     @Test fun theMachineShapeIsPlainAndCarriesNoZeroFraction() {
         for (x in amounts) {
-            val s = StatementCsv.amount(x)
+            val s = StatementCsv.amount(x, "YER")
             assertTrue("$x -> $s: no grouping", !s.contains(","))
             assertFalse("$x -> $s: no currency", s.contains(rial))
             // The owner's rule: the fraction appears only when it is real, and then with both digits.
@@ -40,9 +40,9 @@ class StatementNumberShapesTest {
             else assertTrue("$x -> $s: a real fraction keeps two digits", Regex("""-?\d+\.\d{2}""").matches(s))
             assertEquals("$x must read back as itself", x, minorOf(s, ""))
         }
-        assertEquals("30000", StatementCsv.amount(3_000_000L))
-        assertEquals("123.45", StatementCsv.amount(12_345L))
-        assertEquals("0.50", StatementCsv.amount(50L))
+        assertEquals("30000", StatementCsv.amount(3_000_000L, "YER"))
+        assertEquals("123.45", StatementCsv.amount(12_345L, "YER"))
+        assertEquals("0.50", StatementCsv.amount(50L, "YER"))
     }
 
     @Test fun theReadableShapeGroupsAndDropsTheWholeAmountsZeroes() {
@@ -61,7 +61,7 @@ class StatementNumberShapesTest {
     @Test fun theTwoShapesNeverDisagreeAboutTheSameMoney() {
         for (x in amounts) {
             assertEquals("$x: the two shapes must carry one number",
-                abs(minorOf(StatementCsv.amount(x), "")), minorOf(StatementExport.plain(x, rial), rial))
+                abs(minorOf(StatementCsv.amount(x, "YER"), "")), minorOf(StatementExport.plain(x, rial), rial))
         }
     }
 }

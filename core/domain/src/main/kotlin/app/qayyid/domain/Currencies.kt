@@ -1,0 +1,145 @@
+package app.qayyid.domain
+
+/**
+ * The currencies the app knows, and the number of decimal places each one's smallest unit sits at.
+ *
+ * This is the one place the minor unit is defined. Every amount in the app is an integer count of a currency's own minor
+ * unit ([Minor]), so the same integer means different things in different currencies: 12345 is 123.45 in a two-decimal
+ * currency, 12.345 in a three-decimal one and 12345 in a zero-decimal one. Everything that turns an amount into text or
+ * text into an amount asks this table for the exponent; nothing else may assume two.
+ *
+ * The owner's decision (11 Dec 2026) replaced the earlier D-1 rule that fixed every currency at two decimals: the
+ * three-decimal Arab currencies (KWD, BHD, OMR, JOD, TND, IQD, LYD) are the point of the table, and the zero-decimal ones
+ * (JPY, KRW, and others) must never grow a decimals part.
+ *
+ * A code this table does not know is treated as two decimals, which is what every amount in every book written before this
+ * table meant. [isKnown] answers the question separately so a wire format can refuse a code it cannot scale.
+ *
+ * Names are the standard Arabic ISO 4217 names, not marketing words; the owner reviews them. [short] is the narrow form the
+ * cards use where the full name does not fit.
+ */
+class Currency(val code: String, val nameAr: String, val short: String, val exponent: Int)
+
+object Currencies {
+
+    /** What an amount means when its currency is not in this table: hundredths, the rule every earlier build stored by. */
+    const val DEFAULT_EXPONENT = 2
+
+    /** Widest exponent this app can carry. A currency with more places than this cannot be added without changing [Minor]. */
+    const val MAX_EXPONENT = 4
+
+    private fun c(code: String, nameAr: String, short: String, exponent: Int) = Currency(code, nameAr, short, exponent)
+
+    /**
+     * The table. Arab and Gulf currencies first (the merchant's own region and his customers'), then the world currencies
+     * a Yemeni or Egyptian shop is paid in or quotes.
+     */
+    val all: List<Currency> = listOf(
+        // Yemen, Egypt and the Gulf: the book's own currencies first.
+        c("YER", "ريال يمني", "ر.ي", 2),
+        c("EGP", "جنيه مصري", "ج.م", 2),
+        c("SAR", "ريال سعودي", "ر.س", 2),
+        c("AED", "درهم إماراتي", "د.إ", 2),
+        c("QAR", "ريال قطري", "ر.ق", 2),
+        c("KWD", "دينار كويتي", "د.ك", 3),
+        c("BHD", "دينار بحريني", "د.ب", 3),
+        c("OMR", "ريال عماني", "ر.ع", 3),
+        // The rest of the Arab world. The three-decimal ones are the reason this table exists.
+        c("JOD", "دينار أردني", "د.أ", 3),
+        c("IQD", "دينار عراقي", "د.ع", 3),
+        c("LYD", "دينار ليبي", "د.ل", 3),
+        c("TND", "دينار تونسي", "د.ت", 3),
+        c("DZD", "دينار جزائري", "د.ج", 2),
+        c("MAD", "درهم مغربي", "د.م", 2),
+        c("SDG", "جنيه سوداني", "ج.س", 2),
+        c("SYP", "ليرة سورية", "ل.س", 2),
+        c("LBP", "ليرة لبنانية", "ل.ل", 2),
+        c("MRU", "أوقية موريتانية", "أ.م", 2),
+        c("SOS", "شلن صومالي", "ش.ص", 2),
+        c("DJF", "فرنك جيبوتي", "ف.ج", 0),
+        c("KMF", "فرنك قمري", "ف.ق", 0),
+        // Neighbours the merchant trades and receives transfers in.
+        c("TRY", "ليرة تركية", "ل.ت", 2),
+        c("IRR", "ريال إيراني", "ر.إ", 2),
+        c("PKR", "روبية باكستانية", "ر.ب", 2),
+        c("INR", "روبية هندية", "₹", 2),
+        c("BDT", "تاكا بنغلاديشي", "৳", 2),
+        c("LKR", "روبية سريلانكية", "Rs", 2),
+        c("NPR", "روبية نيبالية", "Rs", 2),
+        c("AFN", "أفغاني", "؋", 2),
+        // The world currencies: what a shop is paid in, quotes in, or holds for a customer abroad.
+        c("USD", "دولار أمريكي", "دولار", 2),
+        c("EUR", "يورو", "يورو", 2),
+        c("GBP", "جنيه إسترليني", "£", 2),
+        c("JPY", "ين ياباني", "¥", 0),
+        c("CNY", "يوان صيني", "يوان", 2),
+        c("KRW", "وون كوري جنوبي", "₩", 0),
+        c("CAD", "دولار كندي", "C$", 2),
+        c("AUD", "دولار أسترالي", "A$", 2),
+        c("NZD", "دولار نيوزيلندي", "NZ$", 2),
+        c("CHF", "فرنك سويسري", "CHF", 2),
+        c("SEK", "كرونة سويدية", "kr", 2),
+        c("NOK", "كرونة نرويجية", "kr", 2),
+        c("DKK", "كرونة دنماركية", "kr", 2),
+        c("RUB", "روبل روسي", "₽", 2),
+        c("PLN", "زلوتي بولندي", "zł", 2),
+        c("CZK", "كرونة تشيكية", "Kč", 2),
+        c("HUF", "فورنت هنغاري", "Ft", 2),
+        c("RON", "ليو روماني", "lei", 2),
+        c("UAH", "هريفنيا أوكرانية", "₴", 2),
+        c("SGD", "دولار سنغافوري", "S$", 2),
+        c("HKD", "دولار هونغ كونغ", "HK$", 2),
+        c("THB", "بات تايلندي", "฿", 2),
+        c("MYR", "رينغيت ماليزي", "RM", 2),
+        c("IDR", "روبية إندونيسية", "Rp", 2),
+        c("PHP", "بيزو فلبيني", "₱", 2),
+        c("VND", "دونغ فيتنامي", "₫", 0),
+        c("BRL", "ريال برازيلي", "R$", 2),
+        c("MXN", "بيزو مكسيكي", "MX$", 2),
+        c("ARS", "بيزو أرجنتيني", "ARS", 2),
+        c("CLP", "بيزو تشيلي", "CLP", 0),
+        c("PEN", "سول بيروفي", "S/", 2),
+        c("COP", "بيزو كولومبي", "COL$", 2),
+        c("ZAR", "راند جنوب أفريقي", "R", 2),
+        c("NGN", "نيرة نيجيرية", "₦", 2),
+        c("KES", "شلن كيني", "KSh", 2),
+        c("ETB", "بر إثيوبي", "Br", 2),
+        c("GHS", "سيدي غاني", "GH₵", 2),
+        c("TZS", "شلن تنزاني", "TSh", 2),
+        c("UGX", "شلن أوغندي", "USh", 0),
+        c("XOF", "فرنك غرب أفريقي", "CFA", 0),
+        c("XAF", "فرنك وسط أفريقي", "FCFA", 0),
+        c("ISK", "كرونة آيسلندية", "kr", 0),
+    )
+
+    private val byCode: Map<String, Currency> = all.associateBy { it.code }
+
+    /** Every code in the table, in table order: what a picker offers. */
+    val codes: List<String> = all.map { it.code }
+
+    private fun key(code: String): String = code.trim().uppercase()
+
+    fun of(code: String): Currency? = byCode[key(code)]
+
+    /** Whether this build knows the currency. An unknown code still has an exponent ([exponent]), but a wire format may refuse it. */
+    fun isKnown(code: String): Boolean = byCode.containsKey(key(code))
+
+    /**
+     * The currency's decimal places, or [DEFAULT_EXPONENT] for a code this table does not know: an amount stored under an
+     * unknown code was written by a build whose only rule was hundredths.
+     */
+    fun exponent(code: String): Int = byCode[key(code)]?.exponent ?: DEFAULT_EXPONENT
+
+    /** The Arabic name, or the code itself when the table does not know it (the export's own rule, kept in one place). */
+    fun nameAr(code: String): String = byCode[key(code)]?.nameAr ?: key(code)
+
+    /** The narrow form for cards, or the code when the table does not know it. */
+    fun short(code: String): String = byCode[key(code)]?.short ?: key(code)
+
+    /** 10^exponent, the number of minor units in one whole unit. */
+    fun scale(exponent: Int): Long {
+        var s = 1L
+        repeat(exponent.coerceIn(0, MAX_EXPONENT)) { s *= 10L }
+        return s
+    }
+}

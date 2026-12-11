@@ -70,6 +70,10 @@ fun EditLogScreen(load: suspend () -> List<Store.AuditRow>, onBack: () -> Unit) 
 /** Stored amounts are minor units and stored rates are scaled by a million: both are shown as the merchant reads them. */
 private val moneyKeys = setOf("amount", "amount_minor", "placed", "available")
 
+/** The currency a stored record names, or blank when it names none. */
+private fun currencyIn(json: String): String =
+    Regex("\"currency\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1).orEmpty()
+
 /** A stored rate is scaled by a million: shown as a plain decimal, never as the scaled integer. */
 internal fun rateText(scaled: Long): String {
     val whole = scaled / 1_000_000L
@@ -84,8 +88,10 @@ internal fun field(json: String?): String? {
     val key = m.groupValues[1]
     val quoted = m.groupValues[3]
     val raw = (if (quoted.isNotEmpty()) quoted else m.groupValues[4]).trim().trim('"')
-    // A figure the merchant typed is never shown as a bare count of cents.
-    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMinor(it) }
+    // A figure the merchant typed is never shown as a bare count of minor units. The decimals are the currency's own, read
+    // from the record when it names one: an entry written before this key existed was written by a build whose only rule
+    // was hundredths, which is what an unnamed currency falls back to.
+    if (key in moneyKeys) raw.toLongOrNull()?.let { return formatMinor(it, currencyIn(json)) }
     if (key == "scaled_rate") raw.toLongOrNull()?.let { return rateText(it) }
     return raw
 }

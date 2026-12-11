@@ -64,6 +64,7 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
     val text = when {
         r.readError == SharedBox.ReadError.BAD_MAGIC -> S.boxImportBadFile
         r.readError == SharedBox.ReadError.NEWER_FORMAT -> S.boxImportNewer
+        r.readError == SharedBox.ReadError.SCALE -> S.boxImportScale
         r.readError == SharedBox.ReadError.CHECKSUM -> S.boxImportChecksum
         r.readError == SharedBox.ReadError.FOREIGN_BOX -> S.boxImportForeign
         r.readError != null -> S.boxImportCorrupt
@@ -89,7 +90,7 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
                 else if (partiesOnly) S.boxImportPartiesOnly else S.boxImportDone(c.entriesAdded, c.entriesUpdated)
             // The count says how many; the rows say which, so the merchant can open each one and compare it with the other phone.
             val listed = r.keptLocalRows.take(KEPT_LISTED)
-            val keptRows = listed.joinToString("") { "\n" + it.date + " · " + it.partyName + " · " + formatMinor(it.amountMinor) + " " + S.currencyShort(it.currency) } +
+            val keptRows = listed.joinToString("") { "\n" + it.date + " · " + it.partyName + " · " + formatMinor(it.amountMinor, it.currency) + " " + S.currencyShort(it.currency) } +
                 (if (c.entriesKeptLocal > listed.size) "\n" + S.boxImportKeptMore(c.entriesKeptLocal - listed.size) else "")
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
             val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""

@@ -102,7 +102,7 @@ object StatementCsv {
         // domain row to carry both, and then the comparator can sit beside it in core/domain.
         var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening))), words.rowWord(account.side, opening) ?: "", "", "")
+            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening), account.currency)), words.rowWord(account.side, opening) ?: "", "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -117,10 +117,10 @@ object StatementCsv {
             // Direction is the column, not a sign: a debt adds to "دين", a payment to "دفعة". A cancellation is neither: its
             // figure sits in its own column "إلغاء" and the label says which entry it cancels. All numbers are positive.
             val isCancel = e.type == EntryType.REVERSAL
-            val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect)) else ""
-            val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect))) else ""
-            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running))), words.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
+            val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect, account.currency)) else ""
+            val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect), account.currency)) else ""
+            val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect), account.currency)) else ""
+            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running), account.currency)), words.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
         }
         // The closing line, always: the same block the other three exporters print, so the file that exists to be
         // imported into an accounting program still says what is left on the account. A customer who holds money with the
@@ -128,7 +128,7 @@ object StatementCsv {
         // period holds no rows keeps its opening row and gets this line too, so the file never ends on a number the
         // reader has to interpret.
         for (line in StatementTotals.bottom(running, walletMinor, account.side, words = words))
-            rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor)), line.word ?: "", "", "")
+            rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor, account.currency)), line.word ?: "", "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 
@@ -164,7 +164,8 @@ object StatementCsv {
      */
     // The app's one amount rule, in its machine shape: no thousands separator, because Excel applies its own grouping
     // to a real number. The rule itself is written once, at app.qayyid.domain.amountText.
-    fun amount(units: Long): String = app.qayyid.domain.amountText(units, grouped = false)
+    fun amount(units: Long, currency: String): String =
+        app.qayyid.domain.amountText(units, app.qayyid.domain.Currencies.exponent(currency), grouped = false)
 
     /**
      * Suggested file name for one exported statement, the owner's approved pattern:

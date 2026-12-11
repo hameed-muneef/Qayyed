@@ -10,16 +10,9 @@ package app.qayyid.export
  */
 object CurrencyNames {
 
-    /** All approved by the owner. */
-    private val arabicNames: Map<String, String> = mapOf(
-        "YER" to "ريال يمني",
-        "SAR" to "ريال سعودي",
-        "EGP" to "جنيه مصري",
-        "USD" to "دولار أمريكي",
-        "AED" to "درهم إماراتي",
-        "EUR" to "يورو",
-    )
-
-    /** Arabic name for [code], or the code itself when no name is known yet. */
-    fun of(code: String): String = arabicNames[code] ?: code
+    /**
+     * Every name the export can print now lives in the currency table ([app.qayyid.domain.Currencies]), the same one the
+     * screens read, so a statement and the screen above it cannot name the same code two different ways.
+     */
+    fun of(code: String): String = app.qayyid.domain.Currencies.nameAr(code)
 }

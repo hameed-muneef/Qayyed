@@ -717,11 +717,14 @@ object S {
         Triple("YE", "اليمن", "YER"), Triple("EG", "مصر", "EGP"),
         Triple("SA", "السعودية", "SAR"), Triple("AE", "الإمارات", "AED"),
     )
-    /** Short form for narrow cards. */
-    fun currencyShort(code: String) = when (code) { "YER" -> "ر.ي"; "EGP" -> "ج.م"; "SAR" -> "ر.س"; "AED" -> "د.إ"; "USD" -> "دولار"; "EUR" -> "يورو"; else -> code }
-    fun currencyName(code: String) = when (code) {
-        "YER" -> "ريال يمني"; "EGP" -> "جنيه مصري"; "SAR" -> "ريال سعودي"; "AED" -> "درهم إماراتي"; "USD" -> "دولار أمريكي"; "EUR" -> "يورو"; else -> code
-    }
+    /**
+     * The narrow form for a card, and the full Arabic name. Both come from the currency table
+     * ([app.qayyid.domain.Currencies]), which is the one place a code gains a name: a currency added there is named on
+     * every screen, statement and export at once, and a code the table does not know shows as its own ISO code rather
+     * than as a guess.
+     */
+    fun currencyShort(code: String) = app.qayyid.domain.Currencies.short(code)
+    fun currencyName(code: String) = app.qayyid.domain.Currencies.nameAr(code)
 
     // WhatsApp: share a statement file and customer reminder. Wording approved by the owner (via Main); the app only opens WhatsApp, the user presses send.
     const val shareStatementWhatsapp = "إرسال الكشف عبر واتساب"
@@ -926,6 +929,8 @@ object S {
     const val boxImportNoBox = "هذا الهاتف ليس في صندوق بعد. افتح مشاركة الدفتر وانضم إلى صندوق شريكك أولًا."
     const val boxImportChecksum = "الملف تغيّر بعد إرساله. لم يتغير شيء."
     const val boxImportNewer = "الملف من إصدار أحدث من التطبيق. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
+    /** The file is readable, but its amounts are in a currency this build reads at a different number of decimal places. */
+    const val boxImportScale = "الملف فيه مبالغ بعملة يقرأها هذا التطبيق بخانات عشرية مختلفة. حدّث التطبيق ثم أعد المحاولة. لم يتغير شيء."
     const val boxImportCorrupt = "الملف ناقص أو غير مقروء. لم يتغير شيء."
     const val boxImportBadFile = "هذا ليس ملف صندوق من قيّد. لم يتغير شيء."
     fun boxImportReactivated(names: List<String>) = "عاد إلى القائمة بسبب قيد في هذا الملف، لأن عليه رصيدًا غير صفري: " + names.joinToString("، ")

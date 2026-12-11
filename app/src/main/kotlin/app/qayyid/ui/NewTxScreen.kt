@@ -146,7 +146,7 @@ fun NewTxScreen(
                                         // competes with the number about to be entered. Do not wrap this as a tidy-up.
                                         // The figure is a magnitude with the row's own word beside it, never a minus sign: the word
                                         // is the same one the party list uses for that side, so the two screens agree.
-                                        Text(rowWithWord(balanceWords(sd, v, personal), formatMinor(app.qayyid.export.Unsigned.magnitude(v))) + " " + S.currencyShort(c),
+                                        Text(rowWithWord(balanceWords(sd, v, personal), formatMinor(app.qayyid.export.Unsigned.magnitude(v), c)) + " " + S.currencyShort(c),
                                             color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     }
                                 }

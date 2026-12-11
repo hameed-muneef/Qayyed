@@ -21,19 +21,19 @@ class CashbookExportAmountShapeTest {
     }
 
     @Test fun thePinnedStrings() {
-        assertEquals("12000", CashbookExport.plainDecimal(1_200_000L))
-        assertEquals("12000.50", CashbookExport.plainDecimal(1_200_050L))
-        assertEquals("0", CashbookExport.plainDecimal(0L))
-        assertEquals("-12000.50", CashbookExport.plainDecimal(-1_200_050L))
-        assertEquals("-12000", CashbookExport.plainDecimal(-1_200_000L))
-        assertEquals("0.05", CashbookExport.plainDecimal(5L))
-        assertEquals("-0.05", CashbookExport.plainDecimal(-5L))
+        assertEquals("12000", CashbookExport.plainDecimal(1_200_000L, "YER"))
+        assertEquals("12000.50", CashbookExport.plainDecimal(1_200_050L, "YER"))
+        assertEquals("0", CashbookExport.plainDecimal(0L, "YER"))
+        assertEquals("-12000.50", CashbookExport.plainDecimal(-1_200_050L, "YER"))
+        assertEquals("-12000", CashbookExport.plainDecimal(-1_200_000L, "YER"))
+        assertEquals("0.05", CashbookExport.plainDecimal(5L, "YER"))
+        assertEquals("-0.05", CashbookExport.plainDecimal(-5L, "YER"))
     }
 
     @Test fun theOneRuleAgreesWithTheFormatterItReplaced() {
         var minor = -2_000_000L
         while (minor <= 2_000_000L) {
-            assertEquals("at $minor", before(minor), CashbookExport.plainDecimal(minor))
+            assertEquals("at $minor", before(minor), CashbookExport.plainDecimal(minor, "YER"))
             minor += 7L
         }
     }
@@ -41,6 +41,6 @@ class CashbookExportAmountShapeTest {
     @Test fun theOneValueTheOldFormatterCouldNotPrint() {
         // abs(Long.MIN_VALUE) overflows, so the hand-written formatter printed a wrong figure for it. The shared rule
         // divides before negating and gets it right. No cashbook amount reaches this value, so no file changes.
-        assertEquals("-92233720368547758.08", CashbookExport.plainDecimal(Long.MIN_VALUE))
+        assertEquals("-92233720368547758.08", CashbookExport.plainDecimal(Long.MIN_VALUE, "YER"))
     }
 }

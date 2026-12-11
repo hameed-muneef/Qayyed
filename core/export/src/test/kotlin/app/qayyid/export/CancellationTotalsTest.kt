@@ -29,7 +29,7 @@ class CancellationTotalsTest {
     private fun build(rows: List<XlsxStatement.Row>, opening: Long, closing: Long): String =
         sheetOf(
             XlsxStatement.build(
-                null, "علي", "العميل", "ريال يمني", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, closing,
+                null, "علي", "العميل", "ريال يمني", "YER", "2026-11-29", Unsigned.BALANCE_COLUMN, rows, closing,
                 openingMinor = opening, periodLine = "من 1/1/2026 إلى 31/1/2026", debtLabel = debtLabel, paymentLabel = payLabel,
             )
         )

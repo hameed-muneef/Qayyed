@@ -35,7 +35,7 @@ class ConvertedRoundingTest {
     private val debtTotal = "إجمالي " + StatementCsv.wording(Side.RECEIVABLE).debt
 
     @Test fun thePrintedTotalIsTheSumOfThePrintedRows() {
-        val content = app.qayyid.export.StatementConverted.pdfCells(doc) { minor -> StatementPdf.money(minor) }
+        val content = app.qayyid.export.StatementConverted.pdfCells(doc) { minor, currency -> StatementPdf.money(minor, currency) }
         val data = content.convertedRows.filter { !it.total }
         assertEquals("two converted rows", 2, data.size)
         assertEquals("each 1.00 USD row rounds to 53,001 minor", 53_001L, ConvertedStatementFixture.minor(data[0].cells[4]))

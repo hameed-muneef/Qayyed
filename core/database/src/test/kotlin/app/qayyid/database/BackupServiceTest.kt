@@ -95,6 +95,47 @@ class BackupServiceTest {
         assertEquals(src.ledgerDao().allAllocations().map { it.origin }, dst2.ledgerDao().allAllocations().map { it.origin })
     }
 
+    /**
+     * A book holding a currency whose smallest unit is not a hundredth is written as container 7, and an older container
+     * that still declares one is refused rather than restored at the wrong scale. The scale lives on the currency row, so
+     * this is also the test that the row is written and read with its real exponent.
+     */
+    @Test fun aThreeDecimalCurrencyRaisesTheContainerVersionAndIsRefusedInAnOlderOne() {
+        src.ledgerDao().insertCurrency(CurrencyEntity("KWD", 3, 3))
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rkBytes, "scale", now = 5L, iterations = 1000,
+            mode = app.qayyid.backup.BackupMode.BUSINESS, carriesNonHundredthScale = true)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(3, dst.ledgerDao().currency("KWD")!!.minorExponent)
+        assertEquals(src.ledgerDao().allEntries().sumOf { it.amountMinor }, dst.ledgerDao().allEntries().sumOf { it.amountMinor })
+
+        // The same rows labelled as the older container: that file claims a scale this build has no reason to trust, so it
+        // is refused whole. Nothing is restored, which is the point.
+        val older = ByteArrayOutputStream()
+        BackupService(src).export(older, pw, rkBytes, "old-label", now = 5L, iterations = 1000,
+            mode = app.qayyid.backup.BackupMode.BUSINESS, formatVersion = Qyb.MODE_FROM_VERSION)
+        val dst2 = staging()
+        try {
+            BackupService.restoreInto(dst2, older.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("a pre-7 file declaring a three-decimal currency must not restore")
+        } catch (e: RestoreFailedException) {
+            assertTrue("the refusal names the currency: " + e.reason, e.reason.contains("KWD"))
+        }
+        assertEquals(0, dst2.ledgerDao().entryCount())
+        assertEquals(0, dst2.ledgerDao().currencyCount())
+    }
+
+    @Test fun anOrdinaryBookStaysAtTheOlderContainerSoAnOlderPhoneStillReadsIt() {
+        val file = export()
+        assertTrue("a hundredths-only book must not jump to the scale container",
+            BackupService.peek(file).formatVersion < Qyb.SCALE_FROM_VERSION)
+        val dst = staging()
+        BackupService.restoreInto(dst, file, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
+    }
+
     @Test fun restoreReproducesEverythingAndActivatesTriggers() {
         val file = export()
         val dst = staging()
@@ -376,9 +417,10 @@ class BackupServiceTest {
         assertEquals(src.ledgerDao().allEntries().size, dst.ledgerDao().allEntries().size)
 
         val text = String(export(), Charsets.ISO_8859_1)
-        val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":7").toByteArray(Charsets.ISO_8859_1)
+        val above = Qyb.FORMAT_VERSION + 1
+        val newer = text.replaceFirst("\"format_version\":5", "\"format_version\":" + above).toByteArray(Charsets.ISO_8859_1)
         try { BackupService.restoreInto(staging(), newer, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("a newer file was read") }
-        catch (e: NewerFormatException) { assertEquals(7, e.found) }
+        catch (e: NewerFormatException) { assertEquals(above, e.found) }
     }
 
     /**

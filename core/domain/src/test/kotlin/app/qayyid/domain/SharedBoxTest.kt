@@ -46,8 +46,59 @@ class SharedBoxTest {
     }
 
     @Test fun aNewerFormatIsRefusedRatherThanHalfRead() {
-        val text = file(listOf(op("e1"))).replaceFirst("${SharedBox.MAGIC} 1", "${SharedBox.MAGIC} 2")
+        val newer = SharedBox.FORMAT + 1
+        val text = file(listOf(op("e1"))).replaceFirst("${SharedBox.MAGIC} 1", "${SharedBox.MAGIC} $newer")
         assertEquals(SharedBox.ReadError.NEWER_FORMAT, SharedBox.decode(text, "box-1").error)
+    }
+
+    // ---- per-currency decimal places in the file ----
+
+    /** The same operation in another currency, so a test can build a file whose amounts are not hundredths. */
+    private fun opIn(id: String, currency: String, amount: Long = 1234) =
+        SharedBox.Op(id, "DEBT", "p1", "RECEIVABLE", currency, amount, amount, "2026-12-01", "R-$id", null, "دين قديم",
+            null, null, "merchant", "", 900L, 1000L, "dev-a")
+
+    @Test fun aTwoDecimalBoxKeepsWritingTheOlderFormatSoAnOlderPhoneStillReadsIt() {
+        val text = file(listOf(op("e1"), opIn("e2", "USD")))
+        assertTrue(text.startsWith("${SharedBox.MAGIC} 1"), "an all-hundredths file must stay format 1: " + text.lineSequence().first())
+        assertTrue(!text.contains("exponents="), "no scale line when every currency is hundredths")
+        assertTrue(SharedBox.decode(text, "box-1").ok)
+    }
+
+    @Test fun aThreeDecimalAmountRoundTripsWithoutLosingTheThirdDigit() {
+        // 1234 fils is 1.234 dinar. The file carries the integer and the scale; nothing divides it on the way.
+        val text = file(listOf(opIn("e1", "KWD", 1234)))
+        assertTrue(text.startsWith("${SharedBox.MAGIC} ${SharedBox.SCALE_FORMAT}"), text.lineSequence().first())
+        assertTrue(text.contains("exponents=KWD:3"), "the scale line names the currency and its decimals")
+        val r = SharedBox.decode(text, "box-1")
+        assertTrue(r.ok, "read failed: ${r.error}")
+        assertEquals(1234L, r.file!!.ops.single().amountMinor)
+        assertEquals("1.234", amountText(1234L, Currencies.exponent("KWD")))
+    }
+
+    @Test fun aFileWhoseDeclaredScaleDisagreesIsRefusedWholeAndNotRescaled() {
+        // The file says its dinars are thousandths; this build reads a dinar as thousandths too, so agree. Now make the
+        // file claim two decimals for the same amount: that is a file from a build with a different rule, and reading it
+        // would store 12.34 where the other phone meant 1.234. Refused whole.
+        val honest = file(listOf(opIn("e1", "KWD", 1234)))
+        val lying = honest.replace("exponents=KWD:3", "exponents=KWD:2")
+        assertEquals(SharedBox.ReadError.SCALE, SharedBox.decode(lying, "box-1").error)
+    }
+
+    @Test fun aLegacyFileNamingACurrencyThisBuildReadsAtAnotherScaleIsRefused() {
+        // No build before this one could select a three-decimal currency, so such a file can only be hand-made. It still
+        // must not be read as hundredths: the answer is the scale refusal, not a silent 10x error. The head is not part of
+        // the checksum, so this is exactly the shape an older build would have written for a dinar book.
+        val legacy = file(listOf(opIn("e1", "KWD", 1234))).lines()
+            .filterNot { it.startsWith("exponents=") }
+            .joinToString("\n")
+            .replaceFirst("${SharedBox.MAGIC} ${SharedBox.SCALE_FORMAT}", "${SharedBox.MAGIC} 1")
+        assertEquals(SharedBox.ReadError.SCALE, SharedBox.decode(legacy, "box-1").error)
+    }
+
+    @Test fun aScaleFileWithNoScaleLineIsRefusedAsCorrupt() {
+        val text = file(listOf(opIn("e1", "KWD", 1234))).lines().filterNot { it.startsWith("exponents=") }.joinToString("\n")
+        assertEquals(SharedBox.ReadError.CORRUPT, SharedBox.decode(text, "box-1").error)
     }
 
     @Test fun somethingThatIsNotOurFileIsRefused() {

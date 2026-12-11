@@ -168,11 +168,14 @@ private fun rememberCashTokens(): CashTokens {
 }
 
 /**
- * Normalizes Arabic/Eastern digits and enforces up to 15 integer digits + 2 decimal places. A typed amount is kept as typed
- * (the ledger cap needs 12 whole digits); the cap itself is enforced when the entry is saved, with the "amount too large" message.
- * Shared across Add Income/Expense and Add Debt/Payment direct numeric inputs.
+ * Normalizes Arabic/Eastern digits and enforces up to 15 integer digits plus as many decimal places as [currency] has: two
+ * for a riyal, three for a Kuwaiti dinar, none at all for a yen. A typed amount is kept as typed (the ledger cap needs 12
+ * whole digits); the cap itself is enforced when the entry is saved, with the "amount too large" message. Shared across
+ * Add Income/Expense, Add Debt/Payment, the wallet deposit and the cashbook entry, so one field cannot accept a digit the
+ * others refuse.
  */
-internal fun sanitizeAmountInput(raw: String): String {
+internal fun sanitizeAmountInput(raw: String, currency: String): String {
+    val decimals = app.qayyid.domain.Currencies.exponent(currency)
     val sb = StringBuilder()
     var hasDot = false
     var intLen = 0
@@ -182,7 +185,7 @@ internal fun sanitizeAmountInput(raw: String): String {
         when {
             mapped in '0'..'9' -> {
                 if (hasDot) {
-                    if (fracLen < 2) {
+                    if (fracLen < decimals) {
                         sb.append(mapped)
                         fracLen++
                     }
@@ -1976,11 +1979,13 @@ fun AddCashEntryScreen(
     // Set when a second opening balance for the same currency is about to be saved: the value stays in the field, so "رجوع"
     // costs him nothing and "كمّل" saves exactly what the button would have saved.
     var openingAgain by remember { mutableStateOf(false) }
+    // The opening balance is parsed by the currency's own decimals, exactly as the entry field above it is.
     fun typedMinor(): Long {
+        val exponent = app.qayyid.domain.Currencies.exponent(cur)
         val parts = text.split('.')
         val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
-        val frac = ((parts.getOrNull(1) ?: "") + "00").take(2).toLongOrNull() ?: 0L
-        return whole * 100L + frac
+        val frac = (parts.getOrNull(1) ?: "").take(exponent).padEnd(exponent, '0').toLongOrNull() ?: 0L
+        return whole * app.qayyid.domain.Currencies.scale(exponent) + frac
     }
     fun openingBalanceExists(): Boolean = cash.entries.any {
         it.kind == CashKind.INCOME && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
@@ -2084,7 +2089,7 @@ fun AddCashEntryScreen(
                                 BasicTextField(
                                     value = text,
                                     onValueChange = { raw ->
-                                        text = sanitizeAmountInput(raw)
+                                        text = sanitizeAmountInput(raw, cur)
                                         error = null
                                     },
                                     singleLine = true,

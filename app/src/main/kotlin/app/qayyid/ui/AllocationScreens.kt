@@ -72,15 +72,15 @@ fun PaymentAllocationScreen(
     // What the person has typed per debt, seeded from the stored rows ("0" debts stay blank).
     val typed = remember(view.payment.id) {
         mutableStateMapOf<String, String>().apply {
-            for (l in view.lines) if (l.fromThisPayment > 0) put(l.debtId, minorToTyped(l.fromThisPayment))
+            for (l in view.lines) if (l.fromThisPayment > 0) put(l.debtId, minorToTyped(l.fromThisPayment, view.payment.currency))
         }
     }
     var selected by remember(view.payment.id) { mutableStateOf(view.lines.firstOrNull { it.fromThisPayment > 0 }?.debtId ?: view.lines.firstOrNull()?.debtId) }
 
-    fun parsed(id: String): Long? = typed[id]?.takeIf { it.isNotEmpty() }?.let { parseAmount(it) }
+    fun parsed(id: String): Long? = typed[id]?.takeIf { it.isNotEmpty() }?.let { parseAmount(it, view.payment.currency) }
     val parsedAll = view.lines.associate { it.debtId to parsed(it.debtId) }
     // A non-blank text that does not parse is invalid; blank simply means zero.
-    val anyInvalid = view.lines.any { val s = typed[it.debtId]; !s.isNullOrEmpty() && parseAmount(s) == null }
+    val anyInvalid = view.lines.any { val s = typed[it.debtId]; !s.isNullOrEmpty() && parseAmount(s, view.payment.currency) == null }
     val distributed = parsedAll.values.fold(0L) { acc, v -> acc + (v ?: 0L) }
     val remaining = view.payment.amountMinor - distributed
     fun room(line: PaymentAllocations.DebtLine) = line.openMinor + line.fromThisPayment
@@ -104,7 +104,7 @@ fun PaymentAllocationScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
                 Text(
-                    "${formatMinor(distributed)} / ${formatMinor(view.payment.amountMinor)}",
+                    "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}",
                     color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.testTag("alloc_distributed_value"),
                 )
@@ -188,7 +188,7 @@ fun PaymentAllocationScreen(
                     val line = view.lines.firstOrNull { it.debtId == id } ?: return@SoftButton
                     val others = parsedAll.filterKeys { it != id }.values.fold(0L) { acc, v -> acc + (v ?: 0L) }
                     val fill = minOf(room(line), (view.payment.amountMinor - others).coerceAtLeast(0L))
-                    typed[id] = minorToTyped(fill)
+                    typed[id] = minorToTyped(fill, view.payment.currency)
                 }
                 BigButton(S.save, "alloc_save", Modifier.weight(1f), enabled = valid) {
                     onSave(parsedAll.mapNotNull { (id, v) -> if ((v ?: 0L) > 0) id to v!! else null }.toMap())
@@ -198,8 +198,10 @@ fun PaymentAllocationScreen(
     }
 }
 
-/** Minor units to pad text: 12345 -> "123.45", 12000 -> "120". */
-private fun minorToTyped(minor: Long): String {
-    val whole = minor / 100; val rem = minor % 100
-    return if (rem == 0L) whole.toString() else "$whole.${rem.toString().padStart(2, '0')}"
+/** Minor units to pad text at the currency's own decimals: 12345 -> "123.45", 12000 -> "120" (KWD: 12345 -> "12.345"). */
+private fun minorToTyped(minor: Long, currency: String): String {
+    val exponent = app.qayyid.domain.Currencies.exponent(currency)
+    val scale = app.qayyid.domain.Currencies.scale(exponent)
+    val whole = minor / scale; val rem = minor % scale
+    return if (rem == 0L) whole.toString() else "$whole.${rem.toString().padStart(exponent, '0')}"
 }

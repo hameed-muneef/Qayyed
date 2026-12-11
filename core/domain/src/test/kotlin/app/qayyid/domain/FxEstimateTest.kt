@@ -33,11 +33,11 @@ class FxEstimateTest {
     }
     @Test fun roundsHalfAwayFromZero() {
         // 1 minor unit at 0.5 -> 0.5 -> rounds to 1; -1 -> -1; 1 at 0.4 -> 0
-        assertEquals(1L, FxEstimate.convert(1, 500_000))
-        assertEquals(-1L, FxEstimate.convert(-1, 500_000))
-        assertEquals(0L, FxEstimate.convert(1, 400_000))
-        assertEquals(2L, FxEstimate.convert(3, 500_000)) // 1.5 -> 2
-        assertEquals(-2L, FxEstimate.convert(-3, 500_000))
+        assertEquals(1L, FxEstimate.convertSameExponent(1, 500_000))
+        assertEquals(-1L, FxEstimate.convertSameExponent(-1, 500_000))
+        assertEquals(0L, FxEstimate.convertSameExponent(1, 400_000))
+        assertEquals(2L, FxEstimate.convertSameExponent(3, 500_000)) // 1.5 -> 2
+        assertEquals(-2L, FxEstimate.convertSameExponent(-3, 500_000))
     }
     @Test fun missingRateIsLeftOutAndReported() {
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to 5L, "SAR" to 0L), emptyMap())
@@ -49,13 +49,13 @@ class FxEstimateTest {
         assertEquals(2L, r.totalMinor)
     }
     @Test fun negativeNetConverts() {
-        assertEquals(-5_000_000L, FxEstimate.convert(-10_000, 500_000_000))
+        assertEquals(-5_000_000L, FxEstimate.convertSameExponent(-10_000, 500_000_000))
     }
     @Test fun unrepresentableEstimateDegradesToUnavailableInsteadOfCrashing() {
         // A cap-sized amount at the highest accepted rate does not fit in a Long. The estimate must
         // degrade to the same unavailable state a missing rate produces, not throw out of composition.
         val cap = Ledger.MAX_UNITS
-        assertFailsWith<ArithmeticException> { FxEstimate.convert(cap, FxEstimate.MAX_RATE_SCALED) }
+        assertFailsWith<ArithmeticException> { FxEstimate.convertSameExponent(cap, FxEstimate.MAX_RATE_SCALED) }
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to cap), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
         assertEquals(100L, r.totalMinor)
         assertEquals(listOf("USD"), r.missing)
