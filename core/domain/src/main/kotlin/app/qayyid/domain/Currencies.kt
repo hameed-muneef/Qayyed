@@ -64,8 +64,8 @@ object Currencies {
         c("PKR", "روبية باكستانية", "ر.ب", 2),
         c("INR", "روبية هندية", "₹", 2),
         c("BDT", "تاكا بنغلاديشي", "৳", 2),
-        c("LKR", "روبية سريلانكية", "Rs", 2),
-        c("NPR", "روبية نيبالية", "Rs", 2),
+        c("LKR", "روبية سريلانكية", "LKR", 2),
+        c("NPR", "روبية نيبالية", "NPR", 2),
         c("AFN", "أفغاني", "؋", 2),
         // The world currencies: what a shop is paid in, quotes in, or holds for a customer abroad.
         c("USD", "دولار أمريكي", "$", 2),
@@ -78,9 +78,9 @@ object Currencies {
         c("AUD", "دولار أسترالي", "A$", 2),
         c("NZD", "دولار نيوزيلندي", "NZ$", 2),
         c("CHF", "فرنك سويسري", "CHF", 2),
-        c("SEK", "كرونة سويدية", "kr", 2),
-        c("NOK", "كرونة نرويجية", "kr", 2),
-        c("DKK", "كرونة دنماركية", "kr", 2),
+        c("SEK", "كرونة سويدية", "SEK", 2),
+        c("NOK", "كرونة نرويجية", "NOK", 2),
+        c("DKK", "كرونة دنماركية", "DKK", 2),
         c("RUB", "روبل روسي", "₽", 2),
         c("PLN", "زلوتي بولندي", "zł", 2),
         c("CZK", "كرونة تشيكية", "Kč", 2),
@@ -109,13 +109,29 @@ object Currencies {
         c("UGX", "شلن أوغندي", "USh", 0),
         c("XOF", "فرنك غرب أفريقي", "CFA", 0),
         c("XAF", "فرنك وسط أفريقي", "FCFA", 0),
-        c("ISK", "كرونة آيسلندية", "kr", 0),
+        c("ISK", "كرونة آيسلندية", "ISK", 0),
     )
 
     private val byCode: Map<String, Currency> = all.associateBy { it.code }
 
-    /** Every code in the table, in table order: what a picker offers. */
+    /** Every code in the table, in table order. Not what the picker offers: see [pickable]. */
     val codes: List<String> = all.map { it.code }
+
+    /**
+     * What the picker offers (owner's decision, 11 Dec 2026): every Arab currency, then the ones he named by name. It is one
+     * list so that adding or dropping a currency is a one-line change here.
+     *
+     * The table above stays whole on purpose. A book can hold a currency this list does not offer - a backup, an import, a
+     * file from another phone - and it must still store, scale and display at the right exponent, so [codes] remains the full
+     * set and [exponent], [nameAr] and [short] answer for every one of them. This list only decides what he is offered.
+     */
+    val pickable: List<String> = listOf(
+        // Every Arab currency in the table.
+        "YER", "EGP", "SAR", "AED", "QAR", "KWD", "BHD", "OMR", "JOD", "IQD", "LYD", "TND", "DZD", "MAD", "SDG", "SYP",
+        "LBP", "MRU", "SOS", "DJF", "KMF",
+        // The ones he named: the currencies his customers and suppliers are paid in.
+        "USD", "EUR", "GBP", "TRY", "RUB", "CNY", "JPY", "CHF", "SEK", "NOK", "DKK", "ISK",
+    )
 
     private fun key(code: String): String = code.trim().uppercase()
 

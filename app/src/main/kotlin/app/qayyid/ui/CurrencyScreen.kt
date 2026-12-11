@@ -61,9 +61,10 @@ fun CurrenciesScreen(
     val codes = currencyOrder(display, snap.allCurrencies.map { it.code }.distinct())
     // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with
     // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
-    // Every currency the table knows, not a shortlist of four countries plus two: the merchant's own currencies come first
-    // (they are already on the screen above), then the rest of the world in the table's order.
-    val addable = currencyOrder(display, app.qayyid.domain.Currencies.codes)
+    // What he is offered is the curated list, not every code the table knows: every Arab currency and the ones he named
+    // (Currencies.pickable). The table itself stays whole, so a currency that arrives by backup or import still stores and
+    // displays; it just is not offered here. The merchant's own currencies are already on the screen above.
+    val addable = currencyOrder(display, app.qayyid.domain.Currencies.pickable)
         .filter { it.isNotEmpty() && it !in codes }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }

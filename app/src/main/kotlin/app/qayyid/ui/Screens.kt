@@ -2544,7 +2544,7 @@ fun AddEntryScreen(
                 // no purchase wording: every currency is offered on every book, with or without a token (owner, 11 Dec 2026).
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
-                    items(currencyOrder(snap.displayBase, (snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.codes).distinct())) { c ->
+                    items(currencyOrder(snap.displayBase, (snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct())) { c ->
                         FilterChip(currency == c, { currency = c },
                             label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                     }
