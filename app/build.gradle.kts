@@ -73,10 +73,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // A hard limit per instrumented test. The emulator has wedged inside a single test before and cost the
         // whole job: the runner fails that test and moves on instead of stalling the suite. One place, every test.
-        // 240 s because the UI waits in ScreensTest no longer run under their own 20 s bound: the heaviest case measures
-        // 171.5 s on API 30 (sweepScenarios, run 48483100277), so this is that measurement with room, and a hang now costs
-        // four minutes and names the test instead of paying the old 900 s.
-        testInstrumentationRunnerArguments["timeout_msec"] = "240000"
+        // 300 s is deliberate headroom above the heaviest case as measured, not a bound anyone measured. The UI waits in
+        // ScreensTest no longer run under their own 20 s bound, so the suite is slow: cashbookEntriesAndTiles (the relaunch
+        // after a corrupted cashbook) took 232.3 s on API 30 in run 48686661205 and 240.8 s in run 48713333070, where the
+        // old 240 s cap failed it; sweepScenarios is next at 159.3 s. The number was 240 s when the heaviest case measured
+        // 171.5 s, and the suite has grown past that since. Five minutes is enough for the worst case on a loaded runner and
+        // still cheap for a real hang, which now names the test instead of paying the old 900 s.
+        testInstrumentationRunnerArguments["timeout_msec"] = "300000"
     }
     buildFeatures { compose = true }
     lint { abortOnError = true; warningsAsErrors = false }
