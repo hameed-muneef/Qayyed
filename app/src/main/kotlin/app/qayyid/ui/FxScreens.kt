@@ -62,6 +62,12 @@ fun baseCurrency(snap: Snapshot): String = snap.displayBase
 fun currencyOrder(base: String, active: List<String>): List<String> =
     app.qayyid.domain.CurrencyOrder.of(base, active)
 
+/**
+ * The palette entry for row [i]. The colour lists are three long and the rows are however many currencies the book holds,
+ * so indexing them directly threw an IndexOutOfBoundsException on the fourth currency. Cycling cannot run out.
+ */
+internal fun <T> paletteAt(list: List<T>, i: Int): T = list[i % list.size]
+
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
 fun EstimateCard(
@@ -140,6 +146,9 @@ fun EstimateCard(
         summaryText = if (sessionBase != null) rowWithWord(netRowWord(netEst), formatMinor(app.qayyid.export.Unsigned.magnitude(netEst), base)) + " " + S.currencyShort(base)
         else perCurrency.joinToString(" · ") { rowWithWord(netRowWord(it.second), formatMinor(app.qayyid.export.Unsigned.magnitude(it.second), it.first)) + " " + S.currencyShort(it.first) },
         summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
+        // The converted figure leaves out every currency with no typed rate, and that warning used to live only inside the
+        // open card: the collapsed number was a net that quietly excluded money. The same sentence, on the collapsed card.
+        summaryNote = if (missing.isNotEmpty()) S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate else null,
         heroGradient = amethystGrad,
         borderColor = Color(0x42D4C4FF),
         expanded = isExpanded,
@@ -162,14 +171,14 @@ modifier = modifier.testTag("card_estimate"),
             rows.forEachIndexed { i, (l, v, cur) ->
                 Row(
                     Modifier.fillMaxWidth()
-                        .background(rowBgs[i], RoundedCornerShape(13.dp))
-                        .border(1.dp, rowBorders[i], RoundedCornerShape(13.dp))
+                        .background(paletteAt(rowBgs, i), RoundedCornerShape(13.dp))
+                        .border(1.dp, paletteAt(rowBorders, i), RoundedCornerShape(13.dp))
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(8.dp).background(dotColors[i], CircleShape))
+                        Box(Modifier.size(8.dp).background(paletteAt(dotColors, i), CircleShape))
                         Text(l, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.width(8.dp))
@@ -177,7 +186,7 @@ modifier = modifier.testTag("card_estimate"),
                     // carry the card's own word instead of a minus sign.
                     val directed = sessionBase == null || i == 2
                     val figure = if (directed) rowWithWord(netRowWord(v), formatMinor(app.qayyid.export.Unsigned.magnitude(v), cur)) else formatMinor(v, cur)
-                    FitAmountText(figure, valColors[i], 14f, FontWeight.Bold, modifier = Modifier.testTag("est_$i"))
+                    FitAmountText(figure, paletteAt(valColors, i), 14f, FontWeight.Bold, modifier = Modifier.testTag("est_$i"))
                 }
             }
         }

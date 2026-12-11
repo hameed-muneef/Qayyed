@@ -464,7 +464,12 @@ fun HomeScreen(
                     val netCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
                     val netShown = netAll.take(netCap)
                     val netLines = if (netOne != null) null else netShown.map { (c, v) ->
-                        SummaryLine(formatMoney(app.qayyid.export.Unsigned.magnitude(v), c), if (v < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7))
+                        // Each line carries its own direction word, the same one the card's open rows use, so a negative line
+                        // under a neutral heading cannot be read as money for the shop.
+                        SummaryLine(
+                            rowWithWord(netRowWord(v), formatMoney(app.qayyid.export.Unsigned.magnitude(v), c)),
+                            if (v < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
+                        )
                     }
                     val netMore = if (netOne != null) 0 else netAll.size - netShown.size
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
@@ -903,6 +908,10 @@ fun AgingCard(
     } else {
         listOf(Color(0xFF136B50), Color(0xFF9A690D), Color(0xFFB34C10), Color(0xFFB5382A))
     }
+    // Whether any currency has aged money, so the settled line is never printed while another currency is not.
+    val anyAgedElsewhere = androidx.compose.runtime.remember(snap, currencies, today) {
+        currencies.any { c -> snap.agingReport(Side.RECEIVABLE, c, today).totalMinor > 0L }
+    }
     val total = report.totalMinor
     val recentTotal = report.buckets[0].amountMinor + report.buckets[1].amountMinor
     val lateTotal = report.buckets[2].amountMinor + report.buckets[3].amountMinor
@@ -921,7 +930,10 @@ fun AgingCard(
         title = if (isPersonalBook()) P.agingTitle else S.agingTitle,
         // One currency form per screen, the short one inside a card: the figure on this card is already "5,000 ر.ي", so the
         // subtitle names the same currency the same way instead of carrying the full name beside it.
-        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyShort(currency)}" else S.allSettled,
+        // «لا شيء مستحق» is a claim about the whole card, and the card reads one currency at a time: it may only be printed
+        // when every currency is settled. When another currency still has aged money, the card says nothing rather than
+        // something false, and the sentence for that case is the owner's to choose.
+        subtitle = if (total > 0L) "${report.totalCustomers} · ${S.currencyShort(currency)}" else if (anyAgedElsewhere) null else S.allSettled,
         glyph = "◷",
         glyphBg = Color(0x29FFFFFF),
         glyphColor = Color.White,
