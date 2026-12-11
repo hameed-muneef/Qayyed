@@ -257,10 +257,10 @@ internal fun onCardColor(c: Color): Color {
 @Composable
 internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
 
-@Composable
 /** One line of a card's figure area: its text, and the colour its own sign calls for (null keeps the card's colour). */
 data class SummaryLine(val text: String, val color: Color? = null)
 
+@Composable
 fun CollapsibleCard(
     title: String,
     expanded: Boolean,
