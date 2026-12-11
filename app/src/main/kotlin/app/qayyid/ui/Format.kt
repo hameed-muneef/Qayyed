@@ -74,6 +74,17 @@ fun netText(minor: Long, currency: String, surplus: String = app.qayyid.S.cashSu
     }
 }
 
+/**
+ * The share of the open invoices owed to the shop, as a whole percentage: 500 due and nothing payable reads 100, nothing due
+ * and 200 payable reads 0, 300 against 200 reads 60. Both inputs are open-invoice totals, which are never negative, so no side
+ * is flattened into a claim about the other and nothing has to be offset. Nothing on either side keeps the neutral 50 the bar
+ * has always drawn when there is nothing to split.
+ */
+fun splitPercentOwedToMe(receivableOpenMinor: Long, payableOpenMinor: Long): Int {
+    val total = receivableOpenMinor + payableOpenMinor
+    return if (total > 0L) ((receivableOpenMinor.toFloat() / total) * 100f).toInt() else 50
+}
+
 /** The same for one day of the cashbook: "فائض اليوم 5,000 ر.ي" / "عجز اليوم 5,000 ر.ي". */
 fun dayNetText(minor: Long, currency: String): String =
     netText(minor, currency, app.qayyid.S.cashDaySurplus, app.qayyid.S.cashDayDeficit)

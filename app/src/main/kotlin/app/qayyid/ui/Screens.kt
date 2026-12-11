@@ -449,16 +449,16 @@ fun HomeScreen(
                     // One-currency view: the net added up in the currency the person chose, and a currency with no rate named under
                     // the figure instead of counted as zero. The split beside it reads the same sums, so the two cannot disagree.
                     val netOne = oneBase?.let { totalInBase(net, it) }
-                    val rOne = oneBase?.let { totalInBase(recNet, it).first }
-                    val pOne = oneBase?.let { totalInBase(pay, it).first }
-                    // A side can come out negative (a customer holding credit, a supplier paid ahead). Flattening it to zero made a
-                    // book with 500 of customer credit and 200 owed to a supplier read "لي 0% · عليك 100%", which states the opposite
-                    // of where the money stands. The negative amount is netted against the other side instead, so the split describes
-                    // the money actually in play and still adds to 100; when that leaves nothing on either side, no split is printed.
-                    val rRaw = rOne ?: (recNet.firstOrNull { it.first == c0 }?.second ?: 0L)
-                    val pRaw = pOne ?: (pay.firstOrNull { it.first == c0 }?.second ?: 0L)
-                    val r0 = (rRaw - if (pRaw < 0L) -pRaw else 0L).coerceAtLeast(0L)
-                    val p0 = (pRaw - if (rRaw < 0L) -rRaw else 0L).coerceAtLeast(0L)
+                    // The bar splits unpaid invoices, and its two inputs are the same two numbers the receivables and payables
+                    // cards beside it show: open receivables and open payables in the display currency, or both converted into the
+                    // one-currency view's currency when that view is on. Not the netted balances and no offsetting, because an
+                    // open-invoice total is never negative - which is what the earlier clamp and then the netting were surviving.
+                    // The net line above is a different statement: receivables minus payables including credits, so a 500 bill and a
+                    // 200 credit read +700 there and 100/0 here. Neither figure is derived from the other.
+                    val rOne = oneBase?.let { totalInBase(rec, it).first }
+                    val pOne = oneBase?.let { totalInBase(payOpen, it).first }
+                    val r0 = (rOne ?: (rec.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
+                    val p0 = (pOne ?: (payOpen.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
                     val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
@@ -478,7 +478,7 @@ fun HomeScreen(
                         )
                     }
                     val netMore = if (netOne != null) 0 else netAll.size - netShown.size
-                    val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
+                    val pctMe = splitPercentOwedToMe(r0, p0)
                     val netGrad = if (t.isDark) {
                         listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
                     } else {
@@ -495,7 +495,21 @@ fun HomeScreen(
                             net0 < 0L -> S.netLabelOwed
                             else -> S.netLabel
                         },
-                        subtitle = if (r0 + p0 > 0L) "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" else S.currencyShort(c0),
+                        // The bar describes one currency's split - the display currency - while the card under it can be showing
+                        // several. It says which currency it is describing whenever more than one is on the card, and stays bare
+                        // when there is only one, so its scope is never something the merchant has to guess. It does not claim to
+                        // explain the net line: that line is receivables minus payables, the bar is the two sides of one currency.
+                        //
+                        // Nothing on either side means no split and no subtitle: a labelled 0/0 says less than nothing.
+                        //
+                        // It is deliberately kept when its own currency has no visible net row - a currency whose net cancels to
+                        // zero but which still has open invoices. That is exactly the case where the bar tells him something the
+                        // net line cannot, and hiding it would be the one thing he has asked us not to do all afternoon. The
+                        // label is what makes it honest, not its absence.
+                        subtitle = if (r0 + p0 > 0L)
+                            "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" +
+                                (if (netLines != null && netLines.size > 1) " · " + S.currencyShort(c0) else "")
+                        else null,
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
                         glyphColor = Color.White,

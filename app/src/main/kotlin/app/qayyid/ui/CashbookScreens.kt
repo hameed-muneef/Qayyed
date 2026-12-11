@@ -465,7 +465,7 @@ private fun CashInlineCurrencyBar(
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (sel) c.surface2 else Color.Transparent,
-                    modifier = Modifier.clickable { onSelect(curCode) },
+                    modifier = Modifier.clickable { onSelect(curCode) }.testTag("cash_cur_$curCode"),
                 ) {
                     Text(
                         if (useShort) S.currencyShort(curCode) else S.currencyName(curCode),
@@ -2157,7 +2157,18 @@ fun AddCashEntryScreen(
                         if (curs.size > 2) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { picked ->
+                                    // Changing the currency clears the draft amount. The typed figure is a string whose decimals
+                                    // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
+                                    // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
+                                    // this batch exists to remove. Nothing is trimmed, converted or re-expressed. An empty or zero
+                                    // draft is already nothing, so it is left alone rather than cleared twice.
+                                    if (picked != cur) {
+                                        cur = picked
+                                        if (text.isNotEmpty()) setAmount("")
+                                        error = null
+                                    }
+                                })
                             }
                         } else {
                             Row(
@@ -2167,7 +2178,18 @@ fun AddCashEntryScreen(
                             ) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 if (curs.size > 1) {
-                                    CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { cur = it })
+                                    CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { picked ->
+                                    // Changing the currency clears the draft amount. The typed figure is a string whose decimals
+                                    // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
+                                    // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
+                                    // this batch exists to remove. Nothing is trimmed, converted or re-expressed. An empty or zero
+                                    // draft is already nothing, so it is left alone rather than cleared twice.
+                                    if (picked != cur) {
+                                        cur = picked
+                                        if (text.isNotEmpty()) setAmount("")
+                                        error = null
+                                    }
+                                })
                                 } else {
                                     Text(S.currencyName(cur), color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 }

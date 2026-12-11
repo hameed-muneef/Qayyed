@@ -224,7 +224,11 @@ class ScreensTest {
             // are clipped to the window, so a card extending past the list edge reports a short rect here whatever its real height.
             runCatching { rule.scrollToTag(cardTag, Step.name, unmerged = true) }
             settle()
-            val card = nodeOf(cardTag, true)
+            // A card the list has disposed after the scroll is not evidence of clipping: the note under it was in the tree a
+            // moment ago, which is what put the card in this list. Try the Home card scroll once, then let it go.
+            if (rule.onAllNodesWithTag(cardTag, true).fetchSemanticsNodes().isEmpty()) homeCardIntoView(cardTag)
+            settle()
+            val card = rule.onAllNodesWithTag(cardTag, true).fetchSemanticsNodes().firstOrNull() ?: continue
             val cardSize = card.layoutInfo.coordinates.size
             val cardFullyVisible = card.boundsInRoot.height >= cardSize.height - 0.5f && card.boundsInRoot.width >= cardSize.width - 0.5f
             val notes = rule.onAllNodesWithTag("summary_note", useUnmergedTree = true).fetchSemanticsNodes()
@@ -1619,6 +1623,39 @@ class ScreensTest {
     private fun amountText(): String = fieldText("amount_text")
 
     /** Types a cashbook amount: cleared first, because performTextInput appends to what is already there. */
+    /**
+     * Switching the currency in the cashbook entry form clears the amount typed for the old currency. 1.234 carries a third
+     * decimal that KWD has and YER does not, so keeping the text across a switch would save 1.23 - an amount nobody typed,
+     * which is the class of defect this batch exists to remove. The opening balance is a category in this same form and uses
+     * this same field, so this covers that path too.
+     */
+    @Test fun cashbookCurrencySwitchClearsTheDraft() = runPart("cash_cur_switch") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        check(st.setCurrencyEnabled("KWD", true, 0) is app.qayyid.domain.Result.Ok) { "enabling KWD was refused" }
+        qApp.cashbook.addEntry(
+            CashKind.INCOME, qApp.cashbook.snapshot().categoriesFor(CashKind.INCOME).first(), "KWD", 1_000L,
+            LocalClock.today().toString(), null,
+        )
+        val sc = unlocked()
+        try {
+            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
+            click("cash_cur_KWD"); settle()
+            cashAmount("1.234")
+            check(fieldText("cash_amount_input") == "1.234") {
+                "KWD must hold three decimals; the field holds \"" + fieldText("cash_amount_input") + "\""
+            }
+            click("cash_cur_YER"); settle()
+            check(fieldText("cash_amount_input").isEmpty()) {
+                "switching to YER left \"" + fieldText("cash_amount_input") + "\" in the field, and saving that would write a trimmed figure"
+            }
+        } finally {
+            sc.close()
+        }
+    }
+
     private fun cashAmount(text: String) {
         waitTag("cash_amount_input")
         rule.clearTag("cash_amount_input", Step.name)
