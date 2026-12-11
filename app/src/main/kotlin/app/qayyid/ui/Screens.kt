@@ -479,6 +479,11 @@ fun HomeScreen(
                     }
                     val netMore = if (netOne != null) 0 else netAll.size - netShown.size
                     val pctMe = splitPercentOwedToMe(r0, p0)
+                    // The label is gated on whether the bar is telling him something the row above cannot: more than one currency
+                    // row, or a basis currency with no row of its own - the net-cancels-to-zero-with-open-invoices case, where the
+                    // bar is the only thing saying anything about that currency. Bare only when the one visible row IS the basis
+                    // currency, so the common one-currency book reads exactly as it does today.
+                    val showBarLabel = netLines != null && (netLines.size > 1 || netShown.none { it.first == c0 })
                     val netGrad = if (t.isDark) {
                         listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
                     } else {
@@ -508,7 +513,7 @@ fun HomeScreen(
                         // label is what makes it honest, not its absence.
                         subtitle = if (r0 + p0 > 0L)
                             "${S.splitOwedToMe} ${isolate("$pctMe%")} · ${S.splitIOwe} ${isolate("${100 - pctMe}%")}" +
-                                (if (netLines != null && netLines.size > 1) " · " + S.currencyShort(c0) else "")
+                                (if (showBarLabel) " · " + S.currencyShort(c0) else "")
                         else null,
                         glyph = "◈",
                         glyphBg = Color(0x24FFFFFF),
@@ -543,14 +548,15 @@ modifier = mod.testTag("card_net"),
                             }
                         }
                         if (r0 + p0 > 0) {
-                            val share = r0.toFloat() / (r0 + p0)
+                            // The same helper the subtitle uses, so the two cannot drift.
+                            val share = splitPercentOwedToMe(r0, p0) / 100f
                             Row(Modifier.fillMaxWidth().height(7.dp).background(onCardColor(Color(0xFFFCA5A5)).copy(alpha = 0.5f), RoundedCornerShape(99.dp)).testTag("split_bar")) {
                                 Box(Modifier.weight(share.coerceIn(0.02f, 0.98f)).fillMaxHeight().background(onCardColor(Color(0xFF6EE7B7)), RoundedCornerShape(99.dp)))
                                 Spacer(Modifier.weight((1f - share).coerceIn(0.02f, 0.98f)))
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(S.splitOwedToMe + " " + isolate((share * 100).toInt().toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                Text(S.splitIOwe + " " + isolate((100 - (share * 100).toInt()).toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text(S.splitOwedToMe + " " + isolate(pctMe.toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text(S.splitIOwe + " " + isolate((100 - pctMe).toString() + "%"), color = netMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
