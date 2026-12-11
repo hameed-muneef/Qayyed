@@ -50,11 +50,16 @@ fun NewTxScreen(
     onBack: () -> Unit,
     cashbookEnabled: Boolean = false,
     onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
+    /**
+     * The side the new-transaction chooser already settled, so the person picker opens on it. Null keeps the old default.
+     * The chips stay on screen either way: this sets where they start, it does not take the choice away.
+     */
+    presetSide: Side? = null,
 ) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
-    var newSide by remember { mutableStateOf(Side.RECEIVABLE) }
+    var newSide by remember { mutableStateOf(presetSide ?: Side.RECEIVABLE) }
     var busy by remember { mutableStateOf(false) }
     val q = query.trim()
     // archived people are not offered, and a person with neither role is not a party for this screen

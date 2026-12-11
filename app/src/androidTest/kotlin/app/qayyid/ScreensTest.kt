@@ -3055,7 +3055,7 @@ class ScreensTest {
     private fun newTransactionFlow() {
         val st = (ctx as QayyidApp).store()
         waitTag("new_tx"); shot("newtx_0_home")
-        click("new_tx"); waitTag("person_search"); settle(); shot("newtx_1_pick")
+        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search"); settle(); shot("newtx_1_pick")
 
         // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
         type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
@@ -3066,7 +3066,7 @@ class ScreensTest {
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
-        click("new_tx"); waitTag("person_search")
+        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
         type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3_same_name_customer_side")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
         click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
@@ -3074,7 +3074,7 @@ class ScreensTest {
         rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx")
         // the name now exists on both sides: two labelled rows, and no add offered on either side
-        click("new_tx"); waitTag("person_search")
+        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
         type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد_supplier"); settle(); shot("newtx_3d_same_name_both_sides")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a supplier that now exists on the supplier side" }
         click("new_side_customer"); settle()
@@ -3082,7 +3082,7 @@ class ScreensTest {
         click("back"); waitTag("new_tx")
 
         // ---- the main path: pick, the kind arrives as a debt, then save a payment through the new chip ----
-        click("new_tx"); waitTag("person_search")
+        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
         type("person_search", "علي"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4_search_name")
         rule.clearTag("person_search", Step.name)
         type("person_search", "7712"); focusAway(); waitTag("person_علي محمد"); settle(); shot("newtx_4b_search_phone")
@@ -3109,7 +3109,7 @@ class ScreensTest {
         click("done")
 
         // ---- inline add of a new supplier, still from the same screen: one chip picks the side ----
-        waitTag("new_tx"); click("new_tx"); waitTag("person_search")
+        waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
         type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_6_add_inline")
         click("new_side_supplier"); settle(); shot("newtx_6b_add_supplier")
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
@@ -3971,7 +3971,7 @@ class ScreensTest {
             chipIsOffered("Home", app.qayyid.S.modeBusiness)
 
             // New transaction: excluded. It is the whole screen and there is no book header behind it.
-            click("new_tx"); waitTag("person_search"); chipIsNotOffered("the new transaction screen")
+            click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search"); chipIsNotOffered("the new transaction screen")
             pressBack(); waitTag("new_tx")
 
             // A customer's profile: excluded, it types a wallet deposit in place with no guard to route the switch through.

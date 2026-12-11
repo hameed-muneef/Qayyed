@@ -377,6 +377,12 @@ object S {
     const val cashbookDeleteAction = "حذف حركة الصندوق"
     const val cashbookAddAction = "إضافة حركة الصندوق"
     const val cashDeleteConfirm = "حذف"
+    /**
+     * The two debt types on the new-transaction chooser, in the owner's own words (11 Dec 2026). «لك دين» is a debt owed
+     * to the shop, «عليك دين» one the shop owes. The income and expense choices use [cashIncomeWord] and [cashExpenseWord].
+     */
+    const val newTxDebtForMe = "لك دين"
+    const val newTxDebtOnMe = "عليك دين"
     const val newTxDebtsSection = "الديون والذمم"
     const val newTxCashSection = "الصندوق (كاش)"
     const val sendReceiptWhatsapp = "إرسال إيصال عبر واتساب"

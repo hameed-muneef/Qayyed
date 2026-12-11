@@ -29,7 +29,8 @@ object RouteCodec {
         Route.Security -> "Security"
         Route.About -> "About"
         Route.Settings -> "Settings"
-        Route.NewTx -> "NewTx"
+        Route.NewTxType -> "NewTxType"
+        is Route.NewTx -> "NewTx|" + (r.side?.name ?: "")
         Route.Rates -> "Rates"
         Route.EditLog -> "EditLog"
         Route.SharedBox -> "SharedBox"
@@ -57,7 +58,8 @@ object RouteCodec {
             "Security" -> Route.Security
             "About" -> Route.About
             "Settings" -> Route.Settings
-            "NewTx" -> Route.NewTx
+            "NewTxType" -> Route.NewTxType
+            "NewTx" -> Route.NewTx(side(f.getOrNull(1)))
             "Rates" -> Route.Rates
             "EditLog" -> Route.EditLog
             "SharedBox" -> Route.SharedBox
@@ -99,10 +101,10 @@ object RouteResolution {
         stack.filter { resolves(it, partyExists, entryExists, partyOpen) }
 
     /**
-     * One line per screen: which of them can name something that has gone, and which cannot. Route has 21 variants, 13
-     * data objects and 8 data classes. The 17 that carry no id of their own always resolve (13 objects plus Restore,
-     * AddParty, License and AddCash); the 4 that can carry one are checked against the book (Party, Details, Allocate,
-     * and AddEntry, which is checked only once a party has been chosen).
+     * One line per screen: which of them can name something that has gone, and which cannot. Route has 23 variants, 14
+     * data objects and 9 data classes. The 19 that carry no id of their own always resolve (14 objects plus Restore,
+     * AddParty, License, AddCash and NewTx); the 4 that can carry one are checked against the book (Party, Details,
+     * Allocate, and AddEntry, which is checked only once a party has been chosen).
      */
     fun resolves(r: Route, partyExists: (String) -> Boolean, entryExists: (String) -> Boolean,
                  partyOpen: (String) -> Boolean = partyExists): Boolean = when (r) {
@@ -115,7 +117,7 @@ object RouteResolution {
         is Route.AddEntry -> r.partyId == null || partyOpen(r.partyId)
         // Everything else carries no id of its own, so there is nothing that can have gone.
         Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
-        Route.NewTx, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook,
-        is Route.Restore, is Route.AddParty, is Route.License, is Route.AddCash -> true
+        Route.NewTxType, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook,
+        is Route.Restore, is Route.AddParty, is Route.License, is Route.AddCash, is Route.NewTx -> true
     }
 }

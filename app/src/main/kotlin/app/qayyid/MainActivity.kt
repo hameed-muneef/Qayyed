@@ -93,6 +93,7 @@ import app.qayyid.ui.PaymentAllocationScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
 import app.qayyid.ui.NewTxScreen
+import app.qayyid.ui.NewTxTypeScreen
 import app.qayyid.ui.ModeChoiceScreen
 import app.qayyid.ui.PartyProfileScreen
 import app.qayyid.ui.ProfileScreen
@@ -119,7 +120,10 @@ sealed interface Route {
     data object Security : Route
     data object About : Route
     data object Settings : Route
-    data object NewTx : Route
+    /** The type chooser in front of the form: the owner asked for the type first (11 Dec 2026). */
+    data object NewTxType : Route
+    /** [side] is the side the chooser settled, or null when the picker is opened without one. */
+    data class NewTx(val side: Side? = null) : Route
     data object Rates : Route
     data object EditLog : Route
     data object SharedBox : Route
@@ -768,9 +772,9 @@ fun QayyidRoot(
     // is the whole screen. A read-only screen keeps the chip, because it holds nothing to lose: the cashbook's search box is a query and
     // not a draft, and the log is a log.
     val chipRouteAllowed = when (currentRoute) {
-        Route.Welcome, Route.ModeChoice, Route.Profile, Route.NewTx, Route.Backup, Route.Settings, Route.Security,
+        Route.Welcome, Route.ModeChoice, Route.Profile, Route.NewTxType, Route.Backup, Route.Settings, Route.Security,
         Route.Rates, Route.Currencies, Route.SharedBox,
-        is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details -> false
+        is Route.Restore, is Route.Allocate, is Route.Party, is Route.License, is Route.Details, is Route.NewTx -> false
         else -> true
     }
     // Gated on the route alone, never on sn.business: that row is the shop's NAME, and only setupBusiness writes it. A book made by a
@@ -836,9 +840,10 @@ fun QayyidRoot(
         )
         Route.Main -> MainScaffold(
             tab, { tab = it }, sn, cashMode = app.mode(),
-            onNewDebt = { push(Route.NewTx) },
-            onNewPayment = { push(Route.NewTx) },
-            onNewTx = { push(Route.NewTx) },
+            onNewDebt = { push(Route.NewTx()) },
+            onNewPayment = { push(Route.NewTx()) },
+            // The floating button asks the type first, then opens the form that fits it.
+            onNewTx = { push(Route.NewTxType) },
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },
@@ -926,7 +931,14 @@ fun QayyidRoot(
             wasSaved = { k -> app.prefs.saveLanded(k) },
             forgetSave = { k -> app.prefs.forgetSaveLanded(k) },
         )
-        Route.NewTx -> NewTxScreen(sn,
+        Route.NewTxType -> NewTxTypeScreen(
+            cashbookEnabled = cashbookEnabled,
+            onDebt = { side -> pop(); push(Route.NewTx(side)) },
+            onCash = { kind -> pop(); push(Route.AddCash(kind)) },
+            onBack = { pop() },
+        )
+        is Route.NewTx -> NewTxScreen(sn,
+            presetSide = r.side,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
             onAddNamed = { name, side, debt, onFail ->
                 io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
