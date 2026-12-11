@@ -3052,7 +3052,8 @@ private fun PeriodDateField(
         onValueChange = {},
         readOnly = true,
         singleLine = true,
-        label = { Text(label) },
+        // One line, never wrapped: a wrapped label made one of the two fields taller than its neighbour on the statement card.
+        label = { Text(label, maxLines = 1, softWrap = false) },
         placeholder = { Text(S.chooseDate, fontSize = 12.sp) },
         isError = isError,
         supportingText = supportingText,
