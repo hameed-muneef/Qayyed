@@ -104,7 +104,7 @@ class BackupServiceTest {
         src.ledgerDao().insertCurrency(CurrencyEntity("KWD", 3, 3))
         val out = ByteArrayOutputStream()
         BackupService(src).export(out, pw, rkBytes, "scale", now = 5L, iterations = 1000,
-            mode = app.qayyid.backup.BackupMode.BUSINESS, carriesNonHundredthScale = true)
+            mode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
         val dst = staging()
         BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
@@ -115,7 +115,7 @@ class BackupServiceTest {
         // is refused whole. Nothing is restored, which is the point.
         val older = ByteArrayOutputStream()
         BackupService(src).export(older, pw, rkBytes, "old-label", now = 5L, iterations = 1000,
-            mode = app.qayyid.backup.BackupMode.BUSINESS, formatVersion = Qyb.MODE_FROM_VERSION)
+            mode = app.qayyid.backup.BackupMode.BUSINESS, testOnlyContainerVersion = Qyb.MODE_FROM_VERSION)
         val dst2 = staging()
         try {
             BackupService.restoreInto(dst2, older.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
@@ -125,6 +125,100 @@ class BackupServiceTest {
         }
         assertEquals(0, dst2.ledgerDao().entryCount())
         assertEquals(0, dst2.ledgerDao().currencyCount())
+    }
+
+    /**
+     * The third path the container version has to account for: a non-2-decimal currency that exists only inside the
+     * embedded cashbook, with no matching ledger currency row and no ledger entry naming it. If the exporter looked only
+     * at the ledger, this file would be written as v5, the cashbook record inside it would declare KWD at 3, and the
+     * cashbook would only be refused later, after the ledger had already been restored into the staging database.
+     */
+    @Test fun aCashbookOnlyThreeDecimalCurrencyAlsoRaisesTheContainer() {
+        val rec = linkedMapOf<String, Any?>(
+            "format" to 2L,
+            "entries" to listOf(linkedMapOf<String, Any?>("id" to "c1", "kind" to "INCOME", "category" to "مبيعات",
+                "currency" to "KWD", "amountMinor" to 1234L, "dateIso" to "2026-01-02")),
+            "exponents" to linkedMapOf<String, Any?>("KWD" to 3L),
+            "incomeCats" to listOf("a"), "expenseCats" to listOf("b"), "nonCashPaymentIds" to emptyList<String>())
+        // The ledger has no KWD row and no KWD entry: the cashbook is the only place that currency appears.
+        assertEquals(0, src.ledgerDao().currencyCount().let { if (src.ledgerDao().currency("KWD") == null) 0 else 1 })
+        val out = ByteArrayOutputStream()
+        val sum = BackupService(src).export(out, pw, rkBytes, "cashbook-scale", now = 5L, iterations = 1000,
+            extras = listOf(ExtraRecord(BackupService.CASHBOOK, rec)), mode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
+        val dst = staging()
+        val got = BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(rec, got.cashbook)
+        // The record comes back byte-identical, including the third digit and the scale it declares.
+        assertEquals(1234L, ((got.cashbook!!["entries"] as List<*>).single() as Map<*, *>)["amountMinor"])
+        assertTrue(sum.counts["cashbook"] == 1L)
+    }
+
+    /**
+     * A version 7 file whose row declares the wrong scale for a currency the table knows. The container number alone is
+     * not enough: the row is what the amounts are read against, so it is checked against Currencies on every restore.
+     */
+    @Test fun aVersionSevenFileDeclaringTheWrongScaleIsRefused() {
+        // A row that lies about the scale, with a real amount in that currency. Reachable through a hand-edited database,
+        // a merged book, or a future build with a different rule; the restore path must not trust it.
+        src.ledgerDao().insertCurrency(CurrencyEntity("KWD", 2, 2))
+        val party = src.ledgerDao().allParties().first().id
+        repo.recordDebt(party, R, "KWD", Minor(1234), "2026-02-01").ok()
+        val out = ByteArrayOutputStream()
+        BackupService(src).export(out, pw, rkBytes, "lying-row", now = 5L, iterations = 1000,
+            mode = app.qayyid.backup.BackupMode.BUSINESS, testOnlyContainerVersion = Qyb.SCALE_FROM_VERSION)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
+        val dst = staging()
+        try {
+            BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("a dinar row saying two decimals must not be accepted")
+        } catch (e: RestoreFailedException) {
+            assertTrue("the refusal names the currency: " + e.reason, e.reason.contains("KWD"))
+        }
+        assertEquals(0, dst.ledgerDao().entryCount())
+    }
+
+    /**
+     * The regression that mattered: the exporter must raise its own container from the rows it is writing, because both
+     * real callers (manual export and the scheduled one) go through this same function without passing anything about
+     * scale. Written at container 5 or 6 with three-decimal currency rows inside, restore refused the app's own backup.
+     */
+    @Test fun anAppWrittenBackupWithAThreeDecimalCurrencyComesBackThroughRestore() {
+        repo.enableCurrency("KWD").ok()
+        val party = src.ledgerDao().allParties().first().id
+        // A real amount in fils, written through the repository so the row and the entry agree.
+        repo.recordDebt(party, R, "KWD", Minor(1234), "2026-02-01").ok()
+        val out = ByteArrayOutputStream()
+        // The manual path: the defaults are exactly what BackupController uses.
+        BackupService(src).export(out, pw, rkBytes, "manual", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(1234L, dst.ledgerDao().allEntries().first { it.currency == "KWD" }.amountMinor)
+        assertEquals(3, dst.ledgerDao().currency("KWD")!!.minorExponent)
+    }
+
+    @Test fun theScheduledBackupWithAZeroDecimalCurrencyAlsoComesBack() {
+        repo.enableCurrency("JPY").ok()
+        val party = src.ledgerDao().allParties().first().id
+        repo.recordDebt(party, R, "JPY", Minor(500), "2026-02-01").ok()
+        val out = ByteArrayOutputStream()
+        // The scheduled path: no password, recovery key only, which is how BackupController writes an unattended file.
+        BackupService(src).export(out, null, rkBytes, "scheduled", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Recovery(RecoveryKey.format(rkBytes)), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertEquals(500L, dst.ledgerDao().allEntries().first { it.currency == "JPY" }.amountMinor)
+        assertEquals(0, dst.ledgerDao().currency("JPY")!!.minorExponent)
+    }
+
+    @Test fun noCallerCanUnderVersionAFileThatHoldsSuchACurrency() {
+        repo.enableCurrency("KWD").ok()
+        val out = ByteArrayOutputStream()
+        // Even a caller that asks for the oldest container gets the one the rows require.
+        BackupService(src).export(out, pw, rkBytes, "ask-old", now = 5L, iterations = 1000,
+            mode = app.qayyid.backup.BackupMode.BUSINESS, formatVersion = 2)
+        assertEquals(Qyb.SCALE_FROM_VERSION, BackupService.peek(out.toByteArray()).formatVersion)
     }
 
     @Test fun anOrdinaryBookStaysAtTheOlderContainerSoAnOlderPhoneStillReadsIt() {

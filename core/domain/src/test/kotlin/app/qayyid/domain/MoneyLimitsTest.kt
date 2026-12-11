@@ -29,10 +29,10 @@ class MoneyLimitsTest {
 
     /** Long.MIN_VALUE is the value a naive negation turns back into itself: the display must not negate it whole. */
     @Test fun theDisplaySurvivesBothExtremes() {
-        assertEquals("-92233720368547758.08", Minor(Long.MIN_VALUE).display())
-        assertEquals("92233720368547758.07", Minor(Long.MAX_VALUE).display())
-        assertEquals("-1", Minor(-100).display())
-        assertEquals("0", Minor(-0L).display())
+        assertEquals("-92233720368547758.08", Minor(Long.MIN_VALUE).display(Currencies.DEFAULT_EXPONENT))
+        assertEquals("92233720368547758.07", Minor(Long.MAX_VALUE).display(Currencies.DEFAULT_EXPONENT))
+        assertEquals("-1", Minor(-100).display(Currencies.DEFAULT_EXPONENT))
+        assertEquals("0", Minor(-0L).display(Currencies.DEFAULT_EXPONENT))
     }
 
     // ---- the numeric limits ----
@@ -43,10 +43,10 @@ class MoneyLimitsTest {
      * the cap is not a parse bug; the write path is what says no.
      */
     @Test fun parseAcceptsUpToItsOwnBoundAndTheLedgerCapIsSeparate() {
-        assertEquals(99_999_999_999_999_999L, Minor.parse("999999999999999.99")!!.units)
-        assertNull(Minor.parse("9".repeat(16)), "sixteen whole digits are refused by the parser, not truncated")
-        assertEquals(Minor(Ledger.MAX_UNITS), Minor.parse("100000000000")!!)
-        assertEquals(Minor(Ledger.MAX_UNITS + 1), Minor.parse("100000000000.01")!!)
+        assertEquals(99_999_999_999_999_999L, Minor.parse("999999999999999.99", Currencies.DEFAULT_EXPONENT)!!.units)
+        assertNull(Minor.parse("9".repeat(16), Currencies.DEFAULT_EXPONENT), "sixteen whole digits are refused by the parser, not truncated")
+        assertEquals(Minor(Ledger.MAX_UNITS), Minor.parse("100000000000", Currencies.DEFAULT_EXPONENT)!!)
+        assertEquals(Minor(Ledger.MAX_UNITS + 1), Minor.parse("100000000000.01", Currencies.DEFAULT_EXPONENT)!!)
         // the parser's largest value is about 10,000x the ledger cap: the two bounds are deliberately not the same one
         assertEquals(9_999L, 99_999_999_999_999_999L / Ledger.MAX_UNITS)
     }

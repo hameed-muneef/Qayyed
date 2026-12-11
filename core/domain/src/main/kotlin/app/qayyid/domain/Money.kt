@@ -16,9 +16,13 @@ value class Minor(val units: Long) {
      * "12.5" -> 1250 at exponent 2, "12.345" -> 12345 at exponent 3, "500" -> 500 at exponent 0. More decimals than the
      * currency has is a refusal, never a rounding: a third decimal in a two-decimal currency is a typed mistake, not a
      * value to drop quietly. No sign, no grouping.
+     *
+     * [exponent] has no default on purpose. A default of 2 would let a caller parse a Kuwaiti amount as hundredths and
+     * never notice, which is the whole defect this table exists to remove; every caller now has to say which currency's
+     * smallest unit it is reading.
      */
     companion object {
-        fun parse(text: String, exponent: Int = Currencies.DEFAULT_EXPONENT): Minor? {
+        fun parse(text: String, exponent: Int): Minor? {
             val e = exponent.coerceIn(0, Currencies.MAX_EXPONENT)
             val pattern = if (e == 0) Regex("""^(\d{1,15})$""") else Regex("""^(\d{1,15})(?:\.(\d{1,$e}))?$""")
             val m = pattern.matchEntire(text.trim()) ?: return null
@@ -30,7 +34,7 @@ value class Minor(val units: Long) {
     }
 
     /** The same rule as [amountText], without grouping: 1250 -> "12.50", 1200 -> "12", 5 -> "0.05" (exponent 2). */
-    fun display(exponent: Int = Currencies.DEFAULT_EXPONENT): String = amountText(units, exponent, grouped = false)
+    fun display(exponent: Int): String = amountText(units, exponent, grouped = false)
 }
 
 /**
