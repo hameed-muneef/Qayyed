@@ -175,10 +175,19 @@ fun PaymentAllocationScreen(
                 val id = selected ?: return@NumberPad
                 if (!editable) return@NumberPad
                 val cur = typed[id] ?: ""
+                // The pad stops a digit past the currency's own decimals, the way the amount fields do. It used to accept it, and a
+                // third decimal in a two-decimal currency made parseAmount return null, which greyed out Save with an empty reason
+                // line: the merchant could not tell whether the app had refused his figure or broken.
+                val exp = app.qayyid.domain.Currencies.exponent(view.payment.currency)
+                val decimalsTyped = cur.substringAfter('.', "").length
                 val next = when (k) {
                     "⌫" -> cur.dropLast(1)
-                    "." -> if (cur.contains('.')) cur else if (cur.isEmpty()) "0." else cur + "."
-                    else -> if (cur.replace(".", "").length < 12) cur + k else cur
+                    "." -> if (exp == 0 || cur.contains('.')) cur else if (cur.isEmpty()) "0." else cur + "."
+                    else -> when {
+                        cur.contains('.') && decimalsTyped >= exp -> cur
+                        cur.replace(".", "").length < 12 -> cur + k
+                        else -> cur
+                    }
                 }
                 typed[id] = next
             }

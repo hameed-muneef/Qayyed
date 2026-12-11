@@ -282,8 +282,10 @@ class SweepTest {
             sc!!.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             waitTag("card_receivable"); settle(); shot("s04_a_home")
             val homeCard = textsUnder("card_receivable")
-            // Collapsed, the card is the primary currency only (1,250 YER); the second currency is a row inside the opened card.
-            check(has(numbers(homeCard), 1250) && !has(numbers(homeCard), 200)) { "collapsed home receivable card is not the primary currency alone: " + homeCard }
+            // Changed assertion: the collapsed card now carries one line per currency, so both figures are on its face. What must
+            // still never happen is the two being added into one number, because nothing converts them.
+            check(has(numbers(homeCard), 1250) && has(numbers(homeCard), 200)) { "collapsed home receivable card must show both currencies: " + homeCard }
+            check(!has(numbers(homeCard), 1450)) { "the collapsed card must not add two currencies into one figure: " + homeCard }
             click("card_receivable"); settle(); shot("s04_a2_home_card_open")
             // The open card is a sheet in its own window: its rows live under page_card_receivable, while the tile keeps
             // card_receivable behind the sheet. Reading the tile here is what made a working card look like a missing currency.

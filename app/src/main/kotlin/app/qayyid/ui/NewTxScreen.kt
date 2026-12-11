@@ -70,7 +70,19 @@ fun NewTxScreen(
     val q = query.trim()
     // archived people are not offered, and a person with neither role is not a party for this screen
     val all = snap.parties.filter { it.archivedAt == null && (it.isCustomer || it.isSupplier) }
-    val shown = all.filter { PersonSearch.matches(it.name, it.phone, q) }.take(8)
+    // The order this screen needs: the people he actually deals with first - anyone with an open bill on this side - and then
+    // everyone else by name. The list used to come in the database's own order, creation order, so a shop that had traded for a
+    // year was offered its first eight customers rather than the ones it is currently working with.
+    val ordered = remember(all, snap, newSide) {
+        all.map { p ->
+            val open = snap.currencies.any { c -> snap.openDebts(p.id, newSide, c).sumOf { it.second } > 0L }
+            p to (if (open) 1 else 0)
+        }.sortedWith(compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { it.second }.thenBy { it.first.name })
+    }
+    val matches = ordered.filter { PersonSearch.matches(it.first.name, it.first.phone, q) }.map { it.first }
+    // The eight-row cap belongs to browsing, not to searching. A person he typed a name for must always be reachable: with the
+    // cap applied to a search too, the new order could rank his own customer out of the list he had just searched for.
+    val shown = if (q.isEmpty()) matches.take(8) else matches
     val digits = PersonSearch.digits(q)
     val numeric = digits.isNotEmpty() && digits.length == PersonSearch.normalize(q).replace(" ", "").replace("+", "").replace("-", "").length
     // Checked per side, not across both: a shop can have a customer X and a supplier X, and the old per-side flow let both
@@ -127,8 +139,10 @@ fun NewTxScreen(
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The list is cut at eight, so it says so: the count of what is shown over what matched, beside the same
                 // heading, with no new sentence invented.
+                // Eight rows at most, and the line says so: "8/30" against what matched, not against the whole book, because a
+                // search that matched three must not read as three out of thirty. No new sentence: the ratio is the existing one.
                 if (shown.isNotEmpty()) Text(
-                    if (all.size > shown.size) S.suggestions + " " + isolate(shown.size.toString() + "/" + all.size.toString()) else S.suggestions,
+                    if (matches.size > shown.size) S.suggestions + " " + isolate(shown.size.toString() + "/" + matches.size.toString()) else S.suggestions,
                     color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("newtx_suggestions"),
                 )
                 shown.forEach { p ->

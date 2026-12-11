@@ -55,8 +55,10 @@ class SummaryLinesTest {
             // A caller that passes both must still see the lines only: the figure is what the lines replace.
             text = "\u20661,500\u2069",
         )
-        rule.onNodeWithTag("summary_line_0").assertIsDisplayed().assertTextEquals("\u20661,200\u2069")
-        rule.onNodeWithTag("summary_line_1").assertIsDisplayed().assertTextEquals("\u2066300\u2069")
+        // assertExists, not assertIsDisplayed: this host has no size of its own, so the card is laid out but off the visible
+        // area, and "displayed" would be a claim about the test host rather than about the card.
+        rule.onNodeWithTag("summary_line_0").assertExists().assertTextEquals("\u20661,200\u2069")
+        rule.onNodeWithTag("summary_line_1").assertExists().assertTextEquals("\u2066300\u2069")
         rule.onNodeWithTag("summary_line_2").assertDoesNotExist()
         rule.onNodeWithText("\u20661,500\u2069").assertDoesNotExist()
     }
@@ -68,8 +70,8 @@ class SummaryLinesTest {
             more = "+2",
             text = null,
         )
-        rule.onNodeWithTag("summary_line_0").assertIsDisplayed()
-        rule.onNodeWithTag("summary_more").assertIsDisplayed().assertTextEquals("+2")
+        rule.onNodeWithTag("summary_line_0").assertExists()
+        rule.onNodeWithTag("summary_more").assertExists().assertTextEquals("+2")
     }
 
     @Test
@@ -77,6 +79,6 @@ class SummaryLinesTest {
         show(lines = null, more = null, text = "\u20661,200\u2069")
         rule.onNodeWithTag("summary_line_0").assertDoesNotExist()
         rule.onNodeWithTag("summary_more").assertDoesNotExist()
-        rule.onNodeWithText("\u20661,200\u2069").assertIsDisplayed()
+        rule.onNodeWithText("\u20661,200\u2069").assertExists()
     }
 }

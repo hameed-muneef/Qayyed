@@ -67,7 +67,14 @@ object CashbookExport {
      */
     internal fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
         val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(reportBase(ledger)) }
-        return if (currencyOrAll == "ALL" && all.size > 1) all else listOf(if (currencyOrAll == "ALL") all.first() else currencyOrAll)
+        if (currencyOrAll != "ALL") return listOf(currencyOrAll)
+        // Only currencies that actually hold a row. A report used to carry a section for every currency the cashbook offers,
+        // so an "ALL" export could be several empty sections - pages of headings with no money under them. A cancelled row is
+        // still a record: it is shown, struck through, in the report, so its currency belongs here. If no currency holds
+        // anything at all, the report names the book's currencies rather than coming out with no section to read.
+        val withRows = all.filter { c -> cash.entries.any { it.currency == c } }
+        val curs = withRows.ifEmpty { all }
+        return if (curs.size > 1) curs else listOf(curs.first())
     }
 
     private fun baseName(currencyOrAll: String, today: String): String {

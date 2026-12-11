@@ -42,9 +42,14 @@ class EditLogTextTest {
     }
 
     @Test fun anAmountIsShownAsMoneyNotAsCents() {
+        // Flagged as changed assertions: the edit log now prints a figure with its currency when the record names one, because
+        // this is the screen where a change to an amount is checked and a bare figure says nothing about which money moved.
+        // A record that names no currency still prints the figure alone, with no trailing space and no empty label.
         assertEquals(formatMinor(120_000L, "YER"), field("""{"amount":"120000"}"""))
-        assertEquals(formatMinor(1_250L, "YER"), field("""{"placed":"1250","currency":"YER"}"""))
+        assertEquals(formatMoney(1_250L, "YER"), field("""{"placed":"1250","currency":"YER"}"""))
         assertEquals(formatMinor(90_000L, "YER"), field("""{"available":"90000"}"""))
+        // The currency is the record's own, not the book's: a 3-decimal entry keeps its third digit here.
+        assertEquals(formatMoney(1_234L, "KWD"), field("""{"amount":"1234","currency":"KWD"}"""))
     }
 
     @Test fun aStoredRateIsShownAsADecimal() {

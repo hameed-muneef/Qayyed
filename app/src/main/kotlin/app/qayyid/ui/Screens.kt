@@ -1341,11 +1341,32 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     var filter by remember(side) { mutableStateOf("all") } // all, debt, overdue, settled
     var sort by remember(side) { mutableStateOf("recent") } // recent, amount, name
     val all = snap.partiesOf(side)
-    val partyMeta = remember(snap, side, todayD) {
+    // The amount the list sorts by, and it never compares one currency's minor units with another's: YER 900.00 is 90,000 minor
+    // units and KWD 50.000 is 50,000, so the riyal figure outranked the dinar one although it is the smaller sum.
+    //
+    // Rates are session-only by the owner's design, so in the state the person is normally in there is no rate and no figure in one
+    // currency to rank by. Two honest cases, and no invented rate in either: with the one-currency view on, the rank is the party's
+    // whole balance converted into that currency; with it off, the list is grouped by currency in the app's own order and ordered
+    // by size inside each group. The rank is (group, amount), and an unknown sorts last.
+    val rankBase = OneCurrencyView.base
+    val groupOrder = remember(snap) { currencyOrder(snap.displayBase, snap.currencies) }
+    val partyMeta = remember(snap, side, todayD, rankBase, groupOrder) {
         all.associate { p ->
             val bals = snap.balances(p.id, side)
-            val maxBal = bals.maxOfOrNull { it.second } ?: 0L
-            val hasDebt = bals.any { it.second > 0L }
+            val rank: Pair<Int, Long>? = if (rankBase != null) {
+                val converted = bals.map { (c, v) -> inBase(v, c, rankBase) }
+                if (converted.any { it == null }) null else 0 to converted.sumOf { it ?: 0L }
+            } else {
+                val first = bals.indexOfFirst { it.second != 0L }
+                if (first < 0) null else {
+                    val gi = groupOrder.indexOf(bals[first].first)
+                    (if (gi < 0) Int.MAX_VALUE else gi) to kotlin.math.abs(bals[first].second)
+                }
+            }
+            // "Has a debt" is one rule for the count on Home and the rows here: at least one open bill in some currency. A customer
+            // holding 600 of credit against a 500 bill has a negative net but still owes 500, and the collection list is built from
+            // the same open debts; using the net here dropped him from the list while Home counted him.
+            val hasDebt = snap.currencies.any { c -> snap.openDebts(p.id, side, c).sumOf { it.second } > 0L }
             val isSettled = bals.all { it.second == 0L }
             val oldestOpenDays = snap.currencies.mapNotNull { c ->
                 val open = snap.openDebts(p.id, side, c)
@@ -1355,7 +1376,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 }
             }.maxOrNull() ?: -1L
             val latestDate = snap.entriesOf(p.id, side).maxWithOrNull(app.qayyid.database.entryOrder)?.entryDate ?: ""
-            p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, maxBal, latestDate))
+            p.id to Triple(hasDebt, isSettled, Triple(oldestOpenDays, rank, latestDate))
         }
     }
     val shown = remember(all, query, filter, sort, partyMeta, remindAfterDays) {
@@ -1373,7 +1394,13 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             }
         }
         when (sort) {
-            "amount" -> fFiltered.sortedWith(compareByDescending<app.qayyid.database.PartyEntity> { partyMeta[it.id]?.third?.second ?: 0L }.thenBy { it.name })
+            // Group first, then size inside the group: never a comparison across currencies, and never a sort that quietly
+            // orders nothing when no rate has been typed.
+            "amount" -> fFiltered.sortedWith(
+                compareBy<app.qayyid.database.PartyEntity> { partyMeta[it.id]?.third?.second?.first ?: Int.MAX_VALUE }
+                    .thenByDescending { partyMeta[it.id]?.third?.second?.second ?: 0L }
+                    .thenBy { it.name },
+            )
             "name" -> fFiltered.sortedBy { it.name }
             else -> fFiltered.sortedWith(compareByDescending<app.qayyid.database.PartyEntity> { partyMeta[it.id]?.third?.third ?: "" }.thenBy { it.name })
         }
