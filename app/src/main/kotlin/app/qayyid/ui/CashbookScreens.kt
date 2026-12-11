@@ -199,7 +199,9 @@ internal fun sanitizeAmountInput(raw: String, currency: String): String {
                     }
                 }
             }
-            mapped == '.' && !hasDot -> {
+            // A currency with no decimals has no fraction to type: the point is refused rather than starting a "0." that
+            // could never be saved.
+            mapped == '.' && !hasDot && decimals > 0 -> {
                 hasDot = true
                 if (sb.isEmpty()) {
                     sb.append("0.")
@@ -240,15 +242,50 @@ internal data class GroupedAmount(val text: String, val cursor: Int)
 internal fun groupedAmountInput(raw: String, currency: String, cursor: Int): GroupedAmount {
     val clean = sanitizeAmountInput(raw, currency)
     val grouped = groupAmountInput(clean)
-    val typed = raw.take(cursor.coerceIn(0, raw.length)).count { it.isDigit() || it == '.' || it == '\u066B' }
+    // Counted by sanitising the text before the caret rather than by counting characters in the raw input: the sanitiser
+    // inserts a leading zero for a typed point, and counting raw characters put the caret between that zero and the point,
+    // so the next digit landed in front of it and an intended 0.50 became 5.00.
+    val before = sanitizeAmountInput(raw.take(cursor.coerceIn(0, raw.length)), currency).length
     var seen = 0
     var i = 0
-    while (i < grouped.length && seen < typed) {
+    while (i < grouped.length && seen < before) {
         if (grouped[i].isDigit() || grouped[i] == '.') seen++
         i++
     }
     return GroupedAmount(grouped, i)
 }
+
+/** True when [raw] carries a separator that thousands grouping would not put there. */
+internal fun malformedSeparator(raw: String): Boolean {
+    val n = app.qayyid.domain.Digits.toAscii(raw).replace('\u066C', ',')
+    if (!n.contains(',')) return false
+    if (n.substringAfter('.', "").contains(',')) return true
+    return !validThousands(n.substringBefore('.'))
+}
+
+/**
+ * A change that adds characters and carries a separator grouping would not put there is refused: a pasted "12,5" must not
+ * be quietly turned into 125.
+ *
+ * Two allowances keep ordinary editing working, and both matter more than the paste case:
+ *  - a deletion is always allowed, because deleting inside a grouped figure leaves a comma that no longer groups ("1,23"),
+ *  - typing one more digit at the end of a grouped figure does the same ("1,234" + "5" reads "1,2345"), and that is the
+ *    app's own comma plus a new digit, not a malformed paste: when the text without its last character groups correctly the
+ *    change came from typing.
+ */
+internal fun refusesPastedSeparator(previous: String, raw: String): Boolean {
+    if (raw.length <= previous.length) return false
+    if (!malformedSeparator(raw)) return false
+    return malformedSeparator(raw.dropLast(1))
+}
+
+/**
+ * Where the caret goes when a form is restored: the offset it was saved with, clamped to the text that came back, or the
+ * end of the amount when nothing was saved. A restored field with the caret at zero prepends the next digit instead of
+ * appending it, which silently changes the amount.
+ */
+internal fun restoredCaretOffset(saved: Int, textLength: Int): Int =
+    if (saved < 0) textLength else saved.coerceIn(0, textLength)
 
 private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     val today = LocalClock.today()
@@ -1987,11 +2024,12 @@ fun AddCashEntryScreen(
     var cur by rememberSaveable(curs) { mutableStateOf(curs.first()) }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
-    // Where the caret sits in the grouped text, kept beside the value so a comma inserted mid-number does not send it to
-    // the end of the field.
-    var amountSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+    // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
+    // next digit would be prepended). -1 means "the end of the amount", which is where a field starts and where a fill leaves it.
+    var amountSelOffset by rememberSaveable { mutableStateOf(-1) }
+    val amountSel = androidx.compose.ui.text.TextRange(restoredCaretOffset(amountSelOffset, text.length))
     // One way in for every place that sets the amount, so the caret can never point past the end of the new text.
-    fun setAmount(v: String) { text = v; amountSel = androidx.compose.ui.text.TextRange(v.length) }
+    fun setAmount(v: String) { text = v; amountSelOffset = -1 }
     // The note is the other half of the draft: with only the amount surviving a recreate, the form came back holding an amount
     // whose note was gone, and the merchant saved the movement without what he had written on it.
     var note by rememberSaveable { mutableStateOf("") }
@@ -2132,10 +2170,12 @@ fun AddCashEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        val g = groupedAmountInput(v.text, cur, v.selection.end)
-                                        text = g.text
-                                        amountSel = androidx.compose.ui.text.TextRange(g.cursor)
-                                        error = null
+                                        if (!refusesPastedSeparator(text, v.text)) {
+                                            val g = groupedAmountInput(v.text, cur, v.selection.end)
+                                            text = g.text
+                                            amountSelOffset = g.cursor
+                                            error = null
+                                        }
                                     },
                                     singleLine = true,
                                     textStyle = TextStyle(

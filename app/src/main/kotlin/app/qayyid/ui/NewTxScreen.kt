@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,7 +60,12 @@ fun NewTxScreen(
     val t = LocalTokens.current
     val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
-    var newSide by remember { mutableStateOf(presetSide ?: Side.RECEIVABLE) }
+    // The side he taps survives a recreation (a font change, dark mode, the system language): a restore must not put the
+    // picker back on the side the route carried and lose the one he chose. Kept by name because that is what a saved state
+    // holds, and read back through the enum so a name this build does not know falls back to the route's side rather than
+    // leaving the picker with no side at all.
+    var newSideName by rememberSaveable(presetSide) { mutableStateOf((presetSide ?: Side.RECEIVABLE).name) }
+    val newSide = Side.entries.firstOrNull { it.name == newSideName } ?: (presetSide ?: Side.RECEIVABLE)
     var busy by remember { mutableStateOf(false) }
     val q = query.trim()
     // archived people are not offered, and a person with neither role is not a party for this screen
@@ -87,10 +93,10 @@ fun NewTxScreen(
             // chips cannot live inside the add row or they vanish exactly when they are needed to switch sides.
             if (q.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(newSide == Side.RECEIVABLE, { newSide = Side.RECEIVABLE }, label = { Text(if (personal) P.kindDebtor else S.kindCustomer) },
+                    FilterChip(newSide == Side.RECEIVABLE, { newSideName = Side.RECEIVABLE.name }, label = { Text(if (personal) P.kindDebtor else S.kindCustomer) },
                         shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.RECEIVABLE),
                         modifier = Modifier.testTag("new_side_customer"))
-                    FilterChip(newSide == Side.PAYABLE, { newSide = Side.PAYABLE }, label = { Text(if (personal) P.kindCreditor else S.kindSupplier) },
+                    FilterChip(newSide == Side.PAYABLE, { newSideName = Side.PAYABLE.name }, label = { Text(if (personal) P.kindCreditor else S.kindSupplier) },
                         shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(newSide == Side.PAYABLE),
                         modifier = Modifier.testTag("new_side_supplier"))
                 }

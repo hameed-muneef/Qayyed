@@ -457,9 +457,16 @@ fun HomeScreen(
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
                     // Four at most; the card holds every one of them when it is open.
-                    val netLines = if (netOne != null) null else currencyOrder(c0, net.filter { it.second != 0L }.map { it.first })
-                        .mapNotNull { c -> net.firstOrNull { it.first == c } }.take(4)
-                        .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
+                    val netAll = currencyOrder(c0, net.filter { it.second != 0L }.map { it.first })
+                        .mapNotNull { c -> net.firstOrNull { it.first == c } }
+                    // Four lines, or two when the phone's font is very large so the card keeps its shape without shrinking the
+                    // type. The rest are in the card when it is open, and the marker says how many.
+                    val netCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
+                    val netShown = netAll.take(netCap)
+                    val netLines = if (netOne != null) null else netShown.map { (c, v) ->
+                        SummaryLine(formatMoney(app.qayyid.export.Unsigned.magnitude(v), c), if (v < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7))
+                    }
+                    val netMore = if (netOne != null) 0 else netAll.size - netShown.size
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
                     val netGrad = if (t.isDark) {
                         listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
@@ -468,7 +475,11 @@ fun HomeScreen(
                     }
                     val netMuted = t.text.copy(alpha = 0.82f)
                     CollapsibleCard(
+                        // A neutral heading as soon as the card carries more than one currency: «الصافي» alone, because a card
+                        // with one currency up and another down cannot be described by «الصافي لك» or «الصافي عليك». Each line
+                        // then carries its own colour. One currency keeps the heading and the colour it always had.
                         title = when {
+                            netLines != null && netLines.size > 1 -> S.netLabel
                             net0 > 0L -> S.netLabelMine
                             net0 < 0L -> S.netLabelOwed
                             else -> S.netLabel
@@ -482,6 +493,7 @@ fun HomeScreen(
                         summaryText = if (netOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
                         else if (netLines.isNullOrEmpty() && c0.isNotEmpty()) formatMinor(0L, c0) else null,
                         summaryLines = netLines,
+                        summaryMore = if (netMore > 0) "+" + netMore else null,
                         summaryNote = estimateNotes(oneBase, netOne?.second),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
@@ -531,9 +543,12 @@ modifier = mod.testTag("card_net"),
                 val recOne = oneBase?.let { totalInBase(rec, it) }
                 // One line per currency that has a balance, the display currency first: no conversion, no rate. Four at
                 // most, and the card holds all of them when it is open.
-                val recLines = if (recOne != null) null else currencyOrder(recCur, rec.filter { it.second != 0L }.map { it.first })
-                    .mapNotNull { c -> rec.firstOrNull { it.first == c } }.take(4)
-                    .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
+                val recAll = currencyOrder(recCur, rec.filter { it.second != 0L }.map { it.first })
+                    .mapNotNull { c -> rec.firstOrNull { it.first == c } }
+                val recCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
+                val recShown = recAll.take(recCap)
+                val recLines = if (recOne != null) null else recShown.map { (c, v) -> SummaryLine(formatMoney(app.qayyid.export.Unsigned.magnitude(v), c)) }
+                val recMore = if (recOne != null) 0 else recAll.size - recShown.size
                 val pineGrad = if (t.isDark) {
                     listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254))
                 } else {
@@ -550,6 +565,7 @@ modifier = mod.testTag("card_net"),
                     summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
                     else if (recLines.isNullOrEmpty() && recCur.isNotEmpty()) formatMinor(0L, recCur) else null,
                     summaryLines = recLines,
+                    summaryMore = if (recMore > 0) "+" + recMore else null,
                     summaryNote = estimateNotes(oneBase, recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
@@ -587,9 +603,12 @@ modifier = mod.testTag("card_receivable"),
                 // One-currency view: what every supplier is still owed, added up in the chosen currency, on the same open-bills rule.
                 val payOne = oneBase?.let { totalInBase(payOpen, it) }
                 // Same rule as the other two cards: one line per currency with a balance, display currency first.
-                val payLines = if (payOne != null) null else currencyOrder(payCur, payOpen.filter { it.second != 0L }.map { it.first })
-                    .mapNotNull { c -> payOpen.firstOrNull { it.first == c } }.take(4)
-                    .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
+                val payAll = currencyOrder(payCur, payOpen.filter { it.second != 0L }.map { it.first })
+                    .mapNotNull { c -> payOpen.firstOrNull { it.first == c } }
+                val payCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
+                val payShown = payAll.take(payCap)
+                val payLines = if (payOne != null) null else payShown.map { (c, v) -> SummaryLine(formatMoney(app.qayyid.export.Unsigned.magnitude(v), c)) }
+                val payMore = if (payOne != null) 0 else payAll.size - payShown.size
                 val plumGrad = if (t.isDark) {
                     listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
                 } else {
@@ -606,6 +625,7 @@ modifier = mod.testTag("card_receivable"),
                     summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
                     else if (payLines.isNullOrEmpty() && payCur.isNotEmpty()) formatMinor(0L, payCur) else null,
                     summaryLines = payLines,
+                    summaryMore = if (payMore > 0) "+" + payMore else null,
                     summaryNote = estimateNotes(oneBase, payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
@@ -1924,10 +1944,12 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         OutlinedTextField(
                             value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
                             onValueChange = { v ->
-                                val g = groupedAmountInput(v.text, walletCur, v.selection.end)
-                                amount = g.text
-                                walletSel = androidx.compose.ui.text.TextRange(g.cursor)
-                                walletMsg = null
+                                if (!refusesPastedSeparator(amount, v.text)) {
+                                    val g = groupedAmountInput(v.text, walletCur, v.selection.end)
+                                    amount = g.text
+                                    walletSel = androidx.compose.ui.text.TextRange(g.cursor)
+                                    walletMsg = null
+                                }
                             },
                             singleLine = true, label = { Text(S.walletDeposit) },
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"),
@@ -2330,11 +2352,12 @@ fun AddEntryScreen(
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by rememberSaveable { mutableStateOf(initialDate) }
     var text by rememberSaveable { mutableStateOf("") }
-    // Where the caret sits in the grouped text, kept beside the value so a comma inserted mid-number does not send it to
-    // the end of the field.
-    var amountSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+    // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
+    // next digit would be prepended). -1 means "the end of the amount", which is where a field starts and where a fill leaves it.
+    var amountSelOffset by rememberSaveable { mutableStateOf(-1) }
+    val amountSel = androidx.compose.ui.text.TextRange(restoredCaretOffset(amountSelOffset, text.length))
     // One way in for every place that sets the amount, so the caret can never point past the end of the new text.
-    fun setAmount(v: String) { text = v; amountSel = androidx.compose.ui.text.TextRange(v.length) }
+    fun setAmount(v: String) { text = v; amountSelOffset = -1 }
     var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
@@ -2543,10 +2566,12 @@ fun AddEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        val g = groupedAmountInput(v.text, currency, v.selection.end)
-                                        text = g.text
-                                        amountSel = androidx.compose.ui.text.TextRange(g.cursor)
-                                        error = null
+                                        if (!refusesPastedSeparator(text, v.text)) {
+                                            val g = groupedAmountInput(v.text, currency, v.selection.end)
+                                            text = g.text
+                                            amountSelOffset = g.cursor
+                                            error = null
+                                        }
                                     },
                                     singleLine = true,
                                     textStyle = TextStyle(

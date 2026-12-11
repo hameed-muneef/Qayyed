@@ -258,6 +258,9 @@ internal fun onCardColor(c: Color): Color {
 internal fun quietCardColor(): Color = if (LocalTokens.current.isDark) Color(0xFF1F3029) else Color(0xFFEAF4EC)
 
 @Composable
+/** One line of a card's figure area: its text, and the colour its own sign calls for (null keeps the card's colour). */
+data class SummaryLine(val text: String, val color: Color? = null)
+
 fun CollapsibleCard(
     title: String,
     expanded: Boolean,
@@ -273,7 +276,9 @@ fun CollapsibleCard(
      * One line per currency when a card carries several balances: the first at the figure size, the rest a step down. Takes
      * the place of [summaryText], so a card passes one or the other, never both.
      */
-    summaryLines: List<String>? = null,
+    summaryLines: List<SummaryLine>? = null,
+    /** How many currencies the card is not showing, as a short marker ("+2"). Null when everything fits. */
+    summaryMore: String? = null,
     summaryColor: Color? = null,
     summaryNote: String? = null,
     /** Content starts at the top instead of spreading to the bottom: two tiles in one row then put their figures at one height. */
@@ -362,10 +367,18 @@ fun CollapsibleCard(
             )
             if (!summaryLines.isNullOrEmpty()) {
                 // Every currency the card holds, in the order the caller set: a merchant with two currencies sees both without
-                // opening the card, and nothing is added up across them.
+                // opening the card, and nothing is added up across them. Each line carries its own sign's colour, so a negative
+                // amount is never printed in the colour of a positive one; the heading above is the caller's to neutralise.
                 summaryLines.forEachIndexed { i, line ->
-                    if (i == 0) FitAmountText(line, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                    else Text(line, color = summaryColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val c = line.color?.let { onCardColor(it) } ?: (summaryColor ?: titleColor)
+                    // FitAmountText for every line, not an ellipsis: a figure that does not fit shrinks to the 9sp floor and is
+                    // never cut with "...", which would be a number the merchant cannot read.
+                    FitAmountText(line.text, c, if (i == 0) 17f else 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                }
+                if (!summaryMore.isNullOrBlank()) {
+                    // The rest are in the card when it is open. A count, not a sentence: the wording for it is the owner's to
+                    // choose, and this marker has to exist now so a fifth currency cannot vanish without a trace.
+                    Text(summaryMore, color = subColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             } else if (!summaryText.isNullOrBlank()) {
                 // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.

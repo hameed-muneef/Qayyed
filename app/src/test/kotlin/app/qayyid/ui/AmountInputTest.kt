@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -109,5 +110,61 @@ class AmountInputTest {
         assertEquals("1,234,567.89", groupedAmountInput("1,234,567.89", "YER", 13).text)
         // Pasting without separators produces the same text as typing it.
         assertEquals("1,234,567.89", groupedAmountInput("1234567.89", "YER", 10).text)
+    }
+
+    /**
+     * The keystroke sequence, not the sanitiser alone: typing the decimal point first inserted a leading zero while the
+     * caret was counted in raw characters, so the caret landed between the zero and the point and the next digit went in
+     * front of it. An intended 0.50 was saved as 5.00. Each step here is one keystroke through the same function the three
+     * amount fields call.
+     */
+    @Test fun aDecimalPointTypedFirstKeepsTheDigitsAfterIt() {
+        fun typed(keys: String, currency: String): String {
+            var text = ""
+            var caret = 0
+            for (k in keys) {
+                val raw = text.substring(0, caret) + k + text.substring(caret)
+                if (refusesPastedSeparator(text, raw)) continue
+                val g = groupedAmountInput(raw, currency, caret + 1)
+                text = g.text
+                caret = g.cursor
+            }
+            return text
+        }
+        assertEquals("0.50", typed(".50", "YER"))    // two decimals
+        assertEquals("0.505", typed(".505", "KWD"))  // three decimals
+        assertEquals("505", typed(".505", "JPY"))    // no decimals: the point is refused, the digits are whole yen
+        assertEquals("0.5", typed("0.5", "YER"))
+        assertEquals("1,234", typed("1234", "YER"))
+        assertEquals("12,345.6", typed("12345.6", "YER"))
+    }
+
+    /** A restored field puts the caret back where it was, clamped to the text that came back, never at zero. */
+    @Test fun aRestoredFieldDoesNotPutTheCaretAtZero() {
+        assertEquals(5, restoredCaretOffset(-1, 5))   // nothing saved: the end of the amount
+        assertEquals(2, restoredCaretOffset(2, 5))    // saved: kept where it was
+        assertEquals(5, restoredCaretOffset(9, 5))    // clamped to the restored text
+        assertEquals(0, restoredCaretOffset(4, 0))    // an empty field has one place for the caret
+    }
+
+    /**
+     * A change that adds characters and carries a separator grouping would not put there is refused, so a pasted "12,5"
+     * cannot become 125. A deletion is always allowed: deleting inside a grouped figure leaves a comma that no longer
+     * groups ("1,23"), and that has to stay editable.
+     */
+    @Test fun aPastedSeparatorThatIsNotGroupingIsRefused() {
+        // A paste carrying its own malformed separator is refused, so "12,5" cannot become 125.
+        assertTrue(refusesPastedSeparator("", "12,5"))
+        assertTrue(refusesPastedSeparator("12", "12,5"))
+        assertTrue(refusesPastedSeparator("1,234", "1,234,56"))
+        // Typing one more digit at the end of a grouped figure is not a malformed paste: the app's own comma sits there.
+        assertFalse(refusesPastedSeparator("1,234", "1,2345"))
+        assertFalse(refusesPastedSeparator("12", "123"))
+        assertFalse(refusesPastedSeparator("", "1234"))
+        // A deletion is always allowed, because it leaves a comma that no longer groups and that has to stay editable.
+        assertFalse(refusesPastedSeparator("1,234", "1,23"))
+        assertFalse(refusesPastedSeparator("1,234", "1,2"))
+        // Nothing malformed, nothing refused.
+        assertFalse(refusesPastedSeparator("", "1,234"))
     }
 }

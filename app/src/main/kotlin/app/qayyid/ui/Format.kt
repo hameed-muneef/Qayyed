@@ -208,6 +208,18 @@ fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefau
 }
 
 /**
+ * True when [whole] is digits with thousands separators that group correctly: the first group holds one to three digits and
+ * every later group exactly three. A figure with no separator at all is valid.
+ */
+internal fun validThousands(whole: String): Boolean {
+    if (whole.isEmpty() || whole.first() == ',' || whole.last() == ',') return false
+    val groups = whole.split(',')
+    if (groups.size < 2) return groups.all { g -> g.all { c -> c.isDigit() } }
+    if (groups[0].isEmpty() || groups[0].length > 3 || !groups[0].all { c -> c.isDigit() }) return false
+    return groups.drop(1).all { g -> g.length == 3 && g.all { c -> c.isDigit() } }
+}
+
+/**
  * Digits typed on the pad ("12.5") to minor units of [currency], or null when empty or not a number.
  *
  * The number of decimals the field may carry is the currency's own: 2 for a riyal, 3 for a Kuwaiti dinar, none for a yen.
@@ -219,9 +231,18 @@ fun parseAmount(text: String, currency: String): Long? {
     // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. Both thousands marks are dropped here: the amount field
     // groups with the ASCII comma as it is typed (groupedAmountInput), so a figure the field shows has to read back as itself, and a
     // value pasted from anywhere else carries the same mark.
-    val normalised = app.qayyid.domain.Digits.toAscii(text).replace("\u066C", "").replace(",", "")
-    if (normalised.isEmpty() || normalised == ".") return null
-    val parts = normalised.split('.')
+    val normalised = app.qayyid.domain.Digits.toAscii(text).replace("\u066C", ",")
+    // A separator is only ever thousands grouping, and only in the whole part: one to three digits, then groups of exactly
+    // three. Anything else is a malformed figure, refused rather than normalised into a different amount, because a pasted
+    // "12,5" reading as 125 is the app inventing a number the merchant never typed. The Arabic thousands mark is held to the
+    // same rule: it is the same thing in a different script.
+    if (normalised.contains(',')) {
+        if (normalised.substringAfter('.', "").contains(',')) return null
+        if (!validThousands(normalised.substringBefore('.'))) return null
+    }
+    val ungrouped = normalised.replace(",", "")
+    if (ungrouped.isEmpty() || ungrouped == ".") return null
+    val parts = ungrouped.split('.')
     if (parts.size > 2) return null
     val whole = parts[0].ifEmpty { "0" }
     if (whole.length > 15) return null

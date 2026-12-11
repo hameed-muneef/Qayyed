@@ -141,7 +141,32 @@ class FormatTest {
         assertEquals(123_400L, parseAmount("1,234", "YER"))                                   // 1,234 as the field shows it
         assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664", "YER"))       // ١٬٢٣٤
         assertEquals(123_400L, parseAmount("1\u066C234", "YER"))                               // 1٬234
-        assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER")) // ١٢٣٤٬٥٦٧ = 1,234,567
+        // Grouping has to be real grouping: the separator sits after three digits, not four. A figure that groups wrongly
+        // is refused (see the next test), which is why this one is written the way a person writes it.
+        assertEquals(123_456_700L, parseAmount("\u0661\u066C\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER")) // ١٬٢٣٤٬٥٦٧ = 1,234,567
+    }
+
+    /**
+     * A separator that is not thousands grouping is a malformed figure, refused rather than read as a different amount: a
+     * pasted "12,5" is not 125, and a figure grouped wrongly is not quietly repaired. The whole-part cap cannot be widened
+     * with separators either.
+     */
+    @Test fun aSeparatorThatIsNotGroupingIsRefused() {
+        assertNull(parseAmount("12,5", "YER"))       // a decimal comma is not a thousands mark
+        assertNull(parseAmount("1,2345", "YER"))     // a last group of four
+        assertNull(parseAmount("1234,567", "YER"))   // a first group of four
+        assertNull(parseAmount(",123", "YER"))
+        assertNull(parseAmount("1,234,", "YER"))
+        assertNull(parseAmount("1,,234", "YER"))
+        assertNull(parseAmount("12.5,0", "YER"))     // a separator inside the fraction
+        assertNull(parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER")) // the Arabic mark, same rule
+        // Real grouping still reads, in both scripts.
+        assertEquals(123_400L, parseAmount("1,234", "YER"))
+        assertEquals(123_456_700L, parseAmount("1,234,567", "YER"))
+        assertEquals(123_456_700L, parseAmount("\u0661\u066C\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER"))
+        // Fifteen whole digits are the cap, and separators cannot buy a sixteenth.
+        assertEquals(12_345_678_901_234_500L, parseAmount("123,456,789,012,345", "YER"))
+        assertNull(parseAmount("1,234,567,890,123,456", "YER"))
     }
 
     /**

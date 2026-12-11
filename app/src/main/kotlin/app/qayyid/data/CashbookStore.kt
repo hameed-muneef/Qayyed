@@ -180,6 +180,11 @@ object CashbookAggregator {
      * What the cashbook bar offers: the book's currencies, the ones the cashbook already holds (so a switched-off
      * currency's expenses never disappear), and USD. USD is not invented here: it is [app.qayyid.domain.CurrencyPolicy]'s
      * free foreign currency, and that object allows every code now, so the bar offers it on every book.
+     *
+     * The list is read in [app.qayyid.domain.CurrencyOrder]'s order, the same one the Home cards, the entry chips and the
+     * currencies screen use: the display currency first, then SAR, USD, EUR, then the rest by code. It used to be
+     * insertion order here, which is how the cashbook ended up listing currencies in a different order from the rest of
+     * the app. The export and the entry form read this same list, so they follow without a second rule.
      */
     fun currencies(ledger: Snapshot, cash: CashbookSnapshot): List<String> {
         val set = LinkedHashSet<String>()
@@ -188,7 +193,7 @@ object CashbookAggregator {
         for (c in ledger.currencies) set += c
         if (app.qayyid.domain.CurrencyPolicy.allowed(app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN, ledger.countryCurrencyCode,
                 ledger.inUseCurrencies.toSet(), Entitlement.pro)) set += app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN
-        return set.toList()
+        return app.qayyid.domain.CurrencyOrder.of(ledger.displayBase, set.toList())
     }
 
     fun summarize(

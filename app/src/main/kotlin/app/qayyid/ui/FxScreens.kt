@@ -59,13 +59,8 @@ fun baseCurrency(snap: Snapshot): String = snap.displayBase
  * the shop has not enabled is never put in front, because only [active] is ordered here. The tiebreak among the rest is
  * the ISO code rather than the order the shop enabled them, so two phones holding the same currencies list them the same.
  */
-fun currencyOrder(base: String, active: List<String>): List<String> {
-    val named = listOf("SAR", "USD", "EUR")
-    val head = if (base.isNotBlank() && base in active) listOf(base) else emptyList()
-    val rest = active.filter { it != base }
-        .sortedWith(compareBy({ named.indexOf(it).let { i -> if (i < 0) named.size else i } }, { it }))
-    return head + rest
-}
+fun currencyOrder(base: String, active: List<String>): List<String> =
+    app.qayyid.domain.CurrencyOrder.of(base, active)
 
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
@@ -88,7 +83,8 @@ fun EstimateCard(
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = if (sessionBase != null) (r.missing + p.missing).distinct() else emptyList()
-    val perCurrency = (rec.map { it.first } + pay.map { it.first }).distinct().sorted()
+    // The same order every other currency list uses: the display currency, then SAR, USD, EUR, then the rest by code.
+    val perCurrency = app.qayyid.domain.CurrencyOrder.of(base, (rec.map { it.first } + pay.map { it.first }).distinct())
         .map { c -> c to (rec.filter { it.first == c }.sumOf { it.second } - pay.filter { it.first == c }.sumOf { it.second }) }
     val rowBgs = if (t.isDark) {
         listOf(
