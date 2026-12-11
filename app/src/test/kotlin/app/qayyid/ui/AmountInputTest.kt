@@ -88,4 +88,26 @@ class AmountInputTest {
     @Test fun largestLongStillFormats() {
         assertEquals("92,233,720,368,547,758.07", bare(formatMinor(Long.MAX_VALUE, "YER")))
     }
+
+    /** The field groups the whole part as it is typed, with the same comma the amounts are displayed with. */
+    @Test fun theFieldGroupsTheWholePartAsItIsTyped() {
+        assertEquals("999", groupAmountInput("999"))
+        assertEquals("1,234", groupAmountInput("1234"))
+        assertEquals("1,234,567", groupAmountInput("1234567"))
+        assertEquals("12,345.5", groupAmountInput("12345.5"))
+        assertEquals("0.50", groupAmountInput("0.50"))
+        assertEquals("", groupAmountInput(""))
+    }
+
+    /** A comma is inserted behind the caret as the digits grow, so the caret has to move with the text, not to the end. */
+    @Test fun theCaretKeepsItsPlaceWhenACommaIsInserted() {
+        // Typed at the end: the caret ends up after the last digit, not before it.
+        assertEquals(GroupedAmount("1,234", 5), groupedAmountInput("1234", "YER", 4))
+        // Editing after the first digit of a grouped figure keeps the caret right after that digit.
+        assertEquals(GroupedAmount("1,234", 1), groupedAmountInput("1,234", "YER", 2))
+        // A pasted grouped value is cleaned and regrouped, and its commas are not counted as digits.
+        assertEquals("1,234,567.89", groupedAmountInput("1,234,567.89", "YER", 13).text)
+        // Pasting without separators produces the same text as typing it.
+        assertEquals("1,234,567.89", groupedAmountInput("1234567.89", "YER", 10).text)
+    }
 }

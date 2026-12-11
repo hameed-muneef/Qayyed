@@ -213,6 +213,43 @@ internal fun sanitizeAmountInput(raw: String, currency: String): String {
     return sb.toString()
 }
 
+/**
+ * [clean] with a comma every three digits of the whole part: the same separator [formatMinor] prints, so the field a person
+ * types into and the figure it becomes read the same way. The fraction and the dot are left exactly where they are.
+ */
+internal fun groupAmountInput(clean: String): String {
+    val dot = clean.indexOf('.')
+    val whole = if (dot < 0) clean else clean.substring(0, dot)
+    val frac = if (dot < 0) "" else clean.substring(dot)
+    val sb = StringBuilder(whole.length + whole.length / 3)
+    for (i in whole.indices) {
+        if (i > 0 && (whole.length - i) % 3 == 0) sb.append(',')
+        sb.append(whole[i])
+    }
+    return sb.toString() + frac
+}
+
+/** The grouped text, and where the caret goes so it stays among the same digits once the separators are in. */
+internal data class GroupedAmount(val text: String, val cursor: Int)
+
+/**
+ * What an amount field shows while a person types: [sanitizeAmountInput]'s digits, grouped, with the caret moved to the
+ * same place among the digits it was in before the commas were added. The separator is presentation only; the parser
+ * strips it, so the value that reaches the book is the ungrouped figure.
+ */
+internal fun groupedAmountInput(raw: String, currency: String, cursor: Int): GroupedAmount {
+    val clean = sanitizeAmountInput(raw, currency)
+    val grouped = groupAmountInput(clean)
+    val typed = raw.take(cursor.coerceIn(0, raw.length)).count { it.isDigit() || it == '.' || it == '\u066B' }
+    var seen = 0
+    var i = 0
+    while (i < grouped.length && seen < typed) {
+        if (grouped[i].isDigit() || grouped[i] == '.') seen++
+        i++
+    }
+    return GroupedAmount(grouped, i)
+}
+
 private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     val today = LocalClock.today()
     return when (preset) {
@@ -1950,6 +1987,11 @@ fun AddCashEntryScreen(
     var cur by rememberSaveable(curs) { mutableStateOf(curs.first()) }
     // The typed amount survives a recreate (font size, dark mode, system language).
     var text by rememberSaveable { mutableStateOf("") }
+    // Where the caret sits in the grouped text, kept beside the value so a comma inserted mid-number does not send it to
+    // the end of the field.
+    var amountSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+    // One way in for every place that sets the amount, so the caret can never point past the end of the new text.
+    fun setAmount(v: String) { text = v; amountSel = androidx.compose.ui.text.TextRange(v.length) }
     // The note is the other half of the draft: with only the amount surviving a recreate, the form came back holding an amount
     // whose note was gone, and the merchant saved the movement without what he had written on it.
     var note by rememberSaveable { mutableStateOf("") }
@@ -1964,7 +2006,7 @@ fun AddCashEntryScreen(
     androidx.compose.runtime.LaunchedEffect(saveKey) {
         if (wasSaved(saveKey)) {
             // The entry is in the cashbook; this form never heard it. Close the form rather than save it again.
-            text = ""
+            setAmount("")
             note = ""
             saving = false
             forgetSave(saveKey)
@@ -1983,7 +2025,8 @@ fun AddCashEntryScreen(
     fun typedMinor(): Long {
         val exponent = app.qayyid.domain.Currencies.exponent(cur)
         val parts = text.split('.')
-        val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: 0L
+        // The field groups the whole part as it is typed; the separator is presentation and never part of the number.
+        val whole = parts[0].replace(",", "").ifEmpty { "0" }.toLongOrNull() ?: 0L
         val frac = (parts.getOrNull(1) ?: "").take(exponent).padEnd(exponent, '0').toLongOrNull() ?: 0L
         return whole * app.qayyid.domain.Currencies.scale(exponent) + frac
     }
@@ -2087,9 +2130,11 @@ fun AddCashEntryScreen(
                                     )
                                 }
                                 BasicTextField(
-                                    value = text,
-                                    onValueChange = { raw ->
-                                        text = sanitizeAmountInput(raw, cur)
+                                    value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
+                                    onValueChange = { v ->
+                                        val g = groupedAmountInput(v.text, cur, v.selection.end)
+                                        text = g.text
+                                        amountSel = androidx.compose.ui.text.TextRange(g.cursor)
                                         error = null
                                     },
                                     singleLine = true,
@@ -2118,7 +2163,7 @@ fun AddCashEntryScreen(
                                         .size(30.dp)
                                         .background(c.recessed, CircleShape)
                                         .clickable {
-                                            text = ""
+                                            setAmount("")
                                             error = null
                                             amountFocus.requestFocus()
                                         },
@@ -2397,7 +2442,7 @@ fun AddCashEntryScreen(
                         onSave(kind, selectedCat, cur, minor, dateIso, note.trim().takeIf { it.isNotEmpty() }, saveKey) { ok ->
                             saving = false
                             submitInFlight = false
-                            if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
+                            if (ok) { setAmount(""); note = ""; error = null; forgetSave(saveKey) }
                         }
                     }
                 }
@@ -2421,7 +2466,7 @@ fun AddCashEntryScreen(
                             onSave(kind, selectedCat, cur, amount, dateIso, written, saveKey) { ok ->
                                 saving = false
                                 submitInFlight = false
-                                if (ok) { text = ""; note = ""; error = null; forgetSave(saveKey) }
+                                if (ok) { setAmount(""); note = ""; error = null; forgetSave(saveKey) }
                             }
                         }
                     }, modifier = Modifier.testTag("cash_opening_yes")) { Text(S.cashOpeningAgainYes, color = c.accent, fontWeight = FontWeight.Bold) }

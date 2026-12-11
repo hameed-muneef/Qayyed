@@ -269,6 +269,11 @@ fun CollapsibleCard(
     glyphBg: Color? = null,
     glyphColor: Color? = null,
     summaryText: String? = null,
+    /**
+     * One line per currency when a card carries several balances: the first at the figure size, the rest a step down. Takes
+     * the place of [summaryText], so a card passes one or the other, never both.
+     */
+    summaryLines: List<String>? = null,
     summaryColor: Color? = null,
     summaryNote: String? = null,
     /** Content starts at the top instead of spreading to the bottom: two tiles in one row then put their figures at one height. */
@@ -355,7 +360,14 @@ fun CollapsibleCard(
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!summaryText.isNullOrBlank()) {
+            if (!summaryLines.isNullOrEmpty()) {
+                // Every currency the card holds, in the order the caller set: a merchant with two currencies sees both without
+                // opening the card, and nothing is added up across them.
+                summaryLines.forEachIndexed { i, line ->
+                    if (i == 0) FitAmountText(line, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                    else Text(line, color = summaryColor ?: titleColor, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else if (!summaryText.isNullOrBlank()) {
                 // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.
                 val amountLike = summaryText.firstOrNull { it !in "+-\u2212\u2066\u2068" }?.isDigit() == true
                 if (amountLike) {

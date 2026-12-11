@@ -57,13 +57,13 @@ fun CurrenciesScreen(
     val default = snap.business?.defaultCurrency?.ifEmpty { country }.orEmpty()
     // Records, ledger plus cashbook: a currency holding either is never switched off.
     val records = snap.allCurrencies.associate { c -> c.code to (snap.entries.count { it.currency == c.code } + (cashCounts[c.code] ?: 0)) }
-    val codes = snap.allCurrencies.map { it.code }.distinct()
-        .sortedWith(compareBy({ it != country }, { it != default }, { it != display }, { it }))
+    // The same order as every other list in the app: display currency, SAR, USD, EUR, then the rest by code (currencyOrder).
+    val codes = currencyOrder(display, snap.allCurrencies.map { it.code }.distinct())
     // Nothing is gated and no purchase wording appears here: every currency the table knows can be added to any book, with
     // or without a token (owner, 11 Dec 2026; the D-11 split is not enforced until the 300-entry counter is built).
     // Every currency the table knows, not a shortlist of four countries plus two: the merchant's own currencies come first
     // (they are already on the screen above), then the rest of the world in the table's order.
-    val addable = app.qayyid.domain.Currencies.codes
+    val addable = currencyOrder(display, app.qayyid.domain.Currencies.codes)
         .filter { it.isNotEmpty() && it !in codes }
     var adding by remember { mutableStateOf(false) }
     var pendingOff by remember { mutableStateOf<String?>(null) }

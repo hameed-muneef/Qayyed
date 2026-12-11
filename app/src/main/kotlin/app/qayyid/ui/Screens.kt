@@ -454,6 +454,12 @@ fun HomeScreen(
                     val r0 = (rOne ?: (recNet.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
                     val p0 = (pOne ?: (pay.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
                     val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
+                    // Every currency with a balance on its own line, display currency first. The list is already per
+                    // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
+                    // Four at most; the card holds every one of them when it is open.
+                    val netLines = if (netOne != null) null else currencyOrder(c0, net.filter { it.second != 0L }.map { it.first })
+                        .mapNotNull { c -> net.firstOrNull { it.first == c } }.take(4)
+                        .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
                     val pctMe = if (r0 + p0 > 0L) ((r0.toFloat() / (r0 + p0)) * 100f).toInt() else 50
                     val netGrad = if (t.isDark) {
                         listOf(Color(0xFF2E3B7A), Color(0xFF3F4694), Color(0xFF245F74))
@@ -474,7 +480,8 @@ fun HomeScreen(
                         // The number he looks at first carries its equivalent too, from the same helper as the rows, so the
                         // card and the rows can never drift. No currency in play means nothing to convert: plain number.
                         summaryText = if (netOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(net0), oneBase)
-                        else if (c0.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(net0), c0) else formatMinor(app.qayyid.export.Unsigned.magnitude(net0), c0),
+                        else if (netLines.isNullOrEmpty() && c0.isNotEmpty()) formatMinor(0L, c0) else null,
+                        summaryLines = netLines,
                         summaryNote = estimateNotes(oneBase, netOne?.second),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
@@ -522,6 +529,11 @@ modifier = mod.testTag("card_net"),
                 // One-currency view: what every customer owes, added up in the chosen currency. It adds open debts, never the net, so
                 // one customer's unspent credit cannot pull down what another still owes.
                 val recOne = oneBase?.let { totalInBase(rec, it) }
+                // One line per currency that has a balance, the display currency first: no conversion, no rate. Four at
+                // most, and the card holds all of them when it is open.
+                val recLines = if (recOne != null) null else currencyOrder(recCur, rec.filter { it.second != 0L }.map { it.first })
+                    .mapNotNull { c -> rec.firstOrNull { it.first == c } }.take(4)
+                    .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
                 val pineGrad = if (t.isDark) {
                     listOf(Color(0xFF163A3E), Color(0xFF1B4D4C), Color(0xFF1E4254))
                 } else {
@@ -536,7 +548,8 @@ modifier = mod.testTag("card_net"),
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
                     summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
-                    else if (recCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(recPrimary), recCur),
+                    else if (recLines.isNullOrEmpty() && recCur.isNotEmpty()) formatMinor(0L, recCur) else null,
+                    summaryLines = recLines,
                     summaryNote = estimateNotes(oneBase, recOne?.second),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
@@ -573,6 +586,10 @@ modifier = mod.testTag("card_receivable"),
                 val payCur = payHead?.first ?: c0
                 // One-currency view: what every supplier is still owed, added up in the chosen currency, on the same open-bills rule.
                 val payOne = oneBase?.let { totalInBase(payOpen, it) }
+                // Same rule as the other two cards: one line per currency with a balance, display currency first.
+                val payLines = if (payOne != null) null else currencyOrder(payCur, payOpen.filter { it.second != 0L }.map { it.first })
+                    .mapNotNull { c -> payOpen.firstOrNull { it.first == c } }.take(4)
+                    .map { (c, v) -> formatMoney(app.qayyid.export.Unsigned.magnitude(v), c) }
                 val plumGrad = if (t.isDark) {
                     listOf(Color(0xFF462634), Color(0xFF552F3D), Color(0xFF3E2840))
                 } else {
@@ -587,7 +604,8 @@ modifier = mod.testTag("card_receivable"),
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
                     summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
-                    else if (payCur.isNotEmpty()) formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur) else formatMinor(app.qayyid.export.Unsigned.magnitude(payPrimary), payCur),
+                    else if (payLines.isNullOrEmpty() && payCur.isNotEmpty()) formatMinor(0L, payCur) else null,
+                    summaryLines = payLines,
                     summaryNote = estimateNotes(oneBase, payOne?.second),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
@@ -1887,6 +1905,8 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     val walletCur = curs.first()
                     val ws = snap.wallet(p.id, walletCur)
                     var amount by remember { mutableStateOf("") }
+                    var walletSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+                    fun setWalletAmount(v: String) { amount = v; walletSel = androidx.compose.ui.text.TextRange(v.length) }
                     var walletMsg by remember { mutableStateOf<String?>(null) }
                     CollapsibleCard(
                         title = S.walletBalance,
@@ -1901,14 +1921,23 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         modifier = mod,
                     ) {
                         Text(S.walletBalance + ": " + formatMinor(ws.total, walletCur) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
-                        OutlinedTextField(amount, { amount = sanitizeAmountInput(it, walletCur); walletMsg = null }, singleLine = true, label = { Text(S.walletDeposit) },
-                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"))
+                        OutlinedTextField(
+                            value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
+                            onValueChange = { v ->
+                                val g = groupedAmountInput(v.text, walletCur, v.selection.end)
+                                amount = g.text
+                                walletSel = androidx.compose.ui.text.TextRange(g.cursor)
+                                walletMsg = null
+                            },
+                            singleLine = true, label = { Text(S.walletDeposit) },
+                            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"),
+                        )
                         walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
                         BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
                             val amt = parseAmount(amount, walletCur)
                             when {
                                 amt == null || amt <= 0 -> walletMsg = S.errAmount
-                                else -> { amount = ""; onWalletDeposit(walletCur, amt) }
+                                else -> { setWalletAmount(""); onWalletDeposit(walletCur, amt) }
                             }
                         }
                     }
@@ -2301,6 +2330,11 @@ fun AddEntryScreen(
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by rememberSaveable { mutableStateOf(initialDate) }
     var text by rememberSaveable { mutableStateOf("") }
+    // Where the caret sits in the grouped text, kept beside the value so a comma inserted mid-number does not send it to
+    // the end of the field.
+    var amountSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
+    // One way in for every place that sets the amount, so the caret can never point past the end of the new text.
+    fun setAmount(v: String) { text = v; amountSel = androidx.compose.ui.text.TextRange(v.length) }
     var note by rememberSaveable { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf<LedgerEntryEntity?>(null) }
@@ -2316,7 +2350,7 @@ fun AddEntryScreen(
         if (!savedFlag && wasSaved(saveKey)) {
             // The entry is in the book; this form never heard it. Close the draft and stand the plain confirmation up.
             savedFlag = true
-            text = ""
+            setAmount("")
             note = ""
             forgetSave(saveKey)
         } else if (submitInFlight && !wasSaved(saveKey)) {
@@ -2470,7 +2504,8 @@ fun AddEntryScreen(
                 // ones it already holds entries in come first, then the rest of the table in its own order. No plan rule and
                 // no purchase wording: every currency is offered on every book, with or without a token (owner, 11 Dec 2026).
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.codes).distinct()) { c ->
+                    // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
+                    items(currencyOrder(snap.displayBase, (snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.codes).distinct())) { c ->
                         FilterChip(currency == c, { currency = c },
                             label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                     }
@@ -2506,9 +2541,11 @@ fun AddEntryScreen(
                                     Text("0", color = t.textSecondary.copy(alpha = 0.7f), fontSize = 34.sp, fontWeight = FontWeight.Bold)
                                 }
                                 BasicTextField(
-                                    value = text,
-                                    onValueChange = { raw ->
-                                        text = sanitizeAmountInput(raw, currency)
+                                    value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
+                                    onValueChange = { v ->
+                                        val g = groupedAmountInput(v.text, currency, v.selection.end)
+                                        text = g.text
+                                        amountSel = androidx.compose.ui.text.TextRange(g.cursor)
                                         error = null
                                     },
                                     singleLine = true,
@@ -2537,7 +2574,7 @@ fun AddEntryScreen(
                                         .size(30.dp)
                                         .background(t.bg, CircleShape)
                                         .clickable {
-                                            text = ""
+                                            setAmount("")
                                             error = null
                                             amountFocus.requestFocus()
                                         },
@@ -2552,7 +2589,11 @@ fun AddEntryScreen(
                 }
                 if (!isDebt && partyId != null) {
                     val due = snap.balance(partyId!!, side, currency)
-                    if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due, currency), "full_amount") { text = formatMinor(due, currency).filter { it.isDigit() || it == '.' } }
+                    // The field shows a grouped figure, so this fills it in the same shape: the amount reads the same
+                    // whether it was typed or filled, and the caret goes to the end.
+                    if (due > 0) SoftButton(S.fullAmount + "  " + formatMinor(due, currency), "full_amount") {
+                        setAmount(groupAmountInput(formatMinor(due, currency).filter { it.isDigit() || it == '.' }))
+                    }
                 }
                 QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
                 OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
@@ -2562,7 +2603,7 @@ fun AddEntryScreen(
                 BigButton(S.save + ": " + (if (isDebt) S.debtWord(customers) else S.paymentWord(customers)), "save", color = btnAccent, onColor = onAccent,
                     enabled = !busy && partyId != null && currency.isNotEmpty()) {
                     val a = amount
-                    val wholeDigits = text.substringBefore('.').ifEmpty { "0" }
+                    val wholeDigits = text.substringBefore('.').replace(",", "").ifEmpty { "0" }
                     if (a == null) { error = if (wholeDigits.length > 15) S.errTooBig else S.errAmount; return@BigButton }
                     if (a <= 0) { error = S.errAmount; return@BigButton }
                     busy = true
@@ -2578,7 +2619,7 @@ fun AddEntryScreen(
                                 // The receipt is a plain remember, so a recreation (font size, dark mode, system language) brings
                                 // the form back without it. The draft is cleared with the write so that a restored form can never
                                 // hold the amount that was just saved and save it a second time.
-                                text = ""
+                                setAmount("")
                                 note = ""
                                 error = null
                             }

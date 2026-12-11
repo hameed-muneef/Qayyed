@@ -216,9 +216,10 @@ fun dateTimeText(ms: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefau
  */
 fun parseAmount(text: String, currency: String): Long? {
     // An Arabic keyboard types U+066B (٫) for the decimal mark, not ".", and U+066C (٬) between thousands. Without this the whole text
-    // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. The thousands separator is dropped here exactly as the
-    // amount field drops it; the ASCII comma is still a refusal below, because that is the mark of a field nobody sanitised.
-    val normalised = app.qayyid.domain.Digits.toAscii(text).replace("\u066C", "")
+    // reached toLongOrNull as one part and "١٢٫٥٠" was refused as unreadable. Both thousands marks are dropped here: the amount field
+    // groups with the ASCII comma as it is typed (groupedAmountInput), so a figure the field shows has to read back as itself, and a
+    // value pasted from anywhere else carries the same mark.
+    val normalised = app.qayyid.domain.Digits.toAscii(text).replace("\u066C", "").replace(",", "")
     if (normalised.isEmpty() || normalised == ".") return null
     val parts = normalised.split('.')
     if (parts.size > 2) return null
@@ -229,9 +230,10 @@ fun parseAmount(text: String, currency: String): Long? {
     // More decimals than the currency has is a refusal, not a silent cut: the caller shows "not a valid amount".
     if (typed.length > exponent) return null
     val frac = typed.padEnd(exponent, '0')
-    // toLongOrNull, not toLong: a caller that has not sanitised its field can hand this "1,000" or "1 000", and a throw there reaches the
-    // UI thread from a button handler. The length cap above is not enough on its own: a separator or a letter passes it. Arabic-Indic
-    // digits are not in that set: toLongOrNull reads any Unicode decimal digit, so they were never a throw.
+    // toLongOrNull, not toLong: a caller that has not sanitised its field can hand this "1 000" or a letter, and a throw there reaches the
+    // UI thread from a button handler. The length cap above is not enough on its own: a space or a letter passes it. Arabic-Indic
+    // digits are not in that set: toLongOrNull reads any Unicode decimal digit, so they were never a throw. The comma is gone by now,
+    // stripped above with the Arabic thousands mark.
     val w = whole.toLongOrNull() ?: return null
     val f = if (exponent == 0) 0L else (frac.toLongOrNull() ?: return null)
     return w * app.qayyid.domain.Currencies.scale(exponent) + f

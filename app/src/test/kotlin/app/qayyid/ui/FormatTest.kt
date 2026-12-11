@@ -135,8 +135,10 @@ class FormatTest {
         // all, so the split saw one part and the whole text went to toLongOrNull, which refuses U+066B: the amount read as "not a number".
         assertEquals(1250L, parseAmount("\u0661\u0662\u066B\u0665\u0660", "YER"))          // ١٢٫٥٠
         assertEquals(1250L, parseAmount("12\u066B50", "YER"))                                  // 12٫50, Latin digits with the Arabic mark
-        // The thousands separator is dropped the way the amount field drops it, so it never reaches the number; the ASCII comma stays a
-        // refusal (the test above), because that is the mark a field nobody sanitised carries.
+        // The thousands separator is dropped the way the amount field drops it, so it never reaches the number. The ASCII
+        // comma is dropped too: the field now groups with it as the person types (groupedAmountInput), so the figure the
+        // field shows has to read back as itself.
+        assertEquals(123_400L, parseAmount("1,234", "YER"))                                   // 1,234 as the field shows it
         assertEquals(123_400L, parseAmount("\u0661\u066C\u0662\u0663\u0664", "YER"))       // ١٬٢٣٤
         assertEquals(123_400L, parseAmount("1\u066C234", "YER"))                               // 1٬234
         assertEquals(123_456_700L, parseAmount("\u0661\u0662\u0663\u0664\u066C\u0665\u0666\u0667", "YER")) // ١٢٣٤٬٥٦٧ = 1,234,567
@@ -176,9 +178,9 @@ class FormatTest {
             val shown = bare(formatMinor(v, "YER"))
             assertEquals("$v shown as \"$shown\" must read back as itself", v, parseAmount(shown, "YER"))
         }
-        // Above that the figure is grouped for reading. The field is not where a grouped figure goes back in, and the
-        // ASCII comma stays a refusal: a field nobody sanitised carries that mark, and reading it as money hides the bug.
+        // Above that the figure is grouped for reading, and the field groups as it is typed, so the shown form reads back
+        // as itself. This used to be a refusal; the field now produces exactly this string, so it has to parse.
         assertEquals("1,000", bare(formatMinor(100_000L, "YER")))
-        assertNull(parseAmount("1,000", "YER"))
+        assertEquals(100_000L, parseAmount("1,000", "YER"))
     }
 }

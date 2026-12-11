@@ -1803,7 +1803,7 @@ class ScreensTest {
             // an eleven-digit amount with two decimals: kept as typed, saved, and 50.00 + 99,999,999,999.99 = 100,000,000,049.99
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("99999999999.99"); shot("bound_max_typed")
-            checkAmount("99999999999.99", "eleven digits and two decimals")
+            checkAmount("99,999,999,999.99", "eleven digits and two decimals")
             click("save"); waitTag("saved_title"); shot("bound_max_saved")
             check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " 100,000,000,049.99 " + YER_SHORT)) {
                 "the saved balance is not exactly 100,000,000,049.99: " + textsUnder("saved_balance")
@@ -1813,7 +1813,7 @@ class ScreensTest {
             // exactly the cap (100,000,000,000.00) is kept as typed and saves: the total becomes 200,000,000,049.99
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("100000000000"); shot("bound_cap_typed")
-            checkAmount("100000000000", "exactly the cap")
+            checkAmount("100,000,000,000", "exactly the cap")
             click("save"); waitTag("saved_title"); shot("bound_cap_saved")
             check(textsUnder("saved_balance") == listOf("الرصيد الآن: " + app.qayyid.export.Unsigned.ROW_OWED + " " + SHOWN_AFTER_THREE + " " + YER_SHORT)) {
                 "the saved balance is not exactly " + SHOWN_AFTER_THREE + ": " + textsUnder("saved_balance")
@@ -1823,13 +1823,13 @@ class ScreensTest {
             // one above the cap is kept as typed and refused at save with the existing message; nothing is stored
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt")
             amount("100000000001"); shot("bound_cap_plus_one_typed")
-            checkAmount("100000000001", "one above the cap")
+            checkAmount("100,000,000,001", "one above the cap")
             click("save"); waitTag("error"); shot("bound_cap_plus_one_refused")
             rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "an amount above the cap was stored" }
             // fourteen digits are kept as typed (not cut to eleven) and refused at save
             amount("12345678901234"); shot("bound_fourteen_digits_typed")
-            checkAmount("12345678901234", "fourteen digits")
+            checkAmount("12,345,678,901,234", "fourteen digits")
             click("save"); waitTag("error"); shot("bound_fourteen_digits_refused")
             rule.expectTextContains("error", "المبلغ كبير جدًا", Step.name, substring = true)
             check(st.snapshot().balance(cid, Side.RECEIVABLE, "YER") == 20_000_000_004_999L) { "a fourteen-digit amount was stored" }
@@ -2185,6 +2185,7 @@ class ScreensTest {
     /**
      * The cashbook amount field: it keeps what was typed (twelve and fourteen digits are not cut to eleven, which would silently
      * turn the typed number into a different one), and an amount above the ledger cap is refused with the existing message.
+     * Since 11 Dec 2026 the field groups the whole part with commas as it is typed, so the expected text below carries them.
      */
     @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
         var sc = freshApp()
@@ -2195,17 +2196,17 @@ class ScreensTest {
             val before = cb.snapshot().entries.size
             // exactly the cap (twelve whole digits) is kept as typed
             cashAmount("100000000000")
-            check(fieldText("cash_amount_input") == "100000000000") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000000" }
+            check(fieldText("cash_amount_input") == "100,000,000,000") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100,000,000,000" }
             shot("cash_cap_typed")
             // one above the cap is kept as typed and refused, with the same message the ledger uses
             cashAmount("100000000001")
-            check(fieldText("cash_amount_input") == "100000000001") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100000000001" }
+            check(fieldText("cash_amount_input") == "100,000,000,001") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 100,000,000,001" }
             click("save_cash_entry"); settle(); shot("cash_cap_plus_one_refused")
             assertCashRefused("an amount one above the cap")
             check(cb.snapshot().entries.size == before) { "an amount above the cap was written to the cashbook" }
             // fourteen digits are kept as typed too, and refused the same way
             cashAmount("12345678901234")
-            check(fieldText("cash_amount_input") == "12345678901234") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 12345678901234" }
+            check(fieldText("cash_amount_input") == "12,345,678,901,234") { "the cashbook field holds \"" + fieldText("cash_amount_input") + "\", expected exactly 12,345,678,901,234" }
             shot("cash_fourteen_digits_typed")
             click("save_cash_entry"); settle(); shot("cash_fourteen_digits_refused")
             assertCashRefused("a fourteen-digit amount")

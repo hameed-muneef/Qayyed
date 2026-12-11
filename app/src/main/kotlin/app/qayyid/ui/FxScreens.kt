@@ -51,12 +51,21 @@ fun countryCurrency(snap: Snapshot): String =
 fun baseCurrency(snap: Snapshot): String = snap.displayBase
 
 /**
- * The order the currency chips are read in: the display currency first when the shop has it enabled, then the rest in
- * the order the shop enabled them. When the display currency is not among the enabled ones (the country-currency
- * fallback) the enabled order is left exactly as it is, so no currency the shop has not enabled is put in front.
+ * The order every currency list in the app reads in: the display currency first, then SAR, then USD, then EUR, then the
+ * rest by ISO code. One function for the Home cards, the entry chips, the currencies screen and its add list, so the four
+ * cannot drift apart. The owner set this order on 11 Dec 2026.
+ *
+ * The display currency leads because it is the book's own state: it is the currency the figures are read in. A currency
+ * the shop has not enabled is never put in front, because only [active] is ordered here. The tiebreak among the rest is
+ * the ISO code rather than the order the shop enabled them, so two phones holding the same currencies list them the same.
  */
-fun currencyOrder(base: String, active: List<String>): List<String> =
-    if (base in active) listOf(base) + active.filter { it != base } else active
+fun currencyOrder(base: String, active: List<String>): List<String> {
+    val named = listOf("SAR", "USD", "EUR")
+    val head = if (base.isNotBlank() && base in active) listOf(base) else emptyList()
+    val rest = active.filter { it != base }
+        .sortedWith(compareBy({ named.indexOf(it).let { i -> if (i < 0) named.size else i } }, { it }))
+    return head + rest
+}
 
 /** Home card: estimated totals in the base currency. Display only. Currencies without a rate are left out and named. */
 @Composable
