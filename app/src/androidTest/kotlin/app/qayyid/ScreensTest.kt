@@ -2221,6 +2221,48 @@ class ScreensTest {
     }
 
     /**
+     * Hameed's report, 12 Dec 2026, verbatim: «اسجل مثلا عميل وعليه دين مبلغ معين ثم اسجله له دين يظهر كله في الصافي وفي كل شيء
+     * ان لك دين مش بيخصم ومش بيحسب عليه دين بشكل صحيح».
+     *
+     * His sequence as the app offers it: the floating button asks the type first, so "a debt I owe him" is «عليك دين» in the
+     * chooser, then the same customer, then the amount. A customer who owes 100 and is then owed 30 by the shop stands at 70 for
+     * the shop. This case walks that sequence through the real screens and reads the book afterwards.
+     *
+     * It asserts the rule, not the implementation: the form must say the direction that was chosen, and the party's net in the
+     * currency must be 70 in the shop's favour, whichever way the app stores it. The message on failure dumps the rows that were
+     * written, so a red run names what happened instead of only that the figure was wrong.
+     */
+    @Test fun aDebtIOweACustomerDeductsFromHisBalance() {
+        val qApp = seedBook()
+        val st = qApp.store()
+        val c = newId(st.addParty("عميل الاختبار", null, true, false))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 100_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        var sc = unlocked()
+        try {
+            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me")
+            shot("money_on_me_chooser")
+            click("ntx_debt_on_me"); waitTag("person_search")
+            type("person_search", "عميل الاختبار"); waitTag("person_عميل الاختبار"); settle()
+            shot("money_on_me_pick")
+            click("person_عميل الاختبار"); waitTag("amount_text"); settle()
+            shot("money_on_me_amount")
+            // The chooser said «عليك دين», so the form that opens must be a debt the shop owes him, in the supplier's words.
+            rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
+            amount("30"); click("save"); waitTag("saved_title"); settle(); shot("money_on_me_saved"); click("done")
+            settle()
+            val after = st.snapshot()
+            val rows = after.entries.filter { it.partyId == c }
+            val rec = after.balance(c, Side.RECEIVABLE, "YER")
+            val pay = after.balance(c, Side.PAYABLE, "YER")
+            val dump = "rows: " + rows.joinToString(" | ") { it.type + "/" + it.side + "/" + it.effectMinor } +
+                "; receivable " + rec + ", payable " + pay
+            check(rows.size == 2) { "expected the seed debt and one more entry, got " + rows.size + "; " + dump }
+            check(rec - pay == 70_000L) { "a debt of 30 that the shop owes must leave him at 70, not " + (rec - pay) + "; " + dump }
+            check(after.customersWithBalance() == 1) { "the debtors count after a debt the shop owes: " + after.customersWithBalance() + "; " + dump }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * The cashbook amount field: it keeps what was typed (twelve and fourteen digits are not cut to eleven, which would silently
      * turn the typed number into a different one), and an amount above the ledger cap is refused with the existing message.
      * Since 11 Dec 2026 the field groups the whole part with commas as it is typed, so the expected text below carries them.
