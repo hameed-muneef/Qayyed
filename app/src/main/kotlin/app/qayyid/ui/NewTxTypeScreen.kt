@@ -3,7 +3,9 @@ package app.qayyid.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -40,14 +42,21 @@ fun NewTxTypeScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // The two debts take the colours the app already uses for the two directions: teal for money owed to the shop,
-            // rust for money the shop owes.
-            BigButton(S.newTxDebtForMe, "ntx_debt_for_me", color = t.btnTeal) { onDebt(Side.RECEIVABLE) }
-            BigButton(S.newTxDebtOnMe, "ntx_debt_on_me", color = t.btnRust) { onDebt(Side.PAYABLE) }
+            // Two up, two down, and all four in the app's own button colour. The owner asked for this on 11 Dec 2026: the
+            // four choices were stacked one per row and each carried a direction tint, and he wants a square of four in the
+            // colour the rest of the app already uses. No per-type tinting, no new palette entry: BigButton's default is the
+            // app's own button colour, the same corner radius and the same type treatment as every other primary action.
+            // The order stays his: the two debts first, then the two cashbook kinds.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigButton(S.newTxDebtForMe, "ntx_debt_for_me", Modifier.weight(1f)) { onDebt(Side.RECEIVABLE) }
+                BigButton(S.newTxDebtOnMe, "ntx_debt_on_me", Modifier.weight(1f)) { onDebt(Side.PAYABLE) }
+            }
             // The cashbook has to be on for a book to have an income or an expense to record.
             if (cashbookEnabled) {
-                BigButton(S.cashIncomeWord, "ntx_income", color = t.btnTeal) { onCash(CashKind.INCOME) }
-                BigButton(S.cashExpenseWord, "ntx_expense", color = t.btnRust) { onCash(CashKind.EXPENSE) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BigButton(S.cashIncomeWord, "ntx_income", Modifier.weight(1f)) { onCash(CashKind.INCOME) }
+                    BigButton(S.cashExpenseWord, "ntx_expense", Modifier.weight(1f)) { onCash(CashKind.EXPENSE) }
+                }
             }
         }
     }
