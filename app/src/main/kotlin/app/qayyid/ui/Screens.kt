@@ -1956,7 +1956,10 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         OutlinedTextField(
                             value = androidx.compose.ui.text.input.TextFieldValue(amount, walletSel),
                             onValueChange = { v ->
-                                if (!refusesPastedSeparator(amount, v.text)) {
+                                if (refusesPastedAmount(amount, v.text, walletCur)) {
+                                    // Refused, and said so: the field keeps what it had. A typed extra digit stays silent.
+                                    walletMsg = S.errAmount
+                                } else {
                                     val g = groupedAmountInput(v.text, walletCur, v.selection.end)
                                     amount = g.text
                                     walletSel = androidx.compose.ui.text.TextRange(g.cursor)
@@ -2579,7 +2582,11 @@ fun AddEntryScreen(
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->
-                                        if (!refusesPastedSeparator(text, v.text)) {
+                                        if (refusesPastedAmount(text, v.text, currency)) {
+                                            // Refused, and said so with the form's own invalid-amount message: the field keeps
+                                            // what it had. A typed extra digit stays silent, as it always was.
+                                            error = S.errAmount
+                                        } else {
                                             val g = groupedAmountInput(v.text, currency, v.selection.end)
                                             text = g.text
                                             amountSelOffset = g.cursor
