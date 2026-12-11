@@ -137,7 +137,7 @@ class StatementCsvTest {
         val rows = StatementCsv.exportAccount(l, customerYer).rows()
         assertEquals(listOf("1/1/2026", "دين عنده", "ريال يمني", "100", "", "100", Unsigned.ROW_OWED, "", ""), rows[1])
         assertEquals(listOf("2/1/2026", "دفع لي", "ريال يمني", "", "25", "75", Unsigned.ROW_OWED, "", ""), rows[2])
-        assertEquals("75", Minor(l.balance(customerYer)).display())
+        assertEquals("75", Minor(l.balance(customerYer)).display(app.qayyid.domain.Currencies.DEFAULT_EXPONENT))
     }
 
     @Test fun supplierRowsMirrorTheCustomerSide() {

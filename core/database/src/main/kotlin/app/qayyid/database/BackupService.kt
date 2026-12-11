@@ -68,15 +68,11 @@ class BackupService(private val db: QayyidDatabase) {
         mode: BackupMode,
         formatVersion: Int = if (mode == BackupMode.PERSONAL) Qyb.MODE_FROM_VERSION else Qyb.BUSINESS_FORMAT_VERSION,
         /**
-         * Whether this book holds an amount in a currency whose smallest unit is not a hundredth. Such a file is written at
-         * [Qyb.SCALE_FROM_VERSION], which an older build refuses whole; an ordinary book keeps the older version, so it still
-         * restores into a phone that has not updated. Read from the currency rows, not guessed.
+         * Only tests pass this, to write the file an older build would have written and prove this build refuses it. The
+         * real version is never taken from a caller: see [containerVersion] below.
          */
-        carriesNonHundredthScale: Boolean = false,
+        testOnlyContainerVersion: Int? = null,
     ): RestoreSummary {
-        val containerVersion = if (carriesNonHundredthScale) maxOf(formatVersion, Qyb.SCALE_FROM_VERSION) else formatVersion
-        // A personal file below container 6 would carry no mode key and read back as business.
-        require(mode != BackupMode.PERSONAL || containerVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
         lateinit var biz: List<BusinessEntity>; lateinit var cur: List<CurrencyEntity>; lateinit var par: List<PartyEntity>
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
@@ -86,6 +82,23 @@ class BackupService(private val db: QayyidDatabase) {
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
             boxes = dao.boxes(); ops = dao.allSharedOps()
         }
+        // The container version is read from the rows actually going into the file, never supplied by the caller. A caller
+        // that forgot to say "this book holds a three-decimal currency" used to produce a file at container 5 or 6 whose
+        // currency rows declared three decimals, and restore then refused the app's own backup - a backup that silently
+        // does not come back. Deriving it here means no caller, present or future, can get that wrong.
+        // Three sources, because the file carries three kinds of amount: the ledger's currency rows, the currencies the
+        // entries themselves name, and the cashbook record handed in as an extra (which declares its own scales, and is
+        // read back through CashbookCodec rather than by this class). Any of them saying "not hundredths" raises the
+        // container, so the file is refused whole by an older build instead of failing later, halfway through a restore.
+        val cashbookScales = extras.filter { it.type == CASHBOOK }.mapNotNull { it.row["exponents"] as? Map<*, *> }
+            .flatMap { m -> m.values.mapNotNull { (it as? Long)?.toInt() } }
+        val carriesScale = cur.any { it.minorExponent != app.qayyid.domain.Currencies.DEFAULT_EXPONENT } ||
+            ent.any { app.qayyid.domain.Currencies.exponent(it.currency) != app.qayyid.domain.Currencies.DEFAULT_EXPONENT } ||
+            cashbookScales.any { it != app.qayyid.domain.Currencies.DEFAULT_EXPONENT }
+        val containerVersion = testOnlyContainerVersion
+            ?: if (carriesScale) maxOf(formatVersion, Qyb.SCALE_FROM_VERSION) else formatVersion
+        // A personal file below container 6 would carry no mode key and read back as business.
+        require(mode != BackupMode.PERSONAL || containerVersion >= Qyb.MODE_FROM_VERSION) { "a personal backup needs container ${Qyb.MODE_FROM_VERSION} or later" }
         val meta = linkedMapOf<String, Any?>("created_at" to now, "app_version" to appVersion, "db_schema_version" to DB_SCHEMA_VERSION)
         if (containerVersion >= Qyb.MODE_FROM_VERSION) meta["mode"] = mode.key
         val md = MessageDigest.getInstance("SHA-256")
@@ -199,11 +212,20 @@ class BackupService(private val db: QayyidDatabase) {
                             "business" -> d.insertBusiness(Rows.business(row))
                             "currency" -> {
                                 val c = Rows.currency(row)
-                                // The row declares the currency's decimal places. A file written before this key meant anything
-                                // cannot legitimately carry anything but hundredths, and a row that says otherwise is a file
-                                // this build would read at the wrong scale: refused whole, never rescaled.
+                                // The row declares the currency's decimal places, and the app's own rule for that code is in
+                                // Currencies. The two must agree, in every container: a version 7 file that says KWD is
+                                // hundredths would otherwise be accepted and then read at thousandths, a tenfold error, and
+                                // a pre-7 file that declares anything but hundredths cannot have been written by a build that
+                                // knew about scales. Disagreement is refused whole, never rescaled.
+                                val mine = app.qayyid.domain.Currencies.exponent(c.code)
+                                if (c.minorExponent != mine) {
+                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file, this app reads it at " + mine)
+                                }
+                                // A container older than 7 promises that every amount in it is hundredths, because that is
+                                // the only rule the build that wrote it knew. A row in one that declares anything else is a
+                                // file from no real build, and an older phone would read it silently at the wrong scale.
                                 if (fileVersion < Qyb.SCALE_FROM_VERSION && c.minorExponent != app.qayyid.domain.Currencies.DEFAULT_EXPONENT) {
-                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file")
+                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file, which predates scale declarations")
                                 }
                                 d.insertCurrency(c)
                             }

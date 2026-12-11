@@ -85,22 +85,22 @@ class LedgerMathTest {
 
     // ---- rounding: amounts are exact integers, never floating point ----
     @Test fun amountsParseExactlyAndNeverRound() {
-        assertEquals(1050L, Minor.parse("10.5")!!.units)
-        assertEquals(5L, Minor.parse("0.05")!!.units)
-        assertEquals(1L, Minor.parse("0.01")!!.units)
-        assertEquals(10L, Minor.parse("0.1")!!.units)
-        assertNull(Minor.parse("1.005")) // a third decimal is refused, not rounded
-        assertNull(Minor.parse("0.001"))
-        assertNull(Minor.parse("-5"))
-        assertNull(Minor.parse(""))
-        assertNull(Minor.parse("1,000"))
+        assertEquals(1050L, Minor.parse("10.5", Currencies.DEFAULT_EXPONENT)!!.units)
+        assertEquals(5L, Minor.parse("0.05", Currencies.DEFAULT_EXPONENT)!!.units)
+        assertEquals(1L, Minor.parse("0.01", Currencies.DEFAULT_EXPONENT)!!.units)
+        assertEquals(10L, Minor.parse("0.1", Currencies.DEFAULT_EXPONENT)!!.units)
+        assertNull(Minor.parse("1.005", Currencies.DEFAULT_EXPONENT)) // a third decimal is refused, not rounded
+        assertNull(Minor.parse("0.001", Currencies.DEFAULT_EXPONENT))
+        assertNull(Minor.parse("-5", Currencies.DEFAULT_EXPONENT))
+        assertNull(Minor.parse("", Currencies.DEFAULT_EXPONENT))
+        assertNull(Minor.parse("1,000", Currencies.DEFAULT_EXPONENT))
     }
 
     @Test fun manyTinyAmountsAddUpExactly() {
         val l = ledger()
         repeat(1000) { l.recordDebt(yer, Minor(1), "2026-11-01").ok() } // 1000 x 0.01
         assertEquals(1000L, l.balance(yer))
-        assertEquals("10", Minor(l.balance(yer)).display())
+        assertEquals("10", Minor(l.balance(yer)).display(Currencies.DEFAULT_EXPONENT))
     }
 
     @Test fun zeroAndNegativeAmountsAreRefused() {
@@ -115,7 +115,7 @@ class LedgerMathTest {
         val cap = Ledger.MAX_UNITS // 10^13 minor units = 100,000,000,000.00
         l.recordDebt(yer, Minor(cap), "2026-11-01").ok()
         assertEquals(cap, l.balance(yer))
-        assertEquals("100000000000", Minor(cap).display())
+        assertEquals("100000000000", Minor(cap).display(Currencies.DEFAULT_EXPONENT))
     }
 
     @Test fun oneUnitAboveTheCapIsRefused() {
@@ -131,7 +131,7 @@ class LedgerMathTest {
     }
 
     @Test fun parseOfAVeryLongNumberDoesNotCrash() {
-        assertNull(Minor.parse("9".repeat(16)))
-        assertEquals(99_999_999_999_999_999L, Minor.parse("999999999999999.99")!!.units)
+        assertNull(Minor.parse("9".repeat(16), Currencies.DEFAULT_EXPONENT))
+        assertEquals(99_999_999_999_999_999L, Minor.parse("999999999999999.99", Currencies.DEFAULT_EXPONENT)!!.units)
     }
 }

@@ -34,6 +34,23 @@ class FormatTest {
      * is a balance the shop holds, so it says «رصيد». It said «دين عنده» — the opposite of the truth — because a positive
      * magnitude went through the receivable row word. The owner approved the fix on 10 Dec.
      */
+    @Test fun aReminderCarriesEachAmountAtItsOwnScale() {
+        // The reminder sentence passes every amount with its own currency, so a dinar is thousandths and a yen is whole.
+        // Nothing else in the suite pins this for a non-2-decimal currency, and a regression here would print 1,234 KWD
+        // where the merchant meant 1.234 - the tenfold error in the one message a customer reads.
+        val one = reminderMessageText("سالم", 1234L, "KWD")
+        assertTrue("a dinar keeps its third digit: " + one, one.contains("1.234"))
+        assertTrue("and its own symbol: " + one, one.contains("د.ك"))
+        assertTrue("and never the hundredths reading: " + one, !one.contains("12.34"))
+        val yen = reminderMessageText("سالم", 500L, "JPY")
+        assertTrue("a yen has no fraction: " + yen, yen.contains("500 ¥"))
+        assertTrue("and never a hundredths reading: " + yen, !yen.contains("5.00"))
+        // Two currencies in one reminder, each at its own scale.
+        val both = reminderMessageTextFor("سالم", listOf("KWD" to 1234L, "JPY" to 500L))
+        assertTrue("both figures, each at its own scale: " + both, both.contains("1.234") && both.contains("500"))
+        assertTrue("and no hundredths reading anywhere: " + both, !both.contains("12.34"))
+    }
+
     @Test fun theHeldLineSaysBalanceAndNotDebt() {
         for (held in listOf(400L, 3_000L, 40_000L)) {
             val text = heldCreditText(held, "YER")
