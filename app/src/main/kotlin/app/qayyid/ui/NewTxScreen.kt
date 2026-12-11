@@ -185,6 +185,15 @@ fun NewTxScreen(
                                         Text(rowWithWord(balanceWords(sd, v, personal), formatMinor(app.qayyid.export.Unsigned.magnitude(v), c)) + " " + S.currencyShort(c),
                                             color = if (cust) t.teal else t.rust, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                     }
+                                    // The net of the two sides in the currency the other side stands in most, in the same words the
+                                    // profile and the Home net card use: this is where he chooses, so it is where the two sides are
+                                    // hardest to keep straight. One line, because the row has one figure of its own.
+                                    val otherSd = if (sd == Side.RECEIVABLE) Side.PAYABLE else Side.RECEIVABLE
+                                    largestBalanceRow(snap.balances(p.id, otherSd))?.let { (oc, ov) ->
+                                        val net = snap.balance(p.id, sd, oc) - ov
+                                        Text(S.netLabel + " " + rowWithWord(netRowWord(net), formatMinor(app.qayyid.export.Unsigned.magnitude(net), oc) + " " + S.currencyShort(oc)),
+                                            color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.testTag("person_net_" + p.id))
+                                    }
                                     // The same line his profile carries: one figure is shown here, so the row says when there
                                     // is more than one currency behind it instead of hiding the others.
                                     if (bals.size > 1) {

@@ -1935,6 +1935,20 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             val shown = rowUnderHeader(c, v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
+                        // The two sides of one person meet here, one currency at a time: what is owed to him minus what he owes,
+                        // with the word following the sign of that net. Hameed's «مش بيخصم» was partly this: a person with 100 for
+                        // him and 30 on him showed 100 on one list and 30 on another, and the net only appeared on Home. Shown only
+                        // when he really holds a balance on the other side in that currency, and the words are the Home net card's
+                        // own (netRowWord), so nothing new enters the vocabulary. Never added across currencies.
+                        val otherSide = if (side == Side.RECEIVABLE) Side.PAYABLE else Side.RECEIVABLE
+                        bal.map { (c, v) -> Triple(c, v - snap.balance(partyId, otherSide, c), snap.balance(partyId, otherSide, c)) }
+                            .filter { (_, _, other) -> other != 0L }
+                            .forEach { (c, n, _) ->
+                                Text(
+                                    S.netLabel + " " + rowWithWord(netRowWord(n), formatMinor(app.qayyid.export.Unsigned.magnitude(n), c) + " " + S.currencyShort(c)),
+                                    color = figureColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("net_$c"),
+                                )
+                            }
                     }
                     if (customers && curs.isNotEmpty()) {
                         Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
@@ -2648,11 +2662,14 @@ fun AddEntryScreen(
                 }
             })
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // The side is the merchant's choice on this screen too, not only in the chooser: a mis-tap there is one tap to
+                // fix here. With a party already chosen the chips only move the side, and the write grants that side's role in
+                // the same transaction (LedgerRepository.grantRoleInTx), so correcting a side can never leave a half-written row.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+                }
                 if (presetParty == null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(customers, { side = Side.RECEIVABLE; partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
-                        FilterChip(!customers, { side = Side.PAYABLE; partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
-                    }
                     Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(snap.partiesOf(side), key = { it.id }) { p ->
