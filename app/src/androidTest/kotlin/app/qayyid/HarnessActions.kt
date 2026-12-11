@@ -1,5 +1,6 @@
 package app.qayyid
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.positionInRoot
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 
 /**
@@ -58,6 +60,38 @@ internal fun ComposeTestRule.firstNodeWithTag(tag: String, step: String, unmerge
     return nodes[0]
 }
 
+/** How long the node has to stay put before the touch is injected, and how long we are willing to wait for that. */
+private const val STILL_GAP_MS = 60L
+private const val STILL_LIMIT_MS = 3_000L
+
+/**
+ * The node, once its place on screen has stopped moving.
+ *
+ * A tap here is a real touch, and Compose's click() is a down and an up about 60 ms apart. If the layout moves under it in that
+ * window - the soft keyboard opening or closing over a screen that pads for it is the one that happens - the down and the up can
+ * land on different things and the app never receives a click. From the outside that is indistinguishable from a navigation that
+ * was swallowed: nothing in the trace at all, no recomposition, no route. Run 48863066962's RecreateDuringWriteTest failure is
+ * exactly that: the tap on add_first was injected at 20:09:19.775 with the keyboard mid-transition over the app window (the IME
+ * was deactivating at .645, bound again at .646 and .764, and gone at .891), and MainActivity logged no lock-decision line after
+ * .557, which is its own marker that the composition never ran again.
+ *
+ * So the touch waits for two identical samples of the node's position and size, [STILL_GAP_MS] apart, and the wait is bounded:
+ * a node that never settles is logged and tapped anyway, so this can turn a silent miss into a loud one but can never hang a case.
+ */
+internal fun ComposeTestRule.waitUntilStill(what: String, step: String, read: () -> SemanticsNode): SemanticsNode {
+    val deadline = System.currentTimeMillis() + STILL_LIMIT_MS
+    var previous: Pair<Offset, IntSize>? = null
+    while (System.currentTimeMillis() < deadline) {
+        val node = read()
+        val at = node.positionInRoot to node.size
+        if (at == previous) return node
+        previous = at
+        Thread.sleep(STILL_GAP_MS)
+    }
+    android.util.Log.w("QAYYID_CLICK", what + ": still moving after " + STILL_LIMIT_MS + " ms, so it was tapped anyway; step: " + step)
+    return read()
+}
+
 /**
  * Taps the one node carrying [tag], through the real injector, at the node's own centre.
  *
@@ -66,9 +100,11 @@ internal fun ComposeTestRule.firstNodeWithTag(tag: String, step: String, unmerge
  * node's swallow all behave exactly as they do under a finger. A disabled node is logged and still tapped: the app is what
  * swallows it, which is the behaviour two cases rely on (SharedBoxScreenTest taps a disabled send button and checks nothing
  * opened). What is left is a race on a count we have already read, which is the one risk we chose over taps that cannot miss.
+ * The touch waits for the node to stop moving first (waitUntilStill): a tap that lands while the keyboard is resizing the screen
+ * is not a swallow by the app, it is a touch that never arrived.
  */
 internal fun ComposeTestRule.tapTag(tag: String, step: String) {
-    val node = oneNodeWithTag(tag, step)
+    val node = waitUntilStill(tag, step) { oneNodeWithTag(tag, step) }
     if (node.config.contains(SemanticsProperties.Disabled)) {
         android.util.Log.w("QAYYID_CLICK", "tag " + tag + ": the node is disabled, so the tap will be swallowed as a real one would be; step: " + step)
     }
@@ -77,15 +113,18 @@ internal fun ComposeTestRule.tapTag(tag: String, step: String) {
 
 /** Taps the first of the nodes carrying [tag], after the same count. For the places that act on "whichever one is there". */
 internal fun ComposeTestRule.tapFirstTag(tag: String, step: String) {
-    firstNodeWithTag(tag, step)
+    waitUntilStill(tag, step) { firstNodeWithTag(tag, step) }
     onAllNodesWithTag(tag).onFirst().performTouchInput { click() }
 }
 
 /** Taps the one node whose text is [text], after the same count. */
 internal fun ComposeTestRule.tapText(text: String, step: String) {
-    val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
-    if (nodes.size != 1) {
-        throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), not one, so nothing was tapped; step: " + step)
+    waitUntilStill(text, step) {
+        val nodes = onAllNodesWithText(text).fetchSemanticsNodes()
+        if (nodes.size != 1) {
+            throw AssertionError("text '" + text + "' is " + nodes.size + " node(s), not one, so nothing was tapped; step: " + step)
+        }
+        nodes[0]
     }
     onAllNodesWithText(text).onFirst().performTouchInput { click() }
 }
