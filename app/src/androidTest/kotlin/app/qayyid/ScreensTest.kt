@@ -1639,7 +1639,8 @@ class ScreensTest {
         )
         val sc = unlocked()
         try {
-            waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+            // unlocked() has already entered the PIN and waited for Home: waiting for pin_title here waits for a screen that is gone.
+            waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
             click("cash_cur_KWD"); settle()
