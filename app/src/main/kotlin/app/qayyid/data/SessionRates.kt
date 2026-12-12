@@ -15,11 +15,25 @@ object SessionRates {
     var base by mutableStateOf<String?>(null)
     var rates by mutableStateOf<Map<String, Long>>(emptyMap())
 
-    fun putRate(code: String, scaled: Long) { rates = rates + (code.trim().uppercase() to scaled) }
+    /**
+     * When each rate in this session was typed, so an estimate can say which day's rate it used instead of presenting a figure as if
+     * it needed no rate at all. Nothing is persisted: it goes with [rates] when the view is cleared.
+     */
+    var rateDates by mutableStateOf<Map<String, String>>(emptyMap())
 
-    fun removeRate(code: String) { rates = rates - code.trim().uppercase() }
+    fun putRate(code: String, scaled: Long, dateIso: String = LocalClock.today().toString()) {
+        val c = code.trim().uppercase()
+        rates = rates + (c to scaled)
+        rateDates = rateDates + (c to dateIso)
+    }
 
-    fun clear() { base = null; rates = emptyMap() }
+    fun removeRate(code: String) {
+        val c = code.trim().uppercase()
+        rates = rates - c
+        rateDates = rateDates - c
+    }
+
+    fun clear() { base = null; rates = emptyMap(); rateDates = emptyMap() }
 
     /** Cancelling keeps what was typed while the view is on; with nothing confirmed there is no view to keep it for. */
     fun cancel() { if (base == null) clear() }
