@@ -2463,6 +2463,62 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * DIAGNOSTIC ONLY, to be deleted once it has answered: on an empty book, does the cashbook list move - by a finger, and by a
+     * programmatic scroll?
+     *
+     * Run 48958707182 left two cases waiting for the add buttons on an empty book with the list still at scroll 0 through every
+     * swipe, while cases that hold entries reach the cards by the same path. Either the gesture never reaches this list, which is a
+     * harness fault, or the list does not respond in this state, which means a merchant opening a fresh cashbook cannot reach the
+     * add buttons at all. It writes what it reads to PROBE_cashbook_scroll.txt and asserts nothing, so it cannot turn a leg red.
+     */
+    @Test fun probeEmptyBookCashbookScroll() {
+        val vertical = androidx.compose.ui.test.SemanticsMatcher("has a vertical scroll range") { n ->
+            n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null
+        }
+        val lines = StringBuilder()
+        fun say(what: String) {
+            val nodes = runCatching { rule.onAllNodes(vertical).fetchSemanticsNodes() }.getOrDefault(emptyList())
+            lines.append(what).append(" | scrollables=").append(nodes.size)
+            nodes.forEach { n ->
+                val r = n.config.getOrNull(SemanticsProperties.VerticalScrollAxisRange)
+                lines.append(" | value=").append(r?.value()).append(" max=").append(r?.maxValue())
+                    .append(" bounds=").append(n.boundsInRoot)
+                    .append(" scrollToIndex=").append(n.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollToIndex) != null)
+            }
+            lines.append(" | addIncome=").append(rule.onAllNodesWithTag("cashbook_add_income").fetchSemanticsNodes().size)
+                .append(" addExpense=").append(rule.onAllNodesWithTag("cashbook_add_expense").fetchSemanticsNodes().size)
+            lines.append('\n')
+            android.util.Log.w("QAYYID_PROBE", lines.lineSequence().last())
+        }
+        val sc = freshApp()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen()
+            say("start")
+            runCatching { rule.swipeOnRoot(up = true, Step.name) }.onFailure { lines.append("swipeOnRoot threw " + it.javaClass.simpleName + "\n") }
+            settle(); say("after swipeOnRoot up")
+            val one = runCatching { rule.onAllNodes(vertical)[0] }.getOrNull()
+            if (one == null) lines.append("no vertical scrollable to touch\n") else {
+                runCatching { one.performTouchInput { swipeUp(startY = bottom - 40f, endY = top + 40f, durationMillis = 400) } }
+                    .onFailure { lines.append("in-bounds drag threw " + it.javaClass.simpleName + ": " + (it.message ?: "").take(200) + "\n") }
+                settle(); say("after one drag inside the list bounds")
+                runCatching { one.performTouchInput { swipeUp(startY = centerY + 50f, endY = centerY - 50f, durationMillis = 300) } }
+                    .onFailure { lines.append("middle drag threw " + it.javaClass.simpleName + ": " + (it.message ?: "").take(200) + "\n") }
+                settle(); say("after a 100 px drag in the middle of the list")
+                runCatching { one.performScrollToIndex(2) }
+                    .onFailure { lines.append("scrollToIndex(2) threw " + it.javaClass.simpleName + ": " + (it.message ?: "").take(300) + "\n") }
+                settle(); say("after performScrollToIndex(2)")
+                runCatching { one.performScrollToNode(androidx.compose.ui.test.hasTestTag("cashbook_add_income")) }
+                    .onFailure { lines.append("scrollToNode(add_income) threw " + it.javaClass.simpleName + ": " + (it.message ?: "").take(300) + "\n") }
+                settle(); say("after performScrollToNode(add_income)")
+            }
+            shot("probe_empty_cashbook")
+        } finally {
+            runCatching { saveFile("PROBE_cashbook_scroll.txt", lines.toString().toByteArray()) }
+            runCatching { sc.close() }
+        }
+    }
+
     /** The backup export button (choose_location) goes through the same launcher path. */
     @Test fun backupExportOpensTheSaveDialog() {
         val sc = freshApp()
