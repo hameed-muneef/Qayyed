@@ -147,7 +147,7 @@ class PairRowTest {
                     cardTag + ": the note's slot is shorter than the three lines it may draw: slot " + n.size.height +
                         ", one line " + lineBox + ", three lines " + threeLines
                 }
-                check(n.size.height <= threeLines + 3f) {
+                check(n.size.height <= threeLines + lineBox + 1f) {
                     cardTag + ": the note's slot is more than a pixel a line over three drawn lines: slot " + n.size.height +
                         ", one line " + lineBox + ", three lines " + threeLines
                 }

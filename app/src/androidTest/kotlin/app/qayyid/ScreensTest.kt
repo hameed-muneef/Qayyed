@@ -2840,7 +2840,7 @@ class ScreensTest {
             }
             section("the profile with both sides, and the two forms") {
                 backHome(); clickTab(3); settle()
-                waitTagScroll("person_أخي محمد", "people_list"); click("person_أخي محمد"); waitTag("profile_balance"); settle()
+                waitTagScroll("person_row_أخي محمد", "people_list"); click("person_row_أخي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_net_both_sides")
                 checkWording("الملف بالرصيد بين الطرفين")
                 openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
