@@ -37,7 +37,12 @@ import app.qayyid.domain.Side
  * New transaction, one screen: search and pick the person, then the amount screen.
  *
  * When the chooser has set a side, the results keep that side. Without a preset, a person with both roles appears
- * once per side. The amount screen asks whether this is a debt or a payment. Cash entries keep their place at the bottom.
+ * once per side. The amount screen asks whether this is a debt or a payment.
+ *
+ * The picker picks a person, and the only movement it can start from here is a debt: «إضافة دين», which offers «دين لك» and
+ * «دين عليك» and sets the side the row will write. The same row in both books. Income and expense are not on this screen at all -
+ * the four-way chooser decided the type before it was reached, and a cash row here asked the same question twice (Hameed,
+ * 12 Dec 2026: «شيل المصروف والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»).
  */
 @Composable
 fun NewTxScreen(
@@ -46,8 +51,6 @@ fun NewTxScreen(
     onAddNamed: (name: String, side: Side, debt: Boolean, onFail: () -> Unit) -> Unit,
     onAddByPhone: (side: Side, phone: String) -> Unit,
     onBack: () -> Unit,
-    cashbookEnabled: Boolean = false,
-    onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
     /**
      * The side the new-transaction chooser already settled, so the person picker opens on it. Null keeps the old default.
      * The chips stay on screen either way: this sets where they start, it does not take the choice away.
@@ -57,6 +60,8 @@ fun NewTxScreen(
     val t = LocalTokens.current
     val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
+    // The personal picker's «إضافة دين» opens the two directions; the business picker has no such row.
+    var askDirection by rememberSaveable { mutableStateOf(false) }
     // The side he taps survives a recreation (a font change, dark mode, the system language): a restore must not put the
     // picker back on the side the route carried and lose the one he chose. Kept by name because that is what a saved state
     // holds, and read back through the enum so a name this build does not know falls back to the route's side rather than
@@ -203,12 +208,22 @@ fun NewTxScreen(
                     Text(if (personal) (if (newSide == Side.RECEIVABLE) P.emptyDebtors else P.emptyCreditors) else if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
                 }
             }
-            if (cashbookEnabled && onCashKind != null) {
-                Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            // The only thing this screen can add from here is a debt, and it asks which way it goes, in the owner's words:
+            // «دين لك» or «دين عليك», which set the side the row will write. The same row in both books (Hameed, 12 Dec 2026:
+            // «في التجاري تحدد أيضاً»). Income and expense are not here at all: they live in the chooser and in the cashbook.
+            if (askDirection) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftButton(S.cashIncomeWord, "kind_cash_income", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
-                    SoftButton(S.cashExpenseWord, "kind_cash_expense", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
+                    SoftButton(S.pickerDebtForMe, "picker_debt_for_me", Modifier.weight(1f)) {
+                        newSideName = Side.RECEIVABLE.name
+                        askDirection = false
+                    }
+                    SoftButton(S.pickerDebtOnMe, "picker_debt_on_me", Modifier.weight(1f)) {
+                        newSideName = Side.PAYABLE.name
+                        askDirection = false
+                    }
                 }
+            } else {
+                SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) { askDirection = true }
             }
         }
     }

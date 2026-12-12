@@ -968,8 +968,6 @@ fun QayyidRoot(
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
             onBack = { pop() },
-            cashbookEnabled = cashbookEnabled,
-            onCashKind = { kind -> pop(); push(Route.AddCash(kind)) },
         )
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }

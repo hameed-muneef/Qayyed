@@ -2388,6 +2388,52 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * The person picker picks a person, and the only movement it starts is a debt with a direction, in both books.
+     *
+     * The four-way chooser decided the type before this screen was reached, so a cash row under the person list asked the same
+     * question twice and a tap there silently changed the type that had just been chosen (Hameed, 12 Dec 2026: «شيل المصروف
+     * والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»). Asserted on the real screens in both books: no cash
+     * action in the picker, the chooser still carrying all four options so the way to a cash entry is untouched, and the picker's
+     * own row «إضافة دين» offering «دين لك» and «دين عليك» and setting the side the row will write.
+     */
+    @Test fun thePersonPickerPicksAPersonAndADebtDirection() = runPart("picker_no_cash") {
+        fun checkPicker(book: String) {
+            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
+            for (tag in listOf("ntx_debt_for_me", "ntx_debt_on_me", "ntx_income", "ntx_expense")) rule.expectTagShown(tag, Step.name)
+            click("ntx_debt_for_me"); waitTag("person_search"); settle()
+            for (tag in listOf("kind_cash_income", "kind_cash_expense")) {
+                val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                check(nodes.isEmpty()) { book + ": the picker still offers " + tag + ": " + nodes.size + " node(s)" }
+            }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_add_debt")
+            // A name typed first, so the side chips are on screen and the choice has something visible to change.
+            type("person_search", "سا"); settle()
+            click("picker_add_debt"); settle()
+            rule.expectTagShown("picker_debt_for_me", Step.name)
+            rule.expectTagShown("picker_debt_on_me", Step.name)
+            shot(book + "_picker_direction_asked")
+            click("picker_debt_for_me"); settle()
+            val selected = rule.onAllNodesWithTag("new_side_customer").fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
+            check(selected == true) { book + ": choosing «دين لك» did not put the picker on that side: selected=" + selected }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_after_direction")
+        }
+        // The business book.
+        seedShop()
+        var sc = unlocked()
+        try { checkPicker("business") } finally { runCatching { sc.close() } }
+        // The personal book, made by the app's own first run.
+        sc = freshApp()
+        try {
+            waitTag("start"); click("start"); waitTag("mode_choice_personal"); click("mode_choice_personal")
+            waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue"); waitTag("new_tx")
+            checkPicker("personal")
+        } finally { runCatching { sc.close() } }
+    }
+
     /** The backup export button (choose_location) goes through the same launcher path. */
     @Test fun backupExportOpensTheSaveDialog() {
         val sc = freshApp()

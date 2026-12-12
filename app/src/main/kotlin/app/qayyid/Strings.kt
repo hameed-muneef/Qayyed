@@ -386,6 +386,10 @@ object S {
     const val newTxDebtForMe = "لك دين"
     const val newTxDebtOnMe = "عليك دين"
     const val newTxDebtsSection = "الديون والذمم"
+    /** The picker's own bottom row, in the owner's words (12 Dec 2026): the debt, and then which way it goes. Both books. */
+    const val pickerAddDebt = "إضافة دين"
+    const val pickerDebtForMe = "دين لك"
+    const val pickerDebtOnMe = "دين عليك"
     const val newTxCashSection = "الصندوق (كاش)"
     const val sendReceiptWhatsapp = "إرسال إيصال عبر واتساب"
     const val dateToday = "اليوم"
