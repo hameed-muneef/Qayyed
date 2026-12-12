@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -299,7 +300,10 @@ fun MainScaffold(
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
-                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty,
+                // The personal book's payable side says «لهم دين», the same words as its tab. Without the flag this screen
+                // kept the business words in a personal book: «الموردون» over it and «مورد جديد» on its empty state, which
+                // the personal walkthrough photographed.
+                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
                 MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
@@ -307,7 +311,12 @@ fun MainScaffold(
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS || currentTab == MainTab.PEOPLE)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+        }
+        // The button gets a strip of its own under the content instead of floating over it: floating, it sat on top of a card in the
+        // middle of Home's list, and padding at the end of a list cannot move a card out from under a floating button. The content
+        // area now ends above the strip, so nothing scrolls under the button. It still steps aside while a list's search field has
+        // focus: the keyboard is up and the person is hunting a row, not adding one.
+        if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS || currentTab == MainTab.PEOPLE)) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
@@ -320,7 +329,6 @@ fun MainScaffold(
                         .testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
                 }
-            }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
@@ -858,11 +866,11 @@ modifier = mod.testTag("home_cashbook"),
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f).background(t.tealTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_customers")) {
-                                Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.debtors else S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(custDebtCount.toString(), color = t.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(Modifier.weight(1f).background(t.rustTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_suppliers")) {
-                                Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.creditors else S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(supDebtCount.toString(), color = t.rust, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -898,7 +906,8 @@ modifier = mod.testTag("home_cashbook"),
         }
 
         // Tagged so a test can ask this exact list to scroll to one of its own tiles, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end, not 96: the 96 was the room a floating button needed, and the button now has a strip of its own below.
+        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
@@ -1525,7 +1534,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
         // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end: the 76 was the room the floating button needed, and the button now has a strip of its own below the list.
+        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // With the one-currency view on, the control, the total and the notes that explain it are ONE compact line at the top of the list, and
             // they scroll away with the rows. Above the list they were part of the fixed chrome, which grows by a chip, a total line and two notes
             // when the view is on; on a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36. As two stacked items of the list they
@@ -1581,11 +1591,16 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 val personalRows = isPersonalBook()
                 val accent = if (customers) t.teal else t.rust
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (bigText) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    // Two lines always: beside the amounts column a short name was cut to «أخي م...», and the name is what the
+                    // person reads first. The row grows a line only when the name needs it.
+                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                 }
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
-                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // The amounts take what they want and the name took the leftover, which left «علي محمد» reading «علي مح...» over two
+                // lines. The column now has a ceiling, and the amount shrinks a step or two to stay whole inside it instead of
+                // squeezing the name to nothing. The name is what the person looks for in this list.
+                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier.widthIn(max = 108.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     val oneBase = OneCurrencyView.base
                     if (oneBase != null) {
@@ -1598,8 +1613,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             // the word would have been. The colour and the weight are untouched - what a settled row should look like is the
                             // owner's call, not this line's.
                             val shown = rowWithWord(balanceWords(side, sum, personalRows), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
-                            if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                            else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                            FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         }
                         if (missing.isNotEmpty()) Text(
                             S.noRateShort,
@@ -1611,8 +1625,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
                     bal.forEach { (c, v) ->
                         val shown = balanceWords(side, v, personalRows) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
-                        if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                        FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                     }
                 }
@@ -1640,7 +1653,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
             if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
         }
-        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
+        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 12.dp)) { // 12dp: the new-transaction button has its own strip below now
             BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
         }
     }
@@ -2684,8 +2697,8 @@ fun AddEntryScreen(
                 // fix here. With a party already chosen the chips only move the side, and the write grants that side's role in
                 // the same transaction (LedgerRepository.grantRoleInTx), so correcting a side can never leave a half-written row.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
-                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(if (isPersonalBook()) P.kindDebtor else S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(if (isPersonalBook()) P.kindCreditor else S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
                 }
                 if (presetParty == null) {
                     Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)

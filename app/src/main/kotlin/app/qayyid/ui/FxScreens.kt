@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.LocalClock
 import app.qayyid.data.SessionRates
@@ -164,8 +165,8 @@ modifier = modifier.testTag("card_estimate"),
             // Every figure on this card is in one currency: the session's base when the one-currency view is on, and its
             // own currency on each row when it is off. The row carries that code so the decimals follow it.
             val rows: List<Triple<String, Long, String>> = if (sessionBase != null) listOf(
-                Triple(S.totalCustomerDebt, r.totalMinor, base),
-                Triple(S.totalSupplierDebt, p.totalMinor, base),
+                Triple(if (isPersonalBook()) P.receivableTitle else S.totalCustomerDebt, r.totalMinor, base),
+                Triple(if (isPersonalBook()) P.payableTitle else S.totalSupplierDebt, p.totalMinor, base),
                 Triple(S.netLabel, netEst, base)
             ) else perCurrency.map { (c, v) -> Triple(S.currencyName(c), v, c) }
             rows.forEachIndexed { i, (l, v, cur) ->

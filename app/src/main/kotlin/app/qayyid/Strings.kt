@@ -1107,6 +1107,11 @@ object P {
     const val agingHint = "اضغط على أي صف لعرض أسماء الأشخاص في هذه المدة"
     const val cashbookNote = "متابعة المدخولات والمصروفات مع احتساب دفعات الأشخاص تلقائيًا"
     const val cashAutoBadge = "شامل دفعات الأشخاص تلقائيًا"
+    /** The cashbook's two automatic lines, named by the debt instead of by a customer or a supplier. Both words are the ones
+     *  the personal cash rows already use («تحصيل دين», «سداد دين»); the closing card and the source filter need the short form
+     *  without «تلقائي · » in front of it. */
+    const val cashClosingCollections = "تحصيل دين"
+    const val cashClosingSupplierPayments = "سداد دين"
     const val cashSourceDebt = "تلقائي · تحصيل دين"
     const val cashSourcePayment = "تلقائي · سداد دين"
     fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")
