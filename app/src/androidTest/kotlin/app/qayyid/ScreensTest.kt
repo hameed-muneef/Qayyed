@@ -670,9 +670,28 @@ class ScreensTest {
         saveFile(name + "_store.txt", text.toByteArray())
     }
 
+    /**
+     * Waits for [tag], and scrolls the way a person would before giving up.
+     *
+     * A lazy list composes only what is near the viewport, so a card below the fold is not in the tree at all and no amount of
+     * waiting brings it there. Since f81135b the cashbook is one LazyColumn whose jewel cards (balance, incomes, expenses,
+     * ledger, analytics) are the last item, under the period controls, the currency bar, the search field, the filters and the
+     * two add buttons; on a 320x640 screen that is more than a window, so every case that opened the cashbook and waited for
+     * cash_card_balance timed out at 30 s. The first two seconds are waited without touching anything, so a tag that is simply
+     * late is still found the old way and nothing is scrolled needlessly; after that the list is moved with the same bounded
+     * reveal the rest of the harness uses, and the remaining budget is waited again. A tag that is genuinely missing still
+     * fails, with the same screenshot, tree, store dump and press record as before.
+     */
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
-        try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+        try {
+            try { rule.waitUntil(minOf(ms, 2_000L)) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+            catch (_: Throwable) {
+                Step.begin("waitTag " + tag + " (not on screen, revealing)")
+                runCatching { reveal(tag) }
+                rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+            }
+        }
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
             val safe = slug(tag)
