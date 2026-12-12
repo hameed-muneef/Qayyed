@@ -2558,8 +2558,16 @@ class ScreensTest {
             // 49005715769). The screen's own readiness marker is the title, which is what waitCashbookOpen checks.
             click("tab_2"); waitCashbookOpen(); settle(); shot("cashbook_from_the_personal_bar")
             pressBack(); settle()
-            // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button.
+            // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button. A list with nobody in
+            // it has no search field and no filters - the screen shows its empty state and the add button - so the case puts one person
+            // in the book before it looks for them (run 49006821124 failed on exactly that).
             clickTab(3); settle()
+            rule.expectTagShown("add_party", Step.name)
+            if (rule.onAllNodesWithTag("people_search").fetchSemanticsNodes().isEmpty()) {
+                // The screen's own add button, so the list really refreshes the way a person's would.
+                click("add_party"); waitTag("party_name"); type("party_name", "شخص القائمة"); click("save")
+                waitTag("profile_balance"); pressBack(); settle(); clickTab(3); settle()
+            }
             rule.expectTagShown("people_search", Step.name)
             for (f in listOf("all", "owes", "owed", "settled")) rule.expectTagShown("people_filter_" + f, Step.name)
             rule.expectTagShown("add_party", Step.name)
@@ -2653,8 +2661,10 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("lists") {
-                waitTag("card_receivable"); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
-                clickTab(3); settle(); shotStep("collection_list")
+                // The business bar is الرئيسية، ديون، العملاء، الموردون، المزيد since 12 Dec 2026: the customers list is the third tab,
+                // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لي». The indices here are the bar's.
+                waitTag("card_receivable"); clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                clickTab(1); settle(); shotStep("collection_list")
             }
             section("cashbook") {
                 clickTab(4); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
@@ -2668,7 +2678,7 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("party profile, wallet and statement") {
-                homeOfTheBook(); clickTab(1); allParties(); waitTag(PARTY_LIST)
+                homeOfTheBook(); clickTab(2); allParties(); waitTag(PARTY_LIST)
                 waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_both_sides")
                 runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
