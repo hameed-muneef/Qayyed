@@ -294,7 +294,12 @@ fun MainScaffold(
                 MainTab.COLLECTION -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+        }
+        // The button gets a strip of its own under the content instead of floating over it: floating, it sat on top of a card in the
+        // middle of Home's list, and padding at the end of a list cannot move a card out from under a floating button. The content
+        // area now ends above the strip, so nothing scrolls under the button. It still steps aside while a list's search field has
+        // focus: the keyboard is up and the person is hunting a row, not adding one.
+        if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
@@ -307,7 +312,6 @@ fun MainScaffold(
                         .testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
                 }
-            }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
@@ -883,7 +887,8 @@ modifier = mod.testTag("home_cashbook"),
         }
 
         // Tagged so a test can ask this exact list to scroll to one of its own tiles, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end, not 96: the 96 was the room a floating button needed, and the button now has a strip of its own below.
+        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
@@ -1510,7 +1515,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
         // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end: the 76 was the room the floating button needed, and the button now has a strip of its own below the list.
+        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // With the one-currency view on, the control, the total and the notes that explain it are ONE compact line at the top of the list, and
             // they scroll away with the rows. Above the list they were part of the fixed chrome, which grows by a chip, a total line and two notes
             // when the view is on; on a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36. As two stacked items of the list they
@@ -1627,7 +1633,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
             if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
         }
-        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
+        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 12.dp)) { // 12dp: the new-transaction button has its own strip below now
             BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
         }
     }
