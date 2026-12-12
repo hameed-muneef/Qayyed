@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -91,7 +92,12 @@ fun NewTxScreen(
     }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.newTx.removePrefix("＋ "), onBack)
-        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // One scroll area for the whole body, and nothing weighted inside it. A weighted results list under fixed siblings is
+        // the shape that bit us: when the search field, the role chips and the add row together are taller than the window
+        // (which is what the keyboard does on a 320x640 screen), Column gives the weighted child zero height, the rows are
+        // composed and in the semantics tree but never placed, and nothing can tap them - not a test, not a finger. Here the
+        // only child of the Column is this scroll, so it takes whatever is left and can never be squeezed out by a sibling.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("person_search"))
@@ -108,7 +114,9 @@ fun NewTxScreen(
             }
             // Keep the matching people ahead of the add action in one scroll area. With the keyboard up, a fixed add
             // row between the search controls and the results can leave the results with no height on a small screen.
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The floor is the guard in one line: even with no rows the results area keeps its place, and it can never be
+            // collapsed to nothing by content above it because there is no weighted measure left to divide.
+            Column(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The list is cut at eight, so it says so: the count of what is shown over what matched, beside the same
                 // heading, with no new sentence invented.
                 // Eight rows at most, and the line says so: "8/30" against what matched, not against the whole book, because a
