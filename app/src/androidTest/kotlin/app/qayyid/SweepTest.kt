@@ -72,7 +72,16 @@ class SweepTest {
     }
     private fun say(s: String) { report.append(s).append('\n') }
     private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-    private fun waitTag(tag: String, ms: Long = 30_000) = rule.waitUntil(ms) { has(tag) }
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        try { rule.waitUntil(minOf(ms, 2_000L)) { has(tag) } }
+        catch (_: Throwable) {
+            // The cashbook's jewel cards are the last item of its lazy list since f81135b, so on a small screen they are not composed
+            // until the list is moved and a bare wait never sees them: S05 waited 30 s for cash_card_balance in run 48938910552.
+            repeat(3) { runCatching { rule.swipeOnRoot(up = true, "sweep") } }
+            settle()
+            rule.waitUntil(ms) { has(tag) }
+        }
+    }
     private fun waitGone(tag: String, ms: Long = 10_000) =
         rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     private fun click(tag: String) {

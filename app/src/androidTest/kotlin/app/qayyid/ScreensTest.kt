@@ -684,12 +684,24 @@ class ScreensTest {
      */
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
+        val deadline = System.currentTimeMillis() + ms
+        fun remaining(): Long = maxOf(1_000L, deadline - System.currentTimeMillis())
         try {
-            try { rule.waitUntil(minOf(ms, 2_000L)) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+            try { rule.waitUntil(minOf(ms, 2_000L)) { tagPresent(tag) } }
             catch (_: Throwable) {
                 Step.begin("waitTag " + tag + " (not on screen, revealing)")
                 runCatching { reveal(tag) }
-                rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                try { rule.waitUntil(remaining()) { tagPresent(tag) } }
+                catch (_: Throwable) {
+                    // The reveal moves the list forward, and a control that lives ABOVE the cards is then out of the tree as well: at
+                    // f81135b, cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap waited for cash_card_balance and then clicked
+                    // cashbook_add_income, which the reveal had just pushed off the top (run 48938910552, ScreensTest.kt:2331). So
+                    // before giving up, look the other way: drag back to the top and wait again. Nothing that the forward reveal
+                    // found is undone by this, because it only runs when the forward reveal did not find the tag at all.
+                    Step.begin("waitTag " + tag + " (not below the fold, back to the top)")
+                    scrollToTop()
+                    rule.waitUntil(remaining()) { tagPresent(tag) }
+                }
             }
         }
         catch (e: Throwable) {
@@ -714,6 +726,22 @@ class ScreensTest {
             } catch (_: Throwable) {}
             throw e
         }
+    }
+
+    /** True while a node carrying [tag] is in the tree at all. */
+    private fun tagPresent(tag: String): Boolean =
+        runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+
+    /**
+     * Back to the top of the screen's scroll area, the way a person would: three full drags down.
+     *
+     * Only the give-up path of [waitTag] and the cases that read a card and then need a control above it use this. The drags are
+     * best-effort because a screen with no scrollable, or with two roots, has nothing to drag, and that is not this helper's
+     * failure to report.
+     */
+    private fun scrollToTop() {
+        Step.begin("scroll back to the top")
+        repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
     }
 
     /**
@@ -4472,6 +4500,9 @@ class ScreensTest {
                 saveFile("logcat_$label.txt", bytes)
             } catch (_: Throwable) {}
         }
+        fun searchFieldShown(): Boolean = runCatching {
+            rule.onAllNodesWithTag("cashbook_search").fetchSemanticsNodes().any { it.boundsInWindow.width > 0f && it.boundsInWindow.height > 0f }
+        }.getOrDefault(false)
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try {
@@ -4504,8 +4535,17 @@ class ScreensTest {
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
-                repeat(3) { rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
+                // Drags back up until the search field is on screen again, at most eight. Three fixed drags were not enough at font 2.0
+                // in dark mode (run 48938910552: cashbook_search clipped 0,0,0,0 after the three), because the two swipes up before them
+                // carry further at that font and the way back is a shorter drag. The assertion is unchanged: after the person drags the
+                // page back to its top, the search field must be visible.
+                var backDrags = 0
+                while (backDrags < 8 && !searchFieldShown()) {
+                    rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }
+                    settle(); Thread.sleep(400); backDrags++
+                }
                 shot("cardlook_${label}_page_rows_back_at_top")
+                android.util.Log.w("QAYYID_CLICK", "back-to-top drags used for " + label + ": " + backDrags)
                 rule.expectTagShown("cashbook_search", Step.name)
                 closePage(label, "ledger")
                 // the cashbook is a lazy list that keeps its scroll position: at font 2.0 the balance tile can be above the fold and not composed
