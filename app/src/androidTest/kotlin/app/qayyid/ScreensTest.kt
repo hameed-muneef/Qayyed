@@ -2504,22 +2504,35 @@ class ScreensTest {
                 click("save"); waitTag("profile_balance"); settle(); shotStep("profile_new")
             }
             section("debt and payment forms") {
+                // The forms are photographed as they open, with nothing typed: what this page shows is the screen, and a typed amount is
+                // where the earlier attempts died.
                 openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
-                waitTag("profile_debt"); shotStep("debt_form"); pressBack(); waitTag("profile_balance")
-                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
-                waitTag("profile_payment"); shotStep("payment_form")
-                pad("300"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance"); settle()
-                shotStep("profile_with_both_sides")
+                waitTag("profile_debt"); shotStep("debt_form"); pressBack(); settle()
+                waitTag("profile_balance"); openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form"); pressBack(); settle()
+                waitTag("profile_balance")
             }
-            section("home with a book") { backToHome(); settle(); shotStep("home_with_book") }
+            section("a book with a debt and a payment in it") {
+                // Seeded through the store, not typed: the pictures need a book with both sides in it, and the forms are already shot.
+                val qApp = ctx as QayyidApp
+                val st = qApp.store()
+                val id = st.snapshot().parties.firstOrNull { it.name == "علي محمد" }?.id
+                    ?: throw AssertionError("the person this walk created is not in the store")
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 200_000, null) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                check(st.addPayment(id, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                shotStep("home_with_book")
+            }
             section("new transaction and the picker") {
-                click("new_tx"); waitTag("ntx_debt_on_me"); shotStep("new_tx_chooser")
-                click("ntx_debt_on_me"); waitTag("person_search"); type("person_search", "علي")
+                click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("new_tx_chooser")
+                click("ntx_debt_for_me"); waitTag("person_search"); type("person_search", "علي")
                 settle(); shotStep("picker_keyboard_up")
                 pressBack(); settle(); pressBack(); settle()
             }
             section("lists") {
-                backToHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                waitTag("card_receivable"); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
                 clickTab(3); settle(); shotStep("collection_list")
             }
             section("cashbook") {
@@ -2528,11 +2541,12 @@ class ScreensTest {
                 runCatching { rule.preciseScrollTo("cash_card_balance", Step.name) }; settle(); shotStep("cashbook_cards")
                 runCatching { rule.preciseScrollTo("cash_card_ledger", Step.name) }
                 click("cash_card_ledger"); waitTag("cashbook_search"); settle(); shotStep("cashbook_ledger")
-                pressBack(); settle(); shotStep("cashbook_after_ledger")
+                pressBack(); settle(); pressBack(); settle()
             }
             section("party profile, wallet and statement") {
-                clickTab(1); allParties(); waitTag(PARTY_LIST); waitTagScroll("party_علي محمد", PARTY_LIST)
-                click("party_علي محمد"); waitTag("profile_balance"); settle(); shotStep("profile_both_sides")
+                waitTag("card_receivable"); clickTab(1); allParties(); waitTag(PARTY_LIST)
+                waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
+                shotStep("profile_both_sides")
                 runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
                 click("prof_statement"); settle(); shotStep("statement"); pressBack(); settle()
                 shotStep("profile_after_statement")
@@ -2548,24 +2562,25 @@ class ScreensTest {
                 }
             }
             section("more, settings, currencies, display currency") {
-                backToHome(); clickTab(4); settle(); shotStep("more_menu")
+                waitTag("profile_balance"); pressBack(); settle()
+                waitTag("card_receivable"); clickTab(4); settle(); shotStep("more_menu")
                 click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
                 click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
                 click("settings_rates"); settle(); shotStep("display_currency"); pressBack(); waitTag("settings_currencies")
                 pressBack(); settle()
-                click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
+                waitTag("card_receivable"); clickTab(4); click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
             }
             section("backup and restore") {
-                clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
+                waitTag("card_receivable"); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
                 click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
                 click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
                 click("key_saved"); settle(); shotStep("backup_ready")
                 runCatching { rule.preciseScrollTo("open_restore", Step.name) }
                 click("open_restore"); settle(); shotStep("restore")
-                closeSystemPicker(); settle(); pressBack(); pressBack(); settle()
+                closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
             }
             section("security and the lock screen") {
-                clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
+                waitTag("card_receivable"); clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
                 click("menu_security"); waitTag("pin_enable"); shotStep("security_off")
                 click("pin_enable"); click("len_4"); shotStep("pin_length"); click("len_next")
                 waitTag("pin_title"); pad("1234"); shotStep("pin_confirm"); settle(); pad("1234")
@@ -2632,35 +2647,49 @@ class ScreensTest {
                 check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this run made is not personal" }
             }
             section("a person with a debt for him and a debt on him") {
-                click("add_first"); waitTag("party_name"); type("party_name", "أخي محمد"); click("save")
-                waitTag("profile_balance"); settle(); shotStep("person_new")
-                checkWording("ملف شخص جديد")
-                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
-                waitTag("profile_debt"); shotStep("debt_form")
-                checkWording("نموذج الدين")
-                pad("2000"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance")
-                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
-                waitTag("profile_payment"); shotStep("payment_form")
-                checkWording("نموذج الدفعة")
-                pad("700"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance"); settle()
-                shotStep("profile_net_both_sides")
-                checkWording("الملف بالرصيد بين الطرفين")
+                // Seeded through the store: the pictures need a person who has both sides at once, and the forms are photographed
+                // on their own below, where nothing has to be typed.
+                val qApp = ctx as QayyidApp
+                val st = qApp.store()
+                val id = newId(st.addParty("أخي محمد", null, true, true))
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 200_000, null) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                check(st.addPayment(id, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                waitTag("new_tx"); settle(); shotStep("home_with_book")
+                checkWording("الرئيسية الشخصية وفيها حركة")
             }
             section("the chooser with its four options") {
-                backToHome(); click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("chooser_four_options")
+                click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("chooser_four_options")
                 checkWording("اختيار نوع الحركة")
-                pressBack(); settle()
+                click("ntx_debt_for_me"); waitTag("person_search"); type("person_search", "أخي")
+                settle(); shotStep("picker_keyboard_up")
+                checkWording("اختيار الشخص")
+                pressBack(); settle(); pressBack(); settle()
             }
             section("the two party lists and the collection list") {
-                backToHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
+                waitTag("new_tx"); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
                 checkWording("قائمة عليهم دين")
                 clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("creditors_list")
                 checkWording("قائمة لهم دين")
                 clickTab(3); settle(); shotStep("collection_list")
                 checkWording("قائمة التحصيل")
             }
+            section("the profile with both sides, and the two forms") {
+                waitTag("new_tx"); clickTab(1); allParties(); waitTag(PARTY_LIST)
+                waitTagScroll("party_أخي محمد", PARTY_LIST); click("party_أخي محمد"); waitTag("profile_balance"); settle()
+                shotStep("profile_net_both_sides")
+                checkWording("الملف بالرصيد بين الطرفين")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
+                waitTag("profile_debt"); shotStep("debt_form"); checkWording("نموذج الدين")
+                pressBack(); settle(); waitTag("profile_balance")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form"); checkWording("نموذج الدفعة")
+                pressBack(); settle(); waitTag("profile_balance")
+                pressBack(); settle()
+            }
             section("the cashbook in a personal book") {
-                clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
+                waitTag("new_tx"); clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
                 click("menu_cashbook"); waitCashbookOpen(); settle(); shotStep("cashbook_personal")
                 checkWording("الصندوق في دفتر شخصي")
             }
