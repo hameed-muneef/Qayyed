@@ -199,9 +199,10 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
  */
 enum class MainTab(val glyph: String) {
     HOME("home"),
+    /** The owner's fourth tab (12 Dec 2026): one place for both directions of the debts, in place of «التحصيل». */
+    DEBTS("bell"),
     CUSTOMERS("users"),
     SUPPLIERS("truck"),
-    COLLECTION("bell"),
     MORE("more"),
 }
 
@@ -223,7 +224,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
-    MainTab.COLLECTION -> S.collection
+    MainTab.DEBTS -> S.debts
     MainTab.MORE -> S.more
 }
 
@@ -233,7 +234,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * place to live.
  */
 fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode): List<MainTab> =
-    listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.COLLECTION, MainTab.MORE)
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
 
 @Composable
 fun MainScaffold(
@@ -288,7 +289,7 @@ fun MainScaffold(
                     onSearchFocus = { listSearchFocused = it })
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty,
                     onSearchFocus = { listSearchFocused = it })
-                MainTab.COLLECTION -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
             if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
@@ -2973,6 +2974,87 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
                 Text(isolate(number), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("remind_preview_number"))
             }
         })
+}
+
+/**
+ * «ديون»: the two directions of the money between the shop and its people, each on its own view.
+ *
+ * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» rather than «التحصيل», and inside it two views rather than
+ * one mixed list, because the action differs by direction. On «دين لي» the merchant chases and reminds; on «دين علي» he is the one
+ * paying. The labels are his words exactly.
+ *
+ * Above each view: the open totals per currency for that direction, from Snapshot.totals(side), which is every open amount on that
+ * side and not a net, so a zero net can never hide an open amount.
+ *
+ * «دين لي» keeps the collection working surface exactly as it was - the reminder card, the reminded-today marking, the last-paid
+ * badge, the filters, the presets and the search - because chasing is what that surface is for, and no control loses its place.
+ * «دين علي» lists the people the shop owes, per currency, and opens their profile.
+ *
+ * Not built yet, and named rather than implied: a due date and an upcoming/overdue reading on «دين علي», the separate display of an
+ * unapplied credit beside an open invoice, and a reminder badge that says handoff rather than sent. Those need wording from the
+ * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
+ */
+@Composable
+fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
+    val t = LocalTokens.current
+    val personal = isPersonalBook()
+    // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
+    var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
+    val totals = remember(snap, side) { snap.totals(side).filter { it.second != 0L } }
+    val rows = remember(snap, side) {
+        snap.parties.mapNotNull { p ->
+            val open = snap.currencies.mapNotNull { c ->
+                val v = snap.openDebts(p.id, side, c).sumOf { it.second }
+                if (v != 0L) c to v else null
+            }
+            if (open.isEmpty()) null else p to open
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.FilterChip(
+                selected = mine, onClick = { mine = true },
+                label = { Text(S.debtForMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_mine"),
+            )
+            androidx.compose.material3.FilterChip(
+                selected = !mine, onClick = { mine = false },
+                label = { Text(S.debtOnMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_on_me"),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((c, v) in totals) {
+                Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                    Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                        color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("debts_total_value_" + c))
+                }
+            }
+            if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+        }
+        if (mine) {
+            // The collection surface, unchanged: every control it had is inside this view.
+            Box(Modifier.weight(1f)) { CollectionScreen(snap, onParty) }
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.emptySuppliers, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
+                items(rows.size) { i ->
+                    val (p, open) = rows[i]
+                    Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
+                        .clickable { onParty(p.id) }.padding(14.dp).testTag("debts_on_me_" + p.name), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        for ((c, v) in open) {
+                            Text(rowWithWord(balanceWords(Side.PAYABLE, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                                color = t.rust, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */

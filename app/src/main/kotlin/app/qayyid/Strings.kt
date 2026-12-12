@@ -26,6 +26,13 @@ object S {
     const val customers = "العملاء"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
+    /** The business bar's fourth tab, the owner's word (12 Dec 2026): one place for what people owe and what the shop owes. */
+    const val debts = "ديون"
+    /** The two views inside «ديون», the owner's words exactly (12 Dec 2026): «دين لي» and «دين علي». */
+    const val debtForMeTab = "دين لي"
+    const val debtOnMeTab = "دين علي"
+    const val debtsOpenTotal = "المفتوح"
+    const val debtsNoOpen = "لا يوجد مفتوح في هذا الاتجاه"
     /**
      * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
      * say which book it is about. The two mode names are approved by the owner (2026-12-06), as are the personalBackupPrompt* and

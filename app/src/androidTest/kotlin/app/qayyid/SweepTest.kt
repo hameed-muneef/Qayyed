@@ -254,7 +254,7 @@ class SweepTest {
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == -25_000L) { "ledger balance minor is " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + ", expected -25000" }
         }
         scenario(3, "supplier credit purchase, part payment, statement") {
-            fresh(); click("tab_2"); waitTag("add_party"); click("add_party")
+            fresh(); click("tab_3"); waitTag("add_party"); click("add_party")
             waitTag("party_name"); type("party_name", "مورد الاختبار"); click("save"); waitTag("profile_balance"); shot("s03_a_new_supplier")
             record("تسجيل حركة", "profile_debt", "800"); shot("s03_b_purchase_800")
             record("تسجيل حركة", "profile_payment", "300"); shot("s03_c_payment_300")
@@ -294,7 +294,7 @@ class SweepTest {
             val openCard = textsUnder("page_card_receivable")
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
             closeSheet("page_card_receivable")
-            click("tab_1"); revealRow("party_list", "party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
+            click("tab_2"); revealRow("party_list", "party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so
             // the card has to say what remains owed on him. Without this, a card that named the credit side would still pass the two
             // bare rows, which is what "the figure alone" checks on its own can never catch.
