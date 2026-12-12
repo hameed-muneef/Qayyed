@@ -1170,11 +1170,14 @@ private fun CashClosingCard(
                 Text(S.cashClosingExpected, color = c.text2, fontSize = 12.sp)
                 Text(formatMoney(expected, currency), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
+            // A personal book has no customers and no suppliers: its closing card names the two automatic lines by the debt
+            // they come from, in the words its own cash rows already carry.
+            val personalClosing = isPersonalBook()
             listOf(
                 S.cashClosingIncome to dailyTotals.incomeMinor,
                 S.cashClosingExpense to dailyTotals.expenseMinor,
-                S.cashClosingCollections to dailyTotals.customerCollectionsMinor,
-                S.cashClosingSupplierPayments to dailyTotals.supplierPaymentsMinor,
+                (if (personalClosing) P.cashClosingCollections else S.cashClosingCollections) to dailyTotals.customerCollectionsMinor,
+                (if (personalClosing) P.cashClosingSupplierPayments else S.cashClosingSupplierPayments) to dailyTotals.supplierPaymentsMinor,
             ).forEach { (label, value) ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(label, color = c.text2, fontSize = 11.5.sp)
@@ -1846,11 +1849,12 @@ fun CashbookScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val personalSources = isPersonalBook()
                     val sources = listOf(
                         null to S.cashSourceAll,
                         CashSource.MANUAL to S.cashSourceManualShort,
-                        CashSource.AUTO_CUSTOMER to S.cashSourceCustomerShort,
-                        CashSource.AUTO_SUPPLIER to S.cashSourceSupplierShort,
+                        CashSource.AUTO_CUSTOMER to (if (personalSources) P.cashClosingCollections else S.cashSourceCustomerShort),
+                        CashSource.AUTO_SUPPLIER to (if (personalSources) P.cashClosingSupplierPayments else S.cashSourceSupplierShort),
                     )
                     val sourceIndex = sources.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
                     CashFilterChip(c, "${S.cashFilterSource}: ${sources[sourceIndex].second}", sourceFilter != null) {

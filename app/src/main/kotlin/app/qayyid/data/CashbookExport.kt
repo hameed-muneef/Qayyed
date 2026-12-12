@@ -10,6 +10,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.export.StatementCsv
 import app.qayyid.export.Unsigned
@@ -165,7 +166,7 @@ object CashbookExport {
             }
         }
         sb.appendLine("────────────────────────")
-        sb.append(S.cashAutoSyncBadge)
+        sb.append(if (ledger.business == null) P.cashAutoBadge else S.cashAutoSyncBadge)
         return sb.toString()
     }
 
