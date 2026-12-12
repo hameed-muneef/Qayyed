@@ -4705,6 +4705,9 @@ class ScreensTest {
             // The button being gone is not the dialog being gone: the defect this pins is a prompt that STAYED on screen, and a dialog whose
             // button vanished would still cover the book. So the window itself has to be gone too.
             rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
+            // The prompt is a banner on Home now (the owner's call, 12 Dec 2026), so the shape that has to be gone is the banner itself:
+            // the dialog check above is kept because the defect it pins was a prompt that stayed, in whichever shape it was drawn.
+            check(rule.onAllNodesWithTag("backup_banner").fetchSemanticsNodes().isEmpty()) { "the banner stayed after لاحقًا" }
             sc.close()
             val again = unlocked()
             try {

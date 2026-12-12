@@ -262,6 +262,7 @@ fun MainScaffold(
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
+    backupBanner: (@Composable () -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -297,6 +298,7 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
+                    banner = backupBanner,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
@@ -408,6 +410,9 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
+    /** A banner at the top of Home, above everything else it shows: the once-per-book backup prompt, as the owner asked, a card and
+     *  not a dialog over the book. Null draws nothing. */
+    banner: (@Composable () -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     // The personal book says its own words: people instead of customers and suppliers, and a debt instead of a customer's debt. Every
@@ -424,6 +429,7 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
+        banner?.invoke()
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
             EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
             return@Column
