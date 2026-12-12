@@ -2048,7 +2048,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         runCatching { app.qayyid.data.ShareStatement.openWhatsappLink(ctx, link) }
                             .onSuccess {
                                 val prefs = (ctx.applicationContext as app.qayyid.QayyidApp).prefs
-                                positiveBals.forEach { (c, _) -> prefs.setLastWhatsappReminder(p.id + "|" + c, todayIso) }
+                                prefs.markWhatsappReminderCurrencies(p.id, positiveBals, todayIso)
                             }
                             .onFailure { msg = S.noWhatsapp }
                     })
@@ -3153,20 +3153,26 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
     // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given. It carries every
     // currency this customer owes, the same message his profile sends, because this text leaves the app: two screens must
     // not remind one customer about one debt in two different ways.
-    fun reminderMessage(it0: app.qayyid.data.Snapshot.CollectionItem): String =
-        reminderMessageTextFor(it0.name, snap.currencies.mapNotNull { c ->
+    fun reminderAmounts(it0: app.qayyid.data.Snapshot.CollectionItem): List<Pair<String, Long>> =
+        snap.currencies.mapNotNull { c ->
             val owed = snap.openDebts(it0.partyId, Side.RECEIVABLE, c).sumOf { it.second }
             if (owed > 0L) c to owed else null
-        })
-    fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String) {
-        val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessage(it0))
-        try { app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link); qapp.prefs.setLastWhatsappReminder(it0.partyId + "|" + it0.currency, todayD.toString()); remindTick++; remindMsg = null }
-        catch (_: android.content.ActivityNotFoundException) { remindMsg = S.noWhatsapp }
+        }
+    fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String, amounts: List<Pair<String, Long>>) {
+        val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessageTextFor(it0.name, amounts))
+        try {
+            app.qayyid.data.ShareStatement.openWhatsappLink(rctx, link)
+            qapp.prefs.markWhatsappReminderCurrencies(it0.partyId, amounts, todayD.toString())
+            remindTick++
+            remindMsg = null
+        } catch (_: android.content.ActivityNotFoundException) { remindMsg = S.noWhatsapp }
     }
     // The exact words are shown before WhatsApp opens, and sending stays the merchant's own press.
     var remindPreview by remember { mutableStateOf<Pair<app.qayyid.data.Snapshot.CollectionItem, String>?>(null) }
     remindPreview?.let { (it0, number) ->
-        ReminderConfirmDialog(reminderMessage(it0), number, onDismiss = { remindPreview = null }, onSend = { remindPreview = null; openReminder(it0, number) })
+        val amounts = reminderAmounts(it0)
+        ReminderConfirmDialog(reminderMessageTextFor(it0.name, amounts), number, onDismiss = { remindPreview = null },
+            onSend = { remindPreview = null; openReminder(it0, number, amounts) })
     }
     again?.let { (it0, number) ->
         QayyidDialog(onDismiss = { again = null }, title = S.remindAgainTitle,
