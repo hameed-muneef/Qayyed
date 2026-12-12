@@ -840,11 +840,11 @@ modifier = mod.testTag("home_cashbook"),
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f).background(t.tealTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_customers")) {
-                                Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.debtors else S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(custDebtCount.toString(), color = t.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(Modifier.weight(1f).background(t.rustTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_suppliers")) {
-                                Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.creditors else S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(supDebtCount.toString(), color = t.rust, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -2666,8 +2666,8 @@ fun AddEntryScreen(
                 // fix here. With a party already chosen the chips only move the side, and the write grants that side's role in
                 // the same transaction (LedgerRepository.grantRoleInTx), so correcting a side can never leave a half-written row.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
-                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(if (personal) P.debtors else S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(if (personal) P.creditors else S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
                 }
                 if (presetParty == null) {
                     Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)

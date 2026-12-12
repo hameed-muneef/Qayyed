@@ -38,7 +38,7 @@ fun RepaymentInfoDialog(onDismiss: () -> Unit) {
     QayyidDialog(onDismiss = onDismiss, title = S.badgeInfoLink,
         confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.testTag("badge_info_ok")) { Text(S.ok) } },
         dismissButton = {},
-        content = { Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("badge_info")) { S.badgeInfoLines.forEach { Text(it, fontSize = 14.sp) } } })
+        content = { Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag("badge_info")) { (if (isPersonalBook()) app.qayyid.P.badgeInfoLines else S.badgeInfoLines).forEach { Text(it, fontSize = 14.sp) } } })
 }
 
 /** Profile card for one currency: the word, the usual time and the oldest open debt. Shown only on customers. */

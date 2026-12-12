@@ -1095,6 +1095,9 @@ object P {
     const val agingHint = "اضغط على أي صف لعرض أسماء الأشخاص في هذه المدة"
     const val cashbookNote = "متابعة المدخولات والمصروفات مع احتساب دفعات الأشخاص تلقائيًا"
     const val cashAutoBadge = "شامل دفعات الأشخاص تلقائيًا"
+    const val cashDebtCollection = "تحصيل ديون"
+    const val cashDebtPayment = "سداد ديون"
+    val badgeInfoLines = S.badgeInfoLines.map { it.replace("هذا العميل", "هذا الشخص").replace("العميل", "الشخص") }
     const val cashSourceDebt = "تلقائي · تحصيل دين"
     const val cashSourcePayment = "تلقائي · سداد دين"
     fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")

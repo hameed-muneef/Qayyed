@@ -165,7 +165,7 @@ object CashbookExport {
             }
         }
         sb.appendLine("────────────────────────")
-        sb.append(S.cashAutoSyncBadge)
+        sb.append(if (cash.mode == Mode.PERSONAL) app.qayyid.P.cashAutoBadge else S.cashAutoSyncBadge)
         return sb.toString()
     }
 

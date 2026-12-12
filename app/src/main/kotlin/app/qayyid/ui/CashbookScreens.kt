@@ -1173,8 +1173,8 @@ private fun CashClosingCard(
             listOf(
                 S.cashClosingIncome to dailyTotals.incomeMinor,
                 S.cashClosingExpense to dailyTotals.expenseMinor,
-                S.cashClosingCollections to dailyTotals.customerCollectionsMinor,
-                S.cashClosingSupplierPayments to dailyTotals.supplierPaymentsMinor,
+                (if (cash.mode == app.qayyid.data.Mode.PERSONAL) P.cashDebtCollection else S.cashClosingCollections) to dailyTotals.customerCollectionsMinor,
+                (if (cash.mode == app.qayyid.data.Mode.PERSONAL) P.cashDebtPayment else S.cashClosingSupplierPayments) to dailyTotals.supplierPaymentsMinor,
             ).forEach { (label, value) ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(label, color = c.text2, fontSize = 11.5.sp)
@@ -1849,8 +1849,8 @@ fun CashbookScreen(
                     val sources = listOf(
                         null to S.cashSourceAll,
                         CashSource.MANUAL to S.cashSourceManualShort,
-                        CashSource.AUTO_CUSTOMER to S.cashSourceCustomerShort,
-                        CashSource.AUTO_SUPPLIER to S.cashSourceSupplierShort,
+                        CashSource.AUTO_CUSTOMER to if (cash.mode == app.qayyid.data.Mode.PERSONAL) P.cashDebtCollection else S.cashSourceCustomerShort,
+                        CashSource.AUTO_SUPPLIER to if (cash.mode == app.qayyid.data.Mode.PERSONAL) P.cashDebtPayment else S.cashSourceSupplierShort,
                     )
                     val sourceIndex = sources.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
                     CashFilterChip(c, "${S.cashFilterSource}: ${sources[sourceIndex].second}", sourceFilter != null) {
