@@ -316,15 +316,19 @@ class SweepTest {
             // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so
             // the card has to say what remains owed on him. Without this, a card that named the credit side would still pass the two
             // bare rows, which is what "the figure alone" checks on its own can never catch.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) {
+            // Two currencies: the card says how many balances it holds and each row states its own direction (Fateh, 12 Dec 2026).
+            check(textsUnder("profile_balance").contains(S.currenciesCount(2))) {
                 "s04: the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance")
             }
             check(!textsUnder("profile_balance").contains("باقي رصيده")) {
                 "s04: the profile card names the credit side over two debts: " + textsUnder("profile_balance")
             }
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
-            expectTexts("bal_YER", listOf("1,250", YER), "YER row: the figure alone under the card header")
-            expectTexts("bal_SAR", listOf("200", SAR), "SAR row after a 100 payment on 300: the figure alone under the card header")
+            // Each row carries its own direction word, its figure and its code: one merged node per row.
+            val yerRow = textsUnder("bal_YER").joinToString(" ")
+            check(yerRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerRow.contains("1,250") && yerRow.contains(YER)) { "YER row: its own direction, its figure and its code: " + yerRow }
+            val sarRow = textsUnder("bal_SAR").joinToString(" ")
+            check(sarRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarRow.contains("200") && sarRow.contains(SAR)) { "SAR row after a 100 payment on 300: its own direction, its figure and its code: " + sarRow }
             closeSheet("bal_YER")
             val f = StatementExport.csvCombined(st.snapshot(), pid, Side.RECEIVABLE, listOf("YER", "SAR"), daysAgo(0))!!
             val csvText = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s04_combined.csv", f.bytes)
@@ -346,7 +350,11 @@ class SweepTest {
             check(stored.size == 2 && stored.all { it.currency == "YER" }) { "entries in the store the Activity uses: " + stored.map { it.kind.name + ":" + it.currency + ":" + it.amountMinor } }
             runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
             waitTag("tab_4")
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
+            click("tab_4"); click("menu_cashbook")
+            // The closing card grew three named rows, which pushed the balance card below the fold: scroll to it before waiting, the same
+            // way the ledger card is reached below.
+            runCatching { rule.preciseScrollTo("cash_card_balance", "sweep") }; settle()
+            waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
             val before = textsUnder("cash_card_expenses")
             check(has(numbers(before), 500)) { "expenses card does not show 500: " + before }
             check(has(numbers(textsUnder("cash_card_balance")), 1500)) { "balance card does not show 1,500: " + textsUnder("cash_card_balance") }

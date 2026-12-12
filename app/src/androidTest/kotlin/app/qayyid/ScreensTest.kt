@@ -281,7 +281,7 @@ class ScreensTest {
                         "a note has an ellipsized line: line " + i + " of " + lr.lineCount + " (0-based), text=" + lr.layoutInput.text + where
                     }
                 }
-                check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
+                check(lr.lineCount <= app.qayyid.ui.NOTE_LINES) { "a note took " + lr.lineCount + " lines, the cap is " + app.qayyid.ui.NOTE_LINES + ": " + lr.layoutInput.text + where }
             }
         }
     }
@@ -2051,8 +2051,10 @@ class ScreensTest {
             check(afterBase.count { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) } >= 1) { "after the base change no row states its own direction: " + afterBase }
             check(!textsUnder("profile_balance").contains("باقي رصيده")) { "after the base change the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row after the base change: the figure alone under the card header")
-            checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row after the base change: the figure alone under the card header")
+            val yerAfterBase = textsUnder("bal_YER").joinToString(" ")
+            check(yerAfterBase.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerAfterBase.contains("1,250") && yerAfterBase.contains(YER_SHORT)) { "the YER row after the base change: its own direction, its figure and its code: " + yerAfterBase }
+            val sarAfterBase = textsUnder("bal_SAR").joinToString(" ")
+            check(sarAfterBase.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarAfterBase.contains("300") && sarAfterBase.contains(SAR_SHORT)) { "the SAR row after the base change: its own direction, its figure and its code: " + sarAfterBase }
         } finally { runCatching { sc.close() } }
     }
 
@@ -2611,8 +2613,11 @@ class ScreensTest {
         // for a home tag that was never coming, and five sections were lost to that one wrong ending (run 49002268651). This walks
         // back only as far as it must, and a tap on the home tab is the last resort.
         fun homeOfTheBook() {
-            repeat(4) {
+            repeat(6) {
                 if (rule.onAllNodesWithTag("card_receivable").fetchSemanticsNodes().isNotEmpty()) { settle(); return }
+                // A system picker is a different app in front of ours: Back goes to it first, and a section that leaves one open would
+                // otherwise walk six times without moving. Clearing it is a no-op when nothing is open.
+                runCatching { closeSystemPicker() }
                 if (rule.onAllNodesWithTag("tab_0").fetchSemanticsNodes().isNotEmpty()) { runCatching { click("tab_0") }; settle() } else { pressBack(); settle() }
             }
             waitTag("card_receivable", 15_000)
@@ -2723,10 +2728,11 @@ class ScreensTest {
                 click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
                 click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
                 click("key_saved"); settle(); shotStep("backup_ready")
-                // The restore control sits below the fold on the backup screen, and a single precise scroll does not reach it when
-                // the screen is a plain scrolling column: drag until the tag is there, then tap it.
-                waitTagScroll("open_restore")
-                click("open_restore"); settle(); shotStep("restore")
+                // The restore control sits below the fold once a backup has just been written (the ready state is taller than the empty
+                // one), and this screen is a plain scrolling column, so try the precise scroll and fall back to dragging.
+                runCatching { rule.preciseScrollTo("open_restore", Step.name) }
+                if (rule.onAllNodesWithTag("open_restore").fetchSemanticsNodes().isEmpty()) waitTagScroll("open_restore")
+                waitTag("open_restore"); click("open_restore"); settle(); shotStep("restore")
                 closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
             }
             section("security and the lock screen") {
@@ -2822,17 +2828,19 @@ class ScreensTest {
                 checkWording("اختيار الشخص")
                 pressBack(); settle(); pressBack(); settle()
             }
-            section("the two party lists and the collection list") {
-                backHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
-                checkWording("قائمة عليهم دين")
-                clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("creditors_list")
-                checkWording("قائمة لهم دين")
-                clickTab(3); settle(); shotStep("collection_list")
-                checkWording("قائمة التحصيل")
+            section("the debts tab in both directions, and the people list") {
+                // The personal bar since 12 Dec 2026 is الرئيسية، الديون، الصندوق، الأشخاص، المزيد: both directions live inside «الديون»,
+                // and the one people list is its own tab. The two direction tabs and the collection tab are gone from it.
+                backHome(); clickTab(1); settle(); shotStep("debts_mine")
+                checkWording("الديون، دين لي")
+                click("debts_view_on_me"); settle(); shotStep("debts_on_me")
+                checkWording("الديون، دين علي")
+                clickTab(3); settle(); shotStep("people_list")
+                checkWording("قائمة الأشخاص")
             }
             section("the profile with both sides, and the two forms") {
-                backHome(); clickTab(1); allParties(); waitTag(PARTY_LIST)
-                waitTagScroll("party_أخي محمد", PARTY_LIST); click("party_أخي محمد"); waitTag("profile_balance"); settle()
+                backHome(); clickTab(3); settle()
+                waitTagScroll("person_أخي محمد", "people_list"); click("person_أخي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_net_both_sides")
                 checkWording("الملف بالرصيد بين الطرفين")
                 openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
