@@ -2680,13 +2680,19 @@ class ScreensTest {
                 val cur = snap?.business?.fxBase?.takeIf { it.isNotEmpty() }
                     ?: snap?.currencies?.firstOrNull().orEmpty()
                 if (cur.isEmpty()) gap("export dialog", AssertionError("the book has no display currency")) else {
+                    // The download button is inside the statement sheet, not on the profile: the section before this one closes the
+                    // sheet before it ends, so this one has to open it again. Waiting for the button on a closed sheet is what made
+                    // this section a gap in every run (run 49006313878).
+                    waitTag("profile_balance")
+                    runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
+                    waitTag("prof_statement"); click("prof_statement"); settle()
                     runCatching { rule.preciseScrollTo("profile_download_" + cur, Step.name) }
-                    click("profile_download_" + cur); settle(); shotStep("export_dialog")
-                    closeSystemPicker(); settle(); pressBack(); settle()
+                    waitTag("profile_download_" + cur); click("profile_download_" + cur); settle(); shotStep("export_dialog")
+                    closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
+                    homeOfTheBook()
                 }
             }
             section("more, settings, currencies, display currency") {
-                waitTag("profile_balance"); pressBack(); settle()
                 homeOfTheBook(); clickTab(4); settle(); shotStep("more_menu")
                 click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
                 click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
@@ -2699,7 +2705,9 @@ class ScreensTest {
                 click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
                 click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
                 click("key_saved"); settle(); shotStep("backup_ready")
-                runCatching { rule.preciseScrollTo("open_restore", Step.name) }
+                // The restore control sits below the fold on the backup screen, and a single precise scroll does not reach it when
+                // the screen is a plain scrolling column: drag until the tag is there, then tap it.
+                waitTagScroll("open_restore")
                 click("open_restore"); settle(); shotStep("restore")
                 closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
             }
