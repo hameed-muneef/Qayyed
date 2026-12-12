@@ -2522,7 +2522,12 @@ class ScreensTest {
                 check(st.addPayment(id, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
                 sc?.close(); settle()
                 sc = ActivityScenario.launch(MainActivity::class.java)
-                waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                // No PIN has been set yet in this walk, so the app opens the book it was already in. A prompt about backup can
+                // sit on top of it and swallow every tap behind it: this wait used to ask for the lock screen that never comes,
+                // and every section after it failed on the prompt left standing.
+                if (runCatching { waitTag("pin_title", 5_000) }.isSuccess) { pad("1234"); runCatching { waitGone("pin_title", 5_000) } }
+                if (runCatching { waitTag("backup_prompt_later", 5_000) }.isSuccess) { click("backup_prompt_later"); settle() }
+                waitTag("card_receivable"); settle()
                 shotStep("home_with_book")
             }
             section("new transaction and the picker") {
@@ -2631,6 +2636,11 @@ class ScreensTest {
         }
         fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
 
+        // The backup prompt can stand over the personal book and swallows the taps behind it, and a section that needs Home has
+        // to walk back to it: the section before it ends on a list tab, where the home button does not exist.
+        fun clearPrompt() { if (runCatching { waitTag("backup_prompt_later", 2_000) }.isSuccess) { click("backup_prompt_later"); settle() } }
+        fun backHome() { clearPrompt(); clickTab(0); waitTag("new_tx"); settle() }
+
         dir.listFiles()?.forEach { it.delete() }
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
@@ -2668,7 +2678,7 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("the two party lists and the collection list") {
-                waitTag("new_tx"); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
+                backHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
                 checkWording("قائمة عليهم دين")
                 clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("creditors_list")
                 checkWording("قائمة لهم دين")
@@ -2676,7 +2686,7 @@ class ScreensTest {
                 checkWording("قائمة التحصيل")
             }
             section("the profile with both sides, and the two forms") {
-                waitTag("new_tx"); clickTab(1); allParties(); waitTag(PARTY_LIST)
+                backHome(); clickTab(1); allParties(); waitTag(PARTY_LIST)
                 waitTagScroll("party_أخي محمد", PARTY_LIST); click("party_أخي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_net_both_sides")
                 checkWording("الملف بالرصيد بين الطرفين")
@@ -2689,7 +2699,7 @@ class ScreensTest {
                 pressBack(); settle()
             }
             section("the cashbook in a personal book") {
-                waitTag("new_tx"); clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
+                backHome(); clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
                 click("menu_cashbook"); waitCashbookOpen(); settle(); shotStep("cashbook_personal")
                 checkWording("الصندوق في دفتر شخصي")
             }
