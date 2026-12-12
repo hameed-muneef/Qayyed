@@ -2425,8 +2425,13 @@ class ScreensTest {
         seedShop()
         var sc = unlocked()
         try { checkPicker("business") } finally { runCatching { sc.close() } }
-        // The personal book, made by the app's own first run.
-        sc = freshApp()
+        // The personal book, made by the app's own first run. Not freshApp(): that helper already clicks through the first run and picks
+        // the business book, so it lands past Welcome and a wait for "start" there is a wait for a screen that is gone.
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        sc = ActivityScenario.launch(MainActivity::class.java)
         try {
             waitTag("start"); click("start"); waitTag("mode_choice_personal"); click("mode_choice_personal")
             waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue"); waitTag("new_tx")
