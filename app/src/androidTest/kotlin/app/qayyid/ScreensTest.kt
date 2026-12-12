@@ -2236,7 +2236,7 @@ class ScreensTest {
         val qApp = seedBook()
         val st = qApp.store()
         val c = newId(st.addParty("عميل الاختبار", null, true, false))
-        check(st.addDebt(c, Side.RECEIVABLE, "YER", 100_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 10_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         var sc = unlocked()
         try {
             waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me")
@@ -2263,7 +2263,7 @@ class ScreensTest {
             val dump = "rows: " + rows.joinToString(" | ") { it.type + "/" + it.side + "/" + it.effectMinor } +
                 "; receivable " + rec + ", payable " + pay
             check(rows.size == 2) { "expected the seed debt and one more entry, got " + rows.size + "; " + dump }
-            check(rec - pay == 70_000L) { "a debt of 30 that the shop owes must leave him at 70, not " + (rec - pay) + "; " + dump }
+            check(rec - pay == 7_000L) { "a debt of 30 that the shop owes must leave him at 70, not " + (rec - pay) + "; " + dump }
             check(after.customersWithBalance() == 1) { "the debtors count after a debt the shop owes: " + after.customersWithBalance() + "; " + dump }
         } finally { runCatching { sc.close() } }
     }
@@ -2278,7 +2278,7 @@ class ScreensTest {
         val qApp = seedBook()
         val st = qApp.store()
         val p = newId(st.addParty("مورد الاختبار", null, false, true))
-        check(st.addDebt(p, Side.PAYABLE, "YER", 100_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(p, Side.PAYABLE, "YER", 10_000, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         var sc = unlocked(home = "card_payable")
         try {
             waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me")
@@ -2294,7 +2294,7 @@ class ScreensTest {
             val dump = "rows: " + rows.joinToString(" | ") { it.type + "/" + it.side + "/" + it.effectMinor } +
                 "; receivable " + rec + ", payable " + pay
             check(rows.size == 2) { "expected the seed debt and one more entry, got " + rows.size + "; " + dump }
-            check(rec - pay == -70_000L) { "a debt of 30 owed to the shop must leave the net at -70, not " + (rec - pay) + "; " + dump }
+            check(rec - pay == -7_000L) { "a debt of 30 owed to the shop must leave the net at -70, not " + (rec - pay) + "; " + dump }
             val party = after.party(p)
             check(party != null && party.isCustomer && party.isSupplier) { "the person does not hold both roles after the entry; " + dump }
         } finally { runCatching { sc.close() } }
@@ -3164,13 +3164,12 @@ class ScreensTest {
     }
 
     /**
-     * One-screen flow: search and pick the person (the side follows from the person), then the amount screen with the kind
-     * preset to debt. Also covers the three side questions: a person who is both customer and supplier gets one labelled row
-     * per side and the row that is tapped decides the side; a name that exists only in the other role still offers the inline
+     * One-screen flow: search and pick the person for the chosen side, then the amount screen with the kind preset to debt.
+     * A person with both roles gets one row on the chosen side; a name that exists only in the other role still offers the inline
      * add for this side, and never for a side that already has it; and a payment saved through the new chip is recorded as a
      * payment, not as the kind the screen opened with. Every step from Home to saved is photographed.
      */
-    private fun newTransactionFlow() {
+    private fun newTransactionFlow(sameNameCustomerId: String) {
         val st = (ctx as QayyidApp).store()
         waitTag("new_tx"); shot("newtx_0_home")
         // The type chooser itself is photographed here, before the debt choice is tapped: it is the one screen in this flow that
@@ -3196,12 +3195,22 @@ class ScreensTest {
         click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
         rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx")
-        // the name now exists on both sides: two labelled rows, and no add offered on either side
+        // Distinct records can have the same name and preset-side tag. Resolve the intended record by its seeded id,
+        // then identify its existing row by the unique phone the picker exposes. No change to product tags is needed.
+        val original = checkNotNull(st.snapshot().party(sameNameCustomerId))
+        val originalPhone = checkNotNull(original.phone)
+        check(st.snapshot().parties.count { it.name == original.name && it.phone == originalPhone } == 1)
         click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
-        type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد_supplier"); settle(); shot("newtx_3d_same_name_both_sides")
-        check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a supplier that now exists on the supplier side" }
-        click("new_side_customer"); settle()
+        type("person_search", original.name)
+        val originalRow = androidx.compose.ui.test.hasTestTag("person_" + original.name + "_customer") and
+            androidx.compose.ui.test.hasText(originalPhone, substring = true)
+        rule.waitUntil(30_000L) { rule.onAllNodes(originalRow).fetchSemanticsNodes().size == 1 }
+        check(rule.onAllNodes(originalRow and androidx.compose.ui.test.hasText(S.kindCustomer, substring = true))
+            .fetchSemanticsNodes().size == 1) { "the original customer row did not carry the chosen receivable side" }
+        settle(); shot("newtx_3d_same_name_both_sides")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that still exists on the customer side" }
+        click("new_side_supplier"); settle()
+        check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a supplier that now exists on the supplier side" }
         click("back"); waitTag("new_tx")
 
         // ---- the main path: pick, the kind arrives as a debt, then save a payment through the new chip ----
@@ -3572,12 +3581,12 @@ class ScreensTest {
         val qApp = seedShop()
         val st = qApp.store()
         newId(st.addParty("سالم الطرفان", "779000333", true, true))
-        newId(st.addParty("خالد باسم واحد", "779000444", true, false))
+        val sameNameCustomerId = newId(st.addParty("خالد باسم واحد", "779000444", true, false))
         // The journey reached this screen with the country on SA; the amount screen's currency follows the book, not a test default.
         st.changeCountry("SA")
         setPro(false)
         val sc = unlocked()
-        try { newTransactionFlow() } finally { sc.close() }
+        try { newTransactionFlow(sameNameCustomerId) } finally { sc.close() }
     }
 
     /** Cashbook: a payment lands in the cashbox with no payment-method chips, then the tiles, the sheets and a damaged file. */
