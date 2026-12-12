@@ -447,12 +447,33 @@ class RecreateDuringWriteTest {
         if (e is IllegalStateException && (e.message ?: "").contains("No compose hierarchies")) false else throw e
     }
 
+    /**
+     * Waits for [tag], and if it is below the fold, scrolls to it the way a person would.
+     *
+     * The cashbook is one LazyColumn now with its jewel cards as the last item (f81135b), so cash_card_balance is not composed
+     * when the screen opens on a 320x640 phone and no amount of waiting brings it into the tree. After two seconds of waiting
+     * the list is swiped up a few times, then the remaining budget is waited again; the screen is left where the case expects
+     * it, at the top.
+     */
     private fun waitTag(tag: String, ms: Long = 30_000) {
+        val firstSlice = minOf(ms, 2_000L)
+        val firstDeadline = System.currentTimeMillis() + firstSlice
+        while (System.currentTimeMillis() < firstDeadline) {
+            if (has(tag)) { settle(); return }
+            Thread.sleep(50)
+        }
+        var swipes = 0
         val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
             if (has(tag)) {
                 settle()
+                if (swipes > 0) repeat(swipes) { runCatching { rule.swipeOnRoot(up = false, step) }; settle() }
                 return
+            }
+            if (swipes < 4 && System.currentTimeMillis() + 400 < deadline) {
+                runCatching { rule.swipeOnRoot(up = true, step) }
+                swipes++
+                settle()
             }
             Thread.sleep(50)
         }
