@@ -1067,6 +1067,8 @@ object P {
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
     /** The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق», in his words as he wrote them. */
     const val debtsTab = "الديون"
+    /** The owner's word for the personal book's one people list (12 Dec 2026), the tab that replaces the two side lists there. */
+    const val people = "الأشخاص"
     const val cashbookTab = "الصندوق"
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"

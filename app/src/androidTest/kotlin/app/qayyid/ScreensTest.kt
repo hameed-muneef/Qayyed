@@ -2464,7 +2464,8 @@ class ScreensTest {
             check(bar[1].contains(app.qayyid.P.debtsTab)) { "tab 1 is not «الديون» in a personal book: " + bar }
             // The owner's four-tab personal bar (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. The two direction tabs are off it.
             check(bar[2].contains(app.qayyid.P.cashbookTab)) { "tab 2 is not «الصندوق» in a personal book: " + bar }
-            check(bar[3].contains(S.more)) { "tab 3 is not «المزيد» in a personal book: " + bar }
+            check(bar[3].contains(app.qayyid.P.people)) { "tab 3 is not «الأشخاص» in a personal book: " + bar }
+            check(bar[4].contains(S.more)) { "tab 4 is not «المزيد» in a personal book: " + bar }
             check(bar.none { it.contains(app.qayyid.P.debtors) || it.contains(app.qayyid.P.creditors) }) {
                 "a direction tab is still on the personal bar: " + bar
             }
@@ -2472,6 +2473,12 @@ class ScreensTest {
             // «الصندوق» opens the cashbook the book already has, rather than a tab of its own.
             clickTab(2); waitTag("cash_card_balance"); settle(); shot("cashbook_from_the_personal_bar")
             pressBack(); settle()
+            // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button.
+            clickTab(3); settle()
+            rule.expectTagShown("people_search", Step.name)
+            for (f in listOf("all", "owes", "owed", "settled")) rule.expectTagShown("people_filter_" + f, Step.name)
+            rule.expectTagShown("add_party", Step.name)
+            shot("people_personal")
             clickTab(1); settle()
             rule.expectTagShown("debts_view_mine", Step.name)
             rule.expectTagShown("debts_view_on_me", Step.name)
@@ -3199,7 +3206,7 @@ class ScreensTest {
             waitChipNames("الوضع الشخصي")
             // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. The two direction tabs are off
             // it and both directions live inside «الديون»; this replaces the 2026-12-07 shape this case used to assert.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab)) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                     "the personal book's tab \"" + label + "\" is not on screen"
                 }
@@ -4068,19 +4075,19 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
-            // The personal bar is four tabs in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. That replaces the
-            // 2026-12-07 shape this case used to assert, the same five as the business book; «المزيد» is tab_3 here now, not tab_4.
-            for (i in 0..3) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
-            check(rule.onAllNodesWithTag("tab_4").fetchSemanticsNodes().isEmpty()) { "the personal book still has a fifth tab" }
+            // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. Five tabs again, but not the
+            // business five: the two direction tabs are off it and «الأشخاص» is the one people list. This replaces the 2026-12-07 shape.
+            for (i in 0..4) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
+            check(rule.onAllNodesWithTag("tab_5").fetchSemanticsNodes().isEmpty()) { "the personal book has a sixth tab" }
             // The two personal party labels are longer than the business ones, so whether they fit is measured on the device and not
             // assumed. The node measured is the label INSIDE each tab, found through the tab's own tag: asking the whole screen for the
             // words returns whichever node carries them first, and a wide one (a list row, a dialog) reports a comfortable size while the
             // tab itself could be cutting the text. All five are written once, one line each, so the numbers can be compared.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab)) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "the personal tab \"" + label + "\" is not on screen" }
             }
             val labelReport = StringBuilder()
-            for (i in 0..3) {
+            for (i in 0..4) {
                 val inside = rule.onAllNodes(androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("tab_" + i)), useUnmergedTree = true).fetchSemanticsNodes()
                 var layout: androidx.compose.ui.text.TextLayoutResult? = null
                 var shown = ""
@@ -4095,15 +4102,15 @@ class ScreensTest {
                 val lr = layout
                 check(lr != null) { "no label text inside tab_" + i + " (nodes inside: " + inside.size + ")" }
                 // Recorded, not judged. On this bar every label reports visual overflow against its own box - «الرئيسية»
-                // included, at 42x16px - because the labels share a narrow box at 11sp, and the screenshots show them all
+                // included, at 42x16px - because five labels share a narrow box at 11sp, and the screenshots show all five
                 // readable. The flag measures the bar's geometry, not a cut word, so the numbers are kept in the file and
                 // nothing fails on them.
                 labelReport.append("tab_").append(i).append(": \"").append(shown).append("\" lines=").append(lr.lineCount)
                     .append(" overflow=").append(lr.hasVisualOverflow).append(" size=").append(lr.size.width).append("x").append(lr.size.height).append("px\n")
             }
             saveFile("tab_labels.txt", labelReport.toString().toByteArray())
-            click("tab_3")
-            waitTag("menu_backup") // «المزيد» is the personal bar's fourth tab (index 3): its backup tile is what it opens
+            click("tab_4")
+            waitTag("menu_backup") // «المزيد» is the personal bar's fifth tab (index 4): its backup tile is what it opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }

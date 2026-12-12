@@ -205,6 +205,8 @@ enum class MainTab(val glyph: String) {
     SUPPLIERS("truck"),
     /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
     CASHBOOK("cashbook"),
+    /** The personal book's fourth tab (owner's words, 12 Dec 2026): one people list, with no customer and no supplier in it. */
+    PEOPLE("users"),
     MORE("more"),
 }
 
@@ -230,6 +232,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
     // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
     MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
     MainTab.CASHBOOK -> if (mode == Mode.PERSONAL) P.cashbookTab else S.cashbookTitle
+    MainTab.PEOPLE -> P.people
     MainTab.MORE -> S.more
 }
 
@@ -241,7 +244,7 @@ fun MainTab.label(mode: Mode): String = when (this) {
 fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
     // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
     // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.MORE)
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
 else
     listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
 
@@ -301,9 +304,10 @@ fun MainScaffold(
                 MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
+                MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS || currentTab == MainTab.PEOPLE)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
