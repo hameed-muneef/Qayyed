@@ -36,11 +36,8 @@ import app.qayyid.domain.Side
 /**
  * New transaction, one screen: search and pick the person, then the amount screen.
  *
- * The side is not asked any more: it follows from the person that was picked, so the app answers a question it can answer
- * itself. The kind (debt or payment) is asked on the amount screen, where the side is already known and the words can be the
- * right ones for a customer or a supplier ("دين عنده" / "دين له عندي"), instead of a neutral word that fits neither.
- * A person who is both a customer and a supplier appears once per side, labelled, rather than being guessed at.
- * A new person is added from the same screen, with the side chosen right there. Cash entries keep their place at the bottom.
+ * When the chooser has set a side, the results keep that side. Without a preset, a person with both roles appears
+ * once per side. The amount screen asks whether this is a debt or a payment. Cash entries keep their place at the bottom.
  */
 @Composable
 fun NewTxScreen(
@@ -98,9 +95,7 @@ fun NewTxScreen(
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("person_search"))
-            // The side for a new person, and the add itself, sit in a fixed block right under the field, never inside the
-            // scrolling results: a control needed to go on must not depend on how many rows happen to be listed, and the
-            // chips cannot live inside the add row or they vanish exactly when they are needed to switch sides.
+            // Keep the side chips under the search field even when the matching role makes the add row disappear.
             if (q.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(newSide == Side.RECEIVABLE, { newSideName = Side.RECEIVABLE.name }, label = { Text(if (personal) P.kindDebtor else S.kindCustomer) },
@@ -111,29 +106,8 @@ fun NewTxScreen(
                         modifier = Modifier.testTag("new_side_supplier"))
                 }
             }
-            // inline add: offered once something is typed and this side does not already have that name
-            if (q.isNotEmpty() && !exactOnSide) {
-                Row(
-                    Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
-                        if (numeric) onAddByPhone(newSide, q)
-                        else {
-                            busy = true
-                            onAddNamed(q, newSide, true) { busy = false }
-                        }
-                    }.padding(14.dp).testTag("add_new_person"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        if (numeric) S.addNewByPhone + " " + isolate(q)
-                        else (if (personal) P.addNewPersonNamed else if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
-                        color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-            // At most eight rows, so this is a plain scrollable column rather than a lazy list. A lazy list disposes the items
-            // that leave the viewport, and on this screen the inline add row above takes height from the list every time the side
-            // flips: an item disposed while its re-measure is still pending leaves Compose reporting a pending measure for ever,
-            // and anything waiting for the UI to be idle then waits until it is killed. Eight rows never needed the recycling.
+            // Keep the matching people ahead of the add action in one scroll area. With the keyboard up, a fixed add
+            // row between the search controls and the results can leave the results with no height on a small screen.
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The list is cut at eight, so it says so: the count of what is shown over what matched, beside the same
                 // heading, with no new sentence invented.
@@ -203,6 +177,25 @@ fun NewTxScreen(
                                 }
                             }
                         }
+                    }
+                }
+                // Offer to add only when the name is missing on this side, after existing matches.
+                if (q.isNotEmpty() && !exactOnSide) {
+                    Row(
+                        Modifier.fillMaxWidth().border(2.dp, t.navy, RoundedCornerShape(14.dp)).clickable(enabled = !busy) {
+                            if (numeric) onAddByPhone(newSide, q)
+                            else {
+                                busy = true
+                                onAddNamed(q, newSide, true) { busy = false }
+                            }
+                        }.padding(14.dp).testTag("add_new_person"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (numeric) S.addNewByPhone + " " + isolate(q)
+                            else (if (personal) P.addNewPersonNamed else if (newSide == Side.RECEIVABLE) S.addNewCustomerNamed else S.addNewSupplierNamed) + " \"" + q + "\"",
+                            color = t.navy, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
                 if (all.isEmpty() && q.isEmpty()) {

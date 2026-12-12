@@ -2243,6 +2243,12 @@ class ScreensTest {
             shot("money_on_me_chooser")
             click("ntx_debt_on_me"); waitTag("person_search")
             type("person_search", "عميل الاختبار"); waitTag("person_عميل الاختبار"); settle()
+            // The regression needs the keyboard open; a tap after dismissing it would not prove the row is reachable.
+            for (i in 0 until 20) {
+                if (imeShown() == true) break
+                Thread.sleep(100)
+            }
+            check(imeShown() == true) { "the keyboard was not open for the existing-person picker regression" }
             shot("money_on_me_pick")
             click("person_عميل الاختبار"); waitTag("amount_text"); settle()
             shot("money_on_me_amount")
@@ -3172,12 +3178,14 @@ class ScreensTest {
         click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shot("newtx_0b_type_chooser")
         click("ntx_debt_for_me"); waitTag("person_search"); settle(); shot("newtx_1_pick")
 
-        // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
-        type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
-        rule.expectTextContains("person_سالم الطرفان_customer", S.kindCustomer, Step.name, substring = true)
-        rule.expectTextContains("person_سالم الطرفان_supplier", S.kindSupplier, Step.name, substring = true)
-        click("person_سالم الطرفان_supplier"); waitTag("amount_text"); settle(); shot("newtx_2b_supplier_amount")
-        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true) // the supplier side arrived with the row
+        // A person with both roles gets one row for the side the chooser already settled.
+        type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان"); settle(); shot("newtx_2_both_sides")
+        rule.expectTextContains("person_سالم الطرفان", S.kindCustomer, Step.name, substring = true)
+        check(rule.onAllNodesWithTag("person_سالم الطرفان_supplier").fetchSemanticsNodes().isEmpty()) {
+            "the picker offered a second side after the chooser settled the receivable side"
+        }
+        click("person_سالم الطرفان"); waitTag("amount_text"); settle(); shot("newtx_2b_receivable_amount")
+        rule.expectTextContains("save", "دين عنده", Step.name, substring = true)
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----

@@ -154,7 +154,11 @@ class AmountInputTest {
     @Test fun aTypedSeparatorOrAnExtraDecimalIsRefusedRatherThanCut() {
         // A typed comma that does not group: "12" + "," would read 12,5 as 125 after the sanitiser dropped it.
         assertTrue(refusesAmountChange("12", "12,", "YER"))
-        assertTrue(refusesAmountChange("12,", "12,5", "YER"))
+        // A rejected comma never becomes the previous field value. Deletion is allowed, then the field regroups it.
+        assertFalse(refusesAmountChange("1,234", "1,23", "YER"))
+        val afterDeletion = groupedAmountInput("1,23", "YER", 4).text
+        assertEquals("123", afterDeletion)
+        assertFalse(refusesAmountChange(afterDeletion, "1235", "YER"))
         // The app's own grouping is not something he types, but a comma that does group is allowed if it arrives.
         assertFalse(refusesAmountChange("1,23", "1,234", "YER"))
         // A digit past the currency's decimals: refused, not dropped.
@@ -165,7 +169,6 @@ class AmountInputTest {
         assertFalse(refusesAmountChange("1,234", "1,2345", "YER"))
         assertFalse(refusesAmountChange("0.5", "0.50", "YER"))
         // A deletion is always allowed.
-        assertFalse(refusesAmountChange("1,234", "1,23", "YER"))
         assertFalse(refusesAmountChange("0.505", "0.50", "YER"))
         // A paste is still the paste rule, unchanged.
         assertTrue(refusesAmountChange("", "12,5", "YER"))
