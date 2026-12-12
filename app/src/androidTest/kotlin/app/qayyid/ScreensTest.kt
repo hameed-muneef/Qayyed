@@ -2269,6 +2269,36 @@ class ScreensTest {
     }
 
     /**
+     * The guard under the picker's results list, tested on the shape that bit us: a 320x640 screen with the keyboard up, the
+     * search field focused, and a name typed that exists only on the other role so the add row is drawn as well. Before the
+     * body became one scroll area with no weighted child, the fixed content was taller than the window, the weighted results
+     * list got zero height, and the row was composed and in the semantics tree but never placed: waitTag found it and nothing
+     * could tap it. This asserts the placement directly, then taps, so a row that exists but cannot be reached fails here.
+     */
+    @Test fun thePickerShowsAnExistingPersonWithTheKeyboardUpOnASmallScreen() {
+        val qApp = seedBook()
+        val st = qApp.store()
+        newId(st.addParty("زبون لوحة المفاتيح", null, true, false))
+        var sc = unlocked()
+        try {
+            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
+            waitTag("person_search")
+            // Typing leaves the keyboard up, and on the payable side a customer-only name also draws the add row above the results.
+            type("person_search", "زبون لوحة المفاتيح")
+            waitTag("person_زبون لوحة المفاتيح"); settle()
+            shot("picker_keyboard_up")
+            val b = nodeOf("person_زبون لوحة المفاتيح").boundsInRoot
+            check(b.width > 0f && b.height > 0f) {
+                "the first result is composed but not placed with the keyboard up: bounds=" + b + ", root=" + rootNode().boundsInRoot
+            }
+            val root = rootNode().boundsInRoot
+            check(root.intersect(b).height > 0f) { "the first result is placed outside the window: bounds=" + b + ", root=" + root }
+            click("person_زبون لوحة المفاتيح"); waitTag("amount_text"); settle()
+            shot("picker_keyboard_up_tapped")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * The mirror of [aDebtIOweACustomerDeductsFromHisBalance]: a supplier the shop owes 100, then «لك دين» of 30 for the same
      * person. The chosen side is the receivable one, the person gains the customer role with the row, and the net is 70 the
      * shop's way, which is -70 in receivable-minus-payable terms. Before the fix the row was filed payable and the shop's debt
