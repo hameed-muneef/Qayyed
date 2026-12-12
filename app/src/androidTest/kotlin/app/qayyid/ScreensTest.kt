@@ -3008,6 +3008,25 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    @Test fun arabicPartyNameSurvivesSaveAndMatchesInNewTransaction() = runPart("arabic_party_name") {
+        val qApp = seedBook()
+        val decorated = "مُحَمَّد عـبد الله"
+        val plain = "محمد عبدالله"
+        val sc = unlocked()
+        try {
+            click("add_first"); waitTag("party_name"); typeChecked("party_name", decorated)
+            click("save"); waitTag("profile_balance")
+            check(qApp.store().snapshot().parties.any { it.name == decorated }) {
+                "saving the party changed the Arabic spelling, marks or tatweel"
+            }
+            backToHome()
+            click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me")
+            waitTag("person_search"); typeChecked("person_search", plain)
+            val row = "person_" + decorated
+            waitTag(row); click(row); waitTag("amount_text")
+        } finally { sc.close() }
+    }
+
     /** The system Back key, then idle: what a person presses, not the app's own arrow. */
     private fun pressBack() {
         InstrumentationRegistry.getInstrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
