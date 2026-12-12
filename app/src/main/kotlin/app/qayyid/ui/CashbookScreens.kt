@@ -73,6 +73,7 @@ import app.qayyid.data.CashbookAggregator
 import app.qayyid.data.CashbookExport
 import app.qayyid.data.CashbookFilter
 import app.qayyid.data.CashbookFiltering
+import app.qayyid.data.CashbookDayRules
 import app.qayyid.data.CashbookClosingRules
 import app.qayyid.data.CashCloseStatus
 import app.qayyid.data.CashItemStatus
@@ -1127,6 +1128,10 @@ private fun CashClosingCard(
         CashbookClosingRules.snapshot(allItems, dateIso, currency, 0L, null, 1L, 1)
     }
     val expected = dailyTotals.expectedBalanceMinor
+    // The same close, in parts, from the same rows: what the day opened with, what came in and went out, the signed movement and what
+    // it closes with. Nothing is converted and no currency is added to another: these figures are all in `currency`.
+    val parts = remember(allItems, dateIso, currency) { CashbookDayRules.parts(allItems, dateIso, currency) }
+    val dayFullyClosed = remember(allItems, cash, dateIso) { CashbookDayRules.dayFullyClosed(cash.dailyClosings, allItems, dateIso) }
     val stale = selectedClose?.let { CashbookClosingRules.isStale(it, allItems) } == true
     val statusText = when (preview?.status ?: selectedClose?.latest?.status) {
         CashCloseStatus.BALANCED -> S.cashClosingBalanced
@@ -1166,15 +1171,28 @@ private fun CashClosingCard(
                     }
                 }
             }
+            // The parts, named one by one: opening, then the day's movement, then the closing balance. The card used to show one
+            // figure («الرصيد المتوقع») with no way to see what it was made of.
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(S.cashClosingExpected, color = c.text2, fontSize = 12.sp)
-                Text(formatMoney(expected, currency), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(S.cashClosingOpening, color = c.text2, fontSize = 12.sp)
+                Text(formatMoney(parts.openingMinor, currency), color = c.text, fontSize = 12.5.sp, modifier = Modifier.testTag("cash_closing_opening"))
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(S.cashClosingMovement, color = c.text2, fontSize = 12.sp)
+                Text(formatMoney(parts.movementMinor, currency), color = if (parts.movementMinor < 0L) c.exp else c.inc, fontSize = 12.5.sp, modifier = Modifier.testTag("cash_closing_movement"))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(S.cashClosingClosing, color = c.text2, fontSize = 12.sp)
+                Text(formatMoney(expected, currency), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("cash_closing_closing"))
+            }
+            // A personal book has no customers and no suppliers: its closing card names the two automatic lines by the debt
+            // they come from, in the words its own cash rows already carry.
+            val personalClosing = isPersonalBook()
             listOf(
                 S.cashClosingIncome to dailyTotals.incomeMinor,
                 S.cashClosingExpense to dailyTotals.expenseMinor,
-                S.cashClosingCollections to dailyTotals.customerCollectionsMinor,
-                S.cashClosingSupplierPayments to dailyTotals.supplierPaymentsMinor,
+                (if (personalClosing) P.cashClosingCollections else S.cashClosingCollections) to dailyTotals.customerCollectionsMinor,
+                (if (personalClosing) P.cashClosingSupplierPayments else S.cashClosingSupplierPayments) to dailyTotals.supplierPaymentsMinor,
             ).forEach { (label, value) ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(label, color = c.text2, fontSize = 11.5.sp)
@@ -1846,11 +1864,12 @@ fun CashbookScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val personalSources = isPersonalBook()
                     val sources = listOf(
                         null to S.cashSourceAll,
                         CashSource.MANUAL to S.cashSourceManualShort,
-                        CashSource.AUTO_CUSTOMER to S.cashSourceCustomerShort,
-                        CashSource.AUTO_SUPPLIER to S.cashSourceSupplierShort,
+                        CashSource.AUTO_CUSTOMER to (if (personalSources) P.cashClosingCollections else S.cashSourceCustomerShort),
+                        CashSource.AUTO_SUPPLIER to (if (personalSources) P.cashClosingSupplierPayments else S.cashSourceSupplierShort),
                     )
                     val sourceIndex = sources.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
                     CashFilterChip(c, "${S.cashFilterSource}: ${sources[sourceIndex].second}", sourceFilter != null) {

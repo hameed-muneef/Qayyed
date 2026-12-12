@@ -22,7 +22,9 @@ class StoredRateCannotReachTheScreenTest {
         assertNull(DisplayRates.equivalentMinor(100_000L, "USD"))
         assertFalse(formatMoneyEquivalent(100_000L, "USD").contains("≈"))
         assertNull(inBase(100_000L, "USD", "YER"))
-        assertEquals(0L to listOf("USD"), totalInBase(listOf("USD" to 100_000L), "YER"))
+        val t = totalInBase(listOf("USD" to 100_000L), "YER")
+        assertEquals(0L, t.sumMinor)
+        assertEquals(listOf("USD"), t.missing)
     }
 
     @Test fun theTypedRateIsTheOnlyOneThatConverts() {

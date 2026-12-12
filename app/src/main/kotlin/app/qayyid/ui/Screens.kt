@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -199,9 +200,14 @@ fun ProfileScreen(onDone: (name: String, country: String, currency: String, onFa
  */
 enum class MainTab(val glyph: String) {
     HOME("home"),
+    /** The owner's fourth tab (12 Dec 2026): one place for both directions of the debts, in place of «التحصيل». */
+    DEBTS("bell"),
     CUSTOMERS("users"),
     SUPPLIERS("truck"),
-    COLLECTION("bell"),
+    /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
+    CASHBOOK("cashbook"),
+    /** The personal book's fourth tab (owner's words, 12 Dec 2026): one people list, with no customer and no supplier in it. */
+    PEOPLE("users"),
     MORE("more"),
 }
 
@@ -211,6 +217,7 @@ enum class MainTab(val glyph: String) {
  * had, the truck for suppliers included, and so does every other tab.
  */
 fun MainTab.glyphFor(mode: Mode): String = when {
+    this == MainTab.CASHBOOK -> "cashbook"
     mode != Mode.PERSONAL -> glyph
     this == MainTab.SUPPLIERS -> "personArrow"
     this == MainTab.CUSTOMERS -> "personArrowIn"
@@ -223,7 +230,10 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
-    MainTab.COLLECTION -> S.collection
+    // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
+    MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
+    MainTab.CASHBOOK -> if (mode == Mode.PERSONAL) P.cashbookTab else S.cashbookTitle
+    MainTab.PEOPLE -> P.people
     MainTab.MORE -> S.more
 }
 
@@ -232,8 +242,12 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode): List<MainTab> =
-    listOf(MainTab.HOME, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.COLLECTION, MainTab.MORE)
+fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
+    // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
+    // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
+else
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
 
 @Composable
 fun MainScaffold(
@@ -248,6 +262,7 @@ fun MainScaffold(
     onAddCash: (app.qayyid.data.CashKind) -> Unit = {},
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
+    backupBanner: (@Composable () -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     // The reminder is on by default, so ask for the Android 13+ notification permission once, when the first person is added (not at first launch).
@@ -283,15 +298,27 @@ fun MainScaffold(
                     cashUnreadable = cashUnreadable,
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
+                    banner = backupBanner,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
-                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty,
+                // The personal book's payable side says «لهم دين», the same words as its tab. Without the flag this screen
+                // kept the business words in a personal book: «الموردون» over it and «مورد جديد» on its empty state, which
+                // the personal walkthrough photographed.
+                MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
-                MainTab.COLLECTION -> CollectionScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
+                MainTab.CASHBOOK -> {}
+                MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
-            if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
+        }
+        // The button gets a strip of its own under the content instead of floating over it: floating, it sat on top of a card in the
+        // middle of Home's list, and padding at the end of a list cannot move a card out from under a floating button. The content
+        // area now ends above the strip, so nothing scrolls under the button. It still steps aside while a list's search field has
+        // focus: the keyboard is up and the person is hunting a row, not adding one.
+        if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.CenterStart) {
                 val dd = androidx.compose.ui.platform.LocalDensity.current
                 androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(dd.density, minOf(dd.fontScale, 1.15f))) {
                 val fabShape = RoundedCornerShape(24.dp)
@@ -304,7 +331,6 @@ fun MainScaffold(
                         .testTag("new_tx"), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
                 ) { Text(S.newTx, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold) }
                 }
-            }
         }
         // The bottom bar keeps text at most 1.15x so five labels fit; the rest of the screen follows the phone's font size.
         val d = androidx.compose.ui.platform.LocalDensity.current
@@ -313,7 +339,9 @@ fun MainScaffold(
             tabs.forEachIndexed { i, item ->
                 val selected = currentTab == item
                 NavigationBarItem(
-                    selected = selected, onClick = { onTab(i) },
+                    // «الصندوق» opens the cashbook's route rather than a tab of its own: the bar says where it goes, and the
+                    // screen is the one the book already has.
+                    selected = selected, onClick = { if (item == MainTab.CASHBOOK) onMore("cashbook") else onTab(i) },
                     icon = { NavGlyph(item.glyphFor(cashMode), if (selected) t.navActive else t.navInactive, selected) },
                     label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
@@ -382,6 +410,9 @@ fun HomeScreen(
     cashUnreadable: Boolean = false,
     cashUnreadableTitle: String = S.cashUnreadableTitle,
     onOpenCashbook: () -> Unit = {},
+    /** A banner at the top of Home, above everything else it shows: the once-per-book backup prompt, as the owner asked, a card and
+     *  not a dialog over the book. Null draws nothing. */
+    banner: (@Composable () -> Unit)? = null,
 ) {
     val t = LocalTokens.current
     // The personal book says its own words: people instead of customers and suppliers, and a debt instead of a customer's debt. Every
@@ -399,9 +430,17 @@ fun HomeScreen(
             },
         )
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
-            EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
+            // On an empty book the banner sits UNDER the empty state, not above it: above it, it pushed «أضف أول شخص» off the bottom of a
+            // 640dp screen and the button was laid out at zero size (runs 49011222794 and the walkthrough behind it).
+            Column(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
+                }
+                banner?.invoke()
+            }
             return@Column
         }
+        banner?.invoke()
         val today = app.qayyid.data.LocalClock.today()
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
@@ -455,11 +494,11 @@ fun HomeScreen(
                     // open-invoice total is never negative - which is what the earlier clamp and then the netting were surviving.
                     // The net line above is a different statement: receivables minus payables including credits, so a 500 bill and a
                     // 200 credit read +700 there and 100/0 here. Neither figure is derived from the other.
-                    val rOne = oneBase?.let { totalInBase(rec, it).first }
-                    val pOne = oneBase?.let { totalInBase(payOpen, it).first }
+                    val rOne = oneBase?.let { totalInBase(rec, it).sumMinor }
+                    val pOne = oneBase?.let { totalInBase(payOpen, it).sumMinor }
                     val r0 = (rOne ?: (rec.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
                     val p0 = (pOne ?: (payOpen.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
-                    val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
+                    val net0 = netOne?.sumMinor ?: (net.firstOrNull()?.second ?: 0L)
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
                     // Four at most; the card holds every one of them when it is open.
@@ -524,7 +563,7 @@ fun HomeScreen(
                         else if (netLines.isNullOrEmpty() && c0.isNotEmpty()) formatMinor(0L, c0) else null,
                         summaryLines = netLines,
                         summaryMore = if (netMore > 0) "+" + netMore else null,
-                        summaryNote = estimateNotes(oneBase, netOne?.second),
+                        summaryNote = estimateNotes(oneBase, netOne?.missing) + (tooLargeNote(netOne?.unrepresentable)?.let { "\n" + it } ?: "").let { if (it.isBlank()) null else it },
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -593,11 +632,11 @@ modifier = mod.testTag("card_net"),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
+                    summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.sumMinor), oneBase)
                     else if (recLines.isNullOrEmpty() && recCur.isNotEmpty()) formatMinor(0L, recCur) else null,
                     summaryLines = recLines,
                     summaryMore = if (recMore > 0) "+" + recMore else null,
-                    summaryNote = estimateNotes(oneBase, recOne?.second),
+                    summaryNote = estimateNotes(oneBase, recOne?.missing),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -653,11 +692,11 @@ modifier = mod.testTag("card_receivable"),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
+                    summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.sumMinor), oneBase)
                     else if (payLines.isNullOrEmpty() && payCur.isNotEmpty()) formatMinor(0L, payCur) else null,
                     summaryLines = payLines,
                     summaryMore = if (payMore > 0) "+" + payMore else null,
-                    summaryNote = estimateNotes(oneBase, payOne?.second),
+                    summaryNote = estimateNotes(oneBase, payOne?.missing),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -705,14 +744,14 @@ modifier = mod.testTag("card_payable"),
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
                     summaryText = when {
-                        collOne != null -> formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
+                        collOne != null -> formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.sumMinor), oneBase)
                         !collLines.isNullOrEmpty() -> null
                         c0.isNotEmpty() -> formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
                         else -> formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
                     },
                     summaryLines = collLines,
                     summaryMore = if (collMore > 0) "+" + collMore else null,
-                    summaryNote = estimateNotes(oneBase, collOne?.second),
+                    summaryNote = estimateNotes(oneBase, collOne?.missing),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -840,11 +879,11 @@ modifier = mod.testTag("home_cashbook"),
                     ) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Column(Modifier.weight(1f).background(t.tealTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_customers")) {
-                                Text(S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.debtors else S.customersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(custDebtCount.toString(), color = t.teal, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(Modifier.weight(1f).background(t.rustTint, RoundedCornerShape(12.dp)).padding(10.dp).testTag("stat_suppliers")) {
-                                Text(S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
+                                Text(if (personal) P.creditors else S.suppliersWithDebt, color = t.textSecondary, fontSize = 11.sp)
                                 Text(supDebtCount.toString(), color = t.rust, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -880,7 +919,8 @@ modifier = mod.testTag("home_cashbook"),
         }
 
         // Tagged so a test can ask this exact list to scroll to one of its own tiles, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end, not 96: the 96 was the room a floating button needed, and the button now has a strip of its own below.
+        LazyColumn(Modifier.weight(1f).testTag("home_tiles"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // The one-currency mode is app-wide, so its control sits on every screen that draws a converted figure. On the lists and
             // the cashbook it was already here; without it on Home a converted card carried no marker and no way to the rates.
             if (curs.isNotEmpty()) item { OneCurrencyChip(snap.activeCurrencies(), "one_currency_home", bare = true) }
@@ -1507,7 +1547,8 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // The new-transaction button floats 16dp up from the bottom and is 44dp high, so it covers the last 60dp of this list.
         // The bottom padding is what keeps the last party reachable: 76dp puts it clear of the button with 16dp to spare.
         // Tagged so a test can ask this exact list to scroll to one of its own rows, instead of guessing which scrollable to move.
-        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // 24dp at the end: the 76 was the room the floating button needed, and the button now has a strip of its own below the list.
+        LazyColumn(Modifier.weight(1f).testTag("party_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             // With the one-currency view on, the control, the total and the notes that explain it are ONE compact line at the top of the list, and
             // they scroll away with the rows. Above the list they were part of the fixed chrome, which grows by a chip, a total line and two notes
             // when the view is on; on a 320x640 screen that left the list 12 px on API 30 and 0 px on API 36. As two stacked items of the list they
@@ -1563,11 +1604,16 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 val personalRows = isPersonalBook()
                 val accent = if (customers) t.teal else t.rust
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (bigText) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    // Two lines always: beside the amounts column a short name was cut to «أخي م...», and the name is what the
+                    // person reads first. The row grows a line only when the name needs it.
+                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                 }
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
-                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // The amounts take what they want and the name took the leftover, which left «علي محمد» reading «علي مح...» over two
+                // lines. The column now has a ceiling, and the amount shrinks a step or two to stay whole inside it instead of
+                // squeezing the name to nothing. The name is what the person looks for in this list.
+                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier.widthIn(max = 108.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     val oneBase = OneCurrencyView.base
                     if (oneBase != null) {
@@ -1580,8 +1626,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             // the word would have been. The colour and the weight are untouched - what a settled row should look like is the
                             // owner's call, not this line's.
                             val shown = rowWithWord(balanceWords(side, sum, personalRows), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
-                            if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                            else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                            FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         }
                         if (missing.isNotEmpty()) Text(
                             S.noRateShort,
@@ -1593,8 +1638,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
                     bal.forEach { (c, v) ->
                         val shown = balanceWords(side, v, personalRows) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
-                        if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                        FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                     }
                 }
@@ -1622,7 +1666,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             // Very large system text: a fixed button would leave the list almost no room, so the button scrolls with the list instead.
             if (bigText) item { Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 72.dp)) { BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) } } }
         }
-        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
+        if (!bigText) Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 12.dp)) { // 12dp: the new-transaction button has its own strip below now
             BigButton(if (personal) P.newPerson else if (customers) S.newCustomer else S.newSupplier, "add_party", Modifier.fillMaxWidth()) { onAdd(side) }
         }
     }
@@ -1890,18 +1934,28 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val cardState = balanceCardState(bal)
+                // With one currency the card states its direction and shows that figure, as it always did. With more than one it
+                // states no direction at all: there is no single one to state, and a direction read off one chosen currency was the
+                // defect Fateh's review named. Then the title is the count of balances, and every row says its own direction.
+                val multiCurrency = cardState.count > 1
                 // The header carries the direction, so a row that agrees with it is the amount and its currency and nothing
                 // else: the header already said it. The exception is a row that stands the other way, which only happens with
                 // two currencies (a party can owe one and hold a credit in the other): that row says which way it stands, or a
                 // credit would read as a debt under a header that says debt. Both sides work this way now, so a supplier's
                 // card is the customer's card. The words are the book's: the personal book's party is neither a customer nor a
                 // supplier, so its rows carry its own pair and never a supplier's.
-                val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
+                val headerOwed = (cardState.single?.second ?: 0L) >= 0L
                 fun rowUnderHeader(c: String, v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v, c, personalBook)
-                val primaryBalText = cardState.primary?.let { (c, v) ->
-                    listOf(rowUnderHeader(c, v), S.currencyShort(c))
-                        .filter { it.isNotEmpty() }.joinToString(" ")
-                } ?: formatMinor(0, bal.firstOrNull()?.first.orEmpty())
+                fun ownRow(c: String, v: Long): String = ownDirectionRow(customers, side, v, c, personalBook)
+                // The collapsed face: one currency is its figure and its code under a header that states the direction; more than
+                // one is every balance, in the book's order, each with its own word and its code, so nothing stands for the rest.
+                val primaryBalText = when {
+                    multiCurrency -> cardState.rows.joinToString("  ·  ") { (c, v) -> ownRow(c, v) + " " + S.currencyShort(c) }
+                    cardState.single != null -> cardState.single!!.let { (c, v) ->
+                        listOf(rowUnderHeader(c, v), S.currencyShort(c)).filter { it.isNotEmpty() }.joinToString(" ")
+                    }
+                    else -> formatMinor(0, bal.firstOrNull()?.first.orEmpty())
+                }
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
@@ -1909,8 +1963,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     // One header function for both books: the business card keeps its direction-aware pair, and the personal
                     // card says its own pair (or «الحساب مصفى» when the account is clear) instead of a customer's or a
                     // supplier's words, or a fixed phrase that named a debt whichever way the balance stood.
-                    title = balanceCardHeader(customers, cardState.primary?.second ?: 0L, personalBook),
-                    subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
+                    title = if (multiCurrency) S.currenciesCount(cardState.count.toLong())
+                        else balanceCardHeader(customers, cardState.single?.second ?: 0L, personalBook),
+                    subtitle = p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
                     glyphColor = if (nothingOwed) t.textSecondary else accent,
@@ -1932,7 +1987,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         bal.forEach { (c, v) ->
                             // Same rule as the collapsed card: the header says the direction, so the row is the figure alone,
                             // unless the row stands the other way from the header and has to say so itself.
-                            val shown = rowUnderHeader(c, v)
+                            val shown = if (multiCurrency) ownRow(c, v) else rowUnderHeader(c, v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                         // The two sides of one person meet here, one currency at a time: what is owed to him minus what he owes,
@@ -2666,8 +2721,8 @@ fun AddEntryScreen(
                 // fix here. With a party already chosen the chips only move the side, and the write grants that side's role in
                 // the same transaction (LedgerRepository.grantRoleInTx), so correcting a side can never leave a half-written row.
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
-                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
+                    FilterChip(customers, { side = Side.RECEIVABLE; if (presetParty == null) partyId = null }, label = { Text(if (isPersonalBook()) P.kindDebtor else S.customers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(customers), modifier = Modifier.testTag("side_customers"))
+                    FilterChip(!customers, { side = Side.PAYABLE; if (presetParty == null) partyId = null }, label = { Text(if (isPersonalBook()) P.kindCreditor else S.suppliers) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(!customers), modifier = Modifier.testTag("side_suppliers"))
                 }
                 if (presetParty == null) {
                     Text(S.chooseParty, color = t.textSecondary, fontSize = 14.sp)
@@ -2975,9 +3030,95 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
         })
 }
 
+/**
+ * «ديون»: the two directions of the money between the shop and its people, each on its own view.
+ *
+ * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» rather than «التحصيل», and inside it two views rather than
+ * one mixed list, because the action differs by direction. On «دين لي» the merchant chases and reminds; on «دين علي» he is the one
+ * paying. The labels are his words exactly.
+ *
+ * Above each view: the open totals per currency for that direction, from Snapshot.totals(side), which is every open amount on that
+ * side and not a net, so a zero net can never hide an open amount.
+ *
+ * «دين لي» keeps the collection working surface exactly as it was - the reminder card, the reminded-today marking, the last-paid
+ * badge, the filters, the presets and the search - because chasing is what that surface is for, and no control loses its place.
+ * «دين علي» lists the people the shop owes, per currency, and opens their profile.
+ *
+ * Not built yet, and named rather than implied: a due date and an upcoming/overdue reading on «دين علي», the separate display of an
+ * unapplied credit beside an open invoice, and a reminder badge that says handoff rather than sent. Those need wording from the
+ * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
+ */
+@Composable
+fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
+    val t = LocalTokens.current
+    val personal = isPersonalBook()
+    // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
+    var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
+    val totals = remember(snap, side) { snap.totals(side).filter { it.second != 0L } }
+    val rows = remember(snap, side) {
+        snap.parties.mapNotNull { p ->
+            val open = snap.currencies.mapNotNull { c ->
+                val v = snap.openDebts(p.id, side, c).sumOf { it.second }
+                if (v != 0L) c to v else null
+            }
+            if (open.isEmpty()) null else p to open
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
+        // segmented control pushed the title into the middle of the screen and the payable view had no bar at all.
+        TopBar(S.debts, null)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            androidx.compose.material3.FilterChip(
+                selected = mine, onClick = { mine = true },
+                label = { Text(S.debtForMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_mine"),
+            )
+            androidx.compose.material3.FilterChip(
+                selected = !mine, onClick = { mine = false },
+                label = { Text(S.debtOnMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_on_me"),
+            )
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for ((c, v) in totals) {
+                Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                    Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                        color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("debts_total_value_" + c))
+                }
+            }
+            if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+        }
+        if (mine) {
+            // The collection surface, unchanged: every control it had is inside this view.
+            Box(Modifier.weight(1f)) { CollectionScreen(snap, onParty, withTopBar = false) }
+        } else {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.emptySuppliers, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
+                items(rows.size) { i ->
+                    val (p, open) = rows[i]
+                    Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
+                        .clickable { onParty(p.id) }.padding(14.dp).testTag("debts_on_me_" + p.name), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        for ((c, v) in open) {
+                            Text(rowWithWord(balanceWords(Side.PAYABLE, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                                color = t.rust, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
 @Composable
-fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
+fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
+    /** «ديون» nests this screen under its own header, so the app bar is drawn once, at the top of the tab, not again inside it. */
+    withTopBar: Boolean = true) {
     val personal = isPersonalBook()
     val t = LocalTokens.current
     val rctx = androidx.compose.ui.platform.LocalContext.current
@@ -3150,7 +3291,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
         },
     )
     Column(Modifier.fillMaxSize()) {
-        TopBar(S.collection, null)
+        if (withTopBar) TopBar(S.collection, null)
         LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 // Status first: who the list is about. Then the order, which the note under the tile repeats.

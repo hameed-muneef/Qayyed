@@ -3,40 +3,49 @@ package app.qayyid.ui
 import app.qayyid.domain.Side
 
 /**
- * What the collapsed balance card shows for a party's per-currency balances (already sorted by currency code).
+ * What the collapsed balance card shows for a party's per-currency balances (already in the book's own currency order).
  *
- * Nothing is owed only when every currency is at zero. Deciding it from the first currency alone muted the card, and
- * showed a zero, over a real balance in a later currency (AED net zero sorting ahead of SAR 300).
- * The collapsed figure is the currency whose amount is the largest by magnitude: the card has room for one figure, and
- * the one that matters is the biggest, whichever way it stands. The HEADER above it states the direction in words, and the
- * figure itself carries none, so a credit named ahead of a smaller debt cannot be read as money owed: the header is where
- * the reader is told which way the card stands. Equal magnitudes keep the earlier currency in the
- * list (maxByOrNull returns the first maximum), so the shop's currency order is the tie-break and the choice is
- * deterministic. When every currency is zero the figure is the first currency.
+ * Nothing is owed only when every currency is at zero. Deciding it from the first currency alone muted the card, and showed a
+ * zero, over a real balance in a later currency (AED net zero sorting ahead of SAR 300).
+ *
+ * It does not choose one currency to stand for the person. It used to pick the largest by raw magnitude, and that is a ranking of
+ * numbers that are not comparable: 1,000 YER outranked 0.900 KWD because its minor-unit figure is larger, and the header above the
+ * card then stated a direction taken from that hidden choice. Fateh's review (12 Dec 2026): two balances are not a ranking, and
+ * the heading must not imply the row it shows is the person's overall balance. So the state carries every nonzero balance in the
+ * order the book gave them, the card draws one row per currency with its own direction word and its code, and the only single
+ * figure left is a converted one, drawn where the conversion is labelled as such.
  */
-internal data class BalanceCardState(val nothingOwed: Boolean, val primary: Pair<String, Long>?)
+internal data class BalanceCardState(val nothingOwed: Boolean, val rows: List<Pair<String, Long>>) {
+    /** The one currency that carries a balance, when there is exactly one: the only case where one native figure speaks for the card. */
+    val single: Pair<String, Long>? get() = rows.singleOrNull()
+    /** How many currencies carry a balance, which the card says instead of a total. */
+    val count: Int get() = rows.size
+}
 
 internal fun balanceCardState(bal: List<Pair<String, Long>>): BalanceCardState =
     BalanceCardState(
         nothingOwed = bal.all { it.second == 0L },
-        primary = bal.filter { it.second != 0L }
-            .maxByOrNull { app.qayyid.export.Unsigned.magnitude(it.second) }
-            ?: bal.firstOrNull(),
+        rows = bal.filter { it.second != 0L },
     )
 
 /**
- * The header of a party's balance card: the words that tell the reader which way the balance stands, since the rows under
- * it are bare figures.
+ * One row of a card that has no header to lean on.
  *
- * The business book keeps the headers it had: a customer reads «باقي الدين عنده» / «باقي رصيده», a supplier reads the two
- * card headers that are also his statement's closing words, and a customer at exactly zero keeps the debt header, which the
- * owner confirmed.
- *
- * The personal book's party is neither a customer nor a supplier, so its header is its own approved pair («عليه دين» /
- * «له دين»), read off the figure the way every other personal surface reads it. The creditor card used to say
- * «الدين باقي له عندي» whatever the balance was, so a surplus the party held was named as a debt the shop owed him. A
- * settled personal balance says the owner's word for it, «الحساب مصفى».
+ * With more than one currency there is no single direction the card can state, so each row says its own, in the words the app
+ * already uses for that book and that side. Zero stands neither way and stays bare.
  */
+internal fun ownDirectionRow(customers: Boolean, side: Side, minor: Long, currency: String, personal: Boolean = false): String {
+    val figure = formatMinor(app.qayyid.export.Unsigned.magnitude(minor), currency)
+    if (minor == 0L) return figure
+    val word = when {
+        personal -> app.qayyid.data.StatementExport.words(true).rowWord(side, minor)
+        minor < 0L -> app.qayyid.export.Unsigned.ROW_EXCESS
+        customers -> app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER
+        else -> app.qayyid.export.Unsigned.SUPPLIER_OWES_US
+    }
+    return listOfNotNull(word, figure).joinToString(" ")
+}
+
 internal fun balanceCardHeader(customers: Boolean, netMinor: Long, personal: Boolean): String {
     if (!personal) return app.qayyid.S.remainingWord(customers, netMinor)
     if (netMinor == 0L) return app.qayyid.P.settledAccount

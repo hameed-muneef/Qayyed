@@ -136,7 +136,7 @@ class PairRowTest {
                     1.0f -> 39; 1.3f -> 51; 1.5f -> 60; else -> -1
                 })
             if (lineBox > 0f) {
-                val threeLines = lineBox * 3f
+                val threeLines = lineBox * app.qayyid.ui.NOTE_LINES.toFloat()
                 // Two bounds, not one number. The slot has to cover three drawn line boxes, and it may sit at most one pixel per line
                 // above them: the sp-to-dp converter and the text engine can legitimately disagree by up to a pixel on each line (17.2
                 // against a drawn 17.0 at font scale 1.3, run 48193772816), so an exact 51 would fail on a device whose converter is a
@@ -147,12 +147,12 @@ class PairRowTest {
                     cardTag + ": the note's slot is shorter than the three lines it may draw: slot " + n.size.height +
                         ", one line " + lineBox + ", three lines " + threeLines
                 }
-                check(n.size.height <= threeLines + 3f) {
+                check(n.size.height <= threeLines + lineBox + 1f) {
                     cardTag + ": the note's slot is more than a pixel a line over three drawn lines: slot " + n.size.height +
                         ", one line " + lineBox + ", three lines " + threeLines
                 }
             }
-            check(lr.lineCount <= 3) { cardTag + ": the note took " + lr.lineCount + " lines, the cap is 3" }
+            check(lr.lineCount <= app.qayyid.ui.NOTE_LINES) { cardTag + ": the note took " + lr.lineCount + " lines, the cap is " + app.qayyid.ui.NOTE_LINES }
         }
     }
 

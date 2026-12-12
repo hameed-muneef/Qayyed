@@ -98,6 +98,16 @@ class Snapshot(
 
     private fun live(e: LedgerEntryEntity) = e.type != "REVERSAL" && e.id !in reversedIds
 
+    /**
+     * «آخر حركة» for one person: the newest effective date of any live movement on their account.
+     *
+     * A reversal is a live movement on its own date, and the entry it reverses is not a movement any more - Fateh's two measures, 12 Dec
+     * 2026. The ledger keeps both rows, so this is the rule that reads them: an ordinary row counts unless something reversed it, and a
+     * reversal row always counts.
+     */
+    fun lastMovementDate(partyId: String): String? =
+        MovementDates.lastMovement(entries, reversedIds, partyId)
+
     private val reversalDates: Map<String, String> by lazy { entries.filter { it.reversesEntryId != null }.associate { it.reversesEntryId!! to it.entryDate } }
     /** Entries whose cancellation is dated on or before [through]: a cancellation made later was not in the book yet that day. */
     private fun reversedThrough(through: String): Set<String> = reversalDates.filterValues { it <= through }.keys
@@ -353,7 +363,7 @@ class Snapshot(
                 heldMinor = held,
                 oldestDays = oldestDays,
                 lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
-                lastActivityDate = es.maxOf { it.entryDate },
+                lastActivityDate = lastMovementDate(p.id).orEmpty(),
                 txCount = es.size,
             )
         }
@@ -563,4 +573,21 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     fun editEntryDate(entryId: String, date: String) = repo.editEntryDate(entryId, date)
 
     private fun today() = LocalDate.now().toString()
+}
+
+/**
+ * The two date measures a person's row can carry, as pure functions over the ledger rows so they can be tested without a Snapshot.
+ *
+ * «آخر حركة» is the newest effective date of any live movement, and a reversal is a live movement on its own date (Fateh, 12 Dec 2026).
+ * «آخر سداد» is the newest effective date of an unreversed payment: a payment that was reversed is not a payment that happened.
+ */
+object MovementDates {
+    fun lastMovement(entries: List<LedgerEntryEntity>, reversedIds: Set<String>, partyId: String): String? =
+        entries.filter { it.partyId == partyId }
+            .filter { e -> if (e.type == "REVERSAL") true else e.id !in reversedIds }
+            .maxOfOrNull { it.entryDate }
+
+    fun lastPayment(entries: List<LedgerEntryEntity>, reversedIds: Set<String>, partyId: String): String? =
+        entries.filter { it.partyId == partyId && it.type == "PAYMENT" && it.id !in reversedIds }
+            .maxOfOrNull { it.entryDate }
 }

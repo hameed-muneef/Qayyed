@@ -148,7 +148,10 @@ class RecreateDuringWriteTest {
         sc = freshApp()
         // The cashbook add form: MORE tab, the cashbook tile, then an expense (an income would ask about a second opening
         // balance, which is a different question).
-        click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance")
+        // The title says the screen is open; the add button sits below the day-closing card, which fills the first viewport, so the
+        // case moves the list to it and then clicks it.
+        click("tab_4"); click("menu_cashbook"); waitCashbookOpen()
+        revealTo("cashbook_add_expense")
         click("cashbook_add_expense"); waitTag("cash_amount_input")
         // The category is part of the draft: pick it explicitly instead of trusting the form's default, so a refusal for "no
         // category" cannot be mistaken for a save that never reached the app.
@@ -190,8 +193,20 @@ class RecreateDuringWriteTest {
             released = true
 
             // A4: the restored form calls onBack() instead of showing a receipt, so the cashbook screen is what is left.
-            val reached = waitForTagQuietly("cash_card_balance", 90_000)
+            // The cashbook's own title, not the balance card: the card is the last item of the screen's lazy list and the screen opens
+            // on its closing card, so after a recreate the app is on the cashbook while cash_card_balance is not composed at all.
+            // Run 48967144558 failed here with the cashbook plainly on screen and "it is on null".
+            val reached = run {
+                val end = System.currentTimeMillis() + 90_000
+                var there = false
+                while (!there && System.currentTimeMillis() < end) {
+                    there = hasText(S.cashbookTitle)
+                    if (!there) Thread.sleep(50)
+                }
+                there
+            }
             val state = listOf("cash_card_balance", "cash_amount_input", "add_first", "start", "tab_0").firstOrNull { has(it) }
+                ?: if (reached) "the cashbook title" else null
             assertTrue(
                 "the restored app is not back on the cashbook; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
                     "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),
@@ -445,6 +460,38 @@ class RecreateDuringWriteTest {
         rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     }.getOrElse { e ->
         if (e is IllegalStateException && (e.message ?: "").contains("No compose hierarchies")) false else throw e
+    }
+
+    /**
+     * The cashbook is open: its own title in the top bar, composed at every scroll position.
+     *
+     * A tag inside the list is not a readiness marker here: at scroll 0 the cashbook composes its scope bar and the day-closing
+     * card only, and the closing card fills the first viewport, so cashbook_add_expense is not in the tree at all (run 48954332777,
+     * whose semantics dump lists nothing below the closing card).
+     */
+    private fun waitCashbookOpen(ms: Long = 30_000) {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            // The More menu's tile carries the same words, so its tag menu_cashbook has to be gone as well (Screens.kt:332, :354).
+            val there = runCatching {
+                rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.cashbookTitle)).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithTag("menu_cashbook").fetchSemanticsNodes().isEmpty()
+            }.getOrDefault(false)
+            if (there) { settle(); return }
+            Thread.sleep(50)
+        }
+        throw AssertionError("the cashbook title never appeared in " + ms + " ms; " + diagnostics())
+    }
+
+    /**
+     * Moves the cashbook list to [tag] precisely, then waits for it.
+     *
+     * Not a fling: on this list one swipe travels about 1550 px while the add buttons sit at about 1000, so a fling lands past them
+     * every time (run 48962666013, where performScrollToNode put the same list at 1000 with both buttons in the tree).
+     */
+    private fun revealTo(tag: String) {
+        runCatching { rule.preciseScrollTo(tag, step) }
+        waitTag(tag)
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) {

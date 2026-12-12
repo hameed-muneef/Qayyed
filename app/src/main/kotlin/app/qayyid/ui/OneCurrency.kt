@@ -43,6 +43,9 @@ object OneCurrencyView {
      */
     var rates: Map<String, Long> get() = SessionRates.rates; set(v) { SessionRates.rates = v }
 
+    /** The day each of those rates was typed, so an estimate can name it. */
+    var rateDates: Map<String, String> get() = SessionRates.rateDates; set(v) { SessionRates.rateDates = v }
+
     fun putRate(code: String, scaled: Long) = SessionRates.putRate(code, scaled)
 
     fun removeRate(code: String) = SessionRates.removeRate(code)
@@ -66,18 +69,41 @@ fun inBase(amountMinor: Long, currency: String, base: String): Long? =
     }
 
 /**
- * The total in [base] of per-currency amounts, with the currencies that had no rate named in the second value. They are left out of the
- * total rather than counted as zero, so the number that is shown is the sum of what was actually converted.
+ * A total in one currency, with the two different reasons it can be short of one.
+ *
+ * [missing] holds the currencies with no rate typed: they were never converted. [unrepresentable] holds the ones whose conversion
+ * could not be added without leaving a Long: those rows are named and left out rather than wrapped into a negative total. The two are
+ * kept apart because they are different facts with different words - "no rate" is the person's to fix, "too large" is not - and an
+ * overflow reported as a missing rate would send him looking for a rate that would change nothing.
  */
-fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, List<String>> {
+data class BaseTotal(val sumMinor: Long, val missing: List<String>, val unrepresentable: List<String>) {
+    /** True when every row went into the sum: only then is this a figure that stands for the whole. */
+    val complete: Boolean get() = missing.isEmpty() && unrepresentable.isEmpty()
+}
+
+/**
+ * The total in [base] of per-currency amounts. Rows that cannot be counted are left out and named in [BaseTotal.missing] or
+ * [BaseTotal.unrepresentable], never counted as zero, so the number shown is the sum of what was actually converted.
+ *
+ * The addition is checked. Two converted rows can each fit a Long and still not fit together; before this, that sum wrapped around and
+ * a large positive estimate could be drawn as a negative one (Fateh's review, 12 Dec 2026).
+ */
+fun totalInBase(amounts: List<Pair<String, Long>>, base: String): BaseTotal {
     var sum = 0L
     val missing = LinkedHashSet<String>()
+    val unrepresentable = LinkedHashSet<String>()
     for ((code, value) in amounts) {
         if (value == 0L) continue
         val one = inBase(value, code, base)
-        if (one == null) missing += code else sum += one
+        if (one == null) { missing += code; continue }
+        sum = try {
+            Math.addExact(sum, one)
+        } catch (_: ArithmeticException) {
+            unrepresentable += code
+            continue
+        }
     }
-    return sum to missing.toList()
+    return BaseTotal(sum, missing.toList(), unrepresentable.toList())
 }
 
 /**
@@ -87,6 +113,10 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): Pair<Long, Lis
 fun missingNote(missing: List<String>?): String? =
     if (missing.isNullOrEmpty()) null else S.noRateFor(missing.joinToString("، ") { S.currencyShort(it) })
 
+/** The same kind of line for a row whose conversion cannot be represented at all: named, and said to be left out of the total. */
+fun tooLargeNote(codes: List<String>?): String? =
+    if (codes.isNullOrEmpty()) null else S.errTooBig + ": " + codes.joinToString("، ") { S.currencyShort(it) }
+
 /**
  * The lines a converted figure carries under it, in one string: first that it is an estimate in the currency being shown, then,
  * when a currency could not be converted, which one and why. Null when the one-currency view is off, so nothing is drawn: a figure
@@ -94,7 +124,16 @@ fun missingNote(missing: List<String>?): String? =
  */
 fun estimateNotes(base: String?, missing: List<String>?): String? {
     if (base == null) return null
-    val lines = mutableListOf(S.estimateIn(S.currencyName(base)))
+    // One line, not two: the note is drawn in a fixed two-line space, and a third line is clipped (runs 49011222794). The day the rate
+    // was typed belongs beside the currency it converts into, which is also where a reader looks for it.
+    val lines = mutableListOf<String>()
+    // Which day's rate made the estimate, in the app's own words for it. A converted figure with no date reads as a fact; the person
+    // who typed the rate is the only one who can judge how old it is. The dates are those of the rates this view holds, other than the
+    // base currency, which is counted at rate 1 and has no date.
+    val dated = OneCurrencyView.rateDates.filter { it.key != base }.values.toSortedSet()
+    val head = S.estimateIn(S.currencyName(base)) + if (dated.isEmpty()) "" else
+        " · " + S.rateSetOn + ": " + dated.joinToString("، ") { app.qayyid.export.StatementCsv.dateText(it) }
+    lines += head
     missingNote(missing)?.let { lines += it }
     return lines.joinToString("\n")
 }
