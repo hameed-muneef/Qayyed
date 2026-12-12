@@ -2543,7 +2543,7 @@ class ScreensTest {
             saveFile("BAR_PERSONAL.txt", bar.joinToString("\n").toByteArray())
             check(bar[0].contains(S.home)) { "tab 0 is not الرئيسية in a personal book: " + bar }
             check(bar[1].contains(app.qayyid.P.debtsTab)) { "tab 1 is not «الديون» in a personal book: " + bar }
-            // The owner's four-tab personal bar (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. The two direction tabs are off it.
+            // The owner's personal bar (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. The two direction tabs are off it.
             check(bar[2].contains(app.qayyid.P.cashbookTab)) { "tab 2 is not «الصندوق» in a personal book: " + bar }
             check(bar[3].contains(app.qayyid.P.people)) { "tab 3 is not «الأشخاص» in a personal book: " + bar }
             check(bar[4].contains(S.more)) { "tab 4 is not «المزيد» in a personal book: " + bar }
@@ -2554,7 +2554,9 @@ class ScreensTest {
             // «الصندوق» opens the cashbook the book already has, rather than a tab of its own: it is clicked by its own tag, not
             // through clickTab, because clickTab's contract is that the tab it taps becomes the selected one, and this one opens a
             // route instead.
-            click("tab_2"); waitTag("cash_card_balance"); settle(); shot("cashbook_from_the_personal_bar")
+            // The cashbook's balance card sits below the fold, so waiting for it here was a wait for a scroll nobody made (run
+            // 49005715769). The screen's own readiness marker is the title, which is what waitCashbookOpen checks.
+            click("tab_2"); waitCashbookOpen(); settle(); shot("cashbook_from_the_personal_bar")
             pressBack(); settle()
             // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button.
             clickTab(3); settle()

@@ -76,6 +76,57 @@ data class CashbookClosing(
     val latest: CashCloseRevision get() = revisions.last()
 }
 
+/**
+ * A day's close, in parts, for one currency: what the day opened with, what came in, what went out, the signed movement, and what it
+ * closed with. Nothing is converted and nothing crosses a currency: every figure is in [currency] and comes from that currency's own
+ * live rows.
+ *
+ * closing = opening + inflow - outflow, and opening is every live row dated before the day. This is the same arithmetic the stored
+ * close already used for its expected balance, said out loud, so the card can name the parts instead of showing one figure.
+ */
+data class DayCloseParts(
+    val currency: String,
+    val dateIso: String,
+    val openingMinor: Long,
+    val inflowMinor: Long,
+    val outflowMinor: Long,
+    val movementMinor: Long,
+    val closingMinor: Long,
+)
+
+object CashbookDayRules {
+    fun parts(items: List<CashItem>, dateIso: String, currency: String): DayCloseParts {
+        val live = items.filter { it.currency == currency && !it.cancelled }
+        val before = live.filter { it.dateIso < dateIso }
+        val day = live.filter { it.dateIso == dateIso }
+        fun signed(list: List<CashItem>) = list.fold(0L) { total, item ->
+            Math.addExact(total, if (item.kind == CashKind.INCOME) item.amountMinor else -item.amountMinor)
+        }
+        val opening = signed(before)
+        val inflow = day.filter { it.kind == CashKind.INCOME }.fold(0L) { t2, i -> Math.addExact(t2, i.amountMinor) }
+        val outflow = day.filter { it.kind == CashKind.EXPENSE }.fold(0L) { t2, i -> Math.addExact(t2, i.amountMinor) }
+        val movement = Math.subtractExact(inflow, outflow)
+        return DayCloseParts(currency, dateIso, opening, inflow, outflow, movement, Math.addExact(opening, movement))
+    }
+
+    /**
+     * The currencies a calendar day needs a close in: every currency with at least one live movement that day. A currency with no
+     * movement that day needs no close, and one whose rows were all cancelled needs none either.
+     */
+    fun currenciesNeedingAClose(items: List<CashItem>, dateIso: String): List<String> =
+        items.filter { it.dateIso == dateIso && !it.cancelled }.map { it.currency }.distinct().sorted()
+
+    /**
+     * Whether the day is closed as a whole: every currency that needs a close on it has one. A day with one currency closed and
+     * another still open is not a closed day, which is what "the day is closed" has to mean now that a book can hold several.
+     */
+    fun dayFullyClosed(closings: List<CashbookClosing>, items: List<CashItem>, dateIso: String): Boolean {
+        val needed = currenciesNeedingAClose(items, dateIso)
+        if (needed.isEmpty()) return false
+        return needed.all { c -> closings.any { it.dateIso == dateIso && it.currency == c } }
+    }
+}
+
 object CashbookClosingRules {
     fun snapshot(
         items: List<CashItem>,

@@ -1921,18 +1921,28 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                 var info by remember { mutableStateOf(false) }
                 if (info) RepaymentInfoDialog { info = false }
                 val cardState = balanceCardState(bal)
+                // With one currency the card states its direction and shows that figure, as it always did. With more than one it
+                // states no direction at all: there is no single one to state, and a direction read off one chosen currency was the
+                // defect Fateh's review named. Then the title is the count of balances, and every row says its own direction.
+                val multiCurrency = cardState.count > 1
                 // The header carries the direction, so a row that agrees with it is the amount and its currency and nothing
                 // else: the header already said it. The exception is a row that stands the other way, which only happens with
                 // two currencies (a party can owe one and hold a credit in the other): that row says which way it stands, or a
                 // credit would read as a debt under a header that says debt. Both sides work this way now, so a supplier's
                 // card is the customer's card. The words are the book's: the personal book's party is neither a customer nor a
                 // supplier, so its rows carry its own pair and never a supplier's.
-                val headerOwed = (cardState.primary?.second ?: 0L) >= 0L
+                val headerOwed = (cardState.single?.second ?: 0L) >= 0L
                 fun rowUnderHeader(c: String, v: Long): String = rowUnderHeaderText(customers, headerOwed, side, v, c, personalBook)
-                val primaryBalText = cardState.primary?.let { (c, v) ->
-                    listOf(rowUnderHeader(c, v), S.currencyShort(c))
-                        .filter { it.isNotEmpty() }.joinToString(" ")
-                } ?: formatMinor(0, bal.firstOrNull()?.first.orEmpty())
+                fun ownRow(c: String, v: Long): String = ownDirectionRow(customers, side, v, c, personalBook)
+                // The collapsed face: one currency is its figure and its code under a header that states the direction; more than
+                // one is every balance, in the book's order, each with its own word and its code, so nothing stands for the rest.
+                val primaryBalText = when {
+                    multiCurrency -> cardState.rows.joinToString("  ·  ") { (c, v) -> ownRow(c, v) + " " + S.currencyShort(c) }
+                    cardState.single != null -> cardState.single!!.let { (c, v) ->
+                        listOf(rowUnderHeader(c, v), S.currencyShort(c)).filter { it.isNotEmpty() }.joinToString(" ")
+                    }
+                    else -> formatMinor(0, bal.firstOrNull()?.first.orEmpty())
+                }
                 // Nothing owed is not money: the card stays, so the merchant sees the account is settled, but it stops
                 // carrying the weight and the colour of a figure he has to act on.
                 val nothingOwed = cardState.nothingOwed
@@ -1940,8 +1950,9 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     // One header function for both books: the business card keeps its direction-aware pair, and the personal
                     // card says its own pair (or «الحساب مصفى» when the account is clear) instead of a customer's or a
                     // supplier's words, or a fixed phrase that named a debt whichever way the balance stood.
-                    title = balanceCardHeader(customers, cardState.primary?.second ?: 0L, personalBook),
-                    subtitle = if (bal.size > 1) S.currenciesCount(bal.size.toLong()) else p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
+                    title = if (multiCurrency) S.currenciesCount(cardState.count.toLong())
+                        else balanceCardHeader(customers, cardState.single?.second ?: 0L, personalBook),
+                    subtitle = p.phone?.let { isolate(it) } ?: "تفاصيل الرصيد",
                     glyph = "◈",
                     glyphBg = if (nothingOwed) t.bg.copy(alpha = 0.7f) else if (customers) t.tealTint else t.rustTint,
                     glyphColor = if (nothingOwed) t.textSecondary else accent,
@@ -1963,7 +1974,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         bal.forEach { (c, v) ->
                             // Same rule as the collapsed card: the header says the direction, so the row is the figure alone,
                             // unless the row stands the other way from the header and has to say so itself.
-                            val shown = rowUnderHeader(c, v)
+                            val shown = if (multiCurrency) ownRow(c, v) else rowUnderHeader(c, v)
                             AmountWithCurrency(shown, figureColor, 32f, S.currencyShort(c), figureColor, 14f, modifier = Modifier.testTag("bal_$c"))
                         }
                         // The two sides of one person meet here, one currency at a time: what is owed to him minus what he owes,

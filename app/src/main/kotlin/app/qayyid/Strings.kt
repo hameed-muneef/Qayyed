@@ -444,6 +444,13 @@ object S {
     const val cashClosingTitle = "إقفال يومية الصندوق"
     const val cashClosingDate = "تاريخ الإقفال"
     const val cashClosingExpected = "الرصيد المتوقع"
+    /**
+     * The day close's parts, named separately (Fateh's review, 12 Dec 2026): what the day opened with, what moved, what it closed
+     * with. These three labels are MINE, not the owner's words: they are written here for his approval, and no other screen uses them.
+     */
+    const val cashClosingOpening = "رصيد أول اليوم"
+    const val cashClosingMovement = "حركة اليوم"
+    const val cashClosingClosing = "رصيد آخر اليوم"
     const val cashClosingCounted = "النقد المعدود"
     const val cashClosingDifference = "الفرق"
     const val cashClosingIncome = "مدخول اليوم"
