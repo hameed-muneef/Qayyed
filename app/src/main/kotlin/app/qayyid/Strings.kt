@@ -1065,6 +1065,9 @@ object S {
 object P {
     /** The party tabs, named for the debt and not for a customer or a supplier: «عليهم دين» is the receivable side and «لهم دين» the
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
+    /** The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق», in his words as he wrote them. */
+    const val debtsTab = "الديون"
+    const val cashbookTab = "الصندوق"
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */

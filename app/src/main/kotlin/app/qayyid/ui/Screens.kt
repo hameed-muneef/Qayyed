@@ -203,6 +203,8 @@ enum class MainTab(val glyph: String) {
     DEBTS("bell"),
     CUSTOMERS("users"),
     SUPPLIERS("truck"),
+    /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
+    CASHBOOK("cashbook"),
     MORE("more"),
 }
 
@@ -212,6 +214,7 @@ enum class MainTab(val glyph: String) {
  * had, the truck for suppliers included, and so does every other tab.
  */
 fun MainTab.glyphFor(mode: Mode): String = when {
+    this == MainTab.CASHBOOK -> "cashbook"
     mode != Mode.PERSONAL -> glyph
     this == MainTab.SUPPLIERS -> "personArrow"
     this == MainTab.CUSTOMERS -> "personArrowIn"
@@ -224,7 +227,9 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
-    MainTab.DEBTS -> S.debts
+    // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
+    MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
+    MainTab.CASHBOOK -> if (mode == Mode.PERSONAL) P.cashbookTab else S.cashbookTitle
     MainTab.MORE -> S.more
 }
 
@@ -233,7 +238,11 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode): List<MainTab> =
+fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
+    // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
+    // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.MORE)
+else
     listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
 
 @Composable
@@ -290,6 +299,8 @@ fun MainScaffold(
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty,
                     onSearchFocus = { listSearchFocused = it })
                 MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
+                MainTab.CASHBOOK -> {}
                 MainTab.MORE -> MoreScreen(onMore, cashbookEnabled)
             }
             if (!listSearchFocused && (currentTab == MainTab.HOME || currentTab == MainTab.CUSTOMERS || currentTab == MainTab.SUPPLIERS)) androidx.compose.foundation.layout.Box(Modifier.align(Alignment.BottomStart).padding(16.dp)) {
@@ -314,7 +325,9 @@ fun MainScaffold(
             tabs.forEachIndexed { i, item ->
                 val selected = currentTab == item
                 NavigationBarItem(
-                    selected = selected, onClick = { onTab(i) },
+                    // «الصندوق» opens the cashbook's route rather than a tab of its own: the bar says where it goes, and the
+                    // screen is the one the book already has.
+                    selected = selected, onClick = { if (item == MainTab.CASHBOOK) onMore("cashbook") else onTab(i) },
                     icon = { NavGlyph(item.glyphFor(cashMode), if (selected) t.navActive else t.navInactive, selected) },
                     label = { Text(item.label(cashMode), fontSize = 11.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                     colors = androidx.compose.material3.NavigationBarItemDefaults.colors(selectedTextColor = t.navActive, unselectedTextColor = t.navInactive, indicatorColor = t.navIndicator),
