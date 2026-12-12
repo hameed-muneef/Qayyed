@@ -689,8 +689,11 @@ class ScreensTest {
         try {
             try { rule.waitUntil(minOf(ms, 2_000L)) { tagPresent(tag) } }
             catch (_: Throwable) {
-                Step.begin("waitTag " + tag + " (not on screen, revealing)")
-                runCatching { reveal(tag) }
+                Step.begin("waitTag " + tag + " (not on screen, scrolling to it)")
+                // Precise, not a fling: on the cashbook one swipe travels about 1550 px while the add buttons sit at about 1000,
+                // so a sweep of flings walks past the thing it is waiting for (run 48962666013). See preciseScrollTo in
+                // HarnessActions.kt for the numbers.
+                runCatching { rule.preciseScrollTo(tag, Step.name) }
                 // One direction only. A wait that hunted forward and then back was a wait guessing which position the next step
                 // wanted, and it moved the reds around instead of clearing them (runs 48938910552 and 48944543234 and 48950195517).
                 // Position is the case's business now: cashbook cases that read a card call toCards(), the ones that only need the
@@ -755,7 +758,7 @@ class ScreensTest {
      */
     private fun toCards(tag: String = "cash_card_balance") {
         Step.begin("to the cards (" + tag + ")")
-        reveal(tag)
+        runCatching { rule.preciseScrollTo(tag, Step.name) }
         settle()
         rule.expectTagShown(tag, Step.name)
     }
@@ -768,7 +771,10 @@ class ScreensTest {
      */
     private fun atTop() {
         Step.begin("back to the top of the cashbook")
-        repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
+        if (!rule.preciseScrollToTop(Step.name)) {
+            repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
+        }
+        settle()
         rule.expectTagShown("cashbook_add_income", Step.name)
     }
 
@@ -1421,7 +1427,7 @@ class ScreensTest {
         Step.begin("click " + tag)
         // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
         val movesUsed = intArrayOf(0)
-        reveal(tag, movesUsed = movesUsed)
+        runCatching { rule.preciseScrollTo(tag, Step.name) }
         waitTag(tag)
         try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")

@@ -77,7 +77,9 @@ class SweepTest {
         catch (_: Throwable) {
             // The cashbook's jewel cards are the last item of its lazy list since f81135b, so on a small screen they are not composed
             // until the list is moved and a bare wait never sees them: S05 waited 30 s for cash_card_balance in run 48938910552.
-            repeat(3) { runCatching { rule.swipeOnRoot(up = true, "sweep") } }
+            // A precise scroll, not a fling: one fling travels about 1550 px on this list, past the thing being waited for
+            // (run 48962666013).
+            runCatching { rule.preciseScrollTo(tag, "sweep") }
             settle()
             rule.waitUntil(ms) { has(tag) }
         }

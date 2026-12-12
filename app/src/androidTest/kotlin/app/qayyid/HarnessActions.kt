@@ -12,7 +12,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -233,6 +238,40 @@ internal fun ComposeTestRule.swipeOnRoot(up: Boolean, step: String) {
     onRoot().performTouchInput {
         if (up) swipeUp(startY = bottom - 150f, endY = top + 150f) else swipeDown(startY = top + 150f, endY = bottom - 150f)
     }
+}
+
+/**
+ * Moves the one lazy list on screen to [tag] with a precise scroll, never a fling, and says whether the tag is now in the tree.
+ *
+ * Measured on the cashbook at f81135b (run 48962666013, PROBE_cashbook_scroll.txt): the add buttons sit at about 1000-1100 px of a
+ * 1658 px list, and one full swipe travels about 1550. So a fling does not merely risk overshooting a control on this screen, it
+ * reliably does, and a wait that sweeps by flinging walks straight past the button it is waiting for. performScrollToNode put the
+ * same list at 1000 with both add buttons in the tree, so the precise call is what a case should use.
+ *
+ * Exactly one lazy list, or nothing: with two on screen, which one to move would be a guess, and that is reported rather than
+ * guessed. A plain verticalScroll column has no ScrollToIndex, so the node itself is scrolled once it exists in the tree.
+ */
+internal fun ComposeTestRule.preciseScrollTo(tag: String, step: String): Boolean {
+    val lazyLists = runCatching { onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes() }.getOrDefault(emptyList())
+    if (lazyLists.size == 1) {
+        runCatching { onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasTestTag(tag)) }
+        return runCatching { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+    }
+    if (onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) {
+        runCatching { onNodeWithTag(tag).performScrollTo() }
+    }
+    val now = runCatching { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+    if (!now) {
+        android.util.Log.w("QAYYID_CLICK", "preciseScrollTo " + tag + ": " + lazyLists.size + " lazy list(s) on screen, so nothing precise to move; step: " + step)
+    }
+    return now
+}
+
+/** The one lazy list back to its first item, precisely. False when there is no single lazy list to move. */
+internal fun ComposeTestRule.preciseScrollToTop(step: String): Boolean {
+    val lazyLists = runCatching { onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes() }.getOrDefault(emptyList())
+    if (lazyLists.size != 1) return false
+    return runCatching { onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(0) }.isSuccess
 }
 
 /** The first scrollable on screen, after counting: the injector's own fetch then has a node to find. */

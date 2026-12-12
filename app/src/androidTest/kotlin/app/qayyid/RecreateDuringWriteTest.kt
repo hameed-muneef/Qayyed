@@ -471,14 +471,14 @@ class RecreateDuringWriteTest {
         throw AssertionError("the cashbook title never appeared in " + ms + " ms; " + diagnostics())
     }
 
-    /** Moves the cashbook list forward until [tag] is in the tree, at most [maxSwipes] swipes, then waits for it to be placed. */
-    private fun revealTo(tag: String, maxSwipes: Int = 6) {
-        var swipes = 0
-        while (swipes < maxSwipes && !has(tag)) {
-            runCatching { rule.swipeOnRoot(up = true, step) }
-            settle()
-            swipes++
-        }
+    /**
+     * Moves the cashbook list to [tag] precisely, then waits for it.
+     *
+     * Not a fling: on this list one swipe travels about 1550 px while the add buttons sit at about 1000, so a fling lands past them
+     * every time (run 48962666013, where performScrollToNode put the same list at 1000 with both buttons in the tree).
+     */
+    private fun revealTo(tag: String) {
+        runCatching { rule.preciseScrollTo(tag, step) }
         waitTag(tag)
     }
 
