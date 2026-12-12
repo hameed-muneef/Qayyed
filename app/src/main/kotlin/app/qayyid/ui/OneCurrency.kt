@@ -97,12 +97,16 @@ fun missingNote(missing: List<String>?): String? =
  */
 fun estimateNotes(base: String?, missing: List<String>?): String? {
     if (base == null) return null
-    val lines = mutableListOf(S.estimateIn(S.currencyName(base)))
+    // One line, not two: the note is drawn in a fixed two-line space, and a third line is clipped (runs 49011222794). The day the rate
+    // was typed belongs beside the currency it converts into, which is also where a reader looks for it.
+    val lines = mutableListOf<String>()
     // Which day's rate made the estimate, in the app's own words for it. A converted figure with no date reads as a fact; the person
     // who typed the rate is the only one who can judge how old it is. The dates are those of the rates this view holds, other than the
     // base currency, which is counted at rate 1 and has no date.
     val dated = OneCurrencyView.rateDates.filter { it.key != base }.values.toSortedSet()
-    if (dated.isNotEmpty()) lines += S.rateSetOn + ": " + dated.joinToString("، ") { app.qayyid.export.StatementCsv.dateText(it) }
+    val head = S.estimateIn(S.currencyName(base)) + if (dated.isEmpty()) "" else
+        " · " + S.rateSetOn + ": " + dated.joinToString("، ") { app.qayyid.export.StatementCsv.dateText(it) }
+    lines += head
     missingNote(missing)?.let { lines += it }
     return lines.joinToString("\n")
 }

@@ -2012,15 +2012,18 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
             click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
-            // The two rows below are bare, and a bare row is only right because the header states the direction: both currencies are
-            // debts here, so the header has to name the debt side. Without this, a header that named the credit side would pass both
-            // "the figure alone" checks, which is exactly what they cannot see on their own.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance") }
-            check(!textsUnder("profile_balance").contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
+            // The card with two currencies states no direction at all any more: it says how many balances it holds, and each row says
+            // its own direction. A single chosen figure used to stand for the person and the header took its direction from that
+            // choice (Fateh's review, 12 Dec 2026), so what has to hold now is the count on the card and the direction on every row.
+            val twoCurCard = textsUnder("profile_balance")
+            check(twoCurCard.contains(S.currenciesCount(2))) { "the profile card does not say how many balances it holds: " + twoCurCard }
+            check(twoCurCard.count { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) } >= 1) { "no row states its own direction: " + twoCurCard }
+            check(!twoCurCard.contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + twoCurCard }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row: the figure alone under the card header")
-            checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row: the figure alone under the card header")
+            // Each row carries its own direction word, its figure and its code: there is no header direction for them to lean on.
+            checkTextsUnder("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER, "1,250", YER_SHORT), "the YER row: its own direction, its figure and its code")
+            checkTextsUnder("bal_SAR", listOf(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER, "300", SAR_SHORT), "the SAR row: its own direction, its figure and its code")
             check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
@@ -2039,8 +2042,10 @@ class ScreensTest {
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
-            // Same header assertion after the base-currency change: the direction is the card's, not the display currency's.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "after the base change the profile card header does not state the debt side: " + textsUnder("profile_balance") }
+            // Same contract after the base-currency change: the count on the card, the direction on each row.
+            val afterBase = textsUnder("profile_balance")
+            check(afterBase.contains(S.currenciesCount(2))) { "after the base change the card does not say how many balances it holds: " + afterBase }
+            check(afterBase.count { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) } >= 1) { "after the base change no row states its own direction: " + afterBase }
             check(!textsUnder("profile_balance").contains("باقي رصيده")) { "after the base change the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
             checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row after the base change: the figure alone under the card header")

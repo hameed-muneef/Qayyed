@@ -429,11 +429,18 @@ fun HomeScreen(
                 { IconBadge(shop.take(1), t.barSurface, t.onBar, 36) }
             },
         )
-        banner?.invoke()
         if (snap.isEmptyShop && cashSnap.entries.isEmpty()) { // a supplier-only or archived-only shop has data: show Home, not "add your first customer"
-            EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
+            // On an empty book the banner sits UNDER the empty state, not above it: above it, it pushed «أضف أول شخص» off the bottom of a
+            // 640dp screen and the button was laid out at zero size (runs 49011222794 and the walkthrough behind it).
+            Column(Modifier.fillMaxSize()) {
+                androidx.compose.foundation.layout.Box(Modifier.weight(1f)) {
+                    EmptyState(if (personal) P.emptyHome else S.emptyHome, if (personal) P.addFirstPerson else S.addFirstCustomer, "add_first", onAddFirst)
+                }
+                banner?.invoke()
+            }
             return@Column
         }
+        banner?.invoke()
         val today = app.qayyid.data.LocalClock.today()
         val monthStart = today.withDayOfMonth(1).toString()
         val prefs = (ctx.applicationContext as? app.qayyid.QayyidApp)?.prefs
