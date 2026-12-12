@@ -148,9 +148,10 @@ class RecreateDuringWriteTest {
         sc = freshApp()
         // The cashbook add form: MORE tab, the cashbook tile, then an expense (an income would ask about a second opening
         // balance, which is a different question).
-        // The add button, not the balance card: this case needs the cashbook to be open, and cashbook_add_income is composed at every
-        // scroll position, while the cards are the last item of the list since f81135b and are not composed at all until it is moved.
-        click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income")
+        // The title says the screen is open; the add button sits below the day-closing card, which fills the first viewport, so the
+        // case moves the list to it and then clicks it.
+        click("tab_4"); click("menu_cashbook"); waitCashbookOpen()
+        revealTo("cashbook_add_expense")
         click("cashbook_add_expense"); waitTag("cash_amount_input")
         // The category is part of the draft: pick it explicitly instead of trusting the form's default, so a refusal for "no
         // category" cannot be mistaken for a save that never reached the app.
@@ -447,6 +448,38 @@ class RecreateDuringWriteTest {
         rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
     }.getOrElse { e ->
         if (e is IllegalStateException && (e.message ?: "").contains("No compose hierarchies")) false else throw e
+    }
+
+    /**
+     * The cashbook is open: its own title in the top bar, composed at every scroll position.
+     *
+     * A tag inside the list is not a readiness marker here: at scroll 0 the cashbook composes its scope bar and the day-closing
+     * card only, and the closing card fills the first viewport, so cashbook_add_expense is not in the tree at all (run 48954332777,
+     * whose semantics dump lists nothing below the closing card).
+     */
+    private fun waitCashbookOpen(ms: Long = 30_000) {
+        val deadline = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < deadline) {
+            // The More menu's tile carries the same words, so its tag menu_cashbook has to be gone as well (Screens.kt:332, :354).
+            val there = runCatching {
+                rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.cashbookTitle)).fetchSemanticsNodes().isNotEmpty() &&
+                    rule.onAllNodesWithTag("menu_cashbook").fetchSemanticsNodes().isEmpty()
+            }.getOrDefault(false)
+            if (there) { settle(); return }
+            Thread.sleep(50)
+        }
+        throw AssertionError("the cashbook title never appeared in " + ms + " ms; " + diagnostics())
+    }
+
+    /** Moves the cashbook list forward until [tag] is in the tree, at most [maxSwipes] swipes, then waits for it to be placed. */
+    private fun revealTo(tag: String, maxSwipes: Int = 6) {
+        var swipes = 0
+        while (swipes < maxSwipes && !has(tag)) {
+            runCatching { rule.swipeOnRoot(up = true, step) }
+            settle()
+            swipes++
+        }
+        waitTag(tag)
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) {

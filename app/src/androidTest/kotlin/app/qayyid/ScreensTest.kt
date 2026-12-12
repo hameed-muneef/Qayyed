@@ -728,6 +728,25 @@ class ScreensTest {
         runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
     /**
+     * The cashbook is open: its own title in the top bar, which is composed at every scroll position.
+     *
+     * A tag from inside the list cannot be a readiness marker on this screen. At scroll 0 the list composes only its scope bar and
+     * the day-closing card, and the closing card fills the first viewport, so cashbook_add_income is not in the tree either - the
+     * semantics dump from run 48954332777 lists the period chips, the currency chips, the one-currency chip and the closing card,
+     * and nothing below them. The title never scrolls, so it says "this screen is open" and nothing more.
+     */
+    private fun waitCashbookOpen() {
+        Step.begin("the cashbook is open")
+        // The More menu's own tile carries the same words (Screens.kt:332 uses S.cashbookTitle as the tile's label), so the title
+        // alone would also be satisfied by standing on More. Its tag menu_cashbook (Screens.kt:354) is what tells the two apart.
+        rule.waitUntil(30_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.cashbookTitle)).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithTag("menu_cashbook").fetchSemanticsNodes().isEmpty()
+        }
+        settle()
+    }
+
+    /**
      * The cashbook's summary cards, which are the last item of its lazy list since f81135b: scroll to the card the case reads and
      * assert it is on screen.
      *
@@ -1697,7 +1716,7 @@ class ScreensTest {
         try {
             // unlocked() has already entered the PIN and waited for Home: waiting for pin_title here waits for a screen that is gone.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
             click("cash_cur_KWD"); settle()
             cashAmount("1.234")
@@ -2364,7 +2383,7 @@ class ScreensTest {
     @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
         var sc = freshApp()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input")
             val cb = (ctx as QayyidApp).cashbook
             val before = cb.snapshot().entries.size
@@ -2436,7 +2455,7 @@ class ScreensTest {
     @Test fun cashbookExportOpensTheSaveDialog() {
         val sc = freshApp()
         try {
-            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             waitTag("cash_download_file"); click("cash_download_file"); settle()
             check(systemPickerShown("cash_save")) { "the cashbook download button did not open the system save dialog; window focus: " + focusedWindow() }
@@ -2587,7 +2606,7 @@ class ScreensTest {
             // No PIN in this book: it opens straight onto Home, so wait for the card rather than for a lock screen that
             // was never set.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             toCards("cash_card_expenses")   // the card this case reads, placed by the case
             // The rate the sheet would ask for, typed here the way the sheet types it: this session only, nothing stored.
             // On the UI thread: the view is Compose state, and writing it from the test thread makes the composition read
@@ -2672,7 +2691,7 @@ class ScreensTest {
         seedShop()
         val sc = unlocked()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             toCards()
             val off = textsUnder("cash_card_balance")
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) {
@@ -3089,7 +3108,7 @@ class ScreensTest {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
             click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
             click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
-            click("menu_cashbook"); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_settings")
+            click("menu_cashbook"); waitCashbookOpen(); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
             click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
@@ -3626,7 +3645,7 @@ class ScreensTest {
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
-            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle(); shot("rtl_cashbook")
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle(); shot("rtl_cashbook")
             backToHome()
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); backOnRight("settings")
             backToHome()
@@ -3673,7 +3692,7 @@ class ScreensTest {
             fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening }
             fun openAdd() {
                 backToHome()
-                click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+                click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
                 click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
                 click("cat_" + opening); settle()
                 cashAmount("100")
@@ -4209,9 +4228,9 @@ class ScreensTest {
             pressBack(); waitTag("menu_license")
             click("menu_license"); waitTag("license_status"); chipIsNotOffered("the license screen")
             pressBack(); waitTag("menu_license")
-            click("menu_cashbook"); waitTag("cashbook_add_income"); chipIsOffered("the cashbook")
+            click("menu_cashbook"); waitCashbookOpen(); chipIsOffered("the cashbook")
             click("cashbook_add_income"); waitTag("cash_amount_input"); chipIsOffered("the cash entry form")
-            pressBack(); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_cashbook")
+            pressBack(); waitCashbookOpen(); pressBack(); waitTag("menu_cashbook")
             // About is the LAST tile in the More grid, and on a 320dp screen with the chip's own row above it, it sits below the fold:
             // a lazy grid has not composed it, so waiting for its tag fails on a screen that is working. Run 48338801485 failed here on
             // both legs for exactly that reason (the dump showed six of the seven tiles). It is brought into view the way a person does.
