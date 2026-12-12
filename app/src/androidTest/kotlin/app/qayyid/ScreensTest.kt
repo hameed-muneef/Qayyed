@@ -2486,6 +2486,17 @@ class ScreensTest {
         }
         fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
 
+        // The cashbook section ends with two Backs, which land on the More menu and not on Home. Every section after it then waited
+        // for a home tag that was never coming, and five sections were lost to that one wrong ending (run 49002268651). This walks
+        // back only as far as it must, and a tap on the home tab is the last resort.
+        fun homeOfTheBook() {
+            repeat(4) {
+                if (rule.onAllNodesWithTag("card_receivable").fetchSemanticsNodes().isNotEmpty()) { settle(); return }
+                if (rule.onAllNodesWithTag("tab_0").fetchSemanticsNodes().isNotEmpty()) { runCatching { click("tab_0") }; settle() } else { pressBack(); settle() }
+            }
+            waitTag("card_receivable", 15_000)
+        }
+
         dir.listFiles()?.forEach { it.delete() }
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
@@ -2552,7 +2563,7 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("party profile, wallet and statement") {
-                waitTag("card_receivable"); clickTab(1); allParties(); waitTag(PARTY_LIST)
+                homeOfTheBook(); clickTab(1); allParties(); waitTag(PARTY_LIST)
                 waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_both_sides")
                 runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
@@ -2571,7 +2582,7 @@ class ScreensTest {
             }
             section("more, settings, currencies, display currency") {
                 waitTag("profile_balance"); pressBack(); settle()
-                waitTag("card_receivable"); clickTab(4); settle(); shotStep("more_menu")
+                homeOfTheBook(); clickTab(4); settle(); shotStep("more_menu")
                 click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
                 click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
                 click("settings_rates"); settle(); shotStep("display_currency"); pressBack(); waitTag("settings_currencies")
@@ -2579,7 +2590,7 @@ class ScreensTest {
                 waitTag("card_receivable"); clickTab(4); click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
             }
             section("backup and restore") {
-                waitTag("card_receivable"); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
+                homeOfTheBook(); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
                 click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
                 click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
                 click("key_saved"); settle(); shotStep("backup_ready")
@@ -2588,7 +2599,7 @@ class ScreensTest {
                 closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
             }
             section("security and the lock screen") {
-                waitTag("card_receivable"); clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
+                homeOfTheBook(); clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
                 click("menu_security"); waitTag("pin_enable"); shotStep("security_off")
                 click("pin_enable"); click("len_4"); shotStep("pin_length"); click("len_next")
                 waitTag("pin_title"); pad("1234"); shotStep("pin_confirm"); settle(); pad("1234")
