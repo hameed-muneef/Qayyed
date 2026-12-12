@@ -2397,7 +2397,9 @@ class ScreensTest {
      * net cannot hide an open amount. And nothing collection could do is lost: the reminder card is on the «دين لي» view.
      */
     @Test fun theDebtsTabHoldsBothDirections() = runPart("debts_tab") {
-        seedShop()
+        // A clean book, not seedShop(): the seeded shop already owes money of its own, and a total that mixes its fixtures with this
+        // case's would pass or fail on numbers the case did not write.
+        seedBook()
         val st = (ctx as QayyidApp).store()
         val c = newId(st.addParty("عميل ديون", null, true, false))
         val s = newId(st.addParty("مورد ديون", null, false, true))
