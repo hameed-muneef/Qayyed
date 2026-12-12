@@ -2,6 +2,7 @@ package app.qayyid.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -82,14 +83,15 @@ class CashbookDayPartsTest {
         assertEquals(listOf("USD", "YER"), CashbookDayRules.currenciesNeedingAClose(items, day))
         val yerOnly = listOf(CashbookClosing(dateIso = day, currency = "YER", revisions = listOf(
             CashbookClosingRules.snapshot(items, day, "YER", 148_025, null, 1L, 1))))
-        assertFalse("USD still has no close, so the day is not closed", CashbookDayRules.dayFullyClosed(yerOnly, items, day))
+        assertEquals("USD still has no close, so the day is not closed", false, CashbookDayRules.dayFullyClosed(yerOnly, items, day))
         val both = yerOnly + CashbookClosing(dateIso = day, currency = "USD", revisions = listOf(
             CashbookClosingRules.snapshot(items, day, "USD", 0L, null, 1L, 1)))
-        assertTrue("every currency that moved that day has a close", CashbookDayRules.dayFullyClosed(both, items, day))
+        assertEquals("every currency that moved that day has a close", true, CashbookDayRules.dayFullyClosed(both, items, day))
     }
 
-    @Test fun aDayWithNoMovementNeedsNoClose() {
+    @Test fun aDayWithNoMovementNeedsNoCloseAndHasNoStatus() {
         assertTrue(CashbookDayRules.currenciesNeedingAClose(book(), "2026-12-01").isEmpty())
-        assertFalse(CashbookDayRules.dayFullyClosed(emptyList(), book(), "2026-12-01"))
+        // The owner's call: an inactive day is neither closed nor unclosed, so there is no status to show.
+        assertNull(CashbookDayRules.dayFullyClosed(emptyList(), book(), "2026-12-01"))
     }
 }

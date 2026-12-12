@@ -5,6 +5,7 @@ import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,31 +24,32 @@ class OneCurrencyTest {
 
     @Test fun addsCurrenciesUpWithTheRatesTypedThisSession() {
         typed("USD" to 500_000L)
-        val (total, missing) = totalInBase(listOf("YER" to 10_000L, "USD" to 200L), "YER")
-        assertEquals(10_100L, total)
-        assertTrue(missing.isEmpty())
+        val total = totalInBase(listOf("YER" to 10_000L, "USD" to 200L), "YER")
+        assertEquals(10_100L, total.sumMinor)
+        assertTrue(total.complete)
     }
 
     @Test fun aCurrencyWithNoRateIsNamedAndNeverCountedAsZero() {
         typed("USD" to 500_000L)
-        val (total, missing) = totalInBase(listOf("YER" to 10_000L, "EUR" to 7_500L), "YER")
-        assertEquals(10_000L, total)
-        assertEquals(listOf("EUR"), missing)
+        val total = totalInBase(listOf("YER" to 10_000L, "EUR" to 7_500L), "YER")
+        assertEquals(10_000L, total.sumMinor)
+        assertEquals(listOf("EUR"), total.missing)
+        assertTrue("no row was too large to represent", total.unrepresentable.isEmpty())
         assertNull(inBase(7_500L, "EUR", "YER"))
     }
 
     @Test fun aStoredRateIsNeverUsed() {
         // The book holds a rate for USD; the view must still ask, and count USD as unconverted until a rate is typed here.
         assertNull(inBase(200L, "USD", "YER"))
-        val (total, missing) = totalInBase(listOf("USD" to 200L), "YER")
-        assertEquals(0L, total)
-        assertEquals(listOf("USD"), missing)
+        val total = totalInBase(listOf("USD" to 200L), "YER")
+        assertEquals(0L, total.sumMinor)
+        assertEquals(listOf("USD"), total.missing)
     }
 
     @Test fun aZeroBalanceIsNotReportedAsUnconverted() {
-        val (total, missing) = totalInBase(listOf("YER" to 0L, "EUR" to 0L), "YER")
-        assertEquals(0L, total)
-        assertTrue(missing.isEmpty())
+        val total = totalInBase(listOf("YER" to 0L, "EUR" to 0L), "YER")
+        assertEquals(0L, total.sumMinor)
+        assertTrue(total.complete)
     }
 
     @Test fun theBaseItselfIsNeverConverted() {
@@ -99,5 +101,22 @@ class OneCurrencyTest {
         OneCurrencyView.cancel()
         assertNull(OneCurrencyView.base)
         assertTrue(OneCurrencyView.rates.isEmpty())
+    }
+
+    /**
+     * A total that cannot be represented is not drawn as a number that wrapped around, and it is not reported as a missing rate:
+     * the two are different facts with different words. Two rows that each fit a Long and do not fit together is the reachable case -
+     * a 2-decimal currency at a rate of 1 with an amount near the ceiling, twice.
+     */
+    @Test fun aTotalTooLargeForALongIsNamedAndLeftOutRatherThanWrapped() {
+        typed("USD" to 1_000_000L, "SAR" to 1_000_000L)   // a rate of 1.0 for each, so each row converts to itself
+        val huge = Long.MAX_VALUE / 2 + 10
+        val total = totalInBase(listOf("USD" to huge, "SAR" to huge), "YER")
+        assertTrue("the sum must not be a wrapped negative number", total.sumMinor >= 0L)
+        assertEquals("the first row is counted, the second cannot be added to it", listOf("SAR"), total.unrepresentable)
+        assertTrue("an overflow is not a missing rate", total.missing.isEmpty())
+        assertFalse("a partial total is not complete", total.complete)
+        // and the note says what happened, in the app's own word for an amount that is too large
+        assertTrue(tooLargeNote(total.unrepresentable)!!.startsWith(app.qayyid.S.errTooBig))
     }
 }

@@ -494,11 +494,11 @@ fun HomeScreen(
                     // open-invoice total is never negative - which is what the earlier clamp and then the netting were surviving.
                     // The net line above is a different statement: receivables minus payables including credits, so a 500 bill and a
                     // 200 credit read +700 there and 100/0 here. Neither figure is derived from the other.
-                    val rOne = oneBase?.let { totalInBase(rec, it).first }
-                    val pOne = oneBase?.let { totalInBase(payOpen, it).first }
+                    val rOne = oneBase?.let { totalInBase(rec, it).sumMinor }
+                    val pOne = oneBase?.let { totalInBase(payOpen, it).sumMinor }
                     val r0 = (rOne ?: (rec.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
                     val p0 = (pOne ?: (payOpen.firstOrNull { it.first == c0 }?.second ?: 0L)).coerceAtLeast(0L)
-                    val net0 = netOne?.first ?: (net.firstOrNull()?.second ?: 0L)
+                    val net0 = netOne?.sumMinor ?: (net.firstOrNull()?.second ?: 0L)
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
                     // Four at most; the card holds every one of them when it is open.
@@ -563,7 +563,7 @@ fun HomeScreen(
                         else if (netLines.isNullOrEmpty() && c0.isNotEmpty()) formatMinor(0L, c0) else null,
                         summaryLines = netLines,
                         summaryMore = if (netMore > 0) "+" + netMore else null,
-                        summaryNote = estimateNotes(oneBase, netOne?.second),
+                        summaryNote = estimateNotes(oneBase, netOne?.missing) + (tooLargeNote(netOne?.unrepresentable)?.let { "\n" + it } ?: "").let { if (it.isBlank()) null else it },
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -632,11 +632,11 @@ modifier = mod.testTag("card_net"),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.tealTint,
                     sheetGlyphColor = t.teal,
-                    summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.first), oneBase)
+                    summaryText = if (recOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(recOne.sumMinor), oneBase)
                     else if (recLines.isNullOrEmpty() && recCur.isNotEmpty()) formatMinor(0L, recCur) else null,
                     summaryLines = recLines,
                     summaryMore = if (recMore > 0) "+" + recMore else null,
-                    summaryNote = estimateNotes(oneBase, recOne?.second),
+                    summaryNote = estimateNotes(oneBase, recOne?.missing),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -692,11 +692,11 @@ modifier = mod.testTag("card_receivable"),
                     glyphColor = Color.White,
                     sheetGlyphBg = t.rustTint,
                     sheetGlyphColor = t.rust,
-                    summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.first), oneBase)
+                    summaryText = if (payOne != null) formatMoney(app.qayyid.export.Unsigned.magnitude(payOne.sumMinor), oneBase)
                     else if (payLines.isNullOrEmpty() && payCur.isNotEmpty()) formatMinor(0L, payCur) else null,
                     summaryLines = payLines,
                     summaryMore = if (payMore > 0) "+" + payMore else null,
-                    summaryNote = estimateNotes(oneBase, payOne?.second),
+                    summaryNote = estimateNotes(oneBase, payOne?.missing),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -744,14 +744,14 @@ modifier = mod.testTag("card_payable"),
                     sheetGlyphBg = t.blueTint,
                     sheetGlyphColor = t.blue,
                     summaryText = when {
-                        collOne != null -> formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.first), oneBase)
+                        collOne != null -> formatMoney(app.qayyid.export.Unsigned.magnitude(collOne.sumMinor), oneBase)
                         !collLines.isNullOrEmpty() -> null
                         c0.isNotEmpty() -> formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
                         else -> formatMinor(app.qayyid.export.Unsigned.magnitude(collPrimary), c0)
                     },
                     summaryLines = collLines,
                     summaryMore = if (collMore > 0) "+" + collMore else null,
-                    summaryNote = estimateNotes(oneBase, collOne?.second),
+                    summaryNote = estimateNotes(oneBase, collOne?.missing),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),

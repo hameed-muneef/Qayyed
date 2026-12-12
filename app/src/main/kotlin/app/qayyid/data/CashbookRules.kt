@@ -120,9 +120,11 @@ object CashbookDayRules {
      * Whether the day is closed as a whole: every currency that needs a close on it has one. A day with one currency closed and
      * another still open is not a closed day, which is what "the day is closed" has to mean now that a book can hold several.
      */
-    fun dayFullyClosed(closings: List<CashbookClosing>, items: List<CashItem>, dateIso: String): Boolean {
+    fun dayFullyClosed(closings: List<CashbookClosing>, items: List<CashItem>, dateIso: String): Boolean? {
         val needed = currenciesNeedingAClose(items, dateIso)
-        if (needed.isEmpty()) return false
+        // A day with no movement is not an open day: the question does not apply, and answering "not closed" would tell the person to go
+        // and close a day that has nothing in it (the owner's call, 12 Dec 2026). Null is "no status", not "unclosed".
+        if (needed.isEmpty()) return null
         return needed.all { c -> closings.any { it.dateIso == dateIso && it.currency == c } }
     }
 }
@@ -229,7 +231,9 @@ object AdvancedTransactionSearch {
             .filter { filter.currency == null || it.currency == filter.currency }
             .filter { filter.fromIso == null || it.entryDate >= filter.fromIso }
             .filter { filter.toIso == null || it.entryDate <= filter.toIso }
-            .filter { filter.amountMinor == null || it.amountMinor == filter.amountMinor }
+            // An exact-amount search needs a currency: the same raw integer is a different amount in every currency, so matching it across
+            // currencies returns rows that do not hold the amount that was asked for.
+            .filter { filter.amountMinor == null || (filter.currency != null && it.amountMinor == filter.amountMinor) }
             .filter { filter.transactionType == null || it.type == filter.transactionType }
             .filter { filter.kind == null || (
                 it.type == "PAYMENT" &&

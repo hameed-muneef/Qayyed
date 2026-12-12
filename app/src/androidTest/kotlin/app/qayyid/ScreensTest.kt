@@ -2021,9 +2021,12 @@ class ScreensTest {
             check(!twoCurCard.contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + twoCurCard }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            // Each row carries its own direction word, its figure and its code: there is no header direction for them to lean on.
-            checkTextsUnder("bal_YER", listOf(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER, "1,250", YER_SHORT), "the YER row: its own direction, its figure and its code")
-            checkTextsUnder("bal_SAR", listOf(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER, "300", SAR_SHORT), "the SAR row: its own direction, its figure and its code")
+            // Each row carries its own direction word, its figure and its code in one merged node: there is no header direction for the
+            // row to lean on, so all three have to be in the row itself.
+            val yerRow = textsUnder("bal_YER").joinToString(" ")
+            check(yerRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerRow.contains("1,250") && yerRow.contains(YER_SHORT)) { "the YER row: its own direction, its figure and its code: " + yerRow }
+            val sarRow = textsUnder("bal_SAR").joinToString(" ")
+            check(sarRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarRow.contains("300") && sarRow.contains(SAR_SHORT)) { "the SAR row: its own direction, its figure and its code: " + sarRow }
             check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }

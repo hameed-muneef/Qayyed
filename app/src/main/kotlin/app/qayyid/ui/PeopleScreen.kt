@@ -92,7 +92,7 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
             // did not apply. A person with no movement sorts last, and two on the same day fall back to their names.
             "recent" -> f.sortedWith(
                 compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { (p, _) -> lastMove[p.id].orEmpty() }
-                    .thenBy { it.first.name },
+                    .thenBy { it.first.name }.thenBy { it.first.id },
             )
             // «الأعلى دينًا» ranks inside one currency or not at all. Two currencies are never compared: a minor unit of one is not a
             // minor unit of another, and the old sort ranked raw minor units of every currency against each other, so 1,000 YER
@@ -101,14 +101,28 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
             // amount, so the list keeps the open-first order and the sort chip changes nothing.
             "amount" -> {
                 val base = OneCurrencyView.base
+                // Rank inside the direction the filter selected. Taking the larger of the two sides ranked a person by a credit while the
+                // list was filtered to the people who owe, so someone who owed 100 and was owed 9,000 outranked someone who owed 900
+                // (Fateh's review, 12 Dec 2026). With no direction filter there is no single direction to rank by, and «الأعلى دينًا» is
+                // not offered at all when no currency is in play, so this branch only ever runs with a base currency chosen.
+                val rankSide = when (filter) {
+                    "owes" -> Side.RECEIVABLE
+                    "owed" -> Side.PAYABLE
+                    else -> null
+                }
                 if (base == null) f
                 else f.sortedWith(
+                    // A row whose total is complete outranks one that is short of a row: a partial conversion is not comparable with a
+                    // complete one, and ranking them together would put a person above another on a figure that left something out.
                     compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { (p, _) ->
-                        listOf(Side.RECEIVABLE, Side.PAYABLE).maxOf { sd ->
-                            val (sum, _) = totalInBase(balancesOf(p.id, sd), base)
-                            kotlin.math.abs(sum)
+                        (rankSide?.let { listOf(it) } ?: listOf(Side.RECEIVABLE, Side.PAYABLE)).all { sd ->
+                            totalInBase(balancesOf(p.id, sd), base).complete
                         }
-                    }.thenBy { it.first.name },
+                    }.thenByDescending { (p, _) ->
+                        (rankSide?.let { listOf(it) } ?: listOf(Side.RECEIVABLE, Side.PAYABLE)).maxOf { sd ->
+                            kotlin.math.abs(totalInBase(balancesOf(p.id, sd), base).sumMinor)
+                        }
+                    }.thenBy { it.first.name }.thenBy { it.first.id },
                 )
             }
             else -> f
@@ -144,7 +158,13 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
             }
         }
         LazyRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val sorts = listOf("recent" to S.sortRecent, "amount" to S.sortHighestDebt, "name" to S.sortAlpha)
+            // «الأعلى دينًا» is offered only when a single currency is in play: with the list on all currencies there is no honest
+            // ranking by amount, and a sort chip that changed nothing would promise a rule the screen does not apply.
+            val sorts = buildList {
+                add("recent" to S.sortRecent)
+                if (OneCurrencyView.base != null) add("amount" to S.sortHighestDebt)
+                add("name" to S.sortAlpha)
+            }
             items(sorts) { (id, label) ->
                 val sel = sort == id
                 Box(Modifier.background(if (sel) t.lavTint else Color.Transparent, RoundedCornerShape(8.dp))
@@ -185,10 +205,13 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
                             Text(P.settledAccount, color = t.textSecondary, fontSize = 13.sp)
                         } else if (oneBase != null) {
                             for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
-                                val (sum, missing) = totalInBase(balancesOf(p.id, sd), oneBase)
-                                if (sum != 0L) FitAmountText(rowWithWord(balanceWords(sd, sum, true), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase)),
+                                val total = totalInBase(balancesOf(p.id, sd), oneBase)
+                                // A figure that could not be represented is not drawn at all: a wrapped-around negative estimate is worse
+                                // than no estimate, and the rows it left out are named under it.
+                                if (total.sumMinor != 0L) FitAmountText(rowWithWord(balanceWords(sd, total.sumMinor, true), formatMoney(app.qayyid.export.Unsigned.magnitude(total.sumMinor), oneBase)),
                                     if (sd == Side.RECEIVABLE) t.teal else t.rust, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                if (missing.isNotEmpty()) Text(S.noRateShort, color = t.textSecondary, fontSize = 11.sp, maxLines = 2)
+                                if (total.missing.isNotEmpty()) Text(S.noRateShort, color = t.textSecondary, fontSize = 11.sp, maxLines = 2)
+                                tooLargeNote(total.unrepresentable)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2) }
                             }
                         } else {
                             // One line per side per currency, never one side's credit netted against the other's debt.

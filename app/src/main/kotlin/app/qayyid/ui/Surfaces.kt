@@ -99,7 +99,10 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 
 /** Item descriptor for an intact 2-column square tile grid; details open cleanly in a modal bottom sheet. */
 /** The note under a card's figure: the one style it is drawn with and the one line count it may take. */
-private const val NOTE_LINES = 3
+// Four, not three: the estimate line now names the day of the rate it used, which wraps to two lines on a 320dp card, and the two facts
+// under it (a currency with no rate, and a row too large to represent) are separate lines of their own. Three lines clipped the last one
+// (run 49016311049).
+private const val NOTE_LINES = 4
 private val NoteStyle = androidx.compose.ui.text.TextStyle(
     fontSize = 10.sp,
     fontWeight = FontWeight.Medium,
