@@ -3172,12 +3172,16 @@ class ScreensTest {
         click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shot("newtx_0b_type_chooser")
         click("ntx_debt_for_me"); waitTag("person_search"); settle(); shot("newtx_1_pick")
 
-        // ---- a person on both sides: one row per side, labelled, and the row that is tapped decides the side ----
-        type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان_customer"); settle(); shot("newtx_2_both_sides")
-        rule.expectTextContains("person_سالم الطرفان_customer", S.kindCustomer, Step.name, substring = true)
-        rule.expectTextContains("person_سالم الطرفان_supplier", S.kindSupplier, Step.name, substring = true)
-        click("person_سالم الطرفان_supplier"); waitTag("amount_text"); settle(); shot("newtx_2b_supplier_amount")
-        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true) // the supplier side arrived with the row
+        // ---- a person on both sides: the row carries the side the chooser asked for, and says which one it will write ----
+        // Since 12 Dec 2026 the chooser's side is the side written, so a person who is both roles gets ONE row here, on the
+        // chosen side, with the bare tag: the two-row display is gone because it let the app pick the side for him.
+        type("person_search", "سالم الطرفان"); waitTag("person_سالم الطرفان"); settle(); shot("newtx_2_both_sides")
+        rule.expectTextContains("person_سالم الطرفان", S.kindCustomer, Step.name, substring = true)
+        click("person_سالم الطرفان"); waitTag("amount_text"); settle(); shot("newtx_2b_customer_amount")
+        rule.expectTextContains("save", "دين عنده", Step.name, substring = true) // the chooser's side arrived with the row
+        // The form can correct it: the other side is one tap away, and the save label follows the side that will be written.
+        click("side_suppliers"); settle(); shot("newtx_2c_side_corrected")
+        rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx") // the picker was popped when the person was picked, so Back from the amount screen is Home
 
         // ---- a name that exists only as a customer: the add is offered for the supplier side and not for the customer side ----
@@ -3190,7 +3194,7 @@ class ScreensTest {
         click("back"); waitTag("new_tx")
         // the name now exists on both sides: two labelled rows, and no add offered on either side
         click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
-        type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد_supplier"); settle(); shot("newtx_3d_same_name_both_sides")
+        type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3d_same_name_both_sides")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a supplier that now exists on the supplier side" }
         click("new_side_customer"); settle()
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that still exists on the customer side" }

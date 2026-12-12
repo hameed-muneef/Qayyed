@@ -307,6 +307,11 @@ internal fun refusesAmountChange(previous: String, raw: String, currency: String
     if (overlongFraction(raw, currency)) return true
     val added = insertedChar(previous, raw)
     if (added == ',' || added == '\u066C') return malformedSeparator(raw)
+    // A figure that is already malformed can only have arrived by deletion ("1,234" -> "12," -> "12,5"), because typing keeps
+    // it well formed. Adding a digit to it is refused, so the malformed state cannot be completed into a number he did not type.
+    // A well-formed figure is never caught here, which is what keeps typing a digit after a grouped figure ("1,234" + "5")
+    // working: the app's own comma sits there and the sanitiser regroups it.
+    if (malformedSeparator(previous)) return malformedSeparator(raw)
     return false
 }
 
