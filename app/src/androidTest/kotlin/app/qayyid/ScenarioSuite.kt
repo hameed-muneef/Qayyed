@@ -20,6 +20,7 @@ import app.qayyid.data.CashbookClosing
 import app.qayyid.data.CashbookDayRules
 import app.qayyid.data.CashbookClosingRules
 import app.qayyid.data.Mode
+import app.qayyid.data.StatementExport
 import app.qayyid.domain.Side
 import app.qayyid.domain.Result as DomainResult
 import app.qayyid.ui.OneCurrencyView
@@ -574,6 +575,55 @@ class ScenarioSuite {
                 val cash = cb().snapshot().entries
                 expect("the restored cashbook rows", 1, cash.size.toLong(), "E1 (the expense made after the backup must be gone)")
                 expect("the restored cash amount", 70_000, cash.firstOrNull()?.amountMinor ?: -1L, "E1")
+            }
+
+
+            scenario("A1", "business") {
+                fresh(personal = false)
+                // The first person of a brand new book, made the way a merchant makes him: the add button on the empty home.
+                click("add_first"); waitTag("party_name"); type("party_name", "أول شخص"); click("save")
+                waitTag("profile_balance"); settle()
+                val pid = led().parties.firstOrNull { it.name == "أول شخص" }?.id ?: throw AssertionError("the first person is not in the book")
+                debt(pid, 200_000, "2026-12-12")
+                restart("card_receivable")
+                val s = led()
+                expect("the open debt", 200_000, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "A1 (one debt of 200,000)")
+                expect("the signed net", 200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "A1")
+                expect("the debtor count", 1, s.customersWithBalance().toLong(), "A1")
+                val card = runCatching { textsUnder("card_receivable") }.getOrDefault(emptyList())
+                expectShown("the home receivable card", 2_000, numbers(card), "A1 (2000.00)")
+            }
+
+            scenario("E4", "business") {
+                fresh(personal = false)
+                val pid = party("عميل الكشف")
+                debt(pid, 10_000, "2026-11-10")
+                payment(pid, 4_000, "2026-11-20")
+                payment(pid, 9_000, "2026-12-02")
+                restart("card_receivable")
+                val f = StatementExport.csvCombined(led(), pid, Side.RECEIVABLE, listOf("YER"), "2026-12-31")
+                    ?: throw AssertionError("the statement export produced nothing")
+                val text = String(f.bytes, Charsets.UTF_8)
+                saveFile("case_e4_statement.csv", f.bytes)
+                // Every row he entered is on the statement, on its own date: the invoice and both receipts.
+                for (d in listOf("10/11/2026", "20/11/2026", "02/12/2026")) {
+                    expectTrue("the statement carries the row of $d", text.contains(d), "the statement does not name that date", "E4 (a statement lists what he entered, with its own date)")
+                }
+                expectTrue("the statement names the person", text.contains("عميل الكشف"), "the person's name is not in the export", "E4")
+            }
+
+            scenario("F1", "business") {
+                fresh(personal = false)
+                expectTrue("a new book is empty", led().isEmptyShop, "the new book already has rows in it", "F1")
+                expectTrue("the empty home still offers the add button", has("add_first"), "no add button on the empty home", "F1 (the banner must not push it off the screen)")
+                val card = runCatching { textsUnder("card_receivable") }.getOrDefault(emptyList())
+                expectShown("the empty receivable card", 0, numbers(card), "F1 (nothing owed, and no invented figure)")
+            }
+
+            scenario("F1", "personal") {
+                fresh(personal = true)
+                expectTrue("a new personal book is empty", led().isEmptyShop, "the new personal book already has rows in it", "F1")
+                expectTrue("the empty personal home still offers its button", has("new_tx"), "no new-transaction button on the empty personal home", "F1")
             }
 
             // ============ PERSONAL BOOK ============
