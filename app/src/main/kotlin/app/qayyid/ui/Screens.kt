@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -1578,7 +1579,10 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                 }
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
-                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                // The amounts take what they want and the name took the leftover, which left «علي محمد» reading «علي مح...» over two
+                // lines. The column now has a ceiling, and the amount shrinks a step or two to stay whole inside it instead of
+                // squeezing the name to nothing. The name is what the person looks for in this list.
+                @Composable fun amounts() = Column(if (bigText) Modifier.fillMaxWidth() else Modifier.widthIn(max = 108.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     val bal = snap.balances(p.id, side).filter { it.second != 0L }
                     val oneBase = OneCurrencyView.base
                     if (oneBase != null) {
@@ -1591,8 +1595,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                             // the word would have been. The colour and the weight are untouched - what a settled row should look like is the
                             // owner's call, not this line's.
                             val shown = rowWithWord(balanceWords(side, sum, personalRows), formatMoney(app.qayyid.export.Unsigned.magnitude(sum), oneBase))
-                            if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                            else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                            FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                         }
                         if (missing.isNotEmpty()) Text(
                             S.noRateShort,
@@ -1604,8 +1607,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                     // A balance in the party's favour is a credit and the row says the word; the figure never carries a sign.
                     bal.forEach { (c, v) ->
                         val shown = balanceWords(side, v, personalRows) + " " + formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)
-                        if (bigText) FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                        else Text(shown, color = accent, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
+                        FitAmountText(shown, accent, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
                     }
                     }
                 }
