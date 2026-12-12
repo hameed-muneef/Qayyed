@@ -2440,6 +2440,40 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * «ديون» in a personal book, photographed rather than assumed.
+     *
+     * The case above only asserts the business bar. This one switches to a personal book and records what that bar actually says,
+     * into BAR_PERSONAL.txt, so the personal shape is evidence and not a claim: the four-tab bar (الرئيسية، ديون، الأشخاص، المزيد)
+     * is not built on this branch, and this case does not pretend it is.
+     */
+    @Test fun theDebtsTabInAPersonalBook() = runPart("debts_personal") {
+        seedShop()
+        val qApp = ctx as QayyidApp
+        val sc = unlocked()
+        try {
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            // A book that was just made gets one prompt, and it stands over Home until it is answered.
+            if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+            settle()
+            waitTag("add_first")
+            val bar = (0..4).map { i -> runCatching { textsUnder("tab_" + i).joinToString(" ") }.getOrDefault("") }
+            saveFile("BAR_PERSONAL.txt", bar.joinToString("\n").toByteArray())
+            check(bar[0].contains(S.home)) { "tab 0 is not الرئيسية in a personal book: " + bar }
+            check(bar[1].contains(S.debts)) { "tab 1 is not ديون in a personal book: " + bar }
+            shot("debts_bar_personal")
+            clickTab(1); settle()
+            rule.expectTagShown("debts_view_mine", Step.name)
+            rule.expectTagShown("debts_view_on_me", Step.name)
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لي»" }
+            shot("debts_mine_personal")
+            click("debts_view_on_me"); settle()
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين علي»" }
+            shot("debts_on_me_personal")
+        } finally { runCatching { sc.close() } }
+    }
+
     /** The backup export button (choose_location) goes through the same launcher path. */
     @Test fun backupExportOpensTheSaveDialog() {
         val sc = freshApp()

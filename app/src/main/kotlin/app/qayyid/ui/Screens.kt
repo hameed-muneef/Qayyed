@@ -3012,6 +3012,9 @@ fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize()) {
+        // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
+        // segmented control pushed the title into the middle of the screen and the payable view had no bar at all.
+        TopBar(S.debts, null)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.material3.FilterChip(
                 selected = mine, onClick = { mine = true },
@@ -3037,7 +3040,7 @@ fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
         }
         if (mine) {
             // The collection surface, unchanged: every control it had is inside this view.
-            Box(Modifier.weight(1f)) { CollectionScreen(snap, onParty) }
+            Box(Modifier.weight(1f)) { CollectionScreen(snap, onParty, withTopBar = false) }
         } else {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.emptySuppliers, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
@@ -3059,7 +3062,9 @@ fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
 
 /** Collection tab: customers who owe, oldest unpaid debt first, colour by debt age (0-30 amber-light, 31-60 amber, 61-90 orange, 90+ terracotta). */
 @Composable
-fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
+fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
+    /** «ديون» nests this screen under its own header, so the app bar is drawn once, at the top of the tab, not again inside it. */
+    withTopBar: Boolean = true) {
     val personal = isPersonalBook()
     val t = LocalTokens.current
     val rctx = androidx.compose.ui.platform.LocalContext.current
@@ -3232,7 +3237,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit) {
         },
     )
     Column(Modifier.fillMaxSize()) {
-        TopBar(S.collection, null)
+        if (withTopBar) TopBar(S.collection, null)
         LazyColumn(Modifier.weight(1f).testTag("collection_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 88.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 // Status first: who the list is about. Then the order, which the note under the tile repeats.
