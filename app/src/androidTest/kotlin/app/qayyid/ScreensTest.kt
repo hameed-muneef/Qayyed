@@ -690,11 +690,6 @@ class ScreensTest {
                 Step.begin("waitTag " + tag + " (not on screen, revealing)")
                 runCatching { reveal(tag) }
                 rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-                // Put the screen back where it was. The scroll was for this wait, not for the case: with the cashbook's cards
-                // found by scrolling, the next line of the case that tapped a control at the top of the same screen (the add
-                // buttons, the search field) found it off-screen above and failed. Three swipes down is the most the reveal
-                // ever moves, and a list already at its top simply does not move.
-                repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
             }
         }
         catch (e: Throwable) {
