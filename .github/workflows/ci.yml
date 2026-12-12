@@ -6,19 +6,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      include_api30:
-        description: 'Also run the Android API 30 emulator suite'
-        type: boolean
-        required: false
-        default: false
       filter:
         description: 'Instrumented class filter, e.g. app.qayyid.ScreensTest#mainFlows. Empty runs the full suite.'
         required: false
         default: ''
-      repeat30:
-        description: 'Times the connected tests run in the one API 30 job (default 1). Each repeat keeps its own reports and time.'
-        required: false
-        default: '1'
       repeat36:
         description: 'Times the connected tests run in the one API 36 job (default 1).'
         required: false
@@ -107,17 +98,8 @@ jobs:
 
   instrumented:
     runs-on: ubuntu-latest
-    # The suite grew: a full green run took 30 minutes when the new-transaction flow was shorter, and the 40 minute cap
-    # cancelled both API jobs at exactly 40 minutes with the last test still running. A cap that kills a healthy run is
-    # not a safety net, it is a coin flip.
-    # Measured: a repeat of the whole suite takes about 21 minutes on API 30 and 14.5 on API 36. Ten API 30 repeats took
-    # 3h36m (run 47685929911), which is why this cap used to need hours. This is the outer backstop only; the step below
-    # carries its own, per-API timeout so a hang is reported with its artifacts instead of burning this.
+    # Outer backstop. The emulator step has its own shorter timeout so it can upload reports on failure.
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      matrix:
-        api: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.include_api30 && '[30, 36]' || '[36]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -140,9 +122,9 @@ jobs:
           df -h /
           # What this job does not use: the SDK's other system images and platforms, the emulator's cached snapshots, and the
           # toolchains the runner image ships for languages this project does not build. The one system image under test
-          # (android-${{ matrix.api }}) and build-tools/platform-tools stay.
+          # (android-36) and build-tools/platform-tools stay.
           for d in "$ANDROID_HOME"/system-images/*/*/*; do
-            case "$d" in *"android-${{ matrix.api }}/google_apis/x86_64") ;; *) sudo rm -rf "$d" ;; esac
+            case "$d" in *"android-36/google_apis/x86_64") ;; *) sudo rm -rf "$d" ;; esac
           done
           sudo rm -rf "$ANDROID_HOME/ndk" "$ANDROID_HOME/sources" "$ANDROID_HOME/docs" 2>/dev/null || true
           rm -rf "$HOME/.android/avd"/*.avd/snapshots 2>/dev/null || true
@@ -157,22 +139,17 @@ jobs:
             echo "::error title=Not enough disk for the emulator::the AVD needs about 7.4 GB of userdata and this runner has $(( AVAIL_KB / 1024 )) MB free after cleanup (want $(( NEED_KB / 1024 )) MB). The emulator would fail to create its userdata partition and the step would poll for a device that never appears."
             exit 1
           fi
-      - name: Encrypted database tests on an emulator (API ${{ matrix.api }})
+      - name: Encrypted database tests on an emulator (API 36)
         uses: reactivecircus/android-emulator-runner@v2
-        # A per-API step cap, because one number cannot fit both legs: both legs repeat the suite once now (21 minutes
-        # measured on API 30, 14.5 on API 36), and the caps below are kept as they were. Each is the worst legitimate run
-        # plus room for a repeat that hits its own 45 minute limit and breaks the loop:
-        #   API 30: 45 + release smoke + pulls = about 53 minutes, so 70.
-        #   API 36: 2 x 15 + 45 + overhead     = about 79 minutes, so 90.
-        # The screenshots and reports steps below run on always(), so a step that times out still uploads what it has.
-        timeout-minutes: ${{ matrix.api == 30 && 70 || 90 }}
+        # Leave time for boot, the full connected suite and release smoke.
+        timeout-minutes: 90
         env:
           QAYYID_TEST_FILTER: ${{ inputs.filter }}
-          QAYYID_REPEAT: ${{ matrix.api == 30 && (inputs.repeat30 || '1') || (inputs.repeat36 || '1') }}
+          QAYYID_REPEAT: ${{ inputs.repeat36 || '1' }}
           # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
           QAYYID_REPEAT_TIMEOUT_MINUTES: "45"
         with:
-          api-level: ${{ matrix.api }}
+          api-level: 36
           arch: x86_64
           target: google_apis
           disable-animations: true
@@ -184,14 +161,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qayyid-screenshots-api${{ matrix.api }}
+          name: qayyid-screenshots-api36
           path: screens/
           if-no-files-found: warn
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: instrumented-reports-api${{ matrix.api }}
+          name: instrumented-reports-api36
           path: |
             core/database/build/reports/
             app/build/reports/androidTests/
