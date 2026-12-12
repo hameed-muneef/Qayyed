@@ -70,18 +70,10 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
         all.map { p -> p to (if (snap.balances(p.id, Side.RECEIVABLE).any { it.second != 0L } || snap.balances(p.id, Side.PAYABLE).any { it.second != 0L }) 1 else 0) }
             .sortedWith(compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { it.second }.thenBy { it.first.name })
     }
-    // The newest movement each person has, on either side, read once for the whole list: the entry's own date first and then when it
-    // was written, so a back-dated entry does not jump above a newer one. A person with no movement at all is absent here and sorts
-    // last, by name. The date is already on every row of the ledger, so this costs one pass and no query.
-    val lastMove = remember(snap) {
-        val out = HashMap<String, Pair<String, Long>>()
-        for (e in snap.entries) {
-            val seen = out[e.partyId]
-            val key = e.entryDate to e.createdAt
-            if (seen == null || key.first > seen.first || (key.first == seen.first && key.second > seen.second)) out[e.partyId] = key
-        }
-        out
-    }
+    // «آخر حركة» per person, read once for the whole list from the ledger's own rule (Snapshot.lastMovementDate): the newest effective
+    // date of any live movement, where a reversal counts on its own date and the row it reverses stops counting. Computed here rather
+    // than inline so the sort does not walk the ledger once per comparison.
+    val lastMove = remember(snap) { snap.parties.associate { it.id to snap.lastMovementDate(it.id).orEmpty() } }
     val shown = remember(ordered, query, filter, sort, snap) {
         val q = ordered.filter { (p, _) -> app.qayyid.domain.PersonSearch.matches(p.name, p.phone, query) }
         val f = q.filter { (p, _) ->
@@ -97,8 +89,7 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
             // «الأحدث حركة» is the newest movement, not "has something open then alphabetical": the label promised a rule the screen
             // did not apply. A person with no movement sorts last, and two on the same day fall back to their names.
             "recent" -> f.sortedWith(
-                compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { (p, _) -> lastMove[p.id]?.first ?: "" }
-                    .thenByDescending { (p, _) -> lastMove[p.id]?.second ?: 0L }
+                compareByDescending<Pair<app.qayyid.database.PartyEntity, Int>> { (p, _) -> lastMove[p.id].orEmpty() }
                     .thenBy { it.first.name },
             )
             // «الأعلى دينًا» ranks inside one currency or not at all. Two currencies are never compared: a minor unit of one is not a
