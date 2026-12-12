@@ -193,8 +193,20 @@ class RecreateDuringWriteTest {
             released = true
 
             // A4: the restored form calls onBack() instead of showing a receipt, so the cashbook screen is what is left.
-            val reached = waitForTagQuietly("cash_card_balance", 90_000)
+            // The cashbook's own title, not the balance card: the card is the last item of the screen's lazy list and the screen opens
+            // on its closing card, so after a recreate the app is on the cashbook while cash_card_balance is not composed at all.
+            // Run 48967144558 failed here with the cashbook plainly on screen and "it is on null".
+            val reached = run {
+                val end = System.currentTimeMillis() + 90_000
+                var there = false
+                while (!there && System.currentTimeMillis() < end) {
+                    there = hasText(S.cashbookTitle)
+                    if (!there) Thread.sleep(50)
+                }
+                there
+            }
             val state = listOf("cash_card_balance", "cash_amount_input", "add_first", "start", "tab_0").firstOrNull { has(it) }
+                ?: if (reached) "the cashbook title" else null
             assertTrue(
                 "the restored app is not back on the cashbook; it is on " + state + "; dbOpenFailed=" + hasText(S.errDbOpen) +
                     "; screen=" + screenText() + "; " + diagnostics() + "; trace " + traceAfter(seqBefore),

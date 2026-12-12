@@ -252,6 +252,10 @@ internal fun ComposeTestRule.swipeOnRoot(up: Boolean, step: String) {
  * guessed. A plain verticalScroll column has no ScrollToIndex, so the node itself is scrolled once it exists in the tree.
  */
 internal fun ComposeTestRule.preciseScrollTo(tag: String, step: String): Boolean {
+    // Nothing to do when the thing is already there, and moving anyway is not harmless: performScrollToNode scrolls the list to
+    // the node, which moved a Home tile that was already on screen out of the tree and cost currenciesRatesAndDisplay its wait in
+    // run 48967144558. So the precise call only runs when the tag is absent.
+    if (runCatching { onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)) return true
     val lazyLists = runCatching { onAllNodes(hasScrollToIndexAction()).fetchSemanticsNodes() }.getOrDefault(emptyList())
     if (lazyLists.size == 1) {
         runCatching { onAllNodes(hasScrollToIndexAction())[0].performScrollToNode(hasTestTag(tag)) }

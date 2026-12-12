@@ -2469,6 +2469,114 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * A picture of every screen, in the order a person meets them, one image per step.
+     *
+     * Hameed asked for this on 12 Dec 2026: «جيب لي صور من كل الشاشات step by step». It is a walkthrough, not a test of behaviour:
+     * the only check is that each screen opened, a section that cannot be reached is written to WALKTHROUGH_gaps.txt and the walk
+     * carries on, so one run always produces the set. Images are named walkNN_<screen> and land with the other screenshots.
+     */
+    @Test fun walkthroughEveryScreen() {
+        val gaps = StringBuilder()
+        var stepNo = 0
+        fun shotStep(name: String) { stepNo++; shot("walk%02d_%s".format(stepNo, name)) }
+        fun gap(what: String, t: Throwable) {
+            gaps.append(what).append(" :: ").append(t.javaClass.simpleName).append(": ").append((t.message ?: "").take(400)).append('\n')
+            android.util.Log.w("QAYYID_WALK", "gap at " + what + ": " + t.javaClass.simpleName + ": " + (t.message ?: "").take(200))
+        }
+        fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
+
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        var sc: ActivityScenario<MainActivity>? = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            section("first run") {
+                waitTag("start"); shotStep("welcome"); click("start")
+                waitTag("mode_choice_personal"); shotStep("first_open_choice")
+                click("mode_choice_business"); waitTag("shop_name"); shotStep("book_name")
+                type("shop_name", "بقالة الأمل"); click("continue")
+                waitTag("add_first"); settle(); shotStep("home_empty")
+            }
+            section("first person") {
+                click("add_first"); waitTag("party_name"); type("party_name", "علي محمد"); shotStep("new_person")
+                click("save"); waitTag("profile_balance"); settle(); shotStep("profile_new")
+            }
+            section("debt and payment forms") {
+                openTile("تسجيل حركة"); waitTag("profile_debt"); shotStep("debt_form"); pressBack(); waitTag("profile_balance")
+                openTile("تسجيل حركة"); waitTag("profile_payment"); shotStep("payment_form")
+                pad("300"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance"); settle()
+                shotStep("profile_with_both_sides")
+            }
+            section("home with a book") { backToHome(); settle(); shotStep("home_with_book") }
+            section("new transaction and the picker") {
+                click("new_tx"); waitTag("ntx_debt_on_me"); shotStep("new_tx_chooser")
+                click("ntx_debt_on_me"); waitTag("person_search"); type("person_search", "علي")
+                settle(); shotStep("picker_keyboard_up")
+                pressBack(); settle(); pressBack(); settle()
+            }
+            section("lists") {
+                backToHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                clickTab(3); settle(); shotStep("collection_list")
+            }
+            section("cashbook") {
+                clickTab(4); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+                shotStep("cashbook_top_and_closing_card")
+                runCatching { rule.preciseScrollTo("cash_card_balance", Step.name) }; settle(); shotStep("cashbook_cards")
+                runCatching { rule.preciseScrollTo("cash_card_ledger", Step.name) }
+                click("cash_card_ledger"); waitTag("cashbook_search"); settle(); shotStep("cashbook_ledger")
+                pressBack(); settle(); shotStep("cashbook_after_ledger")
+            }
+            section("party profile, wallet and statement") {
+                clickTab(1); allParties(); waitTag(PARTY_LIST); waitTagScroll("party_علي محمد", PARTY_LIST)
+                click("party_علي محمد"); waitTag("profile_balance"); settle(); shotStep("profile_both_sides")
+                runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
+                click("prof_statement"); settle(); shotStep("statement"); pressBack(); settle()
+                shotStep("profile_after_statement")
+            }
+            section("export dialog") {
+                val cur = runCatching { (ctx as QayyidApp).store().snapshot().business?.fxBase.orEmpty() }.getOrDefault("")
+                if (cur.isEmpty()) gap("export dialog", AssertionError("the book has no display currency")) else {
+                    runCatching { rule.preciseScrollTo("profile_download_" + cur, Step.name) }
+                    click("profile_download_" + cur); settle(); shotStep("export_dialog")
+                    closeSystemPicker(); settle()
+                }
+            }
+            section("more, settings, currencies, display currency") {
+                backToHome(); clickTab(4); settle(); shotStep("more_menu")
+                click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
+                click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
+                click("settings_rates"); settle(); shotStep("display_currency"); pressBack(); waitTag("settings_currencies")
+                pressBack(); settle()
+                click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
+            }
+            section("backup and restore") {
+                clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
+                click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
+                click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
+                click("key_saved"); settle(); shotStep("backup_ready")
+                runCatching { rule.preciseScrollTo("open_restore", Step.name) }
+                click("open_restore"); settle(); shotStep("restore")
+                closeSystemPicker(); settle(); pressBack(); pressBack(); settle()
+            }
+            section("security and the lock screen") {
+                clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
+                click("menu_security"); waitTag("pin_enable"); shotStep("security_off")
+                click("pin_enable"); click("len_4"); shotStep("pin_length"); click("len_next")
+                waitTag("pin_title"); pad("1234"); shotStep("pin_confirm"); settle(); pad("1234")
+                waitTag("pin_saved"); shotStep("security_on"); click("back"); settle()
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                waitTag("pin_title"); shotStep("lock_screen")
+                pad("1234"); waitTag("card_receivable"); settle(); shotStep("home_after_unlock")
+            }
+        } finally {
+            runCatching { saveFile("WALKTHROUGH_gaps.txt", gaps.toString().toByteArray()) }
+            runCatching { sc?.close() }
+        }
+    }
+
     /** The backup export button (choose_location) goes through the same launcher path. */
     @Test fun backupExportOpensTheSaveDialog() {
         val sc = freshApp()
