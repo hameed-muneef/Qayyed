@@ -185,12 +185,15 @@ fun TopBar(title: String, onBack: (() -> Unit)?, subtitle: String?, trailing: (@
                     .semantics { contentDescription = app.qayyid.S.back }.testTag("back"), contentAlignment = Alignment.Center) {
                     Text("→", color = t.onBar, fontSize = 22.sp, modifier = Modifier.clearAndSetSemantics {}) // the arrow glyph is not read; the box says "back"
                 }
+                // Two lines rather than a cut word: «الصندوق والمصروفات» does not fit beside the back arrow, the app pill and the
+                // settings button on a 320dp screen, and one line turned it into «الصندوق والـ...». The bar grows by a line only
+                // when a title actually wraps.
                 Text(
                     title,
                     color = t.onBar,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )

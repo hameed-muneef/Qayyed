@@ -1566,7 +1566,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
                 val personalRows = isPersonalBook()
                 val accent = if (customers) t.teal else t.rust
                 @Composable fun nameBlock(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = if (bigText) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    // Two lines always: beside the amounts column a short name was cut to «أخي م...», and the name is what the
+                    // person reads first. The row grows a line only when the name needs it.
+                    Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
                 }
                 // One plain amount per currency, never summed: green = owed to the merchant, terracotta = the merchant owes.
