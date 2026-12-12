@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="ClaudeCodeTabState">
+    <option name="tabSessions">
+      <map>
+        <entry key="0">
+          <value>
+            <TabSessionState>
+              <option name="projectPath" value="C:\Users\dell\Documents\projects\Qayyed\Qayyed" />
+              <option name="provider" value="claude" />
+              <option name="cwd" value="C:\Users\dell\Documents\projects\Qayyed\Qayyed" />
+              <option name="model" value="claude-sonnet-5" />
+              <option name="permissionMode" value="default" />
+              <option name="claudeSupplierId" value="__session_supplier_unavailable__" />
+              <option name="codexSupplierId" value="__session_supplier_unavailable__" />
+              <option name="ompApprovalMode" value="" />
+              <option name="reviewTargetId" value="6768fb17-4850-4536-bed1-32a75deea4ef" />
+            </TabSessionState>
+          </value>
+        </entry>
+      </map>
+    </option>
+  </component>
+</project>

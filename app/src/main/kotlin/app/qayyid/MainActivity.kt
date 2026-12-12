@@ -870,22 +870,41 @@ fun QayyidRoot(
             cash = cashSnap,
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             onDeleteManual = { id ->
-                // The row the merchant is deleting, read before it goes: the cashbook hard-deletes, so the audit row is the only
-                // record of it afterwards. The log and the cashbook are two files and cannot be one step, so the order decides which
-                // way a failure leaves them: the audit row is written FIRST and its failure stops the delete (the merchant is told
-                // through the write's own failure line), so a row can never disappear unlogged. The rare other way round, the audit
-                // landing and the delete then failing, leaves a log line for a delete that did not happen (the merchant still gets the failure line).
-                val gone = cashSnap.entries.firstOrNull { it.id == id }
+                val original = cashSnap.entries.firstOrNull { it.id == id }
                 cashRun({
-                    if (gone != null) try {
-                        s.auditCashbook("cashbook.delete", id, CashAudit.before(gone), null)
+                    val fresh = app.cashbook.cancelEntry(id)
+                    val cancelled = fresh.entries.firstOrNull { it.id == id }
+                    if (original != null && cancelled != null) try {
+                        s.auditCashbook("cashbook.cancel", id, CashAudit.before(original), CashAudit.cancelled(cancelled))
                     } catch (e: Exception) {
-                        // Its own sentence, not the generic save failure: nothing was deleted, and the merchant has to know the
-                        // delete stopped for the log and not for the row. The cause still reaches the failure log.
-                        throw WriteFailure.CashLogNotWritten(e)
+                        val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
-                    app.cashbook.deleteEntry(id)
-                }, label = "deleteCashEntry")
+                    fresh
+                }, label = "cancelCashEntry")
+            },
+            onCloseDay = { dateIso, currency, countedMinor, note, correctionReason ->
+                cashRun({
+                    val before = cashSnap.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }?.latest
+                    val fresh = app.cashbook.closeDay(sn, dateIso, currency, countedMinor, note, correctionReason)
+                    val after = fresh.dailyClosings.first { it.dateIso == dateIso && it.currency == currency }.latest
+                    try {
+                        s.auditCashbook(
+                            if (before == null) "cashbook.close" else "cashbook.close.correct",
+                            "close:$dateIso:$currency",
+                            before?.let(CashAudit::closing),
+                            CashAudit.closing(after),
+                        )
+                    } catch (e: Exception) {
+                        val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(app, line, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    fresh
+                }, label = "cashbookClose")
             },
             onOpenLinkedEntry = { id -> push(Route.Details(id)) },
             onBack = { pop() },

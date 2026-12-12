@@ -118,9 +118,12 @@ internal fun actionLabel(action: String, personal: Boolean): String = when (acti
     "allocation.create" -> S.logAllocationCreate
     "allocation.void" -> S.logAllocationVoid
     "wallet.collect" -> S.logWalletCollect
-    // A manual cash movement: the cashbook hard-deletes and keeps no history, so these rows are its only record.
+    // Legacy hard-delete audit rows remain readable; current manual cash changes are soft cancellations.
     "cashbook.delete" -> S.cashbookDeleteAction
+    "cashbook.cancel" -> S.cashbookCancelAction
     "cashbook.add" -> S.cashbookAddAction
+    "cashbook.close" -> S.cashClosingSave
+    "cashbook.close.correct" -> S.cashClosingCorrect
     "fx.rate" -> S.ratesTitle
     "fx.rate.remove" -> S.logFxRateRemove
     "fx.base" -> S.logFxBase

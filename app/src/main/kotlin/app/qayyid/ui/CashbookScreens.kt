@@ -71,6 +71,12 @@ import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
 import app.qayyid.data.CashbookAggregator
 import app.qayyid.data.CashbookExport
+import app.qayyid.data.CashbookFilter
+import app.qayyid.data.CashbookFiltering
+import app.qayyid.data.CashbookClosingRules
+import app.qayyid.data.CashCloseStatus
+import app.qayyid.data.CashItemStatus
+import app.qayyid.data.AdvancedTransactionSearch
 import app.qayyid.data.CashbookSnapshot
 import app.qayyid.data.LocalClock
 import app.qayyid.data.ShareStatement
@@ -323,7 +329,9 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     return when (preset) {
         "today" -> today.toString() to today.toString()
         "7d" -> today.minusDays(6).toString() to today.toString()
+        "this_week" -> today.with(java.time.DayOfWeek.MONDAY).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
+        "custom" -> null to today.toString()
         // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
         else -> null to today.toString()
     }
@@ -332,7 +340,9 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
 private fun cashPeriodLabel(preset: String): String = when (preset) {
     "today" -> S.dateToday
     "7d" -> "آخر 7 أيام"
+    "this_week" -> S.cashPeriodWeek
     "this_month" -> S.periodThisMonth
+    "custom" -> S.cashPeriodCustom
     else -> S.periodAll
 }
 
@@ -360,6 +370,25 @@ private fun CashCard(
         modifier = modifier.fillMaxWidth(),
     ) {
         Box(Modifier.padding(padding)) { content() }
+    }
+}
+
+@Composable
+private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) c.accentTint else c.surface,
+        border = BorderStroke(1.dp, if (selected) c.accent else c.border),
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            label,
+            color = if (selected) c.accent else c.text2,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+        )
     }
 }
 
@@ -1028,7 +1057,7 @@ private fun CashDateGroupedLedger(
                                         accent, 14f, FontWeight.ExtraBold,
                                         strike = item.cancelled,
                                     )
-                                    if (item.source == CashSource.MANUAL) {
+                                    if (item.source == CashSource.MANUAL && !item.cancelled) {
                                         Text(
                                             S.cashDeleteConfirm,
                                             color = c.text3,
@@ -1065,6 +1094,208 @@ private fun CashDateGroupedLedger(
     }
 }
 
+@Composable
+private fun CashClosingCard(
+    ledger: Snapshot,
+    cash: CashbookSnapshot,
+    currencies: List<String>,
+    selectedCurrency: String,
+    onSave: (String, String, Long, String?, String?) -> Unit,
+) {
+    val c = rememberCashTokens()
+    val allItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
+    var dateIso by rememberSaveable { mutableStateOf(LocalClock.today().toString()) }
+    var currency by rememberSaveable { mutableStateOf(selectedCurrency) }
+    var countedText by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    var correctionReason by rememberSaveable { mutableStateOf("") }
+    var expandedClose by rememberSaveable { mutableStateOf("") }
+    if (currency !in currencies && currencies.isNotEmpty()) currency = currencies.first()
+    val selectedClose = cash.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }
+    val amount = countedText.takeIf { it.isNotBlank() }?.let { parseAmount(it, currency) }
+    val validCount = amount?.takeIf { it in 0L..app.qayyid.domain.Ledger.MAX_UNITS }
+    val preview = remember(allItems, dateIso, currency, validCount, note, correctionReason, selectedClose) {
+        validCount?.let {
+            CashbookClosingRules.snapshot(
+                allItems, dateIso, currency, it, note, System.currentTimeMillis(),
+                (selectedClose?.revisions?.size ?: 0) + 1,
+                if (selectedClose == null) null else correctionReason,
+            )
+        }
+    }
+    val dailyTotals = remember(allItems, dateIso, currency) {
+        CashbookClosingRules.snapshot(allItems, dateIso, currency, 0L, null, 1L, 1)
+    }
+    val expected = dailyTotals.expectedBalanceMinor
+    val stale = selectedClose?.let { CashbookClosingRules.isStale(it, allItems) } == true
+    val statusText = when (preview?.status ?: selectedClose?.latest?.status) {
+        CashCloseStatus.BALANCED -> S.cashClosingBalanced
+        CashCloseStatus.SHORTAGE -> S.cashClosingShortage
+        CashCloseStatus.SURPLUS -> S.cashClosingSurplus
+        null -> S.cashClosingBalanced
+    }
+    val statusColor = when (preview?.status ?: selectedClose?.latest?.status) {
+        CashCloseStatus.BALANCED -> c.inc
+        CashCloseStatus.SHORTAGE -> c.exp
+        CashCloseStatus.SURPLUS -> c.accent
+        null -> c.text2
+    }
+
+    CashCard(c, padding = PaddingValues(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(S.cashClosingTitle, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+            QuickEntryDatePicker(dateIso, {
+                if (dateIso != it) {
+                    dateIso = it
+                    countedText = ""
+                    note = ""
+                    correctionReason = ""
+                }
+            }, maxIso = LocalClock.today().toString())
+            if (currencies.size > 1) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    currencies.forEach { code ->
+                        CashFilterChip(c, S.currencyShort(code), currency == code) {
+                            if (currency != code) {
+                                currency = code
+                                countedText = ""
+                                note = ""
+                                correctionReason = ""
+                            }
+                        }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(S.cashClosingExpected, color = c.text2, fontSize = 12.sp)
+                Text(formatMoney(expected, currency), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+            listOf(
+                S.cashClosingIncome to dailyTotals.incomeMinor,
+                S.cashClosingExpense to dailyTotals.expenseMinor,
+                S.cashClosingCollections to dailyTotals.customerCollectionsMinor,
+                S.cashClosingSupplierPayments to dailyTotals.supplierPaymentsMinor,
+            ).forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, color = c.text2, fontSize = 11.5.sp)
+                    Text(formatMoney(value, currency), color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            OutlinedTextField(
+                value = countedText,
+                onValueChange = { countedText = it },
+                label = { Text(S.cashClosingCounted) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().testTag("cash_closing_counted"),
+            )
+            preview?.let {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("${S.cashClosingDifference} · $statusText", color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(formatMoney(it.differenceMinor, currency), color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            if (stale) {
+                Text(S.cashClosingStale, color = c.exp, fontSize = 12.sp, modifier = Modifier.testTag("cash_closing_stale"))
+            }
+            OutlinedTextField(
+                value = note,
+                onValueChange = { note = it.take(500) },
+                label = { Text(S.cashClosingNote) },
+                singleLine = false,
+                minLines = 1,
+                maxLines = 3,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (selectedClose != null) {
+                Text(S.cashClosingCorrectionHint, color = c.text2, fontSize = 11.5.sp)
+                OutlinedTextField(
+                    value = correctionReason,
+                    onValueChange = { correctionReason = it.take(300) },
+                    label = { Text(S.cashClosingReason) },
+                    singleLine = false,
+                    minLines = 1,
+                    maxLines = 2,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("cash_closing_reason"),
+                )
+            }
+            if (countedText.isNotBlank() && validCount == null) {
+                Text(S.cashClosingInvalid, color = c.exp, fontSize = 11.sp)
+            }
+            CashActionButton(
+                label = if (selectedClose == null) S.cashClosingSave else S.cashClosingCorrect,
+                bg = c.accentTint,
+                fg = c.accent,
+                borderColor = c.accentBorder,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "cash_closing_save",
+            ) {
+                val count = amount
+                if (count != null && count in 0L..app.qayyid.domain.Ledger.MAX_UNITS && app.qayyid.domain.IsoDate.isValid(dateIso) &&
+                    (selectedClose == null || correctionReason.isNotBlank())
+                ) onSave(dateIso, currency, count, note.takeIf { it.isNotBlank() }, correctionReason.takeIf { selectedClose != null })
+            }
+            if (cash.dailyClosings.isNotEmpty()) {
+                Text(S.cashClosingHistory, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                cash.dailyClosings.sortedWith(compareByDescending<app.qayyid.data.CashbookClosing> { it.dateIso }.thenBy { it.currency })
+                    .forEach { closing ->
+                        val latest = closing.latest
+                        val key = "${closing.dateIso}|${closing.currency}"
+                        val isExpanded = expandedClose == key
+                        val label = when (latest.status) {
+                            CashCloseStatus.BALANCED -> S.cashClosingBalanced
+                            CashCloseStatus.SHORTAGE -> S.cashClosingShortage
+                            CashCloseStatus.SURPLUS -> S.cashClosingSurplus
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = c.recessed,
+                            border = BorderStroke(1.dp, c.border),
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (dateIso != closing.dateIso || currency != closing.currency) {
+                                    dateIso = closing.dateIso
+                                    currency = closing.currency
+                                    countedText = ""
+                                    note = ""
+                                    correctionReason = ""
+                                }
+                                expandedClose = if (isExpanded) "" else key
+                            },
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "${closing.dateIso} · ${S.currencyShort(closing.currency)} · $label" +
+                                        if (CashbookClosingRules.isStale(closing, allItems)) " · ${S.cashClosingStaleShort}" else "",
+                                    color = if (CashbookClosingRules.isStale(closing, allItems)) c.exp else c.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    "${S.cashClosingExpected}: ${formatMoney(latest.expectedBalanceMinor, closing.currency)} · ${S.cashClosingCounted}: ${formatMoney(latest.countedMinor, closing.currency)}",
+                                    color = c.text2, fontSize = 10.5.sp,
+                                )
+                                if (isExpanded) closing.revisions.forEach { revision ->
+                                    Text(
+                                        "v${revision.revision} · ${dateTimeText(revision.closedAt)} · ${S.cashClosingExpected}: " +
+                                            "${formatMoney(revision.expectedBalanceMinor, closing.currency)} · ${S.cashClosingCounted}: " +
+                                            "${formatMoney(revision.countedMinor, closing.currency)} · ${S.cashClosingDifference}: " +
+                                            "${formatMoney(revision.differenceMinor, closing.currency)}" +
+                                            (revision.note?.let { " · ${S.cashClosingNote}: $it" } ?: "") +
+                                            (revision.correctionReason?.let { " · ${S.cashClosingReason}: $it" } ?: ""),
+                                        color = c.text2, fontSize = 10.5.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CashbookScreen(
@@ -1072,6 +1303,7 @@ fun CashbookScreen(
     cash: CashbookSnapshot,
     onAddCash: (CashKind) -> Unit,
     onDeleteManual: (String) -> Unit,
+    onCloseDay: (dateIso: String, currency: String, countedMinor: Long, note: String?, correctionReason: String?) -> Unit,
     onOpenLinkedEntry: (String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1087,10 +1319,17 @@ fun CashbookScreen(
     val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else rowsInBase(rawItems, oneBase) }
     val allItems = oneRows?.first ?: rawItems
     val oneMissing = oneRows?.second ?: emptyList<String>()
-    var period by remember { mutableStateOf("this_month") }
+    var period by rememberSaveable { mutableStateOf("this_month") }
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
+    var searchAmount by rememberSaveable { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf<CashSource?>(null) }
+    var statusFilter by remember { mutableStateOf<CashItemStatus?>(null) }
+    var categoryFilter by remember { mutableStateOf<String?>(null) }
+    var transactionTypeFilter by remember { mutableStateOf<String?>(null) }
+    var customFrom by rememberSaveable { mutableStateOf(LocalClock.today().withDayOfMonth(1).toString()) }
+    var customTo by rememberSaveable { mutableStateOf(LocalClock.today().toString()) }
     androidx.activity.compose.BackHandler(enabled = searchQuery.isNotEmpty()) { searchQuery = "" }
     var confirmDelete by remember { mutableStateOf<CashItem?>(null) }
     var inspectItem by remember { mutableStateOf<CashItem?>(null) }
@@ -1112,13 +1351,33 @@ fun CashbookScreen(
     val activeCur = oneBase ?: if (cur in curs) cur else curs.firstOrNull() ?: "YER"
     // The export always names a currency the cashbook really holds; the one-currency view is a display mode, not an export target.
     val activeExportCur = if (exportCur == "ALL" && curs.size > 1) "ALL" else if (exportCur in curs) exportCur else (curs.firstOrNull() ?: "YER")
-    val (fromIso, toIso) = cashPeriodBounds(period)
+    val periodBounds = cashPeriodBounds(period)
+    val fromIso = if (period == "custom") customFrom else periodBounds.first
+    val toIso = if (period == "custom") customTo else periodBounds.second
     val periodLabel = cashPeriodLabel(period)
-    val summary = remember(allItems, activeCur, fromIso, toIso) {
-        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso)
+    val exactAmount = searchAmount.trim().takeIf { it.isNotEmpty() }?.let { parseAmount(it, activeCur) }
+    val activeFilter = remember(
+        kindFilter, categoryFilter, sourceFilter, statusFilter, transactionTypeFilter, activeCur, oneBase, fromIso, toIso,
+        searchQuery, exactAmount,
+    ) {
+        CashbookFilter(
+            kind = kindFilter,
+            category = categoryFilter,
+            currency = if (oneBase == null) activeCur else null,
+            source = sourceFilter,
+            status = statusFilter,
+            fromIso = fromIso,
+            toIso = toIso,
+            query = searchQuery,
+            amountMinor = exactAmount,
+            transactionType = transactionTypeFilter,
+        )
     }
-    val allCurSummaries = remember(allItems, curs, fromIso, toIso) {
-        curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso) }
+    val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter) {
+        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+    }
+    val allCurSummaries = remember(allItems, curs, fromIso, toIso, activeFilter) {
+        curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
     }
     // In the one-currency view the lists read every currency's rows for the period, converted or not: a row with no rate keeps its own
     // figure and is marked, so nothing the person entered leaves the list. The money totals stay on the converted rows only.
@@ -1129,8 +1388,9 @@ fun CashbookScreen(
         }
     }
     val ledgerSource = oneLedger ?: summary.items
-    val incItems = remember(ledgerSource) { ledgerSource.filter { it.kind == CashKind.INCOME } }
-    val expItems = remember(ledgerSource) { ledgerSource.filter { it.kind == CashKind.EXPENSE } }
+    val filteredLedgerSource = remember(ledgerSource, activeFilter) { CashbookFiltering.apply(ledgerSource, activeFilter) }
+    val incItems = remember(filteredLedgerSource) { filteredLedgerSource.filter { it.kind == CashKind.INCOME } }
+    val expItems = remember(filteredLedgerSource) { filteredLedgerSource.filter { it.kind == CashKind.EXPENSE } }
     val incCount = incItems.size
     val expCount = expItems.size
     val totalVol = summary.incomeMinor + summary.expenseMinor
@@ -1143,15 +1403,12 @@ fun CashbookScreen(
         return if (summary.netMinor >= 0L) "${S.cashSurplusLabel} $m%" else "${S.cashDeficitLabel} ${kotlin.math.abs(m)}%"
     }
 
-    val visibleItems = remember(summary, kindFilter, searchQuery) {
-        val byKind = if (kindFilter == null) ledgerSource else ledgerSource.filter { it.kind == kindFilter }
-        val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) byKind else byKind.filter {
-            it.category.lowercase().contains(q) ||
-                (it.partyName?.lowercase()?.contains(q) == true) ||
-                (it.note?.lowercase()?.contains(q) == true) ||
-                it.dateIso.contains(q)
-        }
+    val visibleItems = filteredLedgerSource
+    val hasSearchCriteria = searchQuery.isNotBlank() || searchAmount.isNotBlank() || kindFilter != null ||
+        sourceFilter != null || statusFilter != null || categoryFilter != null || transactionTypeFilter != null ||
+        period != "this_month"
+    val ledgerSearchResults = remember(ledger, activeFilter, hasSearchCriteria) {
+        if (hasSearchCriteria && categoryFilter == null) AdvancedTransactionSearch.ledger(ledger, activeFilter, 100) else emptyList()
     }
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
@@ -1177,10 +1434,10 @@ fun CashbookScreen(
     fun buildReportFile(fmt: String): StatementFile {
         val today = LocalClock.today().toString()
         return when (fmt) {
-            "xlsx" -> CashbookExport.xlsx(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
-            "csv" -> CashbookExport.csv(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
-            "txt" -> CashbookExport.txt(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
-            else -> CashbookExport.pdf(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today)
+            "xlsx" -> CashbookExport.xlsx(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
+            "csv" -> CashbookExport.csv(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
+            "txt" -> CashbookExport.txt(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
+            else -> CashbookExport.pdf(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
         }
     }
 
@@ -1215,7 +1472,7 @@ fun CashbookScreen(
             onDismiss = { inspectItem = null },
             title = S.details,
             confirmButton = {
-                if (item.source == CashSource.MANUAL) {
+                if (item.source == CashSource.MANUAL && !item.cancelled) {
                     TextButton(onClick = {
                         inspectItem = null
                         confirmDelete = item
@@ -1581,6 +1838,86 @@ fun CashbookScreen(
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("cashbook_search"),
                 )
+                val categoryOptions = remember(rawItems, cash) {
+                    (rawItems.map { it.category } + cash.categoriesFor(CashKind.INCOME) + cash.categoriesFor(CashKind.EXPENSE)).distinct()
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val sources = listOf(
+                        null to S.cashSourceAll,
+                        CashSource.MANUAL to S.cashSourceManualShort,
+                        CashSource.AUTO_CUSTOMER to S.cashSourceCustomerShort,
+                        CashSource.AUTO_SUPPLIER to S.cashSourceSupplierShort,
+                    )
+                    val sourceIndex = sources.indexOfFirst { it.first == sourceFilter }.coerceAtLeast(0)
+                    CashFilterChip(c, "${S.cashFilterSource}: ${sources[sourceIndex].second}", sourceFilter != null) {
+                        sourceFilter = sources[(sourceIndex + 1) % sources.size].first
+                    }
+                    val types = listOf(
+                        null to S.periodAll,
+                        "DEBT" to S.ledgerSearchTypeDebt,
+                        "PAYMENT" to S.ledgerSearchTypePayment,
+                    )
+                    val typeIndex = types.indexOfFirst { it.first == transactionTypeFilter }.coerceAtLeast(0)
+                    CashFilterChip(c, "${S.cashFilterType}: ${types[typeIndex].second}", transactionTypeFilter != null) {
+                        transactionTypeFilter = types[(typeIndex + 1) % types.size].first
+                    }
+                    val statuses = listOf(
+                        null to S.periodAll,
+                        CashItemStatus.ACTIVE to S.cashStatusActive,
+                        CashItemStatus.CANCELLED to S.cashStatusCancelled,
+                    )
+                    val statusIndex = statuses.indexOfFirst { it.first == statusFilter }.coerceAtLeast(0)
+                    CashFilterChip(c, "${S.cashFilterStatus}: ${statuses[statusIndex].second}", statusFilter != null) {
+                        statusFilter = statuses[(statusIndex + 1) % statuses.size].first
+                    }
+                    if (categoryOptions.isNotEmpty()) {
+                        val categoryIndex = categoryOptions.indexOf(categoryFilter)
+                        CashFilterChip(c, "${S.cashFilterCategory}: ${categoryFilter ?: S.periodAll}", categoryFilter != null) {
+                            categoryFilter = if (categoryFilter == null) categoryOptions.first()
+                            else if (categoryIndex >= categoryOptions.lastIndex) null else categoryOptions[categoryIndex + 1]
+                        }
+                    }
+                    if (kindFilter != null || sourceFilter != null || statusFilter != null || categoryFilter != null || transactionTypeFilter != null ||
+                        searchQuery.isNotBlank() || searchAmount.isNotBlank() || period != "this_month"
+                    ) {
+                        CashFilterChip(c, S.cashFilterClear, false) {
+                            kindFilter = null
+                            sourceFilter = null
+                            statusFilter = null
+                            categoryFilter = null
+                            transactionTypeFilter = null
+                            searchQuery = ""
+                            searchAmount = ""
+                            period = "all"
+                            customFrom = LocalClock.today().withDayOfMonth(1).toString()
+                            customTo = LocalClock.today().toString()
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = searchAmount,
+                    onValueChange = { searchAmount = it },
+                    placeholder = { Text(S.cashFilterAmount, color = c.text3, fontSize = 12.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = c.surface,
+                        unfocusedContainerColor = c.recessed,
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.text,
+                        unfocusedTextColor = c.text,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("cashbook_exact_amount"),
+                )
+                if (searchAmount.isNotBlank() && exactAmount == null) {
+                    Text(S.cashFilterAmountInvalid, color = c.exp, fontSize = 11.sp)
+                }
                 CashDateGroupedLedger(
                     c = c,
                     items = visibleItems,
@@ -1591,6 +1928,64 @@ fun CashbookScreen(
                     onInspect = { inspectItem = it },
                     onDelete = { confirmDelete = it },
                 )
+                if (hasSearchCriteria) {
+                    CashCard(c, padding = PaddingValues(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(S.ledgerSearchResults, color = c.text, fontSize = 13.5.sp, fontWeight = FontWeight.ExtraBold)
+                            if (ledgerSearchResults.isEmpty()) {
+                                Text(S.noMatchingParties, color = c.text2, fontSize = 12.sp)
+                            } else {
+                                ledgerSearchResults.forEach { result ->
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = c.recessed,
+                                        border = BorderStroke(1.dp, c.border),
+                                        modifier = Modifier.fillMaxWidth().clickable { onOpenLinkedEntry(result.id) },
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(10.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    listOfNotNull(result.partyName, result.reference).joinToString(" · "),
+                                                    color = c.text,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Text(
+                                                    listOfNotNull(
+                                                        if (result.cancelled) S.cashStatusCancelled else null,
+                                                        when (result.type) {
+                                                            "DEBT" -> S.ledgerSearchTypeDebt
+                                                            "PAYMENT" -> S.ledgerSearchTypePayment
+                                                            else -> result.type
+                                                        },
+                                                        result.dateIso,
+                                                        result.note,
+                                                    ).joinToString(" · "),
+                                                    color = c.text2,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Text(
+                                                formatMoney(result.amountMinor, result.currency),
+                                                color = if (result.cancelled) c.text3 else c.text,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         },
         // 5. Analytics & Categories Tile
@@ -1688,11 +2083,17 @@ fun CashbookScreen(
         SquareTileItem("cash_export", openExport) { mod ->
             val isAllExport = activeExportCur == "ALL" && curs.size > 1
             val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
-            val exportSections = remember(allItems, exportTargetCurs, fromIso, toIso) {
-                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso) }
+            val exportSections = remember(allItems, exportTargetCurs, fromIso, toIso, activeFilter) {
+                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
             }
             val exportTotalCount = exportSections.sumOf { it.second.items.size }
-            val periodChoices = listOf("today" to S.dateToday, "7d" to "آخر 7 أيام", "this_month" to "هذا الشهر", "all" to S.periodAll)
+            val periodChoices = listOf(
+                "today" to S.dateToday,
+                "this_week" to S.cashPeriodWeek,
+                "this_month" to S.periodThisMonth,
+                "all" to S.periodAll,
+                "custom" to S.cashPeriodCustom,
+            )
 
             @Composable
             fun CashFormatCard(
@@ -1883,7 +2284,7 @@ fun CashbookScreen(
                             // still say it: the wording is the user's, not this refactor's to change.
                             val outcome = attempt {
                                 val file = withContext(Dispatchers.IO) { buildReportFile(fmt) }
-                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(fmt))
+                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(fmt), activeFilter)
                                 withContext(Dispatchers.IO) { ShareStatement.whatsappSend(ctx, file, caption) }
                             }
                             onMain("cashbookShare") {
@@ -1931,7 +2332,7 @@ fun CashbookScreen(
                             heightDp = 44,
                         ) {
                             if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
-                            val txt = CashbookExport.plainText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, LocalClock.today().toString())
+                            val txt = CashbookExport.plainText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, LocalClock.today().toString(), activeFilter)
                             clipboard.setText(AnnotatedString(txt))
                             exportMsg = true to S.cashReportCopied
                         }
@@ -1971,12 +2372,15 @@ fun CashbookScreen(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CashSegmentedTrack(
-                            c = c,
-                            options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
-                            selected = period,
-                            onSelect = { period = it; exportMsg = null },
-                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            listOf(
+                                "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
+                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
+                                "custom" to S.cashPeriodCustom,
+                            ).forEach { (key, label) ->
+                                CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
+                            }
+                        }
                         CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
                     }
                 } else {
@@ -1985,15 +2389,33 @@ fun CashbookScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        CashSegmentedTrack(
-                            c = c,
-                            options = listOf("today" to S.dateToday, "7d" to "7 أيام", "this_month" to "الشهر", "all" to S.periodAll),
-                            selected = period,
-                            onSelect = { period = it; exportMsg = null },
-                            modifier = Modifier.weight(1f),
-                        )
+                        FlowRow(
+                            Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            listOf(
+                                "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
+                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
+                                "custom" to S.cashPeriodCustom,
+                            ).forEach { (key, label) ->
+                                CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
+                            }
+                        }
                         if (curs.size > 1) {
                             CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
+                        }
+                    }
+                }
+                if (period == "custom") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("من", color = c.text2, fontSize = 11.sp)
+                            QuickEntryDatePicker(customFrom, { customFrom = it }, maxIso = LocalClock.today().toString())
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("إلى", color = c.text2, fontSize = 11.sp)
+                            QuickEntryDatePicker(customTo, { customTo = it }, maxIso = LocalClock.today().toString())
                         }
                     }
                 }
@@ -2002,6 +2424,18 @@ fun CashbookScreen(
                     S.noRateShort,
                     color = c.text2, fontSize = 11.sp, maxLines = 3,
                 )
+                }
+            }
+
+            if (curs.isNotEmpty()) {
+                item {
+                    CashClosingCard(
+                        ledger = ledger,
+                        cash = cash,
+                        currencies = curs,
+                        selectedCurrency = activeCur,
+                        onSave = onCloseDay,
+                    )
                 }
             }
 
@@ -2113,7 +2547,7 @@ fun AddCashEntryScreen(
      */
     fun typedMinor(): Long? = parseAmount(text, cur)
     fun openingBalanceExists(): Boolean = cash.entries.any {
-        it.kind == CashKind.INCOME && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
+        it.kind == CashKind.INCOME && !it.cancelled && it.category == app.qayyid.data.CashbookSnapshot.OPENING_BALANCE_CAT && it.currency == cur
     }
     androidx.compose.runtime.LaunchedEffect(saving) { if (saving) { kotlinx.coroutines.delay(2000); saving = false } } // a failed save must not leave the button dead
     val categories = cash.categoriesFor(kind)
@@ -2233,6 +2667,7 @@ fun AddCashEntryScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                     )
                                 }
+
                                 BasicTextField(
                                     value = androidx.compose.ui.text.input.TextFieldValue(text, amountSel),
                                     onValueChange = { v ->

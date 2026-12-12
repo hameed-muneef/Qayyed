@@ -136,6 +136,45 @@ class CashbookStorageTest {
         assertEquals(s, CashbookCodec.fromMap(CashbookCodec.parse(CashbookCodec.json(s)), mode = Mode.BUSINESS))
     }
 
+    @Test fun closingIsUniqueAndCorrectionsAppendToEncryptedHistory() {
+        val s = store(dir())
+        val today = LocalClock.today().toString()
+        val ledger = Snapshot(null, listOf("YER", "SAR"), emptyList(), emptyList())
+        val first = s.closeDay(ledger, today, "YER", 100, "first", closedAt = 10L)
+        assertEquals(1, first.dailyClosings.single().revisions.size)
+        try {
+            s.closeDay(ledger, today, "YER", 110, null, closedAt = 20L)
+            fail("duplicate close was accepted without a correction reason")
+        } catch (_: IllegalArgumentException) { }
+        val corrected = s.closeDay(ledger, today, "YER", 110, "counted again", "drawer recount", closedAt = 20L)
+        val history = corrected.dailyClosings.single().revisions
+        assertEquals(2, history.size)
+        assertEquals(100L, history.first().countedMinor)
+        assertEquals("drawer recount", history.last().correctionReason)
+        val sar = s.closeDay(ledger, today, "SAR", 0, null, closedAt = 30L)
+        assertEquals(2, sar.dailyClosings.size)
+        assertEquals(sar, CashbookCodec.fromMap(CashbookCodec.toMap(sar), mode = Mode.BUSINESS))
+        val restored = store(dir())
+        restored.applyBackupRecord(s.backupRecord()!!)
+        assertEquals(sar, restored.snapshot())
+    }
+
+    @Test fun manualCashCancellationIsPreservedAsTombstoneAndExcludedFromTotals() {
+        val s = store(dir())
+        val entry = s.addEntry(CashKind.INCOME, "مبيعات", "YER", 500, LocalClock.today().toString(), "note").entries.single()
+        val cancelled = s.cancelEntry(entry.id, at = 100L).entries.single()
+        assertTrue(cancelled.cancelled)
+        assertEquals(100L, cancelled.cancelledAt)
+        assertEquals(1, s.snapshot().entries.size)
+        assertEquals(3L, CashbookCodec.toMap(s.snapshot())["format"])
+        val summary = CashbookAggregator.summarize(
+            CashbookAggregator.unifiedItems(Snapshot(null, listOf("YER"), emptyList(), emptyList()), s.snapshot()),
+            "YER",
+        )
+        assertEquals(0L, summary.incomeMinor)
+        assertTrue(summary.items.single().cancelled)
+    }
+
     @Test fun backupRecordRoundTrip() {
         val d = dir(); val s = store(d)
         assertEquals(null, s.backupRecord())

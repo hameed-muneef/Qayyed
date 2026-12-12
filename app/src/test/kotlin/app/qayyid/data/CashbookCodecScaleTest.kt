@@ -24,9 +24,7 @@ class CashbookCodecScaleTest {
     @Test fun aHundredthsOnlyBookKeepsWritingFormatOne() {
         val map = CashbookCodec.toMap(snapshot(entry("c1", "YER", 500L)))
         assertEquals(1L, map["format"])
-        // The scale map is written even then, but only as the truth about two-decimal currencies, so a reader can check
-        // every currency it meets rather than only the unusual ones.
-        assertEquals(mapOf("YER" to 2L), map["exponents"])
+        assertTrue("ordinary cashbooks keep their original compact format", "exponents" !in map)
         assertEquals(500L, roundTrip(snapshot(entry("c1", "YER", 500L))).entries.single().amountMinor)
     }
 

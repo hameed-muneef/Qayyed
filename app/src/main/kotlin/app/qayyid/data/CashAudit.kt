@@ -1,11 +1,7 @@
 package app.qayyid.data
 
 /**
- * A cashbook entry as the audit log's before-image: the date, the kind, the category, the amount and the currency.
- *
- * The cashbook is a separate file that hard-deletes, and the ledger's log is the one place the merchant can look for what
- * happened to his book. This is the shape written there, so a deleted or added cash movement leaves a line naming the day, the
- * kind and the amount instead of nothing. Plain and pure, so a test can read it without a database.
+ * Before/after images for manual cash movements and daily close revisions in the ledger audit log.
  */
 object CashAudit {
     /** The stored fields that say what the movement was. Notes are kept as they are, trimmed. */
@@ -16,6 +12,33 @@ object CashAudit {
         "amount_minor" to e.amountMinor.toString(),
         "currency" to e.currency,
         "note" to (e.note ?: ""),
+    )
+
+    fun cancelled(e: CashEntry): String = obj(
+        "date" to e.dateIso,
+        "kind" to if (e.kind == CashKind.INCOME) "income" else "expense",
+        "category" to e.category,
+        "amount_minor" to e.amountMinor.toString(),
+        "currency" to e.currency,
+        "note" to (e.note ?: ""),
+        "cancelled" to e.cancelled.toString(),
+        "cancelled_at" to (e.cancelledAt?.toString() ?: ""),
+    )
+
+    fun closing(revision: CashCloseRevision): String = obj(
+        "revision" to revision.revision.toString(),
+        "closed_at" to revision.closedAt.toString(),
+        "expected_minor" to revision.expectedBalanceMinor.toString(),
+        "income_minor" to revision.incomeMinor.toString(),
+        "expense_minor" to revision.expenseMinor.toString(),
+        "customer_collections_minor" to revision.customerCollectionsMinor.toString(),
+        "supplier_payments_minor" to revision.supplierPaymentsMinor.toString(),
+        "counted_minor" to revision.countedMinor.toString(),
+        "difference_minor" to revision.differenceMinor.toString(),
+        "status" to revision.status.name,
+        "note" to (revision.note ?: ""),
+        "correction_reason" to (revision.correctionReason ?: ""),
+        "transaction_fingerprint" to revision.transactionFingerprint,
     )
 
     private fun obj(vararg pairs: Pair<String, String>): String =

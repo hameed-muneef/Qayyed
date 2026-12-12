@@ -18,6 +18,8 @@ data class CashEntry(
     val amountMinor: Long,
     val dateIso: String,
     val note: String? = null,
+    val cancelled: Boolean = false,
+    val cancelledAt: Long? = null,
 )
 
 data class CashItem(
@@ -33,6 +35,8 @@ data class CashItem(
     val linkedEntryId: String? = null,
     /** A ledger payment that was later cancelled: it stays in the feed, marked, and counts nothing in the totals. */
     val cancelled: Boolean = false,
+    val reference: String? = null,
+    val transactionType: String? = null,
 )
 
 data class CashbookSnapshot(
@@ -46,6 +50,7 @@ data class CashbookSnapshot(
      * hand-built snapshot would silently become the business book and show its categories to a personal book.
      */
     val mode: Mode,
+    val dailyClosings: List<CashbookClosing> = emptyList(),
 ) {
     fun defaultsFor(kind: CashKind): List<String> = defaults(mode, kind)
 
@@ -151,6 +156,8 @@ object CashbookAggregator {
                 amountMinor = c.amountMinor,
                 dateIso = c.dateIso,
                 note = c.note,
+                cancelled = c.cancelled,
+                transactionType = if (c.kind == CashKind.INCOME) "INCOME" else "EXPENSE",
             )
         }
         val rev = ledger.reversedIds
@@ -171,6 +178,8 @@ object CashbookAggregator {
                 partyName = partyName,
                 linkedEntryId = e.id,
                 cancelled = e.id in rev,
+                reference = e.reference,
+                transactionType = e.type,
             )
         }
         return out.sortedWith(compareByDescending<CashItem> { it.dateIso }.thenByDescending { it.id })
@@ -201,8 +210,12 @@ object CashbookAggregator {
         currency: String,
         fromIso: String? = null,
         toIso: String? = null,
+        filter: CashbookFilter = CashbookFilter(),
     ): CashSummary {
-        val filtered = items.filter { it.currency == currency && (fromIso == null || it.dateIso >= fromIso) && (toIso == null || it.dateIso <= toIso) }
+        val filtered = CashbookFiltering.apply(
+            items,
+            filter.copy(currency = currency, fromIso = fromIso, toIso = toIso),
+        )
         var inc = 0L
         var exp = 0L
         val expMap = LinkedHashMap<String, Pair<Long, Boolean>>()
@@ -522,7 +535,60 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
         cur.copy(entries = listOf(entry) + cur.entries)
     }
 
-    fun deleteEntry(id: String): CashbookSnapshot = mutate { cur -> cur.copy(entries = cur.entries.filterNot { it.id == id }) }
+    /** A manual movement is cancelled, never hard-deleted. Its original amount and note remain available to history and reports. */
+    fun cancelEntry(id: String, at: Long = System.currentTimeMillis()): CashbookSnapshot = mutate { cur ->
+        cur.copy(entries = cur.entries.map { entry ->
+            if (entry.id == id && !entry.cancelled) entry.copy(cancelled = true, cancelledAt = at) else entry
+        })
+    }
+
+    /** Retained for callers from older builds; deletion now records a cancellation instead. */
+    fun deleteEntry(id: String): CashbookSnapshot = cancelEntry(id)
+
+    @Synchronized fun closeDay(
+        ledger: Snapshot,
+        dateIso: String,
+        currency: String,
+        countedMinor: Long,
+        note: String?,
+        correctionReason: String? = null,
+        closedAt: Long = System.currentTimeMillis(),
+    ): CashbookSnapshot {
+        require(app.qayyid.domain.IsoDate.isValid(dateIso)) { "closing date is not a valid date" }
+        require(dateIso <= LocalClock.today().toString()) { "closing date is in the future" }
+        require(currency.isNotBlank()) { "closing currency is empty" }
+        require(countedMinor in 0L..app.qayyid.domain.Ledger.MAX_UNITS) { "counted cash is outside the allowed range" }
+        require((note?.length ?: 0) <= 500) { "closing note is too long" }
+        require((correctionReason?.length ?: 0) <= 300) { "closing correction reason is too long" }
+        require(currency in CashbookAggregator.currencies(ledger, snapshot())) { "closing currency is not in this book" }
+        return mutate { current ->
+            val existing = current.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }
+            if (existing == null) {
+                require(correctionReason.isNullOrBlank()) { "a correction needs an existing closing record" }
+            } else {
+                require(!correctionReason.isNullOrBlank()) { "this date and currency are already closed; a correction reason is required" }
+            }
+            val items = CashbookAggregator.unifiedItems(ledger, current)
+            val revision = CashbookClosingRules.snapshot(
+                items = items,
+                dateIso = dateIso,
+                currency = currency,
+                countedMinor = countedMinor,
+                note = note,
+                closedAt = closedAt,
+                revision = (existing?.revisions?.size ?: 0) + 1,
+                correctionReason = correctionReason,
+            )
+            val updated = if (existing == null) {
+                current.dailyClosings + CashbookClosing(dateIso, currency, listOf(revision))
+            } else {
+                current.dailyClosings.map {
+                    if (it.dateIso == dateIso && it.currency == currency) it.copy(revisions = it.revisions + revision) else it
+                }
+            }
+            current.copy(dailyClosings = updated)
+        }
+    }
 
     /** Records how a ledger payment was paid. Cash is the default, so only non-cash payments are remembered. */
     fun setPaymentCash(paymentId: String, cash: Boolean): CashbookSnapshot = mutate { cur ->

@@ -68,11 +68,12 @@ object CashbookExport {
     internal fun targetCurrencies(ledger: Snapshot, cash: CashbookSnapshot, currencyOrAll: String): List<String> {
         val all = CashbookAggregator.currencies(ledger, cash).ifEmpty { listOf(reportBase(ledger)) }
         if (currencyOrAll != "ALL") return listOf(currencyOrAll)
-        // Only currencies that actually hold a row. A report used to carry a section for every currency the cashbook offers,
-        // so an "ALL" export could be several empty sections - pages of headings with no money under them. A cancelled row is
-        // still a record: it is shown, struck through, in the report, so its currency belongs here. If no currency holds
-        // anything at all, the report names the book's currencies rather than coming out with no section to read.
-        val withRows = all.filter { c -> cash.entries.any { it.currency == c } }
+        // Only currencies that actually hold a manual or ledger row. A report used to carry a section for every currency the
+        // cashbook offers, so an "ALL" export could be several empty sections - pages of headings with no money under them.
+        // A cancelled row is still a record: it is shown, struck through, in the report, so its currency belongs here.
+        // If no currency holds anything at all, the report names the book's currencies rather than coming out with no section.
+        val unified = CashbookAggregator.unifiedItems(ledger, cash)
+        val withRows = all.filter { c -> unified.any { it.currency == c } }
         val curs = withRows.ifEmpty { all }
         return if (curs.size > 1) curs else listOf(curs.first())
     }
@@ -131,6 +132,7 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         today: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): String {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
@@ -144,7 +146,7 @@ object CashbookExport {
         sb.appendLine("────────────────────────")
         curs.forEachIndexed { idx, cur ->
             if (idx > 0) sb.appendLine("────────────────────────")
-            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso, filter)
             if (isAll) sb.appendLine("【 ${S.currencyName(cur)} 】")
             sb.appendLine("${S.cashTotalIncome}: ${fmtAmount(sum.incomeMinor, cur)}")
             sb.appendLine("${S.cashTotalExpense}: ${fmtAmount(sum.expenseMinor, cur)}")
@@ -175,12 +177,13 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         fmtLabel: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): String {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
         val shop = ledger.business?.name ?: S.appName
         val summaries = curs.joinToString(" | ") { cur ->
-            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso, filter)
             "${S.currencyShort(cur)}: صافي ${netWords(sum.netMinor, cur)}"
         }
         return "${S.cashReportTitle} — $shop\nالفترة: $periodLabel\nالصيغة: $fmtLabel\n$summaries"
@@ -194,8 +197,9 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         today: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): StatementFile {
-        val text = plainText(ledger, cash, currencyOrAll, periodLabel, fromIso, toIso, today)
+        val text = plainText(ledger, cash, currencyOrAll, periodLabel, fromIso, toIso, today, filter)
         return StatementFile("${baseName(currencyOrAll, today)}.txt", text.toByteArray(Charsets.UTF_8))
     }
 
@@ -207,6 +211,7 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         today: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): StatementFile {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
@@ -214,7 +219,7 @@ object CashbookExport {
         lines += listOf("العملة", "التاريخ", "النوع", "التصنيف", "المصدر", "الاسم / ملاحظة",
             S.cashIncomeWord, S.cashExpenseWord, S.cashNetTitle, S.cashNetState).joinToString(",") { csvCell(it) }
         for (cur in curs) {
-            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso, filter)
             for (it in sum.items) {
                 val isInc = it.kind == CashKind.INCOME
                 val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
@@ -252,6 +257,7 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         today: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): StatementFile {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
@@ -294,7 +300,7 @@ object CashbookExport {
             style = 1,
         )
         for (cur in curs) {
-            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso, filter)
             for (it in sum.items) {
                 val isInc = it.kind == CashKind.INCOME
                 val detail = listOfNotNull(it.partyName, it.note).joinToString(" - ")
@@ -389,6 +395,7 @@ object CashbookExport {
         fromIso: String?,
         toIso: String?,
         today: String,
+        filter: CashbookFilter = CashbookFilter(),
     ): StatementFile {
         val allItems = CashbookAggregator.unifiedItems(ledger, cash)
         val curs = targetCurrencies(ledger, cash, currencyOrAll)
@@ -479,7 +486,7 @@ object CashbookExport {
 
         startPage()
         for (cur in curs) {
-            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso)
+            val sum = CashbookAggregator.summarize(allItems, cur, fromIso, toIso, filter)
             if (y + 84f > bottom) startPage()
 
             // Summary strip for currency

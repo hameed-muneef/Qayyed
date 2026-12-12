@@ -10,16 +10,19 @@ import app.qayyid.domain.IsoDate
  * Reading never fills a missing or wrong field with a default: it throws, so a damaged file is never shown as good data.
  * A newer format number is refused (an older app must not guess at a newer file).
  *
- * Format 2 adds "exponents":{"CODE":n,...}, naming the decimal places of every currency in the file whose smallest unit is
- * not a hundredth. A file is only written as format 2 when it actually holds such a currency, so an ordinary two-decimal
+ * Format 2 adds "exponents":{"CODE":n,...}, naming the decimal places of every currency represented in the file. A file is
+ * only written as format 2 when it actually holds a currency whose smallest unit is not a hundredth, so an ordinary two-decimal
  * cashbook keeps opening in a build that stops at format 1. A format 2 file reaching an older build is refused whole by the
  * format check that was already there ("newer than this app supports"), which is the honest answer: that build would read a
  * Kuwaiti fils as a hundredth. This build checks the declared scale against its own currency rules on read, and refuses a
  * file that disagrees rather than rescaling it.
+ *
+ * Format 3 adds soft-cancellation metadata and append-only daily closing revisions. It is emitted only when the cashbook
+ * actually contains one of those newer records, keeping ordinary cashbooks readable by older versions.
  */
 object CashbookCodec {
     /** Highest format this build reads. */
-    const val FORMAT = 2L
+    const val FORMAT = 3L
 
     /** The first format whose files declare the scale of the currencies they carry. */
     const val SCALE_FORMAT = 2L
@@ -27,22 +30,65 @@ object CashbookCodec {
 
     class FormatException(msg: String) : Exception(msg)
 
-    fun toMap(s: CashbookSnapshot): Map<String, Any?> = linkedMapOf(
-        "format" to if (s.entries.any { app.qayyid.domain.Currencies.exponent(it.currency) != app.qayyid.domain.Currencies.DEFAULT_EXPONENT }) SCALE_FORMAT else 1L,
-        "entries" to s.entries.map { e ->
-            val m = linkedMapOf<String, Any?>("id" to e.id, "kind" to e.kind.name, "category" to e.category, "currency" to e.currency,
-                "amountMinor" to e.amountMinor, "dateIso" to e.dateIso)
-            if (!e.note.isNullOrBlank()) m["note"] = e.note
-            m
-        },
-        // The scale declaration, only when some currency in the file is not two-decimal. Every currency the file names is
-        // listed, so the reader never has to guess which of them the map is about.
-        "exponents" to s.entries.map { it.currency }.distinct()
-            .associateWith { app.qayyid.domain.Currencies.exponent(it).toLong() }.toSortedMap(),
-        "incomeCats" to s.incomeCats,
-        "expenseCats" to s.expenseCats,
-        "nonCashPaymentIds" to s.nonCashPaymentIds.sorted(),
-    )
+    fun toMap(s: CashbookSnapshot): Map<String, Any?> {
+        val format = when {
+            s.dailyClosings.isNotEmpty() || s.entries.any { it.cancelled || it.cancelledAt != null } -> FORMAT
+            s.entries.any { app.qayyid.domain.Currencies.exponent(it.currency) != app.qayyid.domain.Currencies.DEFAULT_EXPONENT } -> SCALE_FORMAT
+            else -> 1L
+        }
+        val result = linkedMapOf<String, Any?>(
+            "format" to format,
+            "entries" to s.entries.map { e ->
+                val entry = linkedMapOf<String, Any?>(
+                    "id" to e.id,
+                    "kind" to e.kind.name,
+                    "category" to e.category,
+                    "currency" to e.currency,
+                    "amountMinor" to e.amountMinor,
+                    "dateIso" to e.dateIso,
+                )
+                if (format >= FORMAT) {
+                    entry["cancelled"] = e.cancelled
+                    entry["cancelledAt"] = e.cancelledAt
+                }
+                if (!e.note.isNullOrBlank()) entry["note"] = e.note
+                entry
+            },
+            "incomeCats" to s.incomeCats,
+            "expenseCats" to s.expenseCats,
+            "nonCashPaymentIds" to s.nonCashPaymentIds.sorted(),
+        )
+        if (format >= SCALE_FORMAT) {
+            result["exponents"] = (s.entries.map { it.currency } + s.dailyClosings.map { it.currency }).distinct()
+                .associateWith { app.qayyid.domain.Currencies.exponent(it).toLong() }.toSortedMap()
+        }
+        if (format >= FORMAT) {
+            result["dailyClosings"] = s.dailyClosings.map { closing ->
+                linkedMapOf(
+                    "dateIso" to closing.dateIso,
+                    "currency" to closing.currency,
+                    "revisions" to closing.revisions.map { revision ->
+                        linkedMapOf(
+                            "revision" to revision.revision.toLong(),
+                            "closedAt" to revision.closedAt,
+                            "expectedBalanceMinor" to revision.expectedBalanceMinor,
+                            "incomeMinor" to revision.incomeMinor,
+                            "expenseMinor" to revision.expenseMinor,
+                            "customerCollectionsMinor" to revision.customerCollectionsMinor,
+                            "supplierPaymentsMinor" to revision.supplierPaymentsMinor,
+                            "countedMinor" to revision.countedMinor,
+                            "differenceMinor" to revision.differenceMinor,
+                            "status" to revision.status.name,
+                            "note" to revision.note,
+                            "correctionReason" to revision.correctionReason,
+                            "transactionFingerprint" to revision.transactionFingerprint,
+                        )
+                    },
+                )
+            }
+        }
+        return result
+    }
 
     fun json(s: CashbookSnapshot): String = MiniJson.write(toMap(s))
 
@@ -97,16 +143,91 @@ object CashbookCodec {
             val date = str("dateIso")
             if (!IsoDate.isValid(date)) fail("entry date is not a valid date")
             val note = when (val n = o["note"]) { null -> null; is String -> n.takeIf { it.isNotBlank() }; else -> fail("entry note is not text") }
+            val cancelled = if (format >= 3) o["cancelled"] as? Boolean ?: fail("entry cancellation state missing") else false
+            val cancelledAt = if (format >= 3) when (val at = o["cancelledAt"]) {
+                null -> null
+                is Long -> at.takeIf { it > 0L } ?: fail("entry cancellation time is invalid")
+                else -> fail("entry cancellation time is invalid")
+            } else null
+            if (cancelled != (cancelledAt != null)) fail("entry cancellation state and time disagree")
             if (!ids.add(id)) fail("duplicate entry id")
-            CashEntry(id, kind, str("category"), currency, amount, date, note)
+            CashEntry(id, kind, str("category"), currency, amount, date, note, cancelled, cancelledAt)
         }
         val inc = strList(m, "incomeCats").takeUnless { it.isNullOrEmpty() }
             ?: (CashbookSnapshot.defaults(mode, CashKind.INCOME) + (if (legacy) strList(m, "customIncomeCats") ?: emptyList() else emptyList())).distinct()
         val exp = strList(m, "expenseCats").takeUnless { it.isNullOrEmpty() }
             ?: (CashbookSnapshot.defaults(mode, CashKind.EXPENSE) + (if (legacy) strList(m, "customExpenseCats") ?: emptyList() else emptyList())).distinct()
         val nonCash = (strList(m, "nonCashPaymentIds") ?: emptyList()).toSet()
-        return CashbookSnapshot(entries, inc, exp, nonCash, mode)
+        val closings = if (format >= 3) {
+            val rawClosings = m["dailyClosings"] as? List<*> ?: fail("daily closings missing")
+            val keys = HashSet<String>()
+            rawClosings.map { raw ->
+                val obj = raw as? Map<*, *> ?: fail("daily closing is not an object")
+                fun string(key: String): String = stringFrom(obj, key)
+                val date = string("dateIso")
+                if (!IsoDate.isValid(date)) fail("daily closing date is invalid")
+                val currency = string("currency")
+                if (currency.length > 8 || currency.any { it.isWhitespace() }) fail("daily closing currency is not a code")
+                val declaredScale = declared[currency] ?: fail("daily closing currency $currency has no declared scale")
+                if (declaredScale != app.qayyid.domain.Currencies.exponent(currency).toLong())
+                    fail("daily closing currency $currency has a different declared scale")
+                if (!keys.add("$date\u001f$currency")) fail("duplicate daily closing")
+                val rawRevisions = obj["revisions"] as? List<*> ?: fail("daily closing revisions missing")
+                if (rawRevisions.isEmpty()) fail("daily closing has no revisions")
+                val revisions = rawRevisions.mapIndexed { index, revRaw ->
+                    val rev = revRaw as? Map<*, *> ?: fail("daily closing revision is not an object")
+                    fun long(key: String): Long = rev[key] as? Long ?: fail("daily closing revision $key missing")
+                    fun revisionString(key: String): String = stringFrom(rev, key)
+                    fun optionalText(key: String): String? = when (val value = rev[key]) {
+                        null -> null
+                        is String -> value.takeIf { it.isNotBlank() }
+                        else -> fail("daily closing revision $key is not text")
+                    }
+                    val number = long("revision")
+                    if (number != index + 1L) fail("daily closing revisions are out of order")
+                    val closedAt = long("closedAt")
+                    if (closedAt <= 0L) fail("daily closing time is invalid")
+                    val expected = long("expectedBalanceMinor")
+                    val income = long("incomeMinor")
+                    val expense = long("expenseMinor")
+                    val customerCollections = long("customerCollectionsMinor")
+                    val supplierPayments = long("supplierPaymentsMinor")
+                    val counted = long("countedMinor")
+                    val difference = long("differenceMinor")
+                    if (income < 0L || expense < 0L || customerCollections < 0L || supplierPayments < 0L || counted < 0L)
+                        fail("daily closing totals must not be negative")
+                    if (difference != counted - expected) fail("daily closing difference is inconsistent")
+                    val status = when (rev["status"]) {
+                        "BALANCED" -> CashCloseStatus.BALANCED
+                        "SHORTAGE" -> CashCloseStatus.SHORTAGE
+                        "SURPLUS" -> CashCloseStatus.SURPLUS
+                        else -> fail("daily closing status is missing or unknown")
+                    }
+                    val actualStatus = when {
+                        difference == 0L -> CashCloseStatus.BALANCED
+                        difference < 0L -> CashCloseStatus.SHORTAGE
+                        else -> CashCloseStatus.SURPLUS
+                    }
+                    if (status != actualStatus) fail("daily closing status is inconsistent")
+                    val fingerprint = revisionString("transactionFingerprint")
+                    if (!Regex("[0-9a-f]{64}").matches(fingerprint)) fail("daily closing fingerprint is invalid")
+                    val note = optionalText("note")
+                    val reason = optionalText("correctionReason")
+                    if (index == 0 && reason != null) fail("initial closing has a correction reason")
+                    if (index > 0 && reason == null) fail("corrected closing has no reason")
+                    CashCloseRevision(
+                        number.toInt(), closedAt, expected, income, expense, customerCollections,
+                        supplierPayments, counted, difference, status, note, reason, fingerprint,
+                    )
+                }
+                CashbookClosing(date, currency, revisions)
+            }
+        } else emptyList()
+        return CashbookSnapshot(entries, inc, exp, nonCash, mode, closings)
     }
+
+    private fun stringFrom(map: Map<*, *>, key: String): String =
+        (map[key] as? String)?.takeIf { it.isNotBlank() } ?: fail("daily closing $key missing")
 
     /** Encrypted file bytes: 4-byte magic and version, then the key-wrapped (AES-GCM) JSON. */
     fun seal(plainJson: String, wrapper: KeyWrapper): ByteArray = MAGIC + wrapper.wrap(plainJson.toByteArray(Charsets.UTF_8))
