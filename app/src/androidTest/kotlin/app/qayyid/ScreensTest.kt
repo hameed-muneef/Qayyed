@@ -2720,19 +2720,25 @@ class ScreensTest {
                 click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
                 click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
                 click("settings_rates"); settle(); shotStep("display_currency"); pressBack(); waitTag("settings_currencies")
+                // Settings was opened FROM the More menu, so one Back lands on that menu and not on Home. Waiting for the home tag
+                // there is what made this section a gap in run 49028657324.
                 pressBack(); settle()
-                waitTag("card_receivable"); clickTab(4); click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
+                homeOfTheBook(); clickTab(4); click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
             }
             section("backup and restore") {
                 homeOfTheBook(); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
                 click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
                 click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
                 click("key_saved"); settle(); shotStep("backup_ready")
-                // The restore control sits below the fold once a backup has just been written (the ready state is taller than the empty
-                // one), and this screen is a plain scrolling column, so try the precise scroll and fall back to dragging.
-                runCatching { rule.preciseScrollTo("open_restore", Step.name) }
-                if (rule.onAllNodesWithTag("open_restore").fetchSemanticsNodes().isEmpty()) waitTagScroll("open_restore")
-                waitTag("open_restore"); click("open_restore"); settle(); shotStep("restore")
+                // The key screen's next control is the folder picker: nothing is written until a place is chosen, and until then the
+                // screen stays on the key, so «استرجاع من نسخة» never appears. The passing backupExportOpensTheSaveDialog test does
+                // exactly this, and this section skipped it in run 49028657324.
+                reveal("choose_location"); click("choose_location"); settle(); shotStep("backup_location")
+                closeSystemPicker(); settle()
+                // Back on the book, the backup screen is where «استرجاع من نسخة» lives now that a backup exists.
+                homeOfTheBook(); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
+                shotStep("backup_ready")
+                click("open_restore"); settle(); shotStep("restore")
                 closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
             }
             section("security and the lock screen") {
