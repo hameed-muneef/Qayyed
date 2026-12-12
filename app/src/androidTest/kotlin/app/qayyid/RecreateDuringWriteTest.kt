@@ -148,7 +148,9 @@ class RecreateDuringWriteTest {
         sc = freshApp()
         // The cashbook add form: MORE tab, the cashbook tile, then an expense (an income would ask about a second opening
         // balance, which is a different question).
-        click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance")
+        // The add button, not the balance card: this case needs the cashbook to be open, and cashbook_add_income is composed at every
+        // scroll position, while the cards are the last item of the list since f81135b and are not composed at all until it is moved.
+        click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income")
         click("cashbook_add_expense"); waitTag("cash_amount_input")
         // The category is part of the draft: pick it explicitly instead of trusting the form's default, so a refusal for "no
         // category" cannot be mistaken for a save that never reached the app.
@@ -448,29 +450,11 @@ class RecreateDuringWriteTest {
     }
 
     private fun waitTag(tag: String, ms: Long = 30_000) {
-        val start = System.currentTimeMillis()
-        val deadline = start + ms
-        var movedToCards = false
-        var movedToTop = false
+        val deadline = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < deadline) {
             if (has(tag)) {
                 settle()
                 return
-            }
-            val spent = System.currentTimeMillis() - start
-            // Since f81135b the cashbook is one lazy list whose jewel cards are its last item, under the period controls, the currency
-            // bar, the search field, the filters and the two add buttons. A card is therefore not composed at all on a small screen
-            // until the list is moved, and a bare wait for cash_card_balance never saw it (run 48938910552: this class waited 30 s at
-            // line 151). So move the list forward once, then, if the tag is still missing, back to the top, where cashbook_add_expense
-            // is: this class needs the card first and the add button second, and the second one is above the first.
-            if (!movedToCards && spent > 2_000) {
-                movedToCards = true
-                repeat(3) { runCatching { rule.swipeOnRoot(up = true, step) } }
-                settle()
-            } else if (movedToCards && !movedToTop && spent > ms / 2) {
-                movedToTop = true
-                repeat(3) { runCatching { rule.swipeOnRoot(up = false, step) } }
-                settle()
             }
             Thread.sleep(50)
         }

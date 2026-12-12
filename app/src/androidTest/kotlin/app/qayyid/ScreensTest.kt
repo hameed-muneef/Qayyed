@@ -691,17 +691,12 @@ class ScreensTest {
             catch (_: Throwable) {
                 Step.begin("waitTag " + tag + " (not on screen, revealing)")
                 runCatching { reveal(tag) }
-                try { rule.waitUntil(remaining()) { tagPresent(tag) } }
-                catch (_: Throwable) {
-                    // The reveal moves the list forward, and a control that lives ABOVE the cards is then out of the tree as well: at
-                    // f81135b, cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap waited for cash_card_balance and then clicked
-                    // cashbook_add_income, which the reveal had just pushed off the top (run 48938910552, ScreensTest.kt:2331). So
-                    // before giving up, look the other way: drag back to the top and wait again. Nothing that the forward reveal
-                    // found is undone by this, because it only runs when the forward reveal did not find the tag at all.
-                    Step.begin("waitTag " + tag + " (not below the fold, back to the top)")
-                    scrollToTop()
-                    rule.waitUntil(remaining()) { tagPresent(tag) }
-                }
+                // One direction only. A wait that hunted forward and then back was a wait guessing which position the next step
+                // wanted, and it moved the reds around instead of clearing them (runs 48938910552 and 48944543234 and 48950195517).
+                // Position is the case's business now: cashbook cases that read a card call toCards(), the ones that only need the
+                // screen open wait for cashbook_add_income, which is composed at every position, and atTop() puts a case back where
+                // the controls are. So this stays a forward reveal and nothing else.
+                rule.waitUntil(remaining()) { tagPresent(tag) }
             }
         }
         catch (e: Throwable) {
@@ -733,15 +728,29 @@ class ScreensTest {
         runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
     /**
-     * Back to the top of the screen's scroll area, the way a person would: three full drags down.
+     * The cashbook's summary cards, which are the last item of its lazy list since f81135b: scroll to the card the case reads and
+     * assert it is on screen.
      *
-     * Only the give-up path of [waitTag] and the cases that read a card and then need a control above it use this. The drags are
-     * best-effort because a screen with no scrollable, or with two roots, has nothing to drag, and that is not this helper's
-     * failure to report.
+     * A case states the position it needs instead of inheriting whatever the previous step left behind. [tag] is the card being
+     * read, because the balance card being placed says nothing about the expenses card beside it.
      */
-    private fun scrollToTop() {
-        Step.begin("scroll back to the top")
+    private fun toCards(tag: String = "cash_card_balance") {
+        Step.begin("to the cards (" + tag + ")")
+        reveal(tag)
+        settle()
+        rule.expectTagShown(tag, Step.name)
+    }
+
+    /**
+     * Back to the top of the cashbook, where the add buttons and the currency chip are, and assert they are there.
+     *
+     * The counterpart of [toCards]: a case that read a card and now needs a control above it calls this, so the control is placed
+     * for a reason the case states rather than because a wait happened to leave the list somewhere.
+     */
+    private fun atTop() {
+        Step.begin("back to the top of the cashbook")
         repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
+        rule.expectTagShown("cashbook_add_income", Step.name)
     }
 
     /**
@@ -1688,7 +1697,7 @@ class ScreensTest {
         try {
             // unlocked() has already entered the PIN and waited for Home: waiting for pin_title here waits for a screen that is gone.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
             click("cash_cur_KWD"); settle()
             cashAmount("1.234")
@@ -2355,7 +2364,7 @@ class ScreensTest {
     @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
         var sc = freshApp()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input")
             val cb = (ctx as QayyidApp).cashbook
             val before = cb.snapshot().entries.size
@@ -2427,7 +2436,7 @@ class ScreensTest {
     @Test fun cashbookExportOpensTheSaveDialog() {
         val sc = freshApp()
         try {
-            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             waitTag("cash_download_file"); click("cash_download_file"); settle()
             check(systemPickerShown("cash_save")) { "the cashbook download button did not open the system save dialog; window focus: " + focusedWindow() }
@@ -2578,7 +2587,8 @@ class ScreensTest {
             // No PIN in this book: it opens straight onto Home, so wait for the card rather than for a lock screen that
             // was never set.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            toCards("cash_card_expenses")   // the card this case reads, placed by the case
             // The rate the sheet would ask for, typed here the way the sheet types it: this session only, nothing stored.
             // On the UI thread: the view is Compose state, and writing it from the test thread makes the composition read
             // it from two threads, which Compose refuses with "Detected multithreaded access to SnapshotStateObserver".
@@ -2662,7 +2672,8 @@ class ScreensTest {
         seedShop()
         val sc = unlocked()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
+            toCards()
             val off = textsUnder("cash_card_balance")
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) {
                 "the cashbook net is marked as an estimate with the view off: " + off
@@ -3078,7 +3089,7 @@ class ScreensTest {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
             click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
             click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
-            click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
+            click("menu_cashbook"); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
             click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
@@ -3615,7 +3626,7 @@ class ScreensTest {
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("rtl_cashbook")
+            click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle(); shot("rtl_cashbook")
             backToHome()
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); backOnRight("settings")
             backToHome()
@@ -3662,7 +3673,7 @@ class ScreensTest {
             fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening }
             fun openAdd() {
                 backToHome()
-                click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+                click("tab_4"); click("menu_cashbook"); waitTag("cashbook_add_income"); settle()
                 click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
                 click("cat_" + opening); settle()
                 cashAmount("100")
@@ -4198,7 +4209,7 @@ class ScreensTest {
             pressBack(); waitTag("menu_license")
             click("menu_license"); waitTag("license_status"); chipIsNotOffered("the license screen")
             pressBack(); waitTag("menu_license")
-            click("menu_cashbook"); waitTag("cash_card_balance"); chipIsOffered("the cashbook")
+            click("menu_cashbook"); waitTag("cashbook_add_income"); chipIsOffered("the cashbook")
             click("cashbook_add_income"); waitTag("cash_amount_input"); chipIsOffered("the cash entry form")
             pressBack(); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_cashbook")
             // About is the LAST tile in the More grid, and on a 320dp screen with the chip's own row above it, it sits below the fold:
