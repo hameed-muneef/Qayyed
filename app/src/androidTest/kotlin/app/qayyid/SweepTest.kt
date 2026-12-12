@@ -365,7 +365,7 @@ class SweepTest {
             runCatching { rule.preciseScrollTo("cash_card_ledger", "sweep") }; settle()
             // A coordinate tap on this card landed in the closing card's counted-cash field twice (runs 49002268651, 49025314815), so the
             // card is opened through its own click action, which cannot land anywhere else.
-            waitTag("cash_card_ledger"); rule.tapTag("cash_card_ledger", "sweep"); settle(); shot("s05_b_ledger")
+            waitTag("cash_card_ledger"); rule.clickActionTag("cash_card_ledger", "sweep"); settle(); shot("s05_b_ledger")
             waitTag("cash_delete_link")
             rule.tapFirstTag("cash_delete_link", "sweep"); settle(); shot("s05_c_delete_dialog")
             check(rule.onAllNodesWithText(S.cashDeleteTitle).fetchSemanticsNodes().isNotEmpty()) { "delete dialog title missing" }

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -114,6 +115,18 @@ internal fun ComposeTestRule.tapTag(tag: String, step: String) {
         android.util.Log.w("QAYYID_CLICK", "tag " + tag + ": the node is disabled, so the tap will be swallowed as a real one would be; step: " + step)
     }
     onAllNodesWithTag(tag).onFirst().performTouchInput { click() }
+}
+
+/**
+ * Runs a node's own click action instead of tapping at its coordinates.
+ *
+ * For a card that sits in a scrolling list under another card with a text field in it: a coordinate tap on a stale or clipped rect lands
+ * on whatever is in front, which twice put the caret in the closing card's counted-cash field and opened the keyboard (runs 49002268651
+ * and 49028657324). A semantics action depends on nothing outside the app: if the node is there, its click runs.
+ */
+internal fun ComposeTestRule.clickActionTag(tag: String, step: String) {
+    waitUntilStill(tag, step) { oneNodeWithTag(tag, step) }
+    onNodeWithTag(tag).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
 }
 
 /** Taps the first of the nodes carrying [tag], after the same count. For the places that act on "whichever one is there". */
