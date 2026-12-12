@@ -59,6 +59,15 @@ class ModeKeysTest {
         )
     }
 
+    @Test fun oneWhatsappReminderMarksEveryCurrencyItNamedAndOnlyThose() {
+        business.markWhatsappReminderCurrencies("party", listOf("YER" to 10_000L, "USD" to 2_000L), "2026-12-12")
+        assertEquals("2026-12-12", business.lastWhatsappReminder("party|YER"))
+        assertEquals("2026-12-12", business.lastWhatsappReminder("party|USD"))
+        assertNull(business.lastWhatsappReminder("party|SAR"))
+        assertNull(business.lastWhatsappReminder("another|USD"))
+        assertNull(personal.lastWhatsappReminder("party|USD"))
+    }
+
     @Test fun businessKeepsItsNamesAndPersonalIsPrefixed() {
         assertEquals("", Mode.BUSINESS.prefPrefix)
         assertEquals("p_", Mode.PERSONAL.prefPrefix)

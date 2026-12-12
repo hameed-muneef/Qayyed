@@ -190,6 +190,11 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     /** The date WhatsApp was last opened for a reminder to this customer and currency. We cannot know whether the user pressed send. */
     fun lastWhatsappReminder(key: String): String? = sp.getString(k("wa_last_$key"), null)
     fun setLastWhatsappReminder(key: String, date: String) { sp.edit().putString(k("wa_last_$key"), date).apply() }
+    fun markWhatsappReminderCurrencies(partyId: String, amounts: List<Pair<String, Long>>, date: String) {
+        val edit = sp.edit()
+        amounts.forEach { (currency, _) -> edit.putString(k("wa_last_${partyId}|$currency"), date) }
+        edit.apply()
+    }
     /** Fingerprint unlock on top of the PIN. Off by default; only the user's own switch turns it on. Not a key and not a secret. */
     var biometricOn: Boolean get() = sp.getBoolean("biometric_on", false); set(v) { sp.edit().putBoolean("biometric_on", v).apply() }
     /** Seconds in the background before the app locks again. Default 60 is my assumption, not an owner decision. */
