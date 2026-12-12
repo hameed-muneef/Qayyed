@@ -12,6 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
@@ -36,22 +38,21 @@ fun shouldShowBackupPrompt(seen: Boolean): Boolean = !seen
 fun BackupBanner(mode: Mode, onPickFolder: () -> Unit, onLater: () -> Unit) {
     val personal = mode == Mode.PERSONAL
     val t = LocalTokens.current
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("backup_banner")) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // One compact line: the prompt's own title and its two actions, so the book behind it stays visible. The body paragraph it used to
+    // carry is the same text the backup screen shows, which is one tap away behind «اختيار مجلد». No word here is new.
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("backup_banner")) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 if (personal) S.personalBackupPromptTitle else S.backupTitle,
-                color = t.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold,
+                color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            Text(
-                if (personal) S.personalBackupPromptLine1 + "\n\n" + S.personalBackupPromptLine2
-                else S.backupIntro + "\n\n" + S.neverBackedUp,
-                color = t.textSecondary, fontSize = 12.5.sp,
-                modifier = Modifier.testTag("backup_prompt_body"),
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton({ onPickFolder() }, modifier = Modifier.testTag("backup_prompt_pick")) { Text(S.personalBackupPromptPickFolder) }
-                TextButton({ onLater() }, modifier = Modifier.testTag("backup_prompt_later")) { Text(S.personalBackupPromptLater) }
-            }
+            TextButton({ onPickFolder() }, modifier = Modifier.testTag("backup_prompt_pick")) { Text(S.personalBackupPromptPickFolder, fontSize = 12.sp) }
+            TextButton({ onLater() }, modifier = Modifier.testTag("backup_prompt_later")) { Text(S.personalBackupPromptLater, fontSize = 12.sp) }
         }
     }
 }

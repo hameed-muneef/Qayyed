@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -52,6 +53,7 @@ import app.qayyid.domain.Side
  * The two sides are never netted against each other in a row: a person who owes 2,000 and is owed 2,000 has two open amounts,
  * and showing «الحساب مصفى» over them would hide money the person entered.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> Unit, onSearchFocus: (Boolean) -> Unit = {}) {
     val t = LocalTokens.current
@@ -126,11 +128,14 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = t.navy, unfocusedBorderColor = t.border, focusedContainerColor = t.surface, unfocusedContainerColor = t.surface),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 10.dp, 16.dp, 4.dp).testTag("people_search").onFocusChanged { onSearchFocus(it.isFocused) })
-        LazyRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Four short labels wrap onto a second line rather than scrolling sideways: a sideways row put «الحساب مصفى» half off the screen
+        // edge, which reads as a missing filter rather than as a row to swipe.
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // Every label here is one of his own: «عليه دين» and «له دين» are the pair the personal book already uses for the two
             // directions, «الحساب مصفى» is his word for a balance of exactly zero, and «الكل» is the existing show-all.
             val filters = listOf("all" to S.filterAll, "owes" to P.kindDebtor, "owed" to P.kindCreditor, "settled" to P.settledAccount)
-            items(filters) { (id, label) ->
+            filters.forEach { (id, label) ->
                 val sel = filter == id
                 FilterChip(selected = sel, onClick = { filter = id },
                     label = { Text(label, fontSize = 12.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium) },
