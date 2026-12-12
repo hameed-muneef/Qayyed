@@ -2504,8 +2504,10 @@ class ScreensTest {
                 click("save"); waitTag("profile_balance"); settle(); shotStep("profile_new")
             }
             section("debt and payment forms") {
-                openTile("تسجيل حركة"); waitTag("profile_debt"); shotStep("debt_form"); pressBack(); waitTag("profile_balance")
-                openTile("تسجيل حركة"); waitTag("profile_payment"); shotStep("payment_form")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
+                waitTag("profile_debt"); shotStep("debt_form"); pressBack(); waitTag("profile_balance")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form")
                 pad("300"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance"); settle()
                 shotStep("profile_with_both_sides")
             }
@@ -2536,11 +2538,13 @@ class ScreensTest {
                 shotStep("profile_after_statement")
             }
             section("export dialog") {
-                val cur = runCatching { (ctx as QayyidApp).store().snapshot().business?.fxBase.orEmpty() }.getOrDefault("")
+                val snap = runCatching { (ctx as QayyidApp).store().snapshot() }.getOrNull()
+                val cur = snap?.business?.fxBase?.takeIf { it.isNotEmpty() }
+                    ?: snap?.currencies?.firstOrNull().orEmpty()
                 if (cur.isEmpty()) gap("export dialog", AssertionError("the book has no display currency")) else {
                     runCatching { rule.preciseScrollTo("profile_download_" + cur, Step.name) }
                     click("profile_download_" + cur); settle(); shotStep("export_dialog")
-                    closeSystemPicker(); settle()
+                    closeSystemPicker(); settle(); pressBack(); settle()
                 }
             }
             section("more, settings, currencies, display currency") {
@@ -2573,6 +2577,96 @@ class ScreensTest {
             }
         } finally {
             runCatching { saveFile("WALKTHROUGH_gaps.txt", gaps.toString().toByteArray()) }
+            runCatching { sc?.close() }
+        }
+    }
+
+    /**
+     * The same walk through a PERSONAL book, which is the book Hameed asked about: «عايز صور للوضع الشخصي».
+     *
+     * The book is made by the app's own first-run choice, so every picture is a real personal book and not a business one with the
+     * captions changed. It photographs the two party tabs by their own words, a person who has a debt for him and a debt on him at
+     * the same time, the profile's net, the chooser with its four options, both forms, the collection list and the cashbook.
+     *
+     * It also records, per screen, whether any business word (عميل, مورد and their plurals) is still on screen, into
+     * PERSONAL_WORDING.txt. That file is the honest answer to "does the personal wording reach everywhere": a screen listed there
+     * shows a business word, and the picture beside it is not hiding it.
+     */
+    @Test fun walkthroughPersonalBook() {
+        val gaps = StringBuilder()
+        val wording = StringBuilder()
+        var stepNo = 0
+        fun shotStep(name: String) { stepNo++; shot("personal%02d_%s".format(stepNo, name)) }
+        fun businessWordsOnScreen(): List<String> {
+            val words = listOf("عميل", "مورد", "عملاء", "موردين", "العملاء", "الموردون")
+            return words.filter { w ->
+                runCatching {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(w, substring = true), useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            }
+        }
+        fun checkWording(where: String) {
+            val found = businessWordsOnScreen()
+            wording.append(where).append(" :: ").append(if (found.isEmpty()) "لا كلمة تجارية" else found.joinToString(", ")).append('\n')
+        }
+        fun gap(what: String, t: Throwable) {
+            gaps.append(what).append(" :: ").append(t.javaClass.simpleName).append(": ").append((t.message ?: "").take(400)).append('\n')
+            android.util.Log.w("QAYYID_WALK", "personal gap at " + what + ": " + t.javaClass.simpleName)
+        }
+        fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
+
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        var sc: ActivityScenario<MainActivity>? = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            section("the personal book") {
+                waitTag("start"); click("start")
+                waitTag("mode_choice_personal"); shotStep("first_open_choice")
+                click("mode_choice_personal"); waitTag("shop_name"); shotStep("book_name")
+                type("shop_name", "دفتر البيت"); click("continue")
+                waitTag("new_tx"); settle(); shotStep("home_empty_personal")
+                checkWording("الرئيسية الشخصية الفارغة")
+                check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this run made is not personal" }
+            }
+            section("a person with a debt for him and a debt on him") {
+                click("add_first"); waitTag("party_name"); type("party_name", "أخي محمد"); click("save")
+                waitTag("profile_balance"); settle(); shotStep("person_new")
+                checkWording("ملف شخص جديد")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
+                waitTag("profile_debt"); shotStep("debt_form")
+                checkWording("نموذج الدين")
+                pad("2000"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form")
+                checkWording("نموذج الدفعة")
+                pad("700"); click("save"); waitTag("saved_title"); click("done"); waitTag("profile_balance"); settle()
+                shotStep("profile_net_both_sides")
+                checkWording("الملف بالرصيد بين الطرفين")
+            }
+            section("the chooser with its four options") {
+                backToHome(); click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("chooser_four_options")
+                checkWording("اختيار نوع الحركة")
+                pressBack(); settle()
+            }
+            section("the two party lists and the collection list") {
+                backToHome(); clickTab(1); allParties(); waitTag(PARTY_LIST); settle(); shotStep("debtors_list")
+                checkWording("قائمة عليهم دين")
+                clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("creditors_list")
+                checkWording("قائمة لهم دين")
+                clickTab(3); settle(); shotStep("collection_list")
+                checkWording("قائمة التحصيل")
+            }
+            section("the cashbook in a personal book") {
+                clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
+                click("menu_cashbook"); waitCashbookOpen(); settle(); shotStep("cashbook_personal")
+                checkWording("الصندوق في دفتر شخصي")
+            }
+        } finally {
+            runCatching { saveFile("PERSONAL_WORDING.txt", wording.toString().toByteArray()) }
+            runCatching { saveFile("WALKTHROUGH_personal_gaps.txt", gaps.toString().toByteArray()) }
             runCatching { sc?.close() }
         }
     }
