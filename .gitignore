@@ -25,3 +25,6 @@ qayyid-ledger-*.json
 # Run artifacts and failed-run logs stay out of a public tree
 c30.zip
 c30/
+
+# Local Android Studio metadata (shared project settings already tracked stay tracked)
+/.idea/
