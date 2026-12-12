@@ -2544,7 +2544,10 @@ class ScreensTest {
                 clickTab(4); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
                 shotStep("cashbook_top_and_closing_card")
                 runCatching { rule.preciseScrollTo("cash_card_balance", Step.name) }; settle(); shotStep("cashbook_cards")
-                runCatching { rule.preciseScrollTo("cash_card_ledger", Step.name) }
+                // The ledger card opens the searchable ledger. This scroll is the one the passing cashbook tests use: a silent
+                // preciseScrollTo failure left the tap on nothing, the ledger never opened, and the six sections after this one
+                // failed on the screen it left behind.
+                waitTagScroll("cash_card_ledger"); settle()
                 click("cash_card_ledger"); waitTag("cashbook_search"); settle(); shotStep("cashbook_ledger")
                 pressBack(); settle(); pressBack(); settle()
             }
