@@ -94,7 +94,13 @@ class CashbookRulesTest {
         val reversal = LedgerEntryEntity("rev", "X-0008", "REVERSAL", "p", "RECEIVABLE", "YER", 2_500, 2_500, "2026-03-03", null, null, 3L, "pay", null, "t")
         val debt = LedgerEntryEntity("debt", "D-0001", "DEBT", "p", "RECEIVABLE", "YER", 1_000, 1_000, "2026-03-01", null, null, 1L, null, null, "t")
         val snapshot = Snapshot(null, listOf("YER"), listOf(party), listOf(payment, reversal, debt))
-        val results = AdvancedTransactionSearch.ledger(snapshot, CashbookFilter(query = "احمد", amountMinor = 2_500))
+        // An exact amount needs a currency: the same raw integer is a different amount in every currency (the owner's decision, 12 Dec
+        // 2026). With a currency it finds the row; without one the search refuses instead of matching across currencies or ignoring it.
+        val results = AdvancedTransactionSearch.ledger(snapshot, CashbookFilter(query = "احمد", amountMinor = 2_500, currency = "YER"))
+        assertTrue(
+            "an amount with no currency must not be matched across currencies",
+            AdvancedTransactionSearch.ledger(snapshot, CashbookFilter(query = "احمد", amountMinor = 2_500)).isEmpty(),
+        )
         assertEquals(1, results.size)
         assertEquals("P-0007", results.single().reference)
         assertTrue(results.single().cancelled)

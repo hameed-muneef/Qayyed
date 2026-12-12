@@ -216,6 +216,8 @@ object AdvancedTransactionSearch {
         filter: CashbookFilter,
         limit: Int = 100,
     ): List<LedgerSearchResult> {
+        // An amount with no currency is not a search this can answer: see the filter comment below.
+        if (filter.amountMinor != null && filter.currency == null) return emptyList()
         require(limit > 0)
         val parties = snapshot.parties.associateBy { it.id }
         val reversed = snapshot.reversedIds
@@ -232,8 +234,9 @@ object AdvancedTransactionSearch {
             .filter { filter.fromIso == null || it.entryDate >= filter.fromIso }
             .filter { filter.toIso == null || it.entryDate <= filter.toIso }
             // An exact-amount search needs a currency: the same raw integer is a different amount in every currency, so matching it across
-            // currencies returns rows that do not hold the amount that was asked for.
-            .filter { filter.amountMinor == null || (filter.currency != null && it.amountMinor == filter.amountMinor) }
+            // currencies returns rows that do not hold the amount asked for. Without one the search refuses rather than ignoring the amount
+            // and handing back every row, which would read as "these all hold 2,500".
+            .filter { filter.amountMinor == null || it.amountMinor == filter.amountMinor }
             .filter { filter.transactionType == null || it.type == filter.transactionType }
             .filter { filter.kind == null || (
                 it.type == "PAYMENT" &&
