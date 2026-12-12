@@ -215,6 +215,13 @@ class SweepTest {
     }
     private fun click_tile(title: String) { rule.tapFirstText(title, "sweep"); settle() }
 
+    /** The system Back, the way the other suites press it: the cashbook ledger closes on it and the keyboard goes first. */
+    private fun back() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(300); settle()
+    }
+
     @Test fun sweepScenarios() {
         scenario(1, "customer debt then part payment, word and figure") {
             fresh(); addCustomerViaUi("عميل الاختبار"); shot("s01_a_new_customer")
@@ -344,15 +351,28 @@ class SweepTest {
             check(has(numbers(before), 500)) { "expenses card does not show 500: " + before }
             check(has(numbers(textsUnder("cash_card_balance")), 1500)) { "balance card does not show 1,500: " + textsUnder("cash_card_balance") }
             // delete the manual expense through its own link and dialog
-            click("cash_card_ledger"); settle(); shot("s05_b_ledger")
+            // The ledger card sits below the fold, and a tap on a clipped node lands on whatever is under it: this tap landed in the
+            // closing card's counted field, the keyboard came up and swallowed the rest of the case (run 49002268651). Scroll to the
+            // card precisely first, the way the passing cashbook cases and the walkthrough do.
+            runCatching { rule.preciseScrollTo("cash_card_ledger", "sweep") }; settle()
+            waitTag("cash_card_ledger"); click("cash_card_ledger"); settle(); shot("s05_b_ledger")
             waitTag("cash_delete_link")
             rule.tapFirstTag("cash_delete_link", "sweep"); settle(); shot("s05_c_delete_dialog")
             check(rule.onAllNodesWithText(S.cashDeleteTitle).fetchSemanticsNodes().isNotEmpty()) { "delete dialog title missing" }
             rule.tapTag("cash_delete_confirm", "sweep"); settle(); Thread.sleep(500); shot("s05_d_after_delete")
             val left = cb.snapshot().entries
-            check(left.size == 1) { "entries after one delete: " + left.size }
-            check(left[0].id == incomeId && left.none { it.id == expenseId }) { "the wrong entry was deleted: left " + left.map { it.kind.name + ":" + it.amountMinor } }
-            check(left[0].kind == CashKind.INCOME && left[0].amountMinor == 200_000L) { "the remaining entry is not the 2,000 income" }
+            // The owner's own change (his commit f81135b): delete keeps the row and marks it cancelled, so nothing he entered
+            // disappears from the ledger. This case used to assert the row was gone, which was the old behaviour, so the assertion
+            // follows him: the row stays, it is marked, and only the row he deleted is marked.
+            check(left.size == 2) { "entries after one delete: " + left.size + " - " + left.map { it.kind.name + ":" + it.amountMinor + ":" + it.cancelled } }
+            check(left.single { it.id == expenseId }.cancelled) { "the deleted expense is not marked cancelled" }
+            check(!left.single { it.id == incomeId }.cancelled) { "the income was cancelled with it: " + left.map { it.kind.name + ":" + it.cancelled } }
+            // The totals must follow the cancellation: the cancelled expense counts nothing, and the balance is the income alone.
+            repeat(3) { if (!has("cash_card_balance")) { back() } }
+            waitTag("cash_card_balance"); settle()
+            val afterExp = textsUnder("cash_card_expenses")
+            check(!has(numbers(afterExp), 500)) { "the expenses card still counts the cancelled expense: " + afterExp }
+            check(has(numbers(textsUnder("cash_card_balance")), 2000)) { "the balance card does not drop to 2,000 after the delete: " + textsUnder("cash_card_balance") }
             say("  S05 NOT DRIVABLE: editing a cashbook entry. There is no edit control and no store call for it in this build (CashbookStore has addEntry and deleteEntry only). Nothing to tag.")
         }
         scenario(6, "backup then restore brings back the ledger and the cashbook") {
