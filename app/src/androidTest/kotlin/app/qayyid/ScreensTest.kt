@@ -2470,8 +2470,10 @@ class ScreensTest {
                 "a direction tab is still on the personal bar: " + bar
             }
             shot("debts_bar_personal")
-            // «الصندوق» opens the cashbook the book already has, rather than a tab of its own.
-            clickTab(2); waitTag("cash_card_balance"); settle(); shot("cashbook_from_the_personal_bar")
+            // «الصندوق» opens the cashbook the book already has, rather than a tab of its own: it is clicked by its own tag, not
+            // through clickTab, because clickTab's contract is that the tab it taps becomes the selected one, and this one opens a
+            // route instead.
+            click("tab_2"); waitTag("cash_card_balance"); settle(); shot("cashbook_from_the_personal_bar")
             pressBack(); settle()
             // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button.
             clickTab(3); settle()
