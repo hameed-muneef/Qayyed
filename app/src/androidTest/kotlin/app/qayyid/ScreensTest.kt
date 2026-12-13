@@ -2538,15 +2538,14 @@ class ScreensTest {
      * it. Under «دين لي» it opens the person picker already on the customer side and under «دين علي» on the supplier side: the
      * direction is the key's, and asking the type again would be asking the person what the screen already knows.
      */
-    @Test fun theDebtsTabAddsFromTheKeyItIsShowing() = runPart("debts_new_action") {
+    @Test fun theDebtsTabAddsFromTheMineKey() = runPart("debts_new_mine_key") {
         seedBook()
-        // A book with a debt on each side: an empty book's Home has no balance card, and unlocked() waits for one, so a case that
-        // seeds nothing and then waits for card_receivable waits for a screen an empty book does not have.
+        // A book with a debt on each side: an empty book's Home has no balance card, and unlocked() waits for one.
         val st = (ctx as QayyidApp).store()
         val c = newId(st.addParty("عميل الديون", null, true, false))
-        val s = newId(st.addParty("مورد الديون", null, false, true))
+        val s2 = newId(st.addParty("مورد الديون", null, false, true))
         check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed customer debt was refused" }
-        check(st.addDebt(s, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
+        check(st.addDebt(s2, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
@@ -2556,14 +2555,29 @@ class ScreensTest {
             click("debts_new_tx"); waitTag("person_search"); settle()
             // The side chips are drawn once there is a query (NewTxScreen.kt:113), so a letter goes in before they are read.
             type("person_search", "ا"); settle(); waitTag("new_side_customer")
-            shot("debts_new_mine")
+            shot("debts_new_mine_key")
             check(selectedOf("new_side_customer") == true) { "the add action under «دين لي» did not open the picker on the customer side" }
-            pressBack(); waitTag("debts_view_mine")
-            click("debts_view_on_me"); settle()
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The mirror: «دين علي» opens the picker already on the supplier side. Its own case, so neither has to navigate back. */
+    @Test fun theDebtsTabAddsFromTheOnMeKey() = runPart("debts_new_on_me_key") {
+        seedBook()
+        val st = (ctx as QayyidApp).store()
+        val c = newId(st.addParty("عميل الديون", null, true, false))
+        val s2 = newId(st.addParty("مورد الديون", null, false, true))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed customer debt was refused" }
+        check(st.addDebt(s2, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(1); settle()
+            waitTag("debts_view_on_me"); click("debts_view_on_me"); settle()
             rule.expectTagShown("debts_new_tx", Step.name)
+            shot("debts_tab_on_me_with_add")
             click("debts_new_tx"); waitTag("person_search"); settle()
             type("person_search", "ا"); settle(); waitTag("new_side_supplier")
-            shot("debts_new_on_me")
+            shot("debts_new_on_me_key")
             check(selectedOf("new_side_supplier") == true) { "the add action under «دين علي» did not open the picker on the supplier side" }
         } finally { runCatching { sc.close() } }
     }
