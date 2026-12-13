@@ -39,10 +39,7 @@ import app.qayyid.domain.amountText
  * «البحث»: one destination that finds a party by name or phone and shows what is still open for the parties it found.
  *
  * The count and the amounts answer two different questions, and the screen keeps them apart on purpose:
- * - «عدد الأطراف» counts the parties still displayed, after the name-or-phone search AND the role filter are both applied.
- *   A party counts even when it has nothing open on the selected side, because this screen is for finding people too, not
- *   only for chasing money.
- * - The amount lines under the count are open amounts of those same displayed parties, one line per currency and direction.
+ * - The amount lines are open amounts of the parties displayed, one line per currency and direction.
  *   Nothing is added across currencies: a minor unit of one is not a minor unit of another, so a single figure over the
  *   whole book would be a number that means nothing.
  *
@@ -115,14 +112,9 @@ fun SearchScreen(
                 .clickable { onAddParty(role ?: Side.RECEIVABLE) }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         )
-        Text(
-            "عدد الأطراف: " + isolate(rows.size.toString()),
-            color = colours.onSurface,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("search_count"),
-        )
-        // The amounts the count is above: same displayed parties, one line per currency and direction, never summed.
+        // No count line: «عدد الأطراف» confused the owner (his words, twice, 13 Dec 2026), so the label and the number are gone
+        // and the list speaks for itself. The amounts stay: they are the open amounts of the parties shown, one line per currency
+        // and direction, never summed.
         if (totals.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 totals.forEach { line ->
