@@ -2484,16 +2484,19 @@ class ScreensTest {
             click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             waitTag("cash_period_row"); settle()
             click("cash_period_this_year"); settle()
-            val onYear = textsUnder("cash_period_summary").joinToString(" ")
-            check(onYear.contains("1,000")) { "the year chip does not show this year's 1,000 before anything is cleared: " + onYear }
+            // The figures are read as whole numbers, not as substrings: "1,000" contains "100", and a substring check would let a
+            // reset to this month pass on the year's own figure.
+            fun numbers() = Regex("[0-9][0-9,]*").findAll(textsUnder("cash_period_summary").joinToString(" ")).map { it.value }.toSet()
+            val onYear = numbers()
+            check(onYear.contains("1,000")) { "the year chip does not show this year's 1,000 before anything is cleared: " + textsUnder("cash_period_summary") }
             // A type filter, so the clear chip is offered; then clear it, and the year must still be the period.
             rule.tapText(S.cashFilterKind + ": " + S.periodAll, Step.name); settle()
             rule.tapText(S.cashFilterClear, Step.name); settle()
             shot("cash_clear_keeps_period")
-            val summary = textsUnder("cash_period_summary").joinToString(" ")
-            check(!summary.contains("1,700")) { "clearing the filters moved the period to the whole book: " + summary }
-            check(!summary.contains("100")) { "clearing the filters reset the period to this month: " + summary }
-            check(summary.contains("1,000")) { "after clearing the filters the screen is not on this year's figures: " + summary }
+            val summary = numbers()
+            check(!summary.contains("1,700")) { "clearing the filters moved the period to the whole book: " + textsUnder("cash_period_summary") }
+            check(!summary.contains("100")) { "clearing the filters reset the period to this month: " + textsUnder("cash_period_summary") }
+            check(summary.contains("1,000")) { "after clearing the filters the screen is not on this year's figures: " + textsUnder("cash_period_summary") }
         } finally { runCatching { sc.close() } }
     }
 
