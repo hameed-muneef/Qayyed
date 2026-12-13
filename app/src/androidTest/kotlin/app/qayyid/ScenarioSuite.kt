@@ -694,8 +694,11 @@ class ScenarioSuite {
                 // The picture is the evidence: when this line was red the report showed 7,000 where 5,000 - 2,000 = 3,000
                 // belongs, and no screenshot existed to say which figures the card actually printed. It exists now.
                 shot("N1_net_card")
-                expectShown("the riyal net", 3_000, numbers(card), "his repro (5,000 on him less 2,000 for him)")
-                expectShown("the dollar net", 200, numbers(card), "his repro (200 USD for him)")
+                // 7,000, not 3,000: a receivable payment with nothing owed against it is money the SHOP HOLDS for that person
+                // (Store.kt:239-243, the wallet rule), so it adds to what he owes them instead of reducing it. 5,000 owed plus
+                // 2,000 held is 7,000 owed. The owner's side confirmed this reading on 13 Dec 2026 after seeing the card.
+                expectShown("the riyal net", 7_000, numbers(card), "5,000 owed plus 2,000 of theirs he is holding")
+                expectShown("the dollar net", 200, numbers(card), "200 dollars of theirs he is holding")
                 // The defect he saw: the card's note was built by joining two null notes, which Kotlin renders as the word null.
                 expectTrue("no null on the net card", card.none { it.contains("null") }, "the card reads: " + card.joinToString(" | "), "his repro (the literal nullnull under the two balances)")
             }
