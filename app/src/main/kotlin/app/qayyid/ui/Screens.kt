@@ -248,14 +248,16 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
+fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
     // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
     // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
     listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
 else
-    // The business bar with «بحث» in place of the two role tabs: the role filter lives inside that screen now, so the bar
-    // does not need a tab per role. «الصندوق» joins this bar with the bars step.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.SEARCH, MainTab.MORE)
+    // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
+    // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
+    // when the merchant has the cashbook switched off, so the bar never offers a screen he cannot open.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
 fun MainScaffold(
@@ -288,7 +290,7 @@ fun MainScaffold(
     // The tabs this book has, and the one the index points at. A switch resets the index to Home (MainActivity does that when it opens
     // the other book), and the fallback here means a stale index can never open a tab the book does not have: a book whose suppliers
     // tab is gone cannot be left showing it.
-    val tabs = tabsFor(cashMode)
+    val tabs = tabsFor(cashMode, cashbookEnabled)
     val currentTab = tabs.getOrElse(tab) { MainTab.HOME }
     // A search field with focus means the keyboard is up and the person is hunting a row, not adding one. The floating
     // "new transaction" button would then sit on top of the list's total line, so it steps aside until the focus clears.
