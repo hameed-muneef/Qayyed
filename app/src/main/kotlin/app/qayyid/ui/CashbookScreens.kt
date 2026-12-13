@@ -1207,6 +1207,10 @@ fun CashbookScreen(
     val allItems = oneRows?.first ?: rawItems
     val oneMissing = oneRows?.second ?: emptyList<String>()
     var period by rememberSaveable { mutableStateOf("this_month") }
+    // The summary card follows the five-choice row and nothing else (decision of 13 Dec 2026). The export sheet's custom range is
+    // an export setting, not a period this screen is in, so it never moves the card: the card keeps the last period the row was on.
+    var lastRowPeriod by rememberSaveable { mutableStateOf("this_month") }
+    if (period != "custom") lastRowPeriod = period
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
@@ -2331,7 +2335,7 @@ fun CashbookScreen(
 
             if (curs.isNotEmpty()) {
                 item {
-                    CashPeriodSummaryCard(items = rawItems, currencies = curs, preset = period)
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, preset = lastRowPeriod)
                 }
             }
 
