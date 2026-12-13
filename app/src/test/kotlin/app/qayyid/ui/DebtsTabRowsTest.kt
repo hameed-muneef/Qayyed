@@ -20,8 +20,13 @@ class DebtsTabRowsTest {
     private val live = party("p-live", "مورد حي", customer = false, supplier = true)
     private val archived = party("p-archived", "مورد محذوف", customer = false, supplier = true, archivedAt = 1_700_000_000_000L)
 
-    private fun openFor(amount: Long) = { id: String, _: Side, _: String ->
-        if (id == "p-archived") listOf("2026-12-01" to 70_000L) else listOf("2026-12-01" to amount)
+    /** The fake ledger: the archived party holds 700.00 in YER, the live one [amount] in YER and nothing in any other currency. */
+    private fun openFor(amount: Long) = { id: String, _: Side, currency: String ->
+        when {
+            currency != "YER" -> emptyList()
+            id == "p-archived" -> listOf("2026-12-01" to 70_000L)
+            else -> listOf("2026-12-01" to amount)
+        }
     }
 
     @Test
