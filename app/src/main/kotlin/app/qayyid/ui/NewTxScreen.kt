@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -37,7 +38,12 @@ import app.qayyid.domain.Side
  * New transaction, one screen: search and pick the person, then the amount screen.
  *
  * When the chooser has set a side, the results keep that side. Without a preset, a person with both roles appears
- * once per side. The amount screen asks whether this is a debt or a payment. Cash entries keep their place at the bottom.
+ * once per side. The amount screen asks whether this is a debt or a payment.
+ *
+ * The picker picks a person, and the only movement it can start from here is a debt: «إضافة دين», which offers «دين لي» and
+ * «دين علي» and sets the side the row will write. The same row in both books. Income and expense are not on this screen at all -
+ * the four-way chooser decided the type before it was reached, and a cash row here asked the same question twice (Hameed,
+ * 12 Dec 2026: «شيل المصروف والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»).
  */
 @Composable
 fun NewTxScreen(
@@ -46,8 +52,6 @@ fun NewTxScreen(
     onAddNamed: (name: String, side: Side, debt: Boolean, onFail: () -> Unit) -> Unit,
     onAddByPhone: (side: Side, phone: String) -> Unit,
     onBack: () -> Unit,
-    cashbookEnabled: Boolean = false,
-    onCashKind: ((app.qayyid.data.CashKind) -> Unit)? = null,
     /**
      * The side the new-transaction chooser already settled, so the person picker opens on it. Null keeps the old default.
      * The chips stay on screen either way: this sets where they start, it does not take the choice away.
@@ -57,6 +61,8 @@ fun NewTxScreen(
     val t = LocalTokens.current
     val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
+    // The personal picker's «إضافة دين» opens the two directions; the business picker has no such row.
+    var askDirection by rememberSaveable { mutableStateOf(false) }
     // The side he taps survives a recreation (a font change, dark mode, the system language): a restore must not put the
     // picker back on the side the route carried and lose the one he chose. Kept by name because that is what a saved state
     // holds, and read back through the enum so a name this build does not know falls back to the route's side rather than
@@ -91,7 +97,12 @@ fun NewTxScreen(
     }
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(S.newTx.removePrefix("＋ "), onBack)
-        Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // One scroll area for the whole body, and nothing weighted inside it. A weighted results list under fixed siblings is
+        // the shape that bit us: when the search field, the role chips and the add row together are taller than the window
+        // (which is what the keyboard does on a 320x640 screen), Column gives the weighted child zero height, the rows are
+        // composed and in the semantics tree but never placed, and nothing can tap them - not a test, not a finger. Here the
+        // only child of the Column is this scroll, so it takes whatever is left and can never be squeezed out by a sibling.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().testTag("person_search"))
@@ -108,7 +119,9 @@ fun NewTxScreen(
             }
             // Keep the matching people ahead of the add action in one scroll area. With the keyboard up, a fixed add
             // row between the search controls and the results can leave the results with no height on a small screen.
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The floor is the guard in one line: even with no rows the results area keeps its place, and it can never be
+            // collapsed to nothing by content above it because there is no weighted measure left to divide.
+            Column(Modifier.fillMaxWidth().heightIn(min = 96.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The list is cut at eight, so it says so: the count of what is shown over what matched, beside the same
                 // heading, with no new sentence invented.
                 // Eight rows at most, and the line says so: "8/30" against what matched, not against the whole book, because a
@@ -203,12 +216,22 @@ fun NewTxScreen(
                     Text(if (personal) (if (newSide == Side.RECEIVABLE) P.emptyDebtors else P.emptyCreditors) else if (newSide == Side.RECEIVABLE) S.emptyCustomers else S.emptySuppliers, color = t.textSecondary)
                 }
             }
-            if (cashbookEnabled && onCashKind != null) {
-                Text(S.newTxCashSection, color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            // The only thing this screen can add from here is a debt, and it asks which way it goes, in the owner's words:
+            // «دين لي» or «دين علي», which set the side the row will write. The same row in both books (Hameed, 12 Dec 2026:
+            // «في التجاري تحدد أيضاً»). Income and expense are not here at all: they live in the chooser and in the cashbook.
+            if (askDirection) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftButton(S.cashIncomeWord, "kind_cash_income", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.INCOME) }
-                    SoftButton(S.cashExpenseWord, "kind_cash_expense", Modifier.weight(1f)) { onCashKind(app.qayyid.data.CashKind.EXPENSE) }
+                    SoftButton(S.pickerDebtForMe, "picker_debt_for_me", Modifier.weight(1f)) {
+                        newSideName = Side.RECEIVABLE.name
+                        askDirection = false
+                    }
+                    SoftButton(S.pickerDebtOnMe, "picker_debt_on_me", Modifier.weight(1f)) {
+                        newSideName = Side.PAYABLE.name
+                        askDirection = false
+                    }
                 }
+            } else {
+                SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) { askDirection = true }
             }
         }
     }
