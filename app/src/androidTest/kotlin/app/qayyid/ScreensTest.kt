@@ -2540,6 +2540,13 @@ class ScreensTest {
      */
     @Test fun theDebtsTabAddsFromTheKeyItIsShowing() = runPart("debts_new_action") {
         seedBook()
+        // A book with a debt on each side: an empty book's Home has no balance card, and unlocked() waits for one, so a case that
+        // seeds nothing and then waits for card_receivable waits for a screen an empty book does not have.
+        val st = (ctx as QayyidApp).store()
+        val c = newId(st.addParty("عميل الديون", null, true, false))
+        val s = newId(st.addParty("مورد الديون", null, false, true))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed customer debt was refused" }
+        check(st.addDebt(s, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
