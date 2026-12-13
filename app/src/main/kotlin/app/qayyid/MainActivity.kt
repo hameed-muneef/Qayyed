@@ -1014,7 +1014,21 @@ fun QayyidRoot(
                     // The picker's own add row: the person form is where the phone number is typed, and the debt he was
                     // recording continues with that person once he saves (his report, 13 Dec 2026: the phone no longer
                     // appeared while recording a debt, because the picker made the person with no phone and no form).
-                    if (r.thenEntry) push(Route.AddEntry(true, res.value, r.side)) else push(Route.Party(res.value, r.side))
+                    //
+                    // The side he lands on is the role he SAVED, not the side the form happened to open with. Opening with the
+                    // form's own side sent a supplier-only save from «الكل» or «العملاء» to the receivable profile: an empty
+                    // screen with receivable actions for a party that has no receivable side at all, and a follow-up entry there
+                    // could grant the missing role and save on the wrong side (Fateh's read, 13 Dec 2026). When the saved roles
+                    // include the side the form was opened with, that side is kept, so a party saved with both roles keeps the
+                    // merchant's own context.
+                    val openSide = when {
+                        c && r.side == Side.RECEIVABLE -> Side.RECEIVABLE
+                        sp && r.side == Side.PAYABLE -> Side.PAYABLE
+                        c -> Side.RECEIVABLE
+                        sp -> Side.PAYABLE
+                        else -> r.side
+                    }
+                    if (r.thenEntry) push(Route.AddEntry(true, res.value, openSide)) else push(Route.Party(res.value, openSide))
                 }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
                 else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) }

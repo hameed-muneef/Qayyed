@@ -5426,4 +5426,102 @@ class ScreensTest {
             checkPicker("personal")
         } finally { runCatching { sc.close() } }
     }
+
+    /**
+     * A supplier-only save from «الكل» lands on the payable profile, not the receivable one.
+     *
+     * The app used to open the profile on the side the form was OPENED with, so changing the role inside the form did not change
+     * where the merchant landed: he arrived on an empty receivable profile, with receivable actions, for a party that has no
+     * receivable side at all - and an entry made there could grant the missing role and save on the wrong side (Fateh's read,
+     * 13 Dec 2026). The proof is what the merchant sees: the profile's own buttons carry the side's words, «دين له عندي» and
+     * «ما دفعته له» on the payable side against «دين عنده» and «دفع لي» on the receivable one.
+     */
+    @Test fun aSupplierOnlySaveFromAllLandsOnThePayableProfile() = runPart("handoff_supplier") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_all"); settle()
+            click("search_add_party"); waitTag("party_name")
+            type("party_name", "مورد من الكل")
+            click("party_role_supplier"); settle()
+            click("save"); waitTag("profile_balance"); settle()
+            shot("handoff_supplier_profile")
+            val debt = textsUnder("profile_debt").joinToString(" ")
+            val payment = textsUnder("profile_payment").joinToString(" ")
+            check(debt.contains(S.debtWord(false))) { "a supplier-only save from «الكل» did not open the payable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(false))) { "a supplier-only save from «الكل» opened a profile with the customer's payment action: " + payment }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The mirror: a customer-only save from «الموردون» lands on the receivable profile. */
+    @Test fun aCustomerOnlySaveFromSuppliersLandsOnTheReceivableProfile() = runPart("handoff_customer") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_suppliers"); settle()
+            click("search_add_party"); waitTag("party_name")
+            type("party_name", "عميل من الموردون")
+            click("party_role_customer"); settle()
+            click("save"); waitTag("profile_balance"); settle()
+            shot("handoff_customer_profile")
+            val debt = textsUnder("profile_debt").joinToString(" ")
+            val payment = textsUnder("profile_payment").joinToString(" ")
+            check(debt.contains(S.debtWord(true))) { "a customer-only save from «الموردون» did not open the receivable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(true))) { "a customer-only save from «الموردون» opened a profile with the supplier's payment action: " + payment }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The row says every open amount the party has, whichever filter is showing.
+     *
+     * The filter decides who is in the list, not what a row may say. Reading only the filtered side hid real money: a party who is
+     * both, with everything open on the payable side, showed the role words «عميل ومورد» and then no amount at all under «العملاء»,
+     * which reads as nothing owed either way.
+     */
+    @Test fun aBothRolesPartyShowsItsPayableAmountUnderTheCustomersFilter() = runPart("search_row_both_sides") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val id = newId(st.addParty("طرف الاتجاهين", null, true, true))
+        check(st.addDebt(id, Side.PAYABLE, "YER", 125_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the payable debt was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_customers"); settle()
+            waitTagScroll("search_party_" + id, "search_results"); settle()
+            shot("search_row_both_sides")
+            val row = textsUnder("search_party_" + id).joinToString(" ")
+            check(row.contains("1,250")) { "the row under «العملاء» hid the party's payable amount: " + row }
+            check(row.contains(S.currencyShort("YER")) || row.contains("YER")) { "the row does not say which currency the amount is in: " + row }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A party with entries and nothing open says «مسدّد».
+     *
+     * Without it, a settled party and a party with no activity at all looked identical: name, role, phone and nothing else. The word
+     * is the app's own, the one the old lists used, and the two states stay distinguishable: no history shows no word.
+     */
+    @Test fun aSettledPartySaysSettled() = runPart("search_row_settled") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val id = newId(st.addParty("طرف مسدد", null, true, false))
+        check(st.addDebt(id, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the debt was refused" }
+        check(st.addPayment(id, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "the payment was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_all"); settle()
+            waitTagScroll("search_party_" + id, "search_results"); settle()
+            shot("search_row_settled")
+            check(textsUnder("search_settled_" + id).joinToString(" ").contains(S.filterSettled)) {
+                "a party with entries and nothing open does not say «مسدّد»: " + textsUnder("search_party_" + id)
+            }
+        } finally { runCatching { sc.close() } }
+    }
 }
