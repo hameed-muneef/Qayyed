@@ -355,6 +355,10 @@ class SweepTest {
             // way the ledger card is reached below.
             runCatching { rule.preciseScrollTo("cash_card_balance", "sweep") }; settle()
             waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
+            // The period row above the cards wraps to two lines on a 320x640 screen, so the expenses card sits below the fold and
+            // a LazyColumn has not composed it: reach it the way a person does, by scrolling, before reading it.
+            runCatching { rule.preciseScrollTo("cash_card_expenses", "sweep") }; settle()
+            waitTag("cash_card_expenses")
             val before = textsUnder("cash_card_expenses")
             check(has(numbers(before), 500)) { "expenses card does not show 500: " + before }
             check(has(numbers(textsUnder("cash_card_balance")), 1500)) { "balance card does not show 1,500: " + textsUnder("cash_card_balance") }
@@ -380,6 +384,8 @@ class SweepTest {
             // The totals must follow the cancellation: the cancelled expense counts nothing, and the balance is the income alone.
             repeat(3) { if (!has("cash_card_balance")) { back() } }
             waitTag("cash_card_balance"); settle()
+            runCatching { rule.preciseScrollTo("cash_card_expenses", "sweep") }; settle()
+            waitTag("cash_card_expenses")
             val afterExp = textsUnder("cash_card_expenses")
             check(!has(numbers(afterExp), 500)) { "the expenses card still counts the cancelled expense: " + afterExp }
             check(has(numbers(textsUnder("cash_card_balance")), 2000)) { "the balance card does not drop to 2,000 after the delete: " + textsUnder("cash_card_balance") }

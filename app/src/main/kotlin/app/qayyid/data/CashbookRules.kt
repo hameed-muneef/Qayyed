@@ -2,6 +2,9 @@ package app.qayyid.data
 
 import app.qayyid.domain.PersonSearch
 import java.security.MessageDigest
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import java.util.PriorityQueue
 
 enum class CashItemStatus { ACTIVE, CANCELLED }
@@ -47,6 +50,21 @@ object CashbookFiltering {
             item.amountMinor.toString(),
         ).any { PersonSearch.normalize(it).contains(q) }
     }
+}
+
+/**
+ * The cashbook's calendar week, in one place: every cashbook period that says "this week" starts on [START].
+ *
+ * The owner's decision (13 Dec 2026): Saturday through Friday. Changing the week start is this one line and nothing else.
+ * A rolling window is not a calendar week and must not read this constant: a "last 7 days" period stays 7 days back from
+ * today whatever [START] says.
+ */
+object CashbookWeek {
+    /** Saturday, by the owner's decision of 13 Dec 2026. */
+    val START: DayOfWeek = DayOfWeek.SATURDAY
+
+    /** The first day of the calendar week [day] falls in, counting back to [START]. */
+    fun startOf(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(START))
 }
 
 enum class CashCloseStatus { BALANCED, SHORTAGE, SURPLUS }
@@ -126,6 +144,106 @@ object CashbookDayRules {
         // and close a day that has nothing in it (the owner's call, 12 Dec 2026). Null is "no status", not "unclosed".
         if (needed.isEmpty()) return null
         return needed.all { c -> closings.any { it.dateIso == dateIso && it.currency == c } }
+    }
+}
+
+/** The four periods the cashbook summary names. Each one is the current period and ends today: no period runs into the future. */
+enum class CashbookSummaryPeriod {
+    TODAY, WEEK, MONTH, YEAR,
+
+    /** Everything up to today. Added on the owner's side's decision of 13 Dec 2026, when the card and the movements list were
+     *  given ONE period row: «الكل» is one of its five choices, so the card needs the period the list already had. */
+    ALL,
+}
+
+/**
+ * A period's first and last day as ISO text. The last one is always today, so a row dated later is never inside a period.
+ *
+ * [fromIso] is null when the period has NO start, which is «الكل» and nothing else: the absence is a state, not a blank string,
+ * so a reader cannot mistake "" for a date and no comparison ever depends on "" sorting before every real date.
+ */
+data class CashbookPeriodBounds(val fromIso: String?, val toIso: String)
+
+/**
+ * One currency's inflow, outflow and net over one period. Every figure is in [currency] and comes from that currency's own live
+ * rows by their effective date ([CashItem.dateIso]): nothing is converted and no currency is added to another.
+ */
+data class CashbookPeriodTotals(
+    val currency: String,
+    val period: CashbookSummaryPeriod,
+    val bounds: CashbookPeriodBounds,
+    val inflowMinor: Long,
+    val outflowMinor: Long,
+    val netMinor: Long,
+)
+
+/**
+ * The period summary that replaced the day close (owner's decision, 13 Dec 2026): today, this week, this month and this year, per
+ * currency, each with its inflow, outflow and net.
+ *
+ * Three rules keep the figures honest:
+ * - Only live rows count. A cancelled row is out of its original period; it is not moved to the day it was cancelled.
+ * - Every movement is counted once. [CashbookAggregator.unifiedItems] writes one row per manual entry and one row per ledger payment
+ *   (`auto_<entryId>`), and this sums that feed. A customer collection or a supplier payment counts because its cash row is there;
+ *   the ledger entry behind it is never added a second time, because it is not read here at all.
+ * - Which payments move the cashbox at all is [CashPolicy]'s decision, applied when the feed is built (the owner's: every payment
+ *   counts, whatever the method, and the ledger records no method). This summary follows the feed and never decides it again, so a
+ *   change to that rule changes these figures with it instead of leaving the card disagreeing with the rest of the book.
+ * - No period reaches past today. The last day of every period is today, so a movement dated in the future is in no period until
+ *   its day comes, and there is no opening balance, no closing balance and no saved snapshot: the figures are read from the rows
+ *   each time and nothing is written.
+ */
+object CashbookPeriodSummaryRules {
+    /** The period's first and last day. The current week starts on [CashbookWeek.START], and every period ends today. */
+    fun bounds(period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodBounds = when (period) {
+        CashbookSummaryPeriod.TODAY -> CashbookPeriodBounds(today.toString(), today.toString())
+        CashbookSummaryPeriod.WEEK -> CashbookPeriodBounds(CashbookWeek.startOf(today).toString(), today.toString())
+        CashbookSummaryPeriod.MONTH -> CashbookPeriodBounds(today.withDayOfMonth(1).toString(), today.toString())
+        CashbookSummaryPeriod.YEAR -> CashbookPeriodBounds(today.withDayOfYear(1).toString(), today.toString())
+        // No start at all, expressed as null: every row up to and including today. The end is inclusive, so a row dated later
+        // than today is outside, exactly as the movements list leaves it outside.
+        CashbookSummaryPeriod.ALL -> CashbookPeriodBounds(null, today.toString())
+    }
+
+    /** One currency's figures for one period. ISO dates compare as text, which is why the bounds are kept as ISO strings. */
+    fun totals(items: List<CashItem>, currency: String, period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodTotals =
+        totalsBetween(items, currency, bounds(period, today), period)
+
+    /**
+     * One currency's figures between two bounds. This is the shape the card draws: it is handed the same bounds the movements list
+     * is handed, so the two cannot disagree about which rows a period holds, and the card owns no period of its own.
+     */
+    fun totalsBetween(items: List<CashItem>, currency: String, b: CashbookPeriodBounds, period: CashbookSummaryPeriod = CashbookSummaryPeriod.ALL): CashbookPeriodTotals {
+        var inflow = 0L
+        var outflow = 0L
+        for (item in items) {
+            if (item.cancelled) continue
+            if (item.currency != currency) continue
+            val from = b.fromIso
+            if ((from != null && item.dateIso < from) || item.dateIso > b.toIso) continue
+            if (item.kind == CashKind.INCOME) inflow = Math.addExact(inflow, item.amountMinor)
+            else outflow = Math.addExact(outflow, item.amountMinor)
+        }
+        return CashbookPeriodTotals(currency, period, b, inflow, outflow, Math.subtractExact(inflow, outflow))
+    }
+
+    /** [currencies] in the order given, each with its own figures and in its own currency. */
+    fun totalsByCurrency(
+        items: List<CashItem>,
+        currencies: List<String>,
+        period: CashbookSummaryPeriod,
+        today: LocalDate,
+    ): List<CashbookPeriodTotals> = currencies.map { totals(items, it, period, today) }
+
+    /** The same, for the bounds the screen is showing. Nothing is added across currencies: each keeps its own figures. */
+    fun totalsByCurrency(
+        items: List<CashItem>,
+        currencies: List<String>,
+        fromIso: String?,
+        toIso: String,
+    ): List<CashbookPeriodTotals> {
+        val b = CashbookPeriodBounds(fromIso, toIso)
+        return currencies.map { totalsBetween(items, it, b) }
     }
 }
 

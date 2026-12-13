@@ -545,6 +545,14 @@ class CashbookStore(private val files: CashbookFiles, private val wrapper: app.q
     /** Retained for callers from older builds; deletion now records a cancellation instead. */
     fun deleteEntry(id: String): CashbookSnapshot = cancelEntry(id)
 
+    /**
+     * Writes a day's close for one date and currency, as a new revision on top of any close already stored there.
+     *
+     * Kept as it is, and deliberately not deleted: the day close is no longer shown anywhere in the app (owner's decision, 13 Dec
+     * 2026), but existing close records stay in the book and in every backup, so the reader, the codec and this writer stay too. No
+     * migration is needed and none was written. Nothing in the UI reaches this any more; the only caller left is the handler in
+     * MainActivity.kt, which the other side owns.
+     */
     @Synchronized fun closeDay(
         ledger: Snapshot,
         dateIso: String,
