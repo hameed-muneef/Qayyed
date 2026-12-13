@@ -231,7 +231,8 @@ class ScenarioSuite {
             if (has("tab_0")) { click("tab_0"); settle() }
             if (!has("tab_" + i)) continue
             click("tab_" + i); settle()
-            rule.waitUntil(10_000) { has("search_screen") || has("tab_0") }
+            // No wait for the bar here: the slot that opens the cashbook as a route leaves no bar on purpose, and waiting for one
+            // turned a wrong guess into a ten-second timeout instead of the next attempt. The next iteration pops back first.
             if (has("search_screen")) { opened = true; break }
         }
         check(opened) { "no bar slot opened «بحث»" }
