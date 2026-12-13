@@ -731,7 +731,8 @@ class ScenarioSuite {
                     // The note sits below the fold on a 320x640 screen: a person scrolls to it, and expectTagShown does not scroll.
                     waitTag("note")
                     rule.typeTag("note", "ملاحظة على الدين", "scenario"); settle()
-                    val notes = runCatching { textsUnder("note") }.getOrDefault(emptyList())
+                    // The field's own value, not the label under it: the same reader defect the name check had.
+                    val notes = runCatching { fieldValue("note") }.getOrDefault(emptyList())
                     expectTrue("the note field accepts what he types", notes.any { it.contains("ملاحظة على الدين") }, "the note field reads: " + notes.joinToString(" | "), "his report")
                 }
                 val made = led().parties.firstOrNull { it.phone != null && it.phone!!.startsWith("777123456") }
