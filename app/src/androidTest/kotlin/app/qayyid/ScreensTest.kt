@@ -347,7 +347,7 @@ class ScreensTest {
                 clickTab(3); settle()
                 waitTag("search_screen")
                 click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
-                waitTag("search_count")
+                waitTag(SEARCH_RESULTS)
                 check(tagPresent("search_screen")) { "openPeople landed on a screen that is not «بحث»" }
                 check(roleChipSelected(side)) { "the " + side.name + " role chip did not take, so this case would read the wrong list" }
             }
@@ -2159,7 +2159,7 @@ class ScreensTest {
         val rowH = runCatching { laidOutRect(nodeOf(peopleRow("أحمد"))).height }.getOrNull() ?: -1f
         check(inside.isNotEmpty()) {
             label + ": the list is " + list.height + " px tall at its top and no party row is laid out fully inside it; a row is " + rowH +
-                " px, the count line is " + layoutRectOfTag("search_count") + ", list=" + list + ", rows laid out inside=" + inside +
+                " px, the results list is " + layoutRectOfTag(SEARCH_RESULTS) + ", list=" + list + ", rows laid out inside=" + inside +
                 ", root=" + runCatching { rootNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
     }
@@ -3107,10 +3107,12 @@ class ScreensTest {
             waitTag("search_query"); settle()
             shot("search_destination_empty")
             type("search_query", "سالم"); settle()
-            waitTag("search_count"); settle()
+            waitTag("search_results"); settle()
             shot("search_destination_results")
+            // The count line is gone - «عدد الأطراف» confused the owner and was removed with its number - so the case no longer
+            // asserts a count and reads the row itself, which is what the list speaks with.
             val screen = textsUnder("search_screen")
-            check(screen.any { it.contains("1") }) { "the count line does not say one party: " + screen }
+            check(screen.any { it.contains("سالم أحمد") }) { "the search found nobody: " + screen }
             // «بحث» prints the currency's ISO code, not the short Arabic label the party list used: a row has to say which currency
             // it is in without the reader decoding a short name, and that is the contract the screen was written to. So the case
             // reads the code, which is what is on the screen.
