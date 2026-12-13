@@ -147,6 +147,74 @@ object CashbookDayRules {
     }
 }
 
+/** The four periods the cashbook summary names. Each one is the current period and ends today: no period runs into the future. */
+enum class CashbookSummaryPeriod { TODAY, WEEK, MONTH, YEAR }
+
+/** A period's first and last day as ISO text. The last one is always today, so a row dated later is never inside a period. */
+data class CashbookPeriodBounds(val fromIso: String, val toIso: String)
+
+/**
+ * One currency's inflow, outflow and net over one period. Every figure is in [currency] and comes from that currency's own live
+ * rows by their effective date ([CashItem.dateIso]): nothing is converted and no currency is added to another.
+ */
+data class CashbookPeriodTotals(
+    val currency: String,
+    val period: CashbookSummaryPeriod,
+    val bounds: CashbookPeriodBounds,
+    val inflowMinor: Long,
+    val outflowMinor: Long,
+    val netMinor: Long,
+)
+
+/**
+ * The period summary that replaced the day close (owner's decision, 13 Dec 2026): today, this week, this month and this year, per
+ * currency, each with its inflow, outflow and net.
+ *
+ * Three rules keep the figures honest:
+ * - Only live rows count. A cancelled row is out of its original period; it is not moved to the day it was cancelled.
+ * - Every movement is counted once. [CashbookAggregator.unifiedItems] writes one row per manual entry and one row per ledger payment
+ *   (`auto_<entryId>`), and this sums that feed. A customer collection or a supplier payment counts because its cash row is there;
+ *   the ledger entry behind it is never added a second time, because it is not read here at all.
+ * - Which payments move the cashbox at all is [CashPolicy]'s decision, applied when the feed is built (the owner's: every payment
+ *   counts, whatever the method, and the ledger records no method). This summary follows the feed and never decides it again, so a
+ *   change to that rule changes these figures with it instead of leaving the card disagreeing with the rest of the book.
+ * - No period reaches past today. The last day of every period is today, so a movement dated in the future is in no period until
+ *   its day comes, and there is no opening balance, no closing balance and no saved snapshot: the figures are read from the rows
+ *   each time and nothing is written.
+ */
+object CashbookPeriodSummaryRules {
+    /** The period's first and last day. The current week starts on [CashbookWeek.START], and every period ends today. */
+    fun bounds(period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodBounds = when (period) {
+        CashbookSummaryPeriod.TODAY -> CashbookPeriodBounds(today.toString(), today.toString())
+        CashbookSummaryPeriod.WEEK -> CashbookPeriodBounds(CashbookWeek.startOf(today).toString(), today.toString())
+        CashbookSummaryPeriod.MONTH -> CashbookPeriodBounds(today.withDayOfMonth(1).toString(), today.toString())
+        CashbookSummaryPeriod.YEAR -> CashbookPeriodBounds(today.withDayOfYear(1).toString(), today.toString())
+    }
+
+    /** One currency's figures for one period. ISO dates compare as text, which is why the bounds are kept as ISO strings. */
+    fun totals(items: List<CashItem>, currency: String, period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodTotals {
+        val b = bounds(period, today)
+        var inflow = 0L
+        var outflow = 0L
+        for (item in items) {
+            if (item.cancelled) continue
+            if (item.currency != currency) continue
+            if (item.dateIso < b.fromIso || item.dateIso > b.toIso) continue
+            if (item.kind == CashKind.INCOME) inflow = Math.addExact(inflow, item.amountMinor)
+            else outflow = Math.addExact(outflow, item.amountMinor)
+        }
+        return CashbookPeriodTotals(currency, period, b, inflow, outflow, Math.subtractExact(inflow, outflow))
+    }
+
+    /** [currencies] in the order given, each with its own figures and in its own currency. */
+    fun totalsByCurrency(
+        items: List<CashItem>,
+        currencies: List<String>,
+        period: CashbookSummaryPeriod,
+        today: LocalDate,
+    ): List<CashbookPeriodTotals> = currencies.map { totals(items, it, period, today) }
+}
+
 object CashbookClosingRules {
     fun snapshot(
         items: List<CashItem>,
