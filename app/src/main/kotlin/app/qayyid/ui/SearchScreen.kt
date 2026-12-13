@@ -135,7 +135,9 @@ fun SearchScreen(
             }
         }
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f),
+            // The screen's own tag for its results, so a case can scroll a row into view without borrowing the old list's name:
+            // a helper that points at a tag which is not there can pass because a row happened to be composed, which proves nothing.
+            Modifier.fillMaxWidth().weight(1f).testTag("search_results"),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -219,9 +221,14 @@ private data class SearchRow(
 private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchRow> {
     // Both directions, always. The role filter is above this: it chose the parties, not the amounts.
     val sides = listOf(Side.RECEIVABLE, Side.PAYABLE)
-    // Who has a history at all, so a settled party can say «مسدّد» instead of looking like a party with nothing on it: the
-    // entries are already in the snapshot, so this is one pass over a list in memory rather than a query per row.
-    val withEntries = snap.entries.mapTo(HashSet()) { it.partyId }
+    // Who has a history at all, so a settled party can say «مسدّد» instead of looking like a party with nothing on it. History
+    // means an entry that still stands: a party whose only entry was reversed never paid anything, and telling the merchant it is
+    // «مسدّد» would be saying a cancelled debt was settled. Both sets come from the entries already in the snapshot, so this is two
+    // passes over a list in memory rather than a query per row.
+    val reversedIds = snap.entries.mapNotNullTo(HashSet()) { it.reversesEntryId }
+    val withEntries = snap.entries.asSequence()
+        .filter { it.type != "REVERSAL" && it.id !in reversedIds }
+        .mapTo(HashSet()) { it.partyId }
     return snap.parties
         .asSequence()
         .filter { it.archivedAt == null }

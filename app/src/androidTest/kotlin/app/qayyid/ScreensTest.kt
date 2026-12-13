@@ -5486,6 +5486,7 @@ class ScreensTest {
         val qApp = seedShop()
         val st = qApp.store()
         val id = newId(st.addParty("طرف الاتجاهين", null, true, true))
+        check(st.addDebt(id, Side.RECEIVABLE, "YER", 50_000L, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "the receivable debt was refused" }
         check(st.addDebt(id, Side.PAYABLE, "YER", 125_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the payable debt was refused" }
         val sc = unlocked()
         try {
@@ -5494,9 +5495,15 @@ class ScreensTest {
             click("search_role_customers"); settle()
             waitTagScroll("search_party_" + id, "search_results"); settle()
             shot("search_row_both_sides")
-            val row = textsUnder("search_party_" + id).joinToString(" ")
-            check(row.contains("1,250")) { "the row under «العملاء» hid the party's payable amount: " + row }
-            check(row.contains(S.currencyShort("YER")) || row.contains("YER")) { "the row does not say which currency the amount is in: " + row }
+            val row = textsUnder("search_party_" + id)
+            // Both directions, each on its own line, with its own word and the currency code: the point of the fix is that the row
+            // says everything the party has, and the filter only decides who is in the list.
+            val recv = row.indexOfFirst { it.contains("عليه دين") && it.contains("500") }
+            val pay = row.indexOfFirst { it.contains("له دين") && it.contains("1,250") }
+            check(recv >= 0) { "the row under «العملاء» does not state the receivable line: " + row }
+            check(pay >= 0) { "the row under «العملاء» hid the party's payable amount: " + row }
+            check(pay > recv) { "the two directions are not separate lines in a stable order (receivable first): " + row }
+            check(row.count { it.contains("YER") } >= 2) { "a row line does not say which currency it is in: " + row }
         } finally { runCatching { sc.close() } }
     }
 
@@ -5522,6 +5529,29 @@ class ScreensTest {
             check(textsUnder("search_settled_" + id).joinToString(" ").contains(S.filterSettled)) {
                 "a party with entries and nothing open does not say «مسدّد»: " + textsUnder("search_party_" + id)
             }
+            // The two negatives. A party with no history at all is not settled: nothing happened, so there is nothing to report.
+            val fresh = newId(st.addParty("طرف بلا حركة", null, true, false))
+            // And a party whose only entry was reversed is not settled either: it never paid, the debt was cancelled. Telling the
+            // merchant otherwise says a cancelled debt was settled.
+            val cancelled = newId(st.addParty("طرف ملغي", null, true, false))
+            val debtId = newId(st.addDebt(cancelled, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1)))
+            check(st.cancel(debtId) is app.qayyid.domain.Result.Ok) { "the debt could not be cancelled for the fixture" }
+            sc.close()
+            val sc2 = unlocked()
+            try {
+                waitTag("card_receivable"); settle()
+                clickTab(3); settle(); waitTag("search_screen")
+                click("search_role_all"); settle()
+                waitTagScroll("search_party_" + fresh, "search_results"); settle()
+                waitTagScroll("search_party_" + cancelled, "search_results"); settle()
+                shot("search_row_settled_negatives")
+                check(textsUnder("search_party_" + fresh).none { it.contains(S.filterSettled) }) {
+                    "a party with no history at all says «مسدّد»: " + textsUnder("search_party_" + fresh)
+                }
+                check(textsUnder("search_party_" + cancelled).none { it.contains(S.filterSettled) }) {
+                    "a party whose only entry was reversed says «مسدّد», so a cancelled debt reads as settled: " + textsUnder("search_party_" + cancelled)
+                }
+            } finally { runCatching { sc2.close() } }
         } finally { runCatching { sc.close() } }
     }
 }
