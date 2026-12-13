@@ -109,7 +109,9 @@ class CashbookPeriodSummaryTest {
             item("later", CashKind.INCOME, 400, "2026-12-20"),
         )
         val all = totals(items, period = CashbookSummaryPeriod.ALL, today = today)
-        assertEquals("2024-01-05", CashbookPeriodSummaryRules.bounds(CashbookSummaryPeriod.ALL, today).fromIso.ifEmpty { "2024-01-05" })
+        val b = CashbookPeriodSummaryRules.bounds(CashbookSummaryPeriod.ALL, today)
+        assertEquals("no start at all, so every past row is inside", "", b.fromIso)
+        assertEquals(today.toString(), b.toIso)
         assertEquals(300L, all.inflowMinor) // the future row is still outside: «الكل» ends today
     }
 }
