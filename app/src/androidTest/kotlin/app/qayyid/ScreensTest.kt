@@ -3114,7 +3114,12 @@ class ScreensTest {
             val chipH = rule.onNodeWithTag("cash_period_today").fetchSemanticsNode().boundsInRoot.height
             check(chipH > 0f) { "the first chip has no height, so this case cannot judge the row" }
             check(rowH <= chipH * 1.6f) { "the period row is taller than one line of chips: row=" + rowH + " chip=" + chipH }
-            // The last chip is off the right edge until the row is scrolled; a person reaches it that way and so does the case.
+            // The reachability half has to prove the fifth chip is REACHABLE, not merely present in the semantics tree: it starts
+            // outside the viewport, scrolling the row brings it in, and only then is it displayed. On a screen wide enough to hold
+            // all five this first check fails on purpose, and that is the day someone should say so rather than let it pass quiet.
+            val rootWidth = rule.onNodeWithTag("cash_period_row").fetchSemanticsNode().boundsInRoot.right
+            val before = rule.onNodeWithTag("cash_period_all").fetchSemanticsNode().boundsInRoot
+            check(before.left >= rootWidth - 1f) { "the fifth chip is already inside the row's width (" + before + " in " + rootWidth + "), so this case cannot prove it is reachable by scrolling" }
             rule.onNodeWithTag("cash_period_all").performScrollTo(); settle()
             rule.expectTagShown("cash_period_all", "period row")
             shot("cashbook_period_row_one_line")
