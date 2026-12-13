@@ -2462,6 +2462,92 @@ class ScreensTest {
     }
 
     /**
+     * Clearing the filters leaves the period where it was.
+     *
+     * «مسح التصفية» set the period to «الكل», so a merchant who cleared a filter to see his month's movements again got the whole
+     * book's history instead, and a cleared screen that lists every month reads as if the clear changed the period (Fateh's B-1,
+     * 13 Dec 2026). The proof is the summary's own figure: this month's income, not the book's.
+     */
+    @Test fun clearingTheFiltersLeavesThePeriodWhereItWas() = runPart("cash_clear_keeps_period") {
+        val qApp = seedBook()
+        val today = java.time.LocalDate.now().toString()
+        val older = java.time.LocalDate.now().minusDays(40).toString()
+        val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "اليوم")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, older, "قديم")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            waitTag("cash_period_row"); settle()
+            // A period that is not the screen's default, so the clear chip is offered; then clear it.
+            click("cash_period_today"); settle()
+            rule.tapText(S.cashFilterClear, Step.name); settle()
+            shot("cash_clear_keeps_period")
+            val summary = textsUnder("cash_period_summary").joinToString(" ")
+            check(!summary.contains("1,000")) { "clearing the filters moved the period to the whole book: " + summary }
+            check(summary.contains("100")) { "after clearing the filters the screen does not show this month's income: " + summary }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A period chosen in the export sheet does not rewrite the screen behind it.
+     *
+     * The sheet's own period chips wrote the screen's `period`, so picking «مخصص» there turned the whole cashbook into a custom
+     * range - the sheet's control acting on the screen (Fateh's B-2, 13 Dec 2026). The screen's custom range row is drawn only
+     * while the screen itself is on «مخصص», so its absence is the proof.
+     */
+    @Test fun theExportSheetsPeriodDoesNotRewriteTheScreen() = runPart("cash_export_own_period") {
+        val qApp = seedBook()
+        val today = java.time.LocalDate.now().toString()
+        val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "اليوم")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            rule.tapText(S.cashPeriodCustom, Step.name); settle()
+            shot("cash_export_custom")
+            click("cashbook_toggle_export"); settle()
+            check(rule.onAllNodesWithText("من").fetchSemanticsNodes().isEmpty()) {
+                "choosing «مخصص» in the export sheet switched the screen's period to a custom range"
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The export carries its period, not the screen's filter.
+     *
+     * The sheet's preview and the file it builds were computed with the screen's whole filter - search, kind, category, source,
+     * status - so a file labelled for a period could leave movements out with nothing on the file saying why (Fateh, 13 Dec 2026).
+     * Here the screen's kind filter is set to incomes only, which hides the expense, and the preview still counts both.
+     */
+    @Test fun theExportCarriesThePeriodNotTheScreensFilter() = runPart("cash_export_scope") {
+        val qApp = seedBook()
+        val today = java.time.LocalDate.now().toString()
+        val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
+        val expCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.EXPENSE).first()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "دخل")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.EXPENSE, expCat, "YER", 4_000L, today, "مصروف")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            waitTag("cash_period_row"); settle()
+            click("cash_period_all"); settle()
+            // One tap on the kind chip takes it from «الكل» to «دخل», which hides the expense from the screen.
+            rule.tapText(S.cashFilterKind + ": " + S.periodAll, Step.name); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            shot("cash_export_scope")
+            val preview = textsUnder("cashbook_toggle_export").joinToString(" ")
+            check(preview.contains(S.entriesCount(2))) {
+                "the export sheet counts the screen's filtered movements instead of its own period's: " + preview
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * «ديون» holds both directions, each on its own view, and the collection working surface lives inside it.
      *
      * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» in place of «التحصيل», and inside it two views with his

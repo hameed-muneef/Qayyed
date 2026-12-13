@@ -1274,6 +1274,11 @@ fun CashbookScreen(
     var exportCur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var exportFmt by remember { mutableStateOf("pdf") }
     var exportMsg by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    // The export sheet's own period and dates. They start from the screen's when the sheet opens, and after that they are the
+    // sheet's: a period chosen there must not rewrite the screen behind it (Fateh's B-2, 13 Dec 2026).
+    var exportPeriod by rememberSaveable { mutableStateOf(period) }
+    var exportFrom by rememberSaveable { mutableStateOf(customFrom) }
+    var exportTo by rememberSaveable { mutableStateOf(customTo) }
     var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
 
     val activeCur = oneBase ?: if (cur in curs) cur else curs.firstOrNull() ?: "YER"
@@ -1301,6 +1306,14 @@ fun CashbookScreen(
             transactionType = transactionTypeFilter,
         )
     }
+    val exportBounds = cashPeriodBounds(exportPeriod)
+    val exportFromIso = if (exportPeriod == "custom") exportFrom else exportBounds.first
+    val exportToIso = if (exportPeriod == "custom") exportTo else exportBounds.second
+    val exportPeriodLabel = cashPeriodLabel(exportPeriod)
+    // The file's own filter: its period and nothing of the screen's search, kind, category, source, status or currency filter.
+    // A file labelled for a period that silently left movements out - because a search was still in the filter bar - was the
+    // defect (Fateh, 13 Dec 2026). What the sheet shows in its preview is now exactly what the file carries.
+    val exportFilter = remember(exportFromIso, exportToIso) { CashbookFilter(fromIso = exportFromIso, toIso = exportToIso) }
     val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter) {
         CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
     }
@@ -1362,10 +1375,10 @@ fun CashbookScreen(
     fun buildReportFile(fmt: String): StatementFile {
         val today = LocalClock.today().toString()
         return when (fmt) {
-            "xlsx" -> CashbookExport.xlsx(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
-            "csv" -> CashbookExport.csv(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
-            "txt" -> CashbookExport.txt(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
-            else -> CashbookExport.pdf(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, today, activeFilter)
+            "xlsx" -> CashbookExport.xlsx(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, today, exportFilter)
+            "csv" -> CashbookExport.csv(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, today, exportFilter)
+            "txt" -> CashbookExport.txt(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, today, exportFilter)
+            else -> CashbookExport.pdf(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, today, exportFilter)
         }
     }
 
@@ -1821,7 +1834,10 @@ fun CashbookScreen(
                             transactionTypeFilter = null
                             searchQuery = ""
                             searchAmount = ""
-                            period = "all"
+                            // The period goes back to the one the screen opens with, not to «الكل»: clearing filters is not a
+                            // request to see the whole book's history, and a cleared screen that suddenly lists every month
+                            // reads as if the clear changed the period rather than the filter (Fateh's B-1, 13 Dec 2026).
+                            period = "this_month"
                             customFrom = LocalClock.today().withDayOfMonth(1).toString()
                             customTo = LocalClock.today().toString()
                         }
@@ -2012,8 +2028,8 @@ fun CashbookScreen(
         SquareTileItem("cash_export", openExport) { mod ->
             val isAllExport = activeExportCur == "ALL" && curs.size > 1
             val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
-            val exportSections = remember(allItems, exportTargetCurs, fromIso, toIso, activeFilter) {
-                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
+            val exportSections = remember(allItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter) {
+                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, exportFromIso, exportToIso, exportFilter) }
             }
             val exportTotalCount = exportSections.sumOf { it.second.items.size }
             val periodChoices = listOf(
@@ -2090,6 +2106,10 @@ fun CashbookScreen(
                     if (openExport) {
                         exportCur = activeCur
                         exportMsg = null
+                        // The sheet starts where the screen is, and from here on it is its own scope.
+                        exportPeriod = period
+                        exportFrom = customFrom
+                        exportTo = customTo
                     }
                 },
                 modifier = mod.testTag("cashbook_toggle_export"),
@@ -2145,15 +2165,29 @@ fun CashbookScreen(
                     Text("الفترة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         periodChoices.forEach { (pid, plbl) ->
-                            val selected = period == pid
+                            val selected = exportPeriod == pid
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (selected) c.accentTint else c.surface,
                                 border = BorderStroke(1.dp, if (selected) c.accent else c.border),
-                                modifier = Modifier.clickable { period = pid; exportMsg = null },
+                                modifier = Modifier.clickable { exportPeriod = pid; exportMsg = null },
                             ) {
                                 Text(plbl, color = if (selected) c.accent else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                             }
+                        }
+                    }
+                }
+
+                if (exportPeriod == "custom") {
+                    // The sheet's own range. Before this it had none, so choosing «مخصص» there edited the screen's dates behind it.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("من", color = c.text2, fontSize = 11.sp)
+                            QuickEntryDatePicker(exportFrom, { exportFrom = it }, maxIso = LocalClock.today().toString())
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("إلى", color = c.text2, fontSize = 11.sp)
+                            QuickEntryDatePicker(exportTo, { exportTo = it }, maxIso = LocalClock.today().toString())
                         }
                     }
                 }
@@ -2213,7 +2247,7 @@ fun CashbookScreen(
                             // still say it: the wording is the user's, not this refactor's to change.
                             val outcome = attempt {
                                 val file = withContext(Dispatchers.IO) { buildReportFile(fmt) }
-                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, fmtLabel(fmt), activeFilter)
+                                val caption = CashbookExport.coverText(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, fmtLabel(fmt), exportFilter)
                                 withContext(Dispatchers.IO) { ShareStatement.whatsappSend(ctx, file, caption) }
                             }
                             onMain("cashbookShare") {
@@ -2261,7 +2295,7 @@ fun CashbookScreen(
                             heightDp = 44,
                         ) {
                             if (noCurrencyForExport) { exportMsg = false to S.cashNoCurrencyExport; return@CashActionButton }
-                            val txt = CashbookExport.plainText(ledger, cash, activeExportCur, periodLabel, fromIso, toIso, LocalClock.today().toString(), activeFilter)
+                            val txt = CashbookExport.plainText(ledger, cash, activeExportCur, exportPeriodLabel, exportFromIso, exportToIso, LocalClock.today().toString(), exportFilter)
                             clipboard.setText(AnnotatedString(txt))
                             exportMsg = true to S.cashReportCopied
                         }
