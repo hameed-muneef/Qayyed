@@ -1353,6 +1353,23 @@ fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
     }
 }
 
+/**
+ * The date line of a ledger row: the entry date, and beside it the debt's due date when the merchant set one.
+ *
+ * Nothing at all when it is empty, so a debt without a due date reads exactly as it does today (owner's call on the display,
+ * 13 Dec 2026). The due date is quiet text on the same line, not a badge and not a second row.
+ */
+internal fun entryDateLine(e: LedgerEntryEntity): String = buildString {
+    append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)))
+    val due = e.dueDate?.takeIf { it.isNotBlank() }
+    if (due != null) {
+        append("  ·  ")
+        append(S.dueDateLabel)
+        append(" ")
+        append(isolate(app.qayyid.export.StatementCsv.dateText(due)))
+    }
+}
+
 @Composable
 fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
@@ -1378,7 +1395,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
             Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(buildString { append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
+            Text(buildString { append(entryDateLine(e)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
@@ -2507,7 +2524,7 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
                 Text(word, color = if (cancelled) t.textSecondary else t.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (cancelled) Pill(S.cancelled, t.textSecondary, Color.Transparent, outlined = true)
             }
-            Text(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)), color = t.textSecondary, fontSize = 12.sp)
+            Text(entryDateLine(e), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
