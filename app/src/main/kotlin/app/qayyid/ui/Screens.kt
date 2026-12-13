@@ -3458,7 +3458,6 @@ private fun PeriodDateField(
     )
 }
 
-@Composable
 /**
  * The due date on a debt: optional, empty by default, and nothing at all when it is not set.
  *
@@ -3488,6 +3487,7 @@ internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit)
     }
 }
 
+@Composable
 internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Unit, maxIso: String? = null) {
     val t = LocalTokens.current
     val today = app.qayyid.data.LocalClock.today()
