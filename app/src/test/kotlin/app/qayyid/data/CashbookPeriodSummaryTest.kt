@@ -89,7 +89,10 @@ class CashbookPeriodSummaryTest {
         assertEquals(1_234L, kwd.inflowMinor)
         assertEquals(234L, kwd.outflowMinor)
         assertEquals(1_000L, kwd.netMinor)
-        assertEquals("1.000", amountText(kwd.netMinor, Currencies.exponent("KWD")))
+        // Three decimals of its own currency: 1.234 KWD is 1234 minor units, not 123.4 and not 12.34. A round figure drops
+        // the fraction (amountText's own rule), so the round net reads "1".
+        assertEquals("1.234", amountText(kwd.inflowMinor, Currencies.exponent("KWD")))
+        assertEquals("1", amountText(kwd.netMinor, Currencies.exponent("KWD")))
 
         val jpy = totals(items, currency = "JPY", today = today)
         assertEquals(5_000L, jpy.inflowMinor)
