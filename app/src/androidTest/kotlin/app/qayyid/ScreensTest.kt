@@ -2554,12 +2554,15 @@ class ScreensTest {
             waitTag("debts_view_mine")
             rule.expectTagShown("debts_new_tx", Step.name)
             click("debts_new_tx"); waitTag("person_search"); settle()
+            // The side chips are drawn once there is a query (NewTxScreen.kt:113), so a letter goes in before they are read.
+            type("person_search", "ا"); settle(); waitTag("new_side_customer")
             shot("debts_new_mine")
             check(selectedOf("new_side_customer") == true) { "the add action under «دين لي» did not open the picker on the customer side" }
             pressBack(); waitTag("debts_view_mine")
             click("debts_view_on_me"); settle()
             rule.expectTagShown("debts_new_tx", Step.name)
             click("debts_new_tx"); waitTag("person_search"); settle()
+            type("person_search", "ا"); settle(); waitTag("new_side_supplier")
             shot("debts_new_on_me")
             check(selectedOf("new_side_supplier") == true) { "the add action under «دين علي» did not open the picker on the supplier side" }
         } finally { runCatching { sc.close() } }
