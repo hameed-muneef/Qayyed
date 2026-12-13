@@ -2347,7 +2347,9 @@ fun CashbookScreen(
 
             if (curs.isNotEmpty()) {
                 item {
-                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second)
+                    // Every one of the five presets ends today, so the end is never null here; the list's pair is nullable only because its
+                    // custom range has no start.
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second ?: LocalClock.today().toString())
                 }
             }
 
