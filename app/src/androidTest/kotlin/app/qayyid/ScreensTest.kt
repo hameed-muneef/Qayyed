@@ -3119,7 +3119,11 @@ class ScreensTest {
             // all five this first check fails on purpose, and that is the day someone should say so rather than let it pass quiet.
             val rootWidth = rule.onNodeWithTag("cash_period_row").fetchSemanticsNode().boundsInRoot.right
             val before = rule.onNodeWithTag("cash_period_all").fetchSemanticsNode().boundsInRoot
-            check(before.left >= rootWidth - 1f) { "the fifth chip is already inside the row's width (" + before + " in " + rootWidth + "), so this case cannot prove it is reachable by scrolling" }
+            // Two shapes of "not visible yet" on a scrolling row: a child past the right edge reports zero bounds, and one
+            // partly on screen reports a left edge at or beyond the row's width. Either way it is not reachable until scrolled.
+            check(before.width <= 0f || before.left >= rootWidth - 1f) {
+                "the fifth chip is already inside the row's width (" + before + " in " + rootWidth + "), so this case cannot prove it is reachable by scrolling"
+            }
             rule.onNodeWithTag("cash_period_all").performScrollTo(); settle()
             rule.expectTagShown("cash_period_all", "period row")
             shot("cashbook_period_row_one_line")
