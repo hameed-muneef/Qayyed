@@ -3111,8 +3111,11 @@ class ScreensTest {
             shot("search_destination_results")
             val screen = textsUnder("search_screen")
             check(screen.any { it.contains("1") }) { "the count line does not say one party: " + screen }
-            check(screen.any { it.contains(S.currencyShort("YER")) }) { "the row does not name the Yemeni riyal: " + screen }
-            check(screen.any { it.contains(S.currencyShort("SAR")) }) { "the row does not name the Saudi riyal: " + screen }
+            // «بحث» prints the currency's ISO code, not the short Arabic label the party list used: a row has to say which currency
+            // it is in without the reader decoding a short name, and that is the contract the screen was written to. So the case
+            // reads the code, which is what is on the screen.
+            check(screen.any { it.contains("YER") }) { "the row does not name the Yemeni riyal by its code: " + screen }
+            check(screen.any { it.contains("SAR") }) { "the row does not name the Saudi riyal by its code: " + screen }
             shot("search_destination_row")
             // The half of the retired empty-party-list case that still has a subject: a search that finds nobody is not a dead end,
             // because adding a person is a permanent action on this screen rather than something the empty state has to offer.
