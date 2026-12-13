@@ -1,6 +1,6 @@
 package app.qayyid.ui
 
-import app.qayyid.data.PartyEntity
+import app.qayyid.database.PartyEntity
 import app.qayyid.domain.Side
 import org.junit.Assert.assertEquals
 import org.junit.Test
