@@ -3097,6 +3097,9 @@ class ScreensTest {
             for (i in 2..4) {
                 clickTab(0); settle()
                 if (!tagPresent("tab_" + i)) continue
+                // Only a slot whose own label is «بحث» is a tab this loop can select: the cashbook slot opens a route instead of
+                // selecting a tab, a route has no bottom bar, and asking for a selection there fails the tap itself.
+                if (!textsUnder("tab_" + i).joinToString(" ").contains(S.searchTab)) continue
                 clickTab(i); settle()
                 if (tagPresent("search_screen")) { opened = true; break }
             }
