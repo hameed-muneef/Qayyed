@@ -2084,7 +2084,7 @@ class ScreensTest {
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
-            click("back"); waitTagScroll("party_سالم", PARTY_LIST)
+            click("back"); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
             waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
@@ -2137,11 +2137,11 @@ class ScreensTest {
             // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
             check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST)
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS)
             // The room the list has, logged on both sides of the keyboard closing: the evidence the strip question needs, and no
             // assertion about its cause.
             val room = partyListRoom("party_order")
-            check(room != null) { "the party list " + PARTY_LIST + " is not in the tree, so its order cannot be read; step: " + Step.name }
+            check(room != null) { "the results list " + SEARCH_RESULTS + " is not in the tree, so its order cannot be read; step: " + Step.name }
             shot("party_list_latest_date")
             val ahmed = placeInList("party_أحمد", "أحمد")
             val basem = placeInList("party_باسم", "باسم")
@@ -2177,7 +2177,7 @@ class ScreensTest {
         // counting it made the row count one higher than the rows on screen.
         val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_ and is not the list") { node ->
             val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-            tag != null && tag.startsWith("party_") && tag != PARTY_LIST
+            tag != null && tag.startsWith("search_party_")
         }).fetchSemanticsNodes()
             .map { it to laidOutRect(it) }
             .filter { (_, r) -> r.top >= list.top && r.bottom <= list.bottom }
@@ -2258,7 +2258,7 @@ class ScreensTest {
                 app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST); settle()
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
             shot("party_rows_one_currency")
             checkAFullPartyRowAtTheListTop("320x640 with the one-currency view on")
         } finally { runCatching { sc.close() } }
@@ -2310,7 +2310,7 @@ class ScreensTest {
             }
             sh("wm size 411x891"); Thread.sleep(1500)
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST); settle()
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
             shot("party_rows_phone")
             checkThreePartyRows("411x891 with the one-currency view on")
         } finally {
@@ -2723,7 +2723,7 @@ class ScreensTest {
             section("lists") {
                 // The business bar is الرئيسية، ديون، العملاء، الموردون، المزيد since 12 Dec 2026: the customers list is the third tab,
                 // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لي». The indices here are the bar's.
-                waitTag("card_receivable"); clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                waitTag("card_receivable"); openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle(); shotStep("parties_list")
                 clickTab(1); settle(); shotStep("collection_list")
             }
             section("cashbook") {
@@ -2738,8 +2738,8 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("party profile, wallet and statement") {
-                homeOfTheBook(); clickTab(2); allParties(); waitTag(PARTY_LIST)
-                waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
+                homeOfTheBook(); openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS)
+                waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); click(peopleRow("علي محمد")); waitTag("profile_balance"); settle()
                 shotStep("profile_both_sides")
                 runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
                 click("prof_statement"); settle(); shotStep("statement"); pressBack(); settle()
@@ -3280,9 +3280,9 @@ class ScreensTest {
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
             // The total is the first item of the list now, so it is read with the list at its top; scrolling to a row first would take it out of
             // composition and the read would come back empty.
-            click("tab_2"); allParties(); waitTag(PARTY_LIST); settle()
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
             val debtorsOff = textsUnder("tab_total")
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
+            waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); settle()
             shot("one_cur_debtors_off")
             check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
                 "with the view off the debtors total has to show each currency on its own: " + debtorsOff
@@ -3324,16 +3324,16 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
             val debtorsOn = textsUnder("tab_total")
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
+            waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); settle()
             shot("one_cur_debtors_on")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            clickTab(3); allParties(); waitTag(PARTY_LIST); settle()
+            openPeople(Side.PAYABLE); waitTag(SEARCH_RESULTS); settle()
             val creditorsOn = textsUnder("tab_total")
-            waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
+            waitTagScroll(peopleRow("مورد الدفعة"), SEARCH_RESULTS); settle()
             shot("one_cur_creditors_on")
             check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
             check(creditorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
@@ -3341,7 +3341,7 @@ class ScreensTest {
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
             // The total is an item of the list now, and typing leaves the soft keyboard up, which takes the room that item was using: a read after
             // the typing comes back with nothing (run 48256290201). So the total is read here, with the list at its top and the keyboard down, and
             // what the search leaves on screen is read from the rows themselves.
@@ -4414,7 +4414,7 @@ class ScreensTest {
             click("tab_1"); settle(); shot("font2_dark_collection")
             click("tab_2"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
+            waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
             rule.expectTagShown("party_علي محمد", Step.name); settle(); shot("font2_dark_customers_row")
             waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
             rule.expectTagShown("add_party", Step.name); settle(); shot("font2_dark_customers_add")
