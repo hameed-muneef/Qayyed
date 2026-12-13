@@ -3,6 +3,7 @@ package app.qayyid.data
 import app.qayyid.domain.Currencies
 import app.qayyid.domain.amountText
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.LocalDate
 
@@ -110,8 +111,41 @@ class CashbookPeriodSummaryTest {
         )
         val all = totals(items, period = CashbookSummaryPeriod.ALL, today = today)
         val b = CashbookPeriodSummaryRules.bounds(CashbookSummaryPeriod.ALL, today)
-        assertEquals("no start at all, so every past row is inside", "", b.fromIso)
+        assertNull("no start at all, so every past row is inside", b.fromIso)
         assertEquals(today.toString(), b.toIso)
         assertEquals(300L, all.inflowMinor) // the future row is still outside: «الكل» ends today
+    }
+
+    @Test fun theCardAndTheListAgreeOnTheSameRowSetForEveryPeriod() {
+        // The card is handed the same bounds the movements list is handed, so this is the property that keeps them together:
+        // for every period, totalling by period and totalling by that period's bounds are the same figures.
+        val today = LocalDate.parse("2026-12-13")
+        val items = listOf(
+            item("jan", CashKind.INCOME, 111, "2026-01-02"),
+            item("sat", CashKind.INCOME, 222, "2026-12-12"),
+            item("sun", CashKind.EXPENSE, 333, "2026-12-13"),
+            item("future", CashKind.INCOME, 999, "2027-01-01"),
+            item("gone", CashKind.EXPENSE, 444, "2026-12-13", cancelled = true),
+        )
+        for (period in CashbookSummaryPeriod.values()) {
+            val byPeriod = CashbookPeriodSummaryRules.totals(items, "YER", period, today)
+            val byBounds = CashbookPeriodSummaryRules.totalsBetween(items, "YER", CashbookPeriodSummaryRules.bounds(period, today))
+            assertEquals(period.name, byPeriod.inflowMinor, byBounds.inflowMinor)
+            assertEquals(period.name, byPeriod.outflowMinor, byBounds.outflowMinor)
+            assertEquals(period.name, byPeriod.netMinor, byBounds.netMinor)
+        }
+    }
+
+    @Test fun aPeriodWhoseOnlyRowsAreCancelledReadsAsNothingNotAsZeros() {
+        val today = LocalDate.parse("2026-12-13")
+        val items = listOf(
+            item("a", CashKind.INCOME, 500, "2026-12-13", cancelled = true),
+            item("b", CashKind.EXPENSE, 300, "2026-12-13", cancelled = true),
+        )
+        val t = totals(items, period = CashbookSummaryPeriod.TODAY, today = today)
+        // Nothing moved, so the card leaves the currency out and prints «لا حركة في هذه الفترة» instead of three zeros.
+        assertEquals(0L, t.inflowMinor)
+        assertEquals(0L, t.outflowMinor)
+        assertEquals(0L, t.netMinor)
     }
 }

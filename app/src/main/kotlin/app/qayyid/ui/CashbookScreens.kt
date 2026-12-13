@@ -330,8 +330,17 @@ internal fun refusesAmountChange(previous: String, raw: String, currency: String
 internal fun restoredCaretOffset(saved: Int, textLength: Int): Int =
     if (saved < 0) textLength else saved.coerceIn(0, textLength)
 
+/**
+ * The list's bounds for a preset. The five presets the cashbook screen's own row offers come from the SAME rule the summary card
+ * reads ([CashbookPeriodSummaryRules.bounds]), so the two surfaces cannot drift apart about which rows a period holds. The two
+ * presets that are not on that row - the Home card's rolling 7 days and the export sheet's custom range - keep their own bounds.
+ */
 private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     val today = LocalClock.today()
+    if (preset in setOf("today", "this_week", "this_month", "this_year", "all")) {
+        val b = CashbookPeriodSummaryRules.bounds(summaryPeriodOf(preset), today)
+        return b.fromIso to b.toIso
+    }
     return when (preset) {
         "today" -> today.toString() to today.toString()
         // A rolling window, not a calendar week: it stays 7 days back from today and does not read CashbookWeek.START.
@@ -1126,16 +1135,17 @@ private fun summaryPeriodOf(preset: String): CashbookSummaryPeriod = when (prese
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>, preset: String) {
+private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>, fromIso: String?, toIso: String) {
     val c = rememberCashTokens()
-    // ONE period row for the whole screen: the card follows the same choice the movements list below it follows, and carries
-    // no switcher of its own (the owner's side's decision, 13 Dec 2026).
-    val period = summaryPeriodOf(preset)
-    val today = LocalClock.today()
+    // The card owns no period and carries no switcher: it is handed the same bounds the movements list is showing, so the two
+    // cannot disagree (decision of 13 Dec 2026). Filters on the list - search, amount, kind, source, status, category - never
+    // reach it: a total that moves when someone types in a search box is a number nobody can trust.
     // A currency with no live row in the period is left out instead of drawn as three zeros; when that is every currency, one line
     // says so. The order is the book's own currency order, the same one the bar above offers.
-    val rows = remember(items, currencies, period, today) {
-        CashbookPeriodSummaryRules.totalsByCurrency(items, currencies, period, today)
+    // A currency with no live row in the period is left out instead of drawn as three zeros; when every row in the period is
+    // cancelled that is every currency, and the card says «لا حركة في هذه الفترة» rather than printing zeros.
+    val rows = remember(items, currencies, fromIso, toIso) {
+        CashbookPeriodSummaryRules.totalsByCurrency(items, currencies, fromIso, toIso)
             .filter { it.inflowMinor != 0L || it.outflowMinor != 0L }
     }
     CashCard(c, padding = PaddingValues(14.dp), modifier = Modifier.testTag("cash_period_summary")) {
@@ -1211,6 +1221,8 @@ fun CashbookScreen(
     // an export setting, not a period this screen is in, so it never moves the card: the card keeps the last period the row was on.
     var lastRowPeriod by rememberSaveable { mutableStateOf("this_month") }
     if (period != "custom") lastRowPeriod = period
+    // The card's bounds come from that row's period, never from the export sheet's custom range.
+    val cardBounds = cashPeriodBounds(lastRowPeriod)
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
@@ -2335,7 +2347,7 @@ fun CashbookScreen(
 
             if (curs.isNotEmpty()) {
                 item {
-                    CashPeriodSummaryCard(items = rawItems, currencies = curs, preset = lastRowPeriod)
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second)
                 }
             }
 

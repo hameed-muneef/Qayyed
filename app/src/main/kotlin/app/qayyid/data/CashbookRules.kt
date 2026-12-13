@@ -156,8 +156,13 @@ enum class CashbookSummaryPeriod {
     ALL,
 }
 
-/** A period's first and last day as ISO text. The last one is always today, so a row dated later is never inside a period. */
-data class CashbookPeriodBounds(val fromIso: String, val toIso: String)
+/**
+ * A period's first and last day as ISO text. The last one is always today, so a row dated later is never inside a period.
+ *
+ * [fromIso] is null when the period has NO start, which is «الكل» and nothing else: the absence is a state, not a blank string,
+ * so a reader cannot mistake "" for a date and no comparison ever depends on "" sorting before every real date.
+ */
+data class CashbookPeriodBounds(val fromIso: String?, val toIso: String)
 
 /**
  * One currency's inflow, outflow and net over one period. Every figure is in [currency] and comes from that currency's own live
@@ -195,19 +200,27 @@ object CashbookPeriodSummaryRules {
         CashbookSummaryPeriod.WEEK -> CashbookPeriodBounds(CashbookWeek.startOf(today).toString(), today.toString())
         CashbookSummaryPeriod.MONTH -> CashbookPeriodBounds(today.withDayOfMonth(1).toString(), today.toString())
         CashbookSummaryPeriod.YEAR -> CashbookPeriodBounds(today.withDayOfYear(1).toString(), today.toString())
-        // No start at all: every row up to today. A row dated later is still outside, so a future entry never counts early.
-        CashbookSummaryPeriod.ALL -> CashbookPeriodBounds("", today.toString())
+        // No start at all, expressed as null: every row up to and including today. The end is inclusive, so a row dated later
+        // than today is outside, exactly as the movements list leaves it outside.
+        CashbookSummaryPeriod.ALL -> CashbookPeriodBounds(null, today.toString())
     }
 
     /** One currency's figures for one period. ISO dates compare as text, which is why the bounds are kept as ISO strings. */
-    fun totals(items: List<CashItem>, currency: String, period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodTotals {
-        val b = bounds(period, today)
+    fun totals(items: List<CashItem>, currency: String, period: CashbookSummaryPeriod, today: LocalDate): CashbookPeriodTotals =
+        totalsBetween(items, currency, bounds(period, today), period)
+
+    /**
+     * One currency's figures between two bounds. This is the shape the card draws: it is handed the same bounds the movements list
+     * is handed, so the two cannot disagree about which rows a period holds, and the card owns no period of its own.
+     */
+    fun totalsBetween(items: List<CashItem>, currency: String, b: CashbookPeriodBounds, period: CashbookSummaryPeriod = CashbookSummaryPeriod.ALL): CashbookPeriodTotals {
         var inflow = 0L
         var outflow = 0L
         for (item in items) {
             if (item.cancelled) continue
             if (item.currency != currency) continue
-            if (item.dateIso < b.fromIso || item.dateIso > b.toIso) continue
+            val from = b.fromIso
+            if ((from != null && item.dateIso < from) || item.dateIso > b.toIso) continue
             if (item.kind == CashKind.INCOME) inflow = Math.addExact(inflow, item.amountMinor)
             else outflow = Math.addExact(outflow, item.amountMinor)
         }
@@ -221,6 +234,17 @@ object CashbookPeriodSummaryRules {
         period: CashbookSummaryPeriod,
         today: LocalDate,
     ): List<CashbookPeriodTotals> = currencies.map { totals(items, it, period, today) }
+
+    /** The same, for the bounds the screen is showing. Nothing is added across currencies: each keeps its own figures. */
+    fun totalsByCurrency(
+        items: List<CashItem>,
+        currencies: List<String>,
+        fromIso: String?,
+        toIso: String,
+    ): List<CashbookPeriodTotals> {
+        val b = CashbookPeriodBounds(fromIso, toIso)
+        return currencies.map { totalsBetween(items, it, b) }
+    }
 }
 
 object CashbookClosingRules {
