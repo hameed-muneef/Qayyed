@@ -3093,6 +3093,45 @@ class ScreensTest {
      * The marker is the only thing telling the person the net is a converted estimate rather than a figure written in the book:
      * a refactor that drops it leaves every other assertion green, so it is pinned here in both states.
      */
+    /**
+     * The period row is one line on the 320px screen and all five chips are reachable.
+     *
+     * Five chips do not fit one line there, so the row scrolls instead of wrapping: «الكل» used to drop to a second line and
+     * cost the movements list its height. This case asserts the chips share one top edge, and that the last one can be brought
+     * into view by scrolling the row the way a person would.
+     */
+    @Test fun thePeriodRowIsOneLineAndAllFiveChipsAreReachable() = runPart("cashbook_period_row") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            waitTag("cash_period_row"); settle()
+            val keys = listOf("today", "this_week", "this_month", "this_year", "all")
+            for (k in keys) waitTag("cash_period_" + k)
+            // One line means the ROW is one chip high. Comparing the chips' tops does not work: a chip scrolled off the right edge
+            // is outside the viewport and reports top 0, which is what a wrapped row looked like when I first wrote this.
+            val rowH = rule.onNodeWithTag("cash_period_row").fetchSemanticsNode().boundsInRoot.height
+            val chipH = rule.onNodeWithTag("cash_period_today").fetchSemanticsNode().boundsInRoot.height
+            check(chipH > 0f) { "the first chip has no height, so this case cannot judge the row" }
+            check(rowH <= chipH * 1.6f) { "the period row is taller than one line of chips: row=" + rowH + " chip=" + chipH }
+            // The reachability half has to prove the fifth chip is REACHABLE, not merely present in the semantics tree: it starts
+            // outside the viewport, scrolling the row brings it in, and only then is it displayed. On a screen wide enough to hold
+            // all five this first check fails on purpose, and that is the day someone should say so rather than let it pass quiet.
+            val rootWidth = rule.onNodeWithTag("cash_period_row").fetchSemanticsNode().boundsInRoot.right
+            val before = rule.onNodeWithTag("cash_period_all").fetchSemanticsNode().boundsInRoot
+            // Two shapes of "not visible yet" on a scrolling row: a child past the right edge reports zero bounds, and one
+            // partly on screen reports a left edge at or beyond the row's width. Either way it is not reachable until scrolled.
+            check(before.width <= 0f || before.left >= rootWidth - 1f) {
+                "the fifth chip is already inside the row's width (" + before + " in " + rootWidth + "), so this case cannot prove it is reachable by scrolling"
+            }
+            rule.onNodeWithTag("cash_period_all").performScrollTo(); settle()
+            rule.expectTagShown("cash_period_all", "period row")
+            shot("cashbook_period_row_one_line")
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
     @Test fun theCashbookNetCarriesTheEstimateMarker() = runPart("one_currency_cashbook_marker") {
         seedShop()
         val sc = unlocked()
