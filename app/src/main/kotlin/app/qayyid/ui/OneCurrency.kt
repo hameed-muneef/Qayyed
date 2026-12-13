@@ -122,6 +122,16 @@ fun tooLargeNote(codes: List<String>?): String? =
  * when a currency could not be converted, which one and why. Null when the one-currency view is off, so nothing is drawn: a figure
  * in its own currency is not an estimate.
  */
+/**
+ * Notes as one block, and nothing at all when none of them exists.
+ *
+ * [estimateNotes] and [tooLargeNote] both answer null when there is nothing to say, and Kotlin's `String?.plus` turns a null into
+ * the four letters "null". The net card joined them with `+` and drew the literal «nullnull» under a person's two balances
+ * (Hameed, 13 Dec 2026: a 5,000 debt on him, 2,000 for him, 200 USD for him). A missing note is not a note: it is nothing.
+ */
+fun notesText(vararg notes: String?): String? =
+    notes.mapNotNull { it?.takeIf { n -> n.isNotBlank() } }.joinToString("\n").ifBlank { null }
+
 fun estimateNotes(base: String?, missing: List<String>?): String? {
     if (base == null) return null
     // One line, not two: the note is drawn in a fixed two-line space, and a third line is clipped (runs 49011222794). The day the rate

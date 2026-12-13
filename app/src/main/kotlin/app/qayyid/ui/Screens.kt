@@ -563,7 +563,9 @@ fun HomeScreen(
                         else if (netLines.isNullOrEmpty() && c0.isNotEmpty()) formatMinor(0L, c0) else null,
                         summaryLines = netLines,
                         summaryMore = if (netMore > 0) "+" + netMore else null,
-                        summaryNote = estimateNotes(oneBase, netOne?.missing) + (tooLargeNote(netOne?.unrepresentable)?.let { "\n" + it } ?: "").let { if (it.isBlank()) null else it },
+                        // Two notes, and nothing when neither exists: joined with `+`, two nulls became the word «nullnull»
+                        // under the figures (Hameed, 13 Dec 2026).
+                        summaryNote = notesText(estimateNotes(oneBase, netOne?.missing), tooLargeNote(netOne?.unrepresentable)),
                         summaryColor = if (net0 < 0L) Color(0xFFFCA5A5) else Color(0xFF6EE7B7),
                         heroGradient = netGrad,
                         heroSheet = true,
@@ -1684,11 +1686,11 @@ private fun Pill(text: String, fg: Color, bg: Color, outlined: Boolean = false) 
 // ---------- party ----------
 
 @Composable
-fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, String?, Boolean, Boolean, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
+fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String? = null, onSave: (String, String?, Boolean, Boolean, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
     val customers = side == Side.RECEIVABLE
-    var name by remember { mutableStateOf("") }
+    var name by remember(prefillName) { mutableStateOf(prefillName ?: "") }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone ?: "") }
     var both by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(false) }

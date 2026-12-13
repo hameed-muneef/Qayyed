@@ -170,6 +170,18 @@ class AmountInputTest {
         assertFalse(refusesAmountChange("0.5", "0.50", "YER"))
         // A deletion is always allowed.
         assertFalse(refusesAmountChange("0.505", "0.50", "YER"))
+        // A decimal point in a zero-decimal currency: refused, so the field keeps 12 and the merchant sees the point did not
+        // land. It used to be accepted and then dropped by the sanitiser, and the next digit joined the whole part, so 1, 2,
+        // point, 5 in JPY read 125 and saved 125 (campaign failure, 13 Dec 2026). The paste path refused "12.5" all along.
+        for (zero in listOf("JPY", "KRW", "VND", "CLP", "UGX", "ISK", "DJF", "KMF", "XOF", "XAF")) {
+            assertTrue("a typed point in " + zero + " must be refused", refusesAmountChange("12", "12.", zero))
+            assertTrue("a typed Arabic point in " + zero + " must be refused", refusesAmountChange("12", "12\u066B", zero))
+            assertTrue("a pasted fraction in " + zero + " must be refused", refusesAmountChange("", "12.5", zero))
+            assertEquals("nothing is dropped quietly in " + zero, "12", sanitizeAmountInput("12.", zero))
+        }
+        // A currency with decimals still takes its point.
+        assertFalse(refusesAmountChange("12", "12.", "YER"))
+        assertFalse(refusesAmountChange("12", "12.", "KWD"))
         // A paste is still the paste rule, unchanged.
         assertTrue(refusesAmountChange("", "12,5", "YER"))
         assertTrue(refusesAmountChange("", "1,234.567", "YER"))
