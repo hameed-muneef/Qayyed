@@ -1771,6 +1771,15 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
     }
 }
 
+/**
+ * The greeting the share prepares for a profile, from the profile's side.
+ *
+ * The side is the route's, so a profile opened from the wrong side sent the wrong greeting as well as the wrong statement: the
+ * outgoing message called a supplier a customer. Kept as its own function so the rule is one line a case can read.
+ */
+fun shareCaptionFor(name: String, side: Side): String =
+    if (side == Side.RECEIVABLE) S.customerShareText(name) else S.supplierShareText(name)
+
 @Composable
 fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }) {
     val t = LocalTokens.current
@@ -1926,7 +1935,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             // passed the guard, and the statement was built and shared twice.
                             stmtBusy = true
                             val curLocal = cur; val fmtLocal = stmtFmt; val allLocal = isAllShare
-                            val text = if (customers) S.customerShareText(p.name) else S.supplierShareText(p.name)
+                            val text = shareCaptionFor(p.name, side)
                             stmtScope.launch {
                                 // The build and the cache write are told apart because the user was told them apart: a build
                                 // failure used to crash this launch, so it gets its own line; a send failure keeps the line the

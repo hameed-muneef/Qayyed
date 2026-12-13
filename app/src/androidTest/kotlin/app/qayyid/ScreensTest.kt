@@ -2541,6 +2541,22 @@ class ScreensTest {
             val payment = textsUnder("profile_payment").joinToString(" ")
             check(debt.contains(S.debtWord(false))) { "the «دين علي» row opened the receivable profile: its debt action says " + debt }
             check(payment.contains(S.paymentWord(false))) { "the «دين علي» row opened a profile with the customer's payment action: " + payment }
+            // The outward half: the same route sets the statement's side and the greeting the share prepares. The statement is
+            // read out of the app's own copy action, which writes the file it would have sent; the greeting is read off the same
+            // side through shareCaptionFor, because the emulator has no WhatsApp to receive it (reported to main as such).
+            reveal("prof_statement"); click("prof_statement"); settle()
+            waitTag("profile_copy_YER"); click("profile_copy_YER"); settle()
+            rule.waitUntil(10_000) { clipboardText().isNotEmpty() }
+            shot("debts_on_me_side_statement")
+            val statement = clipboardText()
+            check(statement.contains("المورد")) { "the statement built from a «دين علي» row does not name the party a supplier: " + statement.take(300) }
+            check(!statement.contains("العميل")) { "the statement built from a «دين علي» row calls the supplier a customer: " + statement.take(300) }
+            check(shareCaptionFor("مورد الصفحة", Side.PAYABLE) == S.supplierShareText("مورد الصفحة")) {
+                "the prepared greeting for a payable profile is not the supplier's"
+            }
+            check(shareCaptionFor("مورد الصفحة", Side.RECEIVABLE) == S.customerShareText("مورد الصفحة")) {
+                "the prepared greeting for a receivable profile is not the customer's"
+            }
         } finally { runCatching { sc.close() } }
     }
 
@@ -3981,6 +3997,14 @@ class ScreensTest {
     }
 
     private fun daysAgo(n: Long): String = java.time.LocalDate.now().minusDays(n).toString()
+
+    /** What the app put on the clipboard: the statement it would have sent, read without a share target. */
+    private fun clipboardText(): String {
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val clip = cm.primaryClip ?: return ""
+        if (clip.itemCount == 0) return ""
+        return clip.getItemAt(0).coerceToText(ctx).toString()
+    }
 
     /**
      * Launch and enter the seeded PIN: a part case starts on Home with its fixtures already in the book.
