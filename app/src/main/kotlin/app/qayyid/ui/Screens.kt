@@ -203,6 +203,9 @@ enum class MainTab(val glyph: String) {
     /** The owner's fourth tab (12 Dec 2026): one place for both directions of the debts, in place of «التحصيل». */
     DEBTS("bell"),
     CUSTOMERS("users"),
+    /** The business book's search destination (settled structure, 13 Dec 2026): one place that finds a party by name or
+     *  phone and shows what is open, with the role filter inside it instead of a tab per role. */
+    SEARCH("search"),
     SUPPLIERS("truck"),
     /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
     CASHBOOK("cashbook"),
@@ -218,6 +221,8 @@ enum class MainTab(val glyph: String) {
  */
 fun MainTab.glyphFor(mode: Mode): String = when {
     this == MainTab.CASHBOOK -> "cashbook"
+    // «بحث» carries the app's own magnifier in both books.
+    this == MainTab.SEARCH -> "search"
     mode != Mode.PERSONAL -> glyph
     this == MainTab.SUPPLIERS -> "personArrow"
     this == MainTab.CUSTOMERS -> "personArrowIn"
@@ -229,6 +234,7 @@ fun MainTab.glyphFor(mode: Mode): String = when {
 fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
+    MainTab.SEARCH -> S.searchTab
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
     // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
     MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
@@ -242,12 +248,16 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
+fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
     // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
     // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
     listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
 else
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
+    // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
+    // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
+    // when the merchant has the cashbook switched off, so the bar never offers a screen he cannot open.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
 fun MainScaffold(
@@ -280,7 +290,7 @@ fun MainScaffold(
     // The tabs this book has, and the one the index points at. A switch resets the index to Home (MainActivity does that when it opens
     // the other book), and the fallback here means a stale index can never open a tab the book does not have: a book whose suppliers
     // tab is gone cannot be left showing it.
-    val tabs = tabsFor(cashMode)
+    val tabs = tabsFor(cashMode, cashbookEnabled)
     val currentTab = tabs.getOrElse(tab) { MainTab.HOME }
     // A search field with focus means the keyboard is up and the person is hunting a row, not adding one. The floating
     // "new transaction" button would then sit on top of the list's total line, so it steps aside until the focus clears.
@@ -299,6 +309,9 @@ fun MainScaffold(
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
                     banner = backupBanner,
+                )
+                MainTab.SEARCH -> SearchScreen(
+                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
@@ -1709,6 +1722,10 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
     val customers = side == Side.RECEIVABLE
     var name by remember(prefillName) { mutableStateOf(prefillName ?: "") }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone ?: "") }
+    // The role is a visible choice inside the form, not a question asked before it and not a one-way switch: both roles are shown
+    // and either can be picked, pre-set from the side the form opened on. The switch beside it adds the other role as well, which
+    // is how a person ends up as both. The book still refuses a party with no role at all (LedgerRepository.addParty).
+    var isCustomer by remember(side) { mutableStateOf(side == Side.RECEIVABLE) }
     var both by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -1723,17 +1740,28 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
                 OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
                     supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
                 OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to S.customerRole, false to S.supplierRole).forEach { (customerRole, label) ->
+                        FilterChip(
+                            selected = isCustomer == customerRole,
+                            onClick = { isCustomer = customerRole },
+                            label = { Text(label, fontSize = 13.sp, fontWeight = if (isCustomer == customerRole) FontWeight.Bold else FontWeight.Medium) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag(if (customerRole) "party_role_customer" else "party_role_supplier"),
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
+                    Text(if (personal) (if (isCustomer) P.alsoCreditor else P.alsoDebtor) else if (isCustomer) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
                     Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                        modifier = Modifier.semantics { contentDescription = if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer })
+                        modifier = Modifier.semantics { contentDescription = if (personal) (if (isCustomer) P.alsoCreditor else P.alsoDebtor) else if (isCustomer) S.alsoSupplier else S.alsoCustomer })
                 }
             }
             Box(Modifier.padding(16.dp)) {
                 BigButton(S.save, "save", enabled = !busy) {
                     if (name.isBlank()) err = true else {
                         busy = true
-                        onSave(name, phone.ifBlank { null }, customers || both, !customers || both) { busy = false }
+                        onSave(name, phone.ifBlank { null }, isCustomer || both, !isCustomer || both) { busy = false }
                     }
                 }
             }
