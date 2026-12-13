@@ -37,7 +37,9 @@ object RouteCodec {
         Route.Currencies -> "Currencies"
         Route.Cashbook -> "Cashbook"
         is Route.Restore -> "Restore|" + (if (r.hasData) "1" else "0")
-        is Route.AddParty -> "AddParty|" + r.side.name + "|" + esc(r.prefillPhone.orEmpty())
+        // The name typed in the picker and whether this form continues into the debt entry both travel with the route: a
+        // recreation that dropped them landed the person form empty and then on the profile instead of the entry (N2).
+        is Route.AddParty -> "AddParty|" + r.side.name + "|" + esc(r.prefillPhone.orEmpty()) + "|" + esc(r.prefillName.orEmpty()) + "|" + (if (r.thenEntry) "1" else "0")
         is Route.Party -> "Party|" + esc(r.id) + "|" + r.side.name
         is Route.AddEntry -> "AddEntry|" + (if (r.debt) "1" else "0") + "|" + esc(r.partyId.orEmpty()) + "|" + r.side.name
         is Route.Details -> "Details|" + esc(r.entryId)
@@ -66,7 +68,9 @@ object RouteCodec {
             "Currencies" -> Route.Currencies
             "Cashbook" -> Route.Cashbook
             "Restore" -> Route.Restore(f.getOrNull(1) == "1")
-            "AddParty" -> side(f.getOrNull(1))?.let { Route.AddParty(it, f.getOrNull(2)?.ifEmpty { null }) }
+            "AddParty" -> side(f.getOrNull(1))?.let {
+                Route.AddParty(it, f.getOrNull(2)?.ifEmpty { null }, f.getOrNull(3)?.ifEmpty { null }, f.getOrNull(4) == "1")
+            }
             "Party" -> side(f.getOrNull(2))?.let { Route.Party(f.getOrNull(1).orEmpty(), it) }
             "AddEntry" -> side(f.getOrNull(3))?.let { Route.AddEntry(f.getOrNull(1) == "1", f.getOrNull(2)?.ifEmpty { null }, it) }
             "Details" -> f.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { Route.Details(it) }
