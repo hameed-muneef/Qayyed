@@ -135,7 +135,8 @@ fun SearchScreen(
             }
         }
         LazyColumn(
-            // The screen's own tag for its results, so a case can scroll a row into view without borrowing the old list's name.
+            // The screen's own tag for its results, so a case can scroll a row into view without borrowing the old list's name:
+            // a helper that points at a tag which is not there can pass because a row happened to be composed, which proves nothing.
             Modifier.fillMaxWidth().weight(1f).testTag("search_results"),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -179,6 +180,11 @@ fun SearchScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                    // A party with a history and nothing open is settled, and the app already has that word. Without it, a
+                    // settled party and a party with no activity on this side looked identical: name, role, phone, nothing else.
+                    if (row.settled) {
+                        Text(S.filterSettled, color = colours.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.testTag("search_settled_" + row.id))
+                    }
                 }
             }
         }
@@ -196,25 +202,33 @@ private data class SearchRow(
     val isCustomer: Boolean,
     val isSupplier: Boolean,
     val lines: List<OpenLine>,
+    /** Has entries and nothing open: the app's own word for that is «مسدّد». */
+    val settled: Boolean,
 )
 
 /**
  * The parties this screen displays: role filter first, then the name-or-phone search, both applied together.
  *
- * Open amounts are read for the directions the role filter selects (both under All), because that is what the row is about
- * there: under «العملاء» the question is what customers owe, not what the shop owes them. A party with nothing open in those
- * directions still comes back, with no lines: the count rule says it counts.
+ * Every open amount the party has is read, whichever role filter is showing: the filter decides who is in the list, not what a
+ * row is allowed to say. Reading only the filtered side hid real money - a party who is both, with everything open on the other
+ * side, showed the role words «عميل ومورد» and then no amount at all, which reads as nothing owed either way. A party with nothing
+ * open anywhere still comes back, with no lines: the count rule says it counts, and the row says «مسدّد» when it has a history.
  *
  * The currencies looped over are the book's enabled ones (Snapshot.currencies), the same list the two people lists read. No
  * open amount can hide behind a switched-off currency: a currency that holds ledger rows cannot be disabled
  * (LedgerRepository.disableCurrency refuses with CurrencyInUse).
  */
 private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchRow> {
-    val sides = when (role) {
-        Side.RECEIVABLE -> listOf(Side.RECEIVABLE)
-        Side.PAYABLE -> listOf(Side.PAYABLE)
-        null -> listOf(Side.RECEIVABLE, Side.PAYABLE)
-    }
+    // Both directions, always. The role filter is above this: it chose the parties, not the amounts.
+    val sides = listOf(Side.RECEIVABLE, Side.PAYABLE)
+    // Who has a history at all, so a settled party can say «مسدّد» instead of looking like a party with nothing on it. History
+    // means an entry that still stands: a party whose only entry was reversed never paid anything, and telling the merchant it is
+    // «مسدّد» would be saying a cancelled debt was settled. Both sets come from the entries already in the snapshot, so this is two
+    // passes over a list in memory rather than a query per row.
+    val reversedIds = snap.entries.mapNotNullTo(HashSet()) { it.reversesEntryId }
+    val withEntries = snap.entries.asSequence()
+        .filter { it.type != "REVERSAL" && it.id !in reversedIds }
+        .mapTo(HashSet()) { it.partyId }
     return snap.parties
         .asSequence()
         .filter { it.archivedAt == null }
@@ -228,7 +242,7 @@ private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchR
                     if (open > 0L) lines += OpenLine(currency, side, open)
                 }
             }
-            SearchRow(p.id, p.name, p.phone, p.isCustomer, p.isSupplier, lines)
+            SearchRow(p.id, p.name, p.phone, p.isCustomer, p.isSupplier, lines, lines.isEmpty() && p.id in withEntries)
         }
         .sortedWith(compareByDescending<SearchRow> { it.lines.isNotEmpty() }.thenBy { it.name }.thenBy { it.id })
         .toList()
