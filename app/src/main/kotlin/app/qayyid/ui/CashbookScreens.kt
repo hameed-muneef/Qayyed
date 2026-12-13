@@ -73,12 +73,12 @@ import app.qayyid.data.CashbookAggregator
 import app.qayyid.data.CashbookExport
 import app.qayyid.data.CashbookFilter
 import app.qayyid.data.CashbookFiltering
-import app.qayyid.data.CashbookDayRules
-import app.qayyid.data.CashbookClosingRules
-import app.qayyid.data.CashCloseStatus
 import app.qayyid.data.CashItemStatus
 import app.qayyid.data.AdvancedTransactionSearch
+import app.qayyid.data.CashbookPeriodSummaryRules
 import app.qayyid.data.CashbookSnapshot
+import app.qayyid.data.CashbookSummaryPeriod
+import app.qayyid.data.CashbookWeek
 import app.qayyid.data.LocalClock
 import app.qayyid.data.ShareStatement
 import app.qayyid.data.Snapshot
@@ -330,13 +330,25 @@ internal fun refusesAmountChange(previous: String, raw: String, currency: String
 internal fun restoredCaretOffset(saved: Int, textLength: Int): Int =
     if (saved < 0) textLength else saved.coerceIn(0, textLength)
 
+/**
+ * The list's bounds for a preset. The five presets the cashbook screen's own row offers come from the SAME rule the summary card
+ * reads ([CashbookPeriodSummaryRules.bounds]), so the two surfaces cannot drift apart about which rows a period holds. The two
+ * presets that are not on that row - the Home card's rolling 7 days and the export sheet's custom range - keep their own bounds.
+ */
 private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     val today = LocalClock.today()
+    if (preset in setOf("today", "this_week", "this_month", "this_year", "all")) {
+        val b = CashbookPeriodSummaryRules.bounds(summaryPeriodOf(preset), today)
+        return b.fromIso to b.toIso
+    }
     return when (preset) {
         "today" -> today.toString() to today.toString()
+        // A rolling window, not a calendar week: it stays 7 days back from today and does not read CashbookWeek.START.
         "7d" -> today.minusDays(6).toString() to today.toString()
-        "this_week" -> today.with(java.time.DayOfWeek.MONDAY).toString() to today.toString()
+        // The calendar week starts on CashbookWeek.START (Saturday, the owner's decision of 13 Dec 2026), from one constant.
+        "this_week" -> CashbookWeek.startOf(today).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
+        "this_year" -> today.withDayOfYear(1).toString() to today.toString()
         "custom" -> null to today.toString()
         // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
         else -> null to today.toString()
@@ -348,6 +360,7 @@ private fun cashPeriodLabel(preset: String): String = when (preset) {
     "7d" -> "آخر 7 أيام"
     "this_week" -> S.cashPeriodWeek
     "this_month" -> S.periodThisMonth
+    "this_year" -> S.cashPeriodSummaryYear
     "custom" -> S.cashPeriodCustom
     else -> S.periodAll
 }
@@ -1100,225 +1113,86 @@ private fun CashDateGroupedLedger(
     }
 }
 
-@Composable
-private fun CashClosingCard(
-    ledger: Snapshot,
-    cash: CashbookSnapshot,
-    currencies: List<String>,
-    selectedCurrency: String,
-    onSave: (String, String, Long, String?, String?) -> Unit,
-) {
-    val c = rememberCashTokens()
-    val allItems = remember(ledger, cash) { CashbookAggregator.unifiedItems(ledger, cash) }
-    var dateIso by rememberSaveable { mutableStateOf(LocalClock.today().toString()) }
-    var currency by rememberSaveable { mutableStateOf(selectedCurrency) }
-    var countedText by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
-    var correctionReason by rememberSaveable { mutableStateOf("") }
-    var expandedClose by rememberSaveable { mutableStateOf("") }
-    if (currency !in currencies && currencies.isNotEmpty()) currency = currencies.first()
-    val selectedClose = cash.dailyClosings.firstOrNull { it.dateIso == dateIso && it.currency == currency }
-    val amount = countedText.takeIf { it.isNotBlank() }?.let { parseAmount(it, currency) }
-    val validCount = amount?.takeIf { it in 0L..app.qayyid.domain.Ledger.MAX_UNITS }
-    val preview = remember(allItems, dateIso, currency, validCount, note, correctionReason, selectedClose) {
-        validCount?.let {
-            CashbookClosingRules.snapshot(
-                allItems, dateIso, currency, it, note, System.currentTimeMillis(),
-                (selectedClose?.revisions?.size ?: 0) + 1,
-                if (selectedClose == null) null else correctionReason,
-            )
-        }
-    }
-    val dailyTotals = remember(allItems, dateIso, currency) {
-        CashbookClosingRules.snapshot(allItems, dateIso, currency, 0L, null, 1L, 1)
-    }
-    val expected = dailyTotals.expectedBalanceMinor
-    // The same close, in parts, from the same rows: what the day opened with, what came in and went out, the signed movement and what
-    // it closes with. Nothing is converted and no currency is added to another: these figures are all in `currency`.
-    val parts = remember(allItems, dateIso, currency) { CashbookDayRules.parts(allItems, dateIso, currency) }
-    val dayFullyClosed = remember(allItems, cash, dateIso) { CashbookDayRules.dayFullyClosed(cash.dailyClosings, allItems, dateIso) }
-    val stale = selectedClose?.let { CashbookClosingRules.isStale(it, allItems) } == true
-    val statusText = when (preview?.status ?: selectedClose?.latest?.status) {
-        CashCloseStatus.BALANCED -> S.cashClosingBalanced
-        CashCloseStatus.SHORTAGE -> S.cashClosingShortage
-        CashCloseStatus.SURPLUS -> S.cashClosingSurplus
-        null -> S.cashClosingBalanced
-    }
-    val statusColor = when (preview?.status ?: selectedClose?.latest?.status) {
-        CashCloseStatus.BALANCED -> c.inc
-        CashCloseStatus.SHORTAGE -> c.exp
-        CashCloseStatus.SURPLUS -> c.accent
-        null -> c.text2
-    }
+/**
+ * The period summary that stands where the day close used to: today, this week, this month and this year, and for each currency
+ * the inflow, outflow and net of its live rows in that period.
+ *
+ * Read-only by design: every figure is worked out from the rows each time the card is drawn, so there is no opening balance, no
+ * closing balance, no counted cash, no snapshot and nothing to go stale. [items] is the stored feed, not the one-currency view's
+ * converted rows: the card names a currency beside each figure, so every figure has to be in that currency.
+ */
+/**
+ * The card's period, from the one row the whole screen shares. The five choices of that row are the five periods; anything else
+ * (the export sheet's "custom" range) is not a period the card knows, and it shows «الكل» rather than a figure it cannot name.
+ */
+private fun summaryPeriodOf(preset: String): CashbookSummaryPeriod = when (preset) {
+    "today" -> CashbookSummaryPeriod.TODAY
+    "this_week" -> CashbookSummaryPeriod.WEEK
+    "this_month" -> CashbookSummaryPeriod.MONTH
+    "this_year" -> CashbookSummaryPeriod.YEAR
+    else -> CashbookSummaryPeriod.ALL
+}
 
-    CashCard(c, padding = PaddingValues(14.dp)) {
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>, fromIso: String?, toIso: String) {
+    val c = rememberCashTokens()
+    // The card owns no period and carries no switcher: it is handed the same bounds the movements list is showing, so the two
+    // cannot disagree (decision of 13 Dec 2026). Filters on the list - search, amount, kind, source, status, category - never
+    // reach it: a total that moves when someone types in a search box is a number nobody can trust.
+    // A currency with no live row in the period is left out instead of drawn as three zeros; when that is every currency, one line
+    // says so. The order is the book's own currency order, the same one the bar above offers.
+    // A currency with no live row in the period is left out instead of drawn as three zeros; when every row in the period is
+    // cancelled that is every currency, and the card says «لا حركة في هذه الفترة» rather than printing zeros.
+    val rows = remember(items, currencies, fromIso, toIso) {
+        CashbookPeriodSummaryRules.totalsByCurrency(items, currencies, fromIso, toIso)
+            .filter { it.inflowMinor != 0L || it.outflowMinor != 0L }
+    }
+    CashCard(c, padding = PaddingValues(14.dp), modifier = Modifier.testTag("cash_period_summary")) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(S.cashClosingTitle, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
-            QuickEntryDatePicker(dateIso, {
-                if (dateIso != it) {
-                    dateIso = it
-                    countedText = ""
-                    note = ""
-                    correctionReason = ""
-                }
-            }, maxIso = LocalClock.today().toString())
-            if (currencies.size > 1) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    currencies.forEach { code ->
-                        CashFilterChip(c, S.currencyShort(code), currency == code) {
-                            if (currency != code) {
-                                currency = code
-                                countedText = ""
-                                note = ""
-                                correctionReason = ""
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(S.cashPeriodSummaryTitle, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                Text(S.cashPeriodSummaryUntilToday, color = c.text2, fontSize = 11.sp)
+            }
+            if (rows.isEmpty()) {
+                Text(S.cashPeriodSummaryEmpty, color = c.text2, fontSize = 12.sp, modifier = Modifier.testTag("cash_period_empty"))
+            }
+            rows.forEach { totals ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = c.recessed,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(S.currencyShort(totals.currency), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        listOf(
+                            Triple(S.cashTotalIncome, totals.inflowMinor, "inflow"),
+                            Triple(S.cashTotalExpense, totals.outflowMinor, "outflow"),
+                            Triple(S.netLabel, totals.netMinor, "net"),
+                        ).forEach { (label, value, key) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(label, color = c.text2, fontSize = 11.5.sp)
+                                Text(
+                                    formatMoney(value, totals.currency),
+                                    color = if (key == "net" && value < 0L) c.exp else c.text,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (key == "net") FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("cash_period_" + key + "_" + totals.currency),
+                                )
                             }
                         }
                     }
                 }
-            }
-            // The parts, named one by one: opening, then the day's movement, then the closing balance. The card used to show one
-            // figure («الرصيد المتوقع») with no way to see what it was made of.
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(S.cashClosingOpening, color = c.text2, fontSize = 12.sp)
-                Text(formatMoney(parts.openingMinor, currency), color = c.text, fontSize = 12.5.sp, modifier = Modifier.testTag("cash_closing_opening"))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(S.cashClosingMovement, color = c.text2, fontSize = 12.sp)
-                Text(formatMoney(parts.movementMinor, currency), color = if (parts.movementMinor < 0L) c.exp else c.inc, fontSize = 12.5.sp, modifier = Modifier.testTag("cash_closing_movement"))
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(S.cashClosingClosing, color = c.text2, fontSize = 12.sp)
-                Text(formatMoney(expected, currency), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.testTag("cash_closing_closing"))
-            }
-            // A personal book has no customers and no suppliers: its closing card names the two automatic lines by the debt
-            // they come from, in the words its own cash rows already carry.
-            val personalClosing = isPersonalBook()
-            listOf(
-                S.cashClosingIncome to dailyTotals.incomeMinor,
-                S.cashClosingExpense to dailyTotals.expenseMinor,
-                (if (personalClosing) P.cashClosingCollections else S.cashClosingCollections) to dailyTotals.customerCollectionsMinor,
-                (if (personalClosing) P.cashClosingSupplierPayments else S.cashClosingSupplierPayments) to dailyTotals.supplierPaymentsMinor,
-            ).forEach { (label, value) ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(label, color = c.text2, fontSize = 11.5.sp)
-                    Text(formatMoney(value, currency), color = c.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            OutlinedTextField(
-                value = countedText,
-                onValueChange = { countedText = it },
-                label = { Text(S.cashClosingCounted) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("cash_closing_counted"),
-            )
-            preview?.let {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${S.cashClosingDifference} · $statusText", color = statusColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(formatMoney(it.differenceMinor, currency), color = statusColor, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
-                }
-            }
-            if (stale) {
-                Text(S.cashClosingStale, color = c.exp, fontSize = 12.sp, modifier = Modifier.testTag("cash_closing_stale"))
-            }
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it.take(500) },
-                label = { Text(S.cashClosingNote) },
-                singleLine = false,
-                minLines = 1,
-                maxLines = 3,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (selectedClose != null) {
-                Text(S.cashClosingCorrectionHint, color = c.text2, fontSize = 11.5.sp)
-                OutlinedTextField(
-                    value = correctionReason,
-                    onValueChange = { correctionReason = it.take(300) },
-                    label = { Text(S.cashClosingReason) },
-                    singleLine = false,
-                    minLines = 1,
-                    maxLines = 2,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("cash_closing_reason"),
-                )
-            }
-            if (countedText.isNotBlank() && validCount == null) {
-                Text(S.cashClosingInvalid, color = c.exp, fontSize = 11.sp)
-            }
-            CashActionButton(
-                label = if (selectedClose == null) S.cashClosingSave else S.cashClosingCorrect,
-                bg = c.accentTint,
-                fg = c.accent,
-                borderColor = c.accentBorder,
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "cash_closing_save",
-            ) {
-                val count = amount
-                if (count != null && count in 0L..app.qayyid.domain.Ledger.MAX_UNITS && app.qayyid.domain.IsoDate.isValid(dateIso) &&
-                    (selectedClose == null || correctionReason.isNotBlank())
-                ) onSave(dateIso, currency, count, note.takeIf { it.isNotBlank() }, correctionReason.takeIf { selectedClose != null })
-            }
-            if (cash.dailyClosings.isNotEmpty()) {
-                Text(S.cashClosingHistory, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                cash.dailyClosings.sortedWith(compareByDescending<app.qayyid.data.CashbookClosing> { it.dateIso }.thenBy { it.currency })
-                    .forEach { closing ->
-                        val latest = closing.latest
-                        val key = "${closing.dateIso}|${closing.currency}"
-                        val isExpanded = expandedClose == key
-                        val label = when (latest.status) {
-                            CashCloseStatus.BALANCED -> S.cashClosingBalanced
-                            CashCloseStatus.SHORTAGE -> S.cashClosingShortage
-                            CashCloseStatus.SURPLUS -> S.cashClosingSurplus
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = c.recessed,
-                            border = BorderStroke(1.dp, c.border),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (dateIso != closing.dateIso || currency != closing.currency) {
-                                    dateIso = closing.dateIso
-                                    currency = closing.currency
-                                    countedText = ""
-                                    note = ""
-                                    correctionReason = ""
-                                }
-                                expandedClose = if (isExpanded) "" else key
-                            },
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(
-                                    "${closing.dateIso} · ${S.currencyShort(closing.currency)} · $label" +
-                                        if (CashbookClosingRules.isStale(closing, allItems)) " · ${S.cashClosingStaleShort}" else "",
-                                    color = if (CashbookClosingRules.isStale(closing, allItems)) c.exp else c.text,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                )
-                                Text(
-                                    "${S.cashClosingExpected}: ${formatMoney(latest.expectedBalanceMinor, closing.currency)} · ${S.cashClosingCounted}: ${formatMoney(latest.countedMinor, closing.currency)}",
-                                    color = c.text2, fontSize = 10.5.sp,
-                                )
-                                if (isExpanded) closing.revisions.forEach { revision ->
-                                    Text(
-                                        "v${revision.revision} · ${dateTimeText(revision.closedAt)} · ${S.cashClosingExpected}: " +
-                                            "${formatMoney(revision.expectedBalanceMinor, closing.currency)} · ${S.cashClosingCounted}: " +
-                                            "${formatMoney(revision.countedMinor, closing.currency)} · ${S.cashClosingDifference}: " +
-                                            "${formatMoney(revision.differenceMinor, closing.currency)}" +
-                                            (revision.note?.let { " · ${S.cashClosingNote}: $it" } ?: "") +
-                                            (revision.correctionReason?.let { " · ${S.cashClosingReason}: $it" } ?: ""),
-                                        color = c.text2, fontSize = 10.5.sp,
-                                    )
-                                }
-                            }
-                        }
-                    }
             }
         }
     }
 }
 
+// The day close is gone from this screen (owner's decision, 13 Dec 2026): no card, no counted cash, no save. Its writer
+// and its stored records stay, and MainActivity.kt still passes a handler for it. That file belongs to the other side, so
+// the parameter stays here, unused, until they remove the lambda; nothing in this screen calls it.
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CashbookScreen(
@@ -1343,6 +1217,12 @@ fun CashbookScreen(
     val allItems = oneRows?.first ?: rawItems
     val oneMissing = oneRows?.second ?: emptyList<String>()
     var period by rememberSaveable { mutableStateOf("this_month") }
+    // The summary card follows the five-choice row and nothing else (decision of 13 Dec 2026). The export sheet's custom range is
+    // an export setting, not a period this screen is in, so it never moves the card: the card keeps the last period the row was on.
+    var lastRowPeriod by rememberSaveable { mutableStateOf("this_month") }
+    if (period != "custom") lastRowPeriod = period
+    // The card's bounds come from that row's period, never from the export sheet's custom range.
+    val cardBounds = cashPeriodBounds(lastRowPeriod)
     var kindFilter by remember { mutableStateOf<CashKind?>(null) }
     var cur by remember(curs) { mutableStateOf(curs.firstOrNull() ?: "YER") }
     var searchQuery by remember { mutableStateOf("") }
@@ -2398,9 +2278,11 @@ fun CashbookScreen(
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             listOf(
+                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
+                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
                                 "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
-                                "custom" to S.cashPeriodCustom,
+                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+                                "all" to S.periodAll,
                             ).forEach { (key, label) ->
                                 CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
                             }
@@ -2419,9 +2301,11 @@ fun CashbookScreen(
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             listOf(
+                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
+                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
                                 "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
-                                "custom" to S.cashPeriodCustom,
+                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+                                "all" to S.periodAll,
                             ).forEach { (key, label) ->
                                 CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
                             }
@@ -2453,13 +2337,9 @@ fun CashbookScreen(
 
             if (curs.isNotEmpty()) {
                 item {
-                    CashClosingCard(
-                        ledger = ledger,
-                        cash = cash,
-                        currencies = curs,
-                        selectedCurrency = activeCur,
-                        onSave = onCloseDay,
-                    )
+                    // Every one of the five presets ends today, so the end is never null here; the list's pair is nullable only because its
+                    // custom range has no start.
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, fromIso = cardBounds.first, toIso = cardBounds.second ?: LocalClock.today().toString())
                 }
             }
 

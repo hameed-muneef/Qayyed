@@ -405,6 +405,9 @@ object S {
     const val dateYesterday = "أمس"
     const val dateOther = "تاريخ آخر"
     const val entryDateLabel = "تاريخ العملية"
+
+    // ---- due date on a debt (owner-approved label, 13 Dec 2026) ----
+    const val dueDateLabel = "تاريخ الاستحقاق"
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"
@@ -475,6 +478,16 @@ object S {
     const val cashClosingHistory = "سجل الإقفالات"
     const val cashClosingCorrectionHint = "هذا اليوم مقفل بالفعل. أدخل سببًا لحفظ تصحيح جديد دون استبدال السجل السابق."
     const val cashClosingInvalid = "أدخل مبلغًا صحيحًا وتاريخًا صالحًا قبل اليوم أو في يومه."
+    // ---- Added by Fateh's side, 13 Dec 2026: the period summary that replaces the day close. Every string we add is inside
+    // this one block, in this one place, so it can be resolved as a whole when this file is merged. Nothing outside the block
+    // was changed by us. The card reuses existing keys instead of repeating them: dateToday («اليوم»), cashPeriodWeek
+    // («هذا الأسبوع»), periodThisMonth («هذا الشهر»), cashTotalIncome («المدخولات»), cashTotalExpense («المصروفات») and
+    // netLabel («الصافي»). ----
+    const val cashPeriodSummaryTitle = "ملخص الفترة"
+    const val cashPeriodSummaryYear = "هذه السنة"
+    const val cashPeriodSummaryUntilToday = "حتى اليوم"
+    const val cashPeriodSummaryEmpty = "لا حركة في هذه الفترة"
+    // ---- End of the block added by Fateh's side. ----
     const val ledgerSearchResults = "نتائج دفتر الديون"
     const val ledgerSearchTypeDebt = "دين"
     const val ledgerSearchTypePayment = "دفعة"

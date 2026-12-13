@@ -39,6 +39,8 @@ object CollectionReminders {
         val date: String,
         /** Open amount in minor units, always positive. */
         val outstandingMinor: Long,
+        /** The debt's own due date, ISO "yyyy-MM-dd", when the merchant set one. A debt with one is late from the day after it. */
+        val due: String? = null,
     )
 
     /** Per (party, side, currency) reminder bookkeeping the app persists between runs. */
@@ -104,7 +106,7 @@ object CollectionReminders {
      * that only has an id on the old rule.
      */
     class FifoDebt(val id: String, val date: String, val amountMinor: Long,
-                   val created: Long = 0L, val reference: String = id)
+                   val created: Long = 0L, val reference: String = id, val due: String? = null)
 
     /** The spread's order: date, then when the debt was written, then its reference, then its id. */
     private val byDate: Comparator<FifoDebt> =
@@ -119,10 +121,16 @@ object CollectionReminders {
      * allocates payments, so a stored allocation and this spread never disagree about which same-date debt a payment
      * covered first.
      */
-    fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> {
+    /** One debt still open after the spread, with the due date it carries so the reminder can key off it. */
+    class FifoOpen(val id: String, val date: String, val amountMinor: Long, val due: String? = null)
+
+    fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> =
+        fifoOpenDetailed(debts, paymentsMinor).map { it.date to it.amountMinor }
+
+    fun fifoOpenDetailed(debts: List<FifoDebt>, paymentsMinor: Long): List<FifoOpen> {
         require(paymentsMinor >= 0)
         var remaining = paymentsMinor
-        val open = ArrayList<Pair<String, Long>>()
+        val open = ArrayList<FifoOpen>()
         for (d in debts.sortedWith(byDate)) {
             // A row whose placements already exceed it arrives here as a negative amount. It must count as nothing: a
             // negative left made the pool GROW below (applied is negative, so remaining went up) and covered the next
@@ -134,7 +142,7 @@ object CollectionReminders {
                 left -= applied
                 remaining -= applied
             }
-            if (left > 0) open += d.date to left
+            if (left > 0) open += FifoOpen(d.id, d.date, left, d.due)
         }
         return open
     }
@@ -164,14 +172,19 @@ object CollectionReminders {
             return Assessment(partyId, side, currency, null, 0, null, due = false, nextReminderDate = null, remainingWording = wording)
         }
         if (state.dismissed) {
-            val oldest = items.minOf { it.date }
+            val oldest = items.minOf { it.due?.takeIf { d -> IsoDate.isValid(d) } ?: it.date }
             return Assessment(
                 partyId, side, currency, bucketOf(ageInDays(oldest, today)), outstanding, oldest,
                 due = false, nextReminderDate = null, remainingWording = wording,
             )
         }
 
-        val oldest = items.minOf { it.date }
+        // The day each open debt is measured from: its own due date when the merchant set one, the day it was written when not.
+        // The bucket, the badge (Store.repayment) and the late check below all read THIS, so the app never says two ages for one debt.
+        fun dueOf(item: OpenItem): LocalDate? = item.due?.takeIf { IsoDate.isValid(it) }?.let(LocalDate::parse)
+        fun baseOf(item: OpenItem): LocalDate = dueOf(item) ?: LocalDate.parse(item.date)
+        val oldestBase = items.minOf(::baseOf)
+        val oldest = oldestBase.format(ISO)
         val bucket = bucketOf(ageInDays(oldest, today))
 
         // Snooze wins over everything except dismissal. Report the real next fireable date:
@@ -185,9 +198,16 @@ object CollectionReminders {
             return atWake.copy(due = false, bucket = bucket)
         }
 
-        if (ageInDays(oldest, today) <= dueAfterDays) {
-            // Remind when the oldest open debt gets older than [dueAfterDays] (owner: 30 by default, one setting shared with the "who to remind" list).
-            val next = items.minOf { LocalDate.parse(it.date).plusDays(dueAfterDays + 1L) }.format(ISO)
+        // Two clocks, and the choice is made PER DEBT (owner, 13 Dec 2026): a debt that carries a due date is late from the DAY
+        // AFTER that date, with no N-day wait at all, and the age rule does not apply to it; a debt with no due date keeps the age
+        // rule the merchant has always had. Per debt, not per account: one dated invoice must not silence the age-based follow-up
+        // on the undated invoices beside it, and one old undated invoice must not pull a dated one forward.
+        val todayDate = LocalDate.parse(today)
+        fun lateNow(item: OpenItem): Boolean = dueOf(item)?.let { todayDate > it } ?: (ageInDays(item.date, today) > dueAfterDays)
+        // The first day an open debt can be late: the day after its due date, or the day its age passes the merchant's own number.
+        fun lateFrom(item: OpenItem): LocalDate = dueOf(item)?.plusDays(1L) ?: LocalDate.parse(item.date).plusDays(dueAfterDays + 1L)
+        if (items.none(::lateNow)) {
+            val next = items.minOf(::lateFrom).format(ISO)
             return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)
         }
 
