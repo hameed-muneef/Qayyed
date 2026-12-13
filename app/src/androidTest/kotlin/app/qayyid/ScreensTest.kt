@@ -3120,6 +3120,36 @@ class ScreensTest {
     }
 
     /**
+     * The period summary card on the small screen with two currencies: every figure is there, in its own currency, and the
+     * card is not clipped.
+     *
+     * The emulator is 320x640, which is the narrowest the app is used on and the width where the chip row has to wrap. The seed
+     * leaves the book with Yemeni riyals and Saudi riyals, so the card has to draw two blocks, and the day close is gone from
+     * this screen: what stands in its place is what this case photographs.
+     */
+    @Test fun thePeriodSummaryCardOnTheSmallScreenWithTwoCurrencies() = runPart("cashbook_period_summary_small") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            // The card sits where the day close used to be; waitTag scrolls it into view when it is below the fold.
+            waitTag("cash_period_summary")
+            settle()
+            // Each currency's own three figures, each labelled with its own code. A missing one means the block was cut, and the
+            // card must never print one currency's figure under another's name.
+            for (cur in listOf("YER", "SAR")) {
+                for (key in listOf("inflow", "outflow", "net")) waitTag("cash_period_" + key + "_" + cur)
+            }
+            val texts = textsUnder("cash_period_summary")
+            check(texts.any { it.contains(S.currencyShort("YER")) }) { "the card names no Yemeni riyal block: " + texts }
+            check(texts.any { it.contains(S.currencyShort("SAR")) }) { "the card names no Saudi riyal block: " + texts }
+            shot("cashbook_period_summary_two_currencies")
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
+    /**
      * The note names the currency in words, and it reaches the net.
      *
      * Two currencies can share a short word: with the book shown in Yemeni riyals, a Saudi riyal wallet left out of the total would
