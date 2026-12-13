@@ -5510,4 +5510,66 @@ class ScreensTest {
             checkPicker("personal")
         } finally { runCatching { sc.close() } }
     }
+
+    /**
+     * The debts-tab button does not stop at the picker: the entry it leads to is saved on the key's side.
+     *
+     * Under «دين لي» the button opens the picker on the customer side, a picked person opens the debt form, and what comes back out
+     * of the ledger has to be a receivable entry for that person. The two earlier cases stop at the picker, which proves the
+     * direction was passed and not that the entry lands where the key said.
+     */
+    @Test fun theMineKeySavesAReceivableEntry() = runPart("debts_new_save_mine") {
+        seedBook()
+        val st = (ctx as QayyidApp).store()
+        val c = newId(st.addParty("عميل الديون", null, true, false))
+        val s2 = newId(st.addParty("مورد الديون", null, false, true))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed customer debt was refused" }
+        check(st.addDebt(s2, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
+        val before = st.snapshot().balance(c, Side.RECEIVABLE, "YER")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(1); settle()
+            waitTag("debts_view_mine")
+            click("debts_new_tx"); waitTag("person_search"); settle()
+            type("person_search", "عميل الديون"); settle()
+            waitTag("person_عميل الديون"); click("person_عميل الديون"); waitTag("amount_text"); settle()
+            amount("50"); click("save"); waitTag("saved_title"); settle()
+            shot("debts_new_saved_mine")
+            val after = st.snapshot().balance(c, Side.RECEIVABLE, "YER")
+            check(after == before + 5_000L) { "the receivable balance went from " + before + " to " + after + ", so the 50.00 entry did not land on the receivable side" }
+            val entry = st.snapshot().entries.lastOrNull { it.partyId == c }
+                ?: throw AssertionError("no entry was recorded for the customer")
+            check(entry.side == "RECEIVABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين لي» names" }
+            check(entry.amountMinor == 5_000L) { "the entry's amount is " + entry.amountMinor + ", not 50.00" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The mirror: under «دين علي» the entry is saved on the payable side. */
+    @Test fun theOnMeKeySavesAPayableEntry() = runPart("debts_new_save_on_me") {
+        seedBook()
+        val st = (ctx as QayyidApp).store()
+        val c = newId(st.addParty("عميل الديون", null, true, false))
+        val s2 = newId(st.addParty("مورد الديون", null, false, true))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed customer debt was refused" }
+        check(st.addDebt(s2, Side.PAYABLE, "YER", 50_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the seed supplier debt was refused" }
+        val before = st.snapshot().balance(s2, Side.PAYABLE, "YER")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(1); settle()
+            waitTag("debts_view_on_me"); click("debts_view_on_me"); settle()
+            click("debts_new_tx"); waitTag("person_search"); settle()
+            type("person_search", "مورد الديون"); settle()
+            waitTag("person_مورد الديون"); click("person_مورد الديون"); waitTag("amount_text"); settle()
+            amount("70"); click("save"); waitTag("saved_title"); settle()
+            shot("debts_new_saved_on_me")
+            val after = st.snapshot().balance(s2, Side.PAYABLE, "YER")
+            check(after == before + 7_000L) { "the payable balance went from " + before + " to " + after + ", so the 70.00 entry did not land on the payable side" }
+            val entry = st.snapshot().entries.lastOrNull { it.partyId == s2 }
+                ?: throw AssertionError("no entry was recorded for the supplier")
+            check(entry.side == "PAYABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين علي» names" }
+            check(entry.amountMinor == 7_000L) { "the entry's amount is " + entry.amountMinor + ", not 70.00" }
+        } finally { runCatching { sc.close() } }
+    }
 }
