@@ -173,10 +173,12 @@ class ScenarioSuite {
             click("start")
             if (personal) { waitTag("mode_choice_personal"); click("mode_choice_personal") } else { waitTag("mode_choice_business"); click("mode_choice_business") }
             waitTag("shop_name"); type("shop_name", if (personal) "دفتر البيت" else "بقالة الأمل")
-            // «متابعة» sits above the keyboard, and a coordinate tap was swallowed by it twice (the personal cases in run
-            // 49038167733 all stopped on this screen with the name typed). The button's own click action cannot miss.
-            rule.clickActionTag("continue", "scenario"); settle()
-            if (has("shop_name")) { back(); settle(); rule.clickActionTag("continue", "scenario"); settle() }
+            // «متابعة» sits above the keyboard, and the keyboard keeps it out of composition on a small screen: a coordinate tap
+            // was swallowed by the keyboard (run 49038167733) and the button was not even composed with it up (run 49063161284,
+            // B5: "tag continue is 0 node(s)"). So the keyboard is dismissed first, and the button is clicked through its own
+            // action once it exists.
+            back(); settle()
+            waitTag("continue"); rule.clickActionTag("continue", "scenario"); settle()
         }
         rule.waitUntil(20_000) { has("add_first") || has("new_tx") }
         check((ctx as QayyidApp).mode() == (if (personal) Mode.PERSONAL else Mode.BUSINESS)) { "the book this run made is the wrong kind" }
