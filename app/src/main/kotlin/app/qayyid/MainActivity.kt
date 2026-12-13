@@ -128,7 +128,7 @@ sealed interface Route {
     data object EditLog : Route
     data object SharedBox : Route
     data object Currencies : Route
-    data class AddParty(val side: Side, val prefillPhone: String? = null) : Route
+    data class AddParty(val side: Side, val prefillPhone: String? = null, val prefillName: String? = null, val thenEntry: Boolean = false) : Route
     data class Party(val id: String, val side: Side) : Route
     data class AddEntry(val debt: Boolean, val partyId: String?, val side: Side) : Route
     data class Details(val entryId: String) : Route
@@ -965,15 +965,10 @@ fun QayyidRoot(
         is Route.NewTx -> NewTxScreen(sn,
             presetSide = r.side,
             onPicked = { debt, id, side -> pop(); push(Route.AddEntry(debt, id, side)) },
-            onAddNamed = { name, side, debt, onFail ->
-                // Unchanged on purpose: whether adding a person while recording a debt should open the person form (where the
-                // phone is) or create him here and go straight to the amount is Hameed's answer to give. ScreensTest's
-                // newTransactionFlow asserts this path ends on the amount screen, and that assertion is not mine to change.
-                io({ s.addParty(name, null, side == Side.RECEIVABLE, side == Side.PAYABLE) }, onFail) { res, _ ->
-                    if (res is Result.Ok) { pop(); push(Route.AddEntry(debt, res.value, side)) }
-                    else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
-                    else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) }
-                }
+            onAddNamed = { name, side, _, _ ->
+                // The name he typed is carried into the person form, which is the only place the phone number is entered.
+                // Before this the picker created the person here with no phone and never showed the form.
+                pop(); push(Route.AddParty(side, null, name, thenEntry = true))
             },
             onAddByPhone = { side, phone -> pop(); push(Route.AddParty(side, phone)) },
             onBack = { pop() },
@@ -1012,9 +1007,15 @@ fun QayyidRoot(
             onCashbookToggle = { cashbookEnabled = it },
             // null outside business, not a no-op lambda: the screen draws the row only when this is not null, so there is no dead button.
             onSharedBox = if (app.mode() == Mode.BUSINESS) ({ push(Route.SharedBox) }) else null) { pop() }
-        is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, { name, phone, c, sp, onFail ->
+        is Route.AddParty -> AddPartyScreen(r.side, r.prefillPhone, r.prefillName, { name, phone, c, sp, onFail ->
             io({ s.addParty(name, phone, c, sp) }, onFail, "addParty") { res, _ ->
-                if (res is Result.Ok) { pop(); push(Route.Party(res.value, r.side)) }
+                if (res is Result.Ok) {
+                    pop()
+                    // The picker's own add row: the person form is where the phone number is typed, and the debt he was
+                    // recording continues with that person once he saves (his report, 13 Dec 2026: the phone no longer
+                    // appeared while recording a debt, because the picker made the person with no phone and no form).
+                    if (r.thenEntry) push(Route.AddEntry(true, res.value, r.side)) else push(Route.Party(res.value, r.side))
+                }
                 else if ((res as? Result.Err)?.error == LedgerError.FreeLimitReached) { pop(); push(Route.License(S.errLimit)) }
                 else { onFail(); toast((res as? Result.Err)?.let { S.errLine(it.error) } ?: S.errGeneric) }
             }
