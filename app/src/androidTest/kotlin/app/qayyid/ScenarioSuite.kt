@@ -707,13 +707,18 @@ class ScenarioSuite {
                 waitTag("person_search"); type("person_search", "زبون جديد"); settle()
                 rule.waitUntil(10_000) { has("add_new_person") }
                 click("add_new_person"); settle()
+                // The picture of the step itself: whether the person form is on screen here, or the amount screen with the person
+                // already created. The failure shot is taken later and cannot answer that.
+                shot("N2_after_add_new_person")
                 waitTag("party_phone"); settle()
+                shot("N2_person_form")
                 rule.expectTagShown("party_name", "scenario")
                 rule.expectTagShown("party_phone", "scenario")
                 val typedName = runCatching { fieldValue("party_name") }.getOrDefault(emptyList())
                 expectTrue("the name he typed reaches the person form", typedName.any { it.contains("زبون جديد") }, "the name field holds: " + typedName.joinToString(" | "), "his report")
                 rule.typeTag("party_phone", "777123456", "scenario"); settle()
                 click("save"); settle()
+                shot("N2_after_saving_the_person")
                 // Saving continues into the debt entry he was recording, and that form carries the note.
                 rule.waitUntil(20_000) { has("amount_text") || has("profile_balance") }
                 expectTrue("saving the new person continues into the debt entry", has("amount_text"), "it landed on the profile instead", "his flow")
