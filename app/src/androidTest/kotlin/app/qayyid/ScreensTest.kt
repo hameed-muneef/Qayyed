@@ -3108,9 +3108,9 @@ class ScreensTest {
             // the destination is found by the screen it opens rather than by a fixed index.
             var opened = false
             for (i in 2..4) {
-                if (has("tab_" + i)) {
+                if (tagPresent("tab_" + i)) {
                     clickTab(i); settle()
-                    if (has("search_screen")) { opened = true; break }
+                    if (tagPresent("search_screen")) { opened = true; break }
                 }
             }
             check(opened) { "no tab opened the search destination" }
