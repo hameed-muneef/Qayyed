@@ -3742,7 +3742,11 @@ class ScreensTest {
         waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
         type("person_search", "مورد الجملة"); waitTag("add_new_person"); settle(); shot("newtx_6_add_inline")
         click("new_side_supplier"); settle(); shot("newtx_6b_add_supplier")
-        click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
+        // The same change as the earlier add: the row opens the person form (where the phone is) with the name typed, and the
+        // amount screen follows after saving.
+        click("add_new_person"); waitTag("party_phone"); settle(); shot("newtx_7_person_form_supplier")
+        type("party_phone", "779000666"); settle()
+        click("save"); waitTag("amount_text"); settle(); shot("newtx_7_new_supplier_amount")
         rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         pad("500"); click("save"); waitTag("saved_title"); settle(); shot("newtx_saved_supplier"); click("done")
         waitTag("card_receivable")
