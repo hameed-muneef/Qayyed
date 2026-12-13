@@ -74,4 +74,32 @@ class DueDateReminderTest {
         // The plain spread is unchanged: same dates and amounts, which is what every existing caller reads.
         assertEquals(listOf("2026-12-01" to 300L, "2026-12-02" to 500L), CollectionReminders.fifoOpen(debts, 200L))
     }
+
+    @Test fun oneDatedInvoiceDoesNotSilenceTheUndatedInvoiceBesideIt() {
+        // A 200-day-old invoice with no due date sits beside one dated for March. The account is late on the undated invoice,
+        // and the next fire date is today - not March, which is what a per-account clock produced.
+        val items = listOf(item("2026-05-27"), item("2026-12-01", due = "2027-03-01"))
+        val a = CollectionReminders.assess("p", Side.RECEIVABLE, "YER", items, ReminderState(), today, 30)
+        assertTrue(a.due)
+        assertEquals(today, a.nextReminderDate)
+    }
+
+    @Test fun oneOldUndatedInvoiceDoesNotPullADatedOneForward() {
+        // The undated invoice is 2 days old, the dated one is due on the 20th. Nothing is late, and the first day either can be
+        // is the 21st - the dated one - not the undated one's 30-day mark in January.
+        val items = listOf(item("2026-12-10", due = "2026-12-20"), item("2026-12-11"))
+        val a = CollectionReminders.assess("p", Side.RECEIVABLE, "YER", items, ReminderState(), today, 30)
+        assertFalse(a.due)
+        assertEquals("2026-12-21", a.nextReminderDate)
+    }
+
+    @Test fun theAgeTheAssessmentReportsIsMeasuredFromTheSameDayTheBadgeUses() {
+        // Written 200 days ago, due yesterday: its age is one day, so the bucket is fresh. Store.repayment measures the badge
+        // from the same day, so the two cannot say two ages for one debt.
+        val a = CollectionReminders.assess(
+            "p", Side.RECEIVABLE, "YER", listOf(item("2026-05-27", due = "2026-12-12")), ReminderState(), today, 30,
+        )
+        assertEquals(CollectionReminders.AgeBucket.FRESH, a.bucket)
+        assertEquals("2026-12-12", a.oldestOpenDate)
+    }
 }

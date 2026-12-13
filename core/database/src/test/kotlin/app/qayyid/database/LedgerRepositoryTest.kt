@@ -30,6 +30,19 @@ class LedgerRepositoryTest {
     private var idSeq = 0
     private lateinit var cust: String
 
+    @Test fun aDueDateBeforeTheDebtDateIsRefused() {
+        // A mistyped year would otherwise make the debt late the instant it is saved.
+        val refused = repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(100_00), "2026-12-13", due = "2025-12-13")
+        assertTrue("a due date before the debt date must be refused, got " + refused, refused is Result.Err)
+        assertEquals(LedgerError.InvalidDate, (refused as Result.Err).error)
+        // The same day is fine: a debt can be due the day it is written.
+        val ok = repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(100_00), "2026-12-13", due = "2026-12-13")
+        assertTrue("a due date on the debt's own day must be accepted, got " + ok, ok is Result.Ok)
+        // And a later one.
+        val later = repo.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(100_00), "2026-12-13", due = "2027-01-13")
+        assertTrue("a later due date must be accepted, got " + later, later is Result.Ok)
+    }
+
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
