@@ -128,7 +128,8 @@ class ScenarioSuite {
     private fun fieldValue(tag: String): List<String> {
         val out = mutableListOf<String>()
         fun walk(nd: SemanticsNode) {
-            nd.config.getOrNull(SemanticsProperties.EditableText)?.let { out += plain(it.text) }
+            val e = SemanticsProperties.EditableText
+            if (nd.config.contains(e)) out += plain(nd.config[e].text)
             nd.children.forEach { walk(it) }
         }
         walk(rule.oneNodeWithTag(tag, "scenario", unmerged = true))
