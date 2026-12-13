@@ -393,12 +393,37 @@ private fun CashCard(
 }
 
 @Composable
-private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, onClick: () -> Unit) {
+/**
+ * The one period row (decision of 13 Dec 2026): اليوم · الأسبوع · الشهر · السنة · الكل, and the summary card follows this same
+ * choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
+ *
+ * It SCROLLS rather than wraps: five chips do not fit one line on a 320px screen, and wrapping dropped «الكل» onto a second
+ * line and cost the movements list that height. The words are unchanged; only the layout moves. A chip off the right edge is
+ * still composed and still reachable by scrolling the row.
+ */
+@Composable
+private fun PeriodRow(c: CashTokens, period: String, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("cash_period_row"),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
+            "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+            "all" to S.periodAll,
+        ).forEach { (key, label) ->
+            CashFilterChip(c, label, period == key, { onPick(key) }, tag = "cash_period_" + key)
+        }
+    }
+}
+
+private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, onClick: () -> Unit, tag: String? = null) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) c.accentTint else c.surface,
         border = BorderStroke(1.dp, if (selected) c.accent else c.border),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = if (tag == null) Modifier.clickable(onClick = onClick) else Modifier.testTag(tag).clickable(onClick = onClick),
     ) {
         Text(
             label,
@@ -2276,17 +2301,7 @@ fun CashbookScreen(
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            listOf(
-                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
-                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
-                                "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
-                                "all" to S.periodAll,
-                            ).forEach { (key, label) ->
-                                CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
-                            }
-                        }
+                        PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null })
                         CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
                     }
                 } else {
@@ -2295,21 +2310,7 @@ fun CashbookScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        FlowRow(
-                            Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            listOf(
-                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
-                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
-                                "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
-                                "all" to S.periodAll,
-                            ).forEach { (key, label) ->
-                                CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
-                            }
-                        }
+                        PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null }, modifier = Modifier.weight(1f))
                         if (curs.size > 1) {
                             CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
                         }

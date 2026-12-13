@@ -3093,6 +3093,32 @@ class ScreensTest {
      * The marker is the only thing telling the person the net is a converted estimate rather than a figure written in the book:
      * a refactor that drops it leaves every other assertion green, so it is pinned here in both states.
      */
+    /**
+     * The period row is one line on the 320px screen and all five chips are reachable.
+     *
+     * Five chips do not fit one line there, so the row scrolls instead of wrapping: «الكل» used to drop to a second line and
+     * cost the movements list its height. This case asserts the chips share one top edge, and that the last one can be brought
+     * into view by scrolling the row the way a person would.
+     */
+    @Test fun thePeriodRowIsOneLineAndAllFiveChipsAreReachable() = runPart("cashbook_period_row") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            waitTag("cash_period_row"); settle()
+            val keys = listOf("today", "this_week", "this_month", "this_year", "all")
+            for (k in keys) waitTag("cash_period_" + k)
+            val tops = keys.map { k -> rule.onNodeWithTag("cash_period_" + k).fetchSemanticsNode().boundsInRoot.top }
+            check(tops.distinct().size == 1) { "the five chips are not on one line: their tops are " + tops }
+            // The last chip is off the right edge until the row is scrolled; a person reaches it that way and so does the case.
+            rule.onNodeWithTag("cash_period_all").performScrollTo(); settle()
+            rule.expectTagShown("cash_period_all", "period row")
+            shot("cashbook_period_row_one_line")
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
     @Test fun theCashbookNetCarriesTheEstimateMarker() = runPart("one_currency_cashbook_marker") {
         seedShop()
         val sc = unlocked()
