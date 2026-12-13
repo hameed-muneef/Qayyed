@@ -3680,7 +3680,14 @@ class ScreensTest {
         type("person_search", "خالد باسم واحد"); waitTag("person_خالد باسم واحد"); settle(); shot("newtx_3_same_name_customer_side")
         check(rule.onAllNodesWithTag("add_new_person").fetchSemanticsNodes().isEmpty()) { "offered to add a customer that already exists on the customer side" }
         click("new_side_supplier"); waitTag("add_new_person"); settle(); shot("newtx_3b_same_name_supplier_offered")
-        click("add_new_person"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
+        // CHANGED ON PURPOSE (13 Dec 2026): this used to expect the amount screen straight from the add row. That expectation
+        // pinned the route that produced the defect Hameed reported by hand - adding a person by name created him silently, so
+        // the form that carries the phone never appeared. The add row now opens the person form with the name typed, and the
+        // debt entry follows after saving, so the expectation ends where the route actually ends.
+        click("add_new_person"); waitTag("party_phone"); settle(); shot("newtx_3b2_person_form_with_name")
+        rule.expectTextContains("party_name", "خالد باسم واحد", Step.name, substring = true)
+        type("party_phone", "779000555"); settle()
+        click("save"); waitTag("amount_text"); settle(); shot("newtx_3c_same_name_supplier_amount")
         rule.expectTextContains("save", "دين له عندي", Step.name, substring = true)
         click("back"); waitTag("new_tx")
         // Distinct records can have the same name and preset-side tag. Resolve the intended record by its seeded id,
