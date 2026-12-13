@@ -281,7 +281,7 @@ class ScreensTest {
                         "a note has an ellipsized line: line " + i + " of " + lr.lineCount + " (0-based), text=" + lr.layoutInput.text + where
                     }
                 }
-                check(lr.lineCount <= 3) { "a note took " + lr.lineCount + " lines, the cap is 3: " + lr.layoutInput.text + where }
+                check(lr.lineCount <= app.qayyid.ui.NOTE_LINES) { "a note took " + lr.lineCount + " lines, the cap is " + app.qayyid.ui.NOTE_LINES + ": " + lr.layoutInput.text + where }
             }
         }
     }
@@ -670,9 +670,38 @@ class ScreensTest {
         saveFile(name + "_store.txt", text.toByteArray())
     }
 
+    /**
+     * Waits for [tag], and scrolls the way a person would before giving up.
+     *
+     * A lazy list composes only what is near the viewport, so a card below the fold is not in the tree at all and no amount of
+     * waiting brings it there. Since f81135b the cashbook is one LazyColumn whose jewel cards (balance, incomes, expenses,
+     * ledger, analytics) are the last item, under the period controls, the currency bar, the search field, the filters and the
+     * two add buttons; on a 320x640 screen that is more than a window, so every case that opened the cashbook and waited for
+     * cash_card_balance timed out at 30 s. The first two seconds are waited without touching anything, so a tag that is simply
+     * late is still found the old way and nothing is scrolled needlessly; after that the list is moved with the same bounded
+     * reveal the rest of the harness uses, and the remaining budget is waited again. A tag that is genuinely missing still
+     * fails, with the same screenshot, tree, store dump and press record as before.
+     */
     private fun waitTag(tag: String, ms: Long = 30_000) {
         Step.begin("waitTag " + tag)
-        try { rule.waitUntil(ms) { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() } }
+        val deadline = System.currentTimeMillis() + ms
+        fun remaining(): Long = maxOf(1_000L, deadline - System.currentTimeMillis())
+        try {
+            try { rule.waitUntil(minOf(ms, 2_000L)) { tagPresent(tag) } }
+            catch (_: Throwable) {
+                Step.begin("waitTag " + tag + " (not on screen, scrolling to it)")
+                // Precise, not a fling: on the cashbook one swipe travels about 1550 px while the add buttons sit at about 1000,
+                // so a sweep of flings walks past the thing it is waiting for (run 48962666013). See preciseScrollTo in
+                // HarnessActions.kt for the numbers.
+                runCatching { rule.preciseScrollTo(tag, Step.name) }
+                // One direction only. A wait that hunted forward and then back was a wait guessing which position the next step
+                // wanted, and it moved the reds around instead of clearing them (runs 48938910552 and 48944543234 and 48950195517).
+                // Position is the case's business now: cashbook cases that read a card call toCards(), the ones that only need the
+                // screen open wait for cashbook_add_income, which is composed at every position, and atTop() puts a case back where
+                // the controls are. So this stays a forward reveal and nothing else.
+                rule.waitUntil(remaining()) { tagPresent(tag) }
+            }
+        }
         catch (e: Throwable) {
             // evidence at the exact step that timed out: what is on screen and what the taps did, for ANY screen, not only the card-look pass
             val safe = slug(tag)
@@ -695,6 +724,58 @@ class ScreensTest {
             } catch (_: Throwable) {}
             throw e
         }
+    }
+
+    /** True while a node carrying [tag] is in the tree at all. */
+    private fun tagPresent(tag: String): Boolean =
+        runCatching { rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+
+    /**
+     * The cashbook is open: its own title in the top bar, which is composed at every scroll position.
+     *
+     * A tag from inside the list cannot be a readiness marker on this screen. At scroll 0 the list composes only its scope bar and
+     * the day-closing card, and the closing card fills the first viewport, so cashbook_add_income is not in the tree either - the
+     * semantics dump from run 48954332777 lists the period chips, the currency chips, the one-currency chip and the closing card,
+     * and nothing below them. The title never scrolls, so it says "this screen is open" and nothing more.
+     */
+    private fun waitCashbookOpen() {
+        Step.begin("the cashbook is open")
+        // The More menu's own tile carries the same words (Screens.kt:332 uses S.cashbookTitle as the tile's label), so the title
+        // alone would also be satisfied by standing on More. Its tag menu_cashbook (Screens.kt:354) is what tells the two apart.
+        rule.waitUntil(30_000) {
+            rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.S.cashbookTitle)).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodesWithTag("menu_cashbook").fetchSemanticsNodes().isEmpty()
+        }
+        settle()
+    }
+
+    /**
+     * The cashbook's summary cards, which are the last item of its lazy list since f81135b: scroll to the card the case reads and
+     * assert it is on screen.
+     *
+     * A case states the position it needs instead of inheriting whatever the previous step left behind. [tag] is the card being
+     * read, because the balance card being placed says nothing about the expenses card beside it.
+     */
+    private fun toCards(tag: String = "cash_card_balance") {
+        Step.begin("to the cards (" + tag + ")")
+        runCatching { rule.preciseScrollTo(tag, Step.name) }
+        settle()
+        rule.expectTagShown(tag, Step.name)
+    }
+
+    /**
+     * Back to the top of the cashbook, where the add buttons and the currency chip are, and assert they are there.
+     *
+     * The counterpart of [toCards]: a case that read a card and now needs a control above it calls this, so the control is placed
+     * for a reason the case states rather than because a wait happened to leave the list somewhere.
+     */
+    private fun atTop() {
+        Step.begin("back to the top of the cashbook")
+        if (!rule.preciseScrollToTop(Step.name)) {
+            repeat(3) { runCatching { rule.swipeOnRoot(up = false, Step.name) }; settle() }
+        }
+        settle()
+        rule.expectTagShown("cashbook_add_income", Step.name)
     }
 
     /**
@@ -1346,7 +1427,7 @@ class ScreensTest {
         Step.begin("click " + tag)
         // The swipe budget of this click. The first reveal and every retry draw on the same twenty-four moves.
         val movesUsed = intArrayOf(0)
-        reveal(tag, movesUsed = movesUsed)
+        runCatching { rule.preciseScrollTo(tag, Step.name) }
         waitTag(tag)
         try { rule.scrollToTag(tag, Step.name) } catch (t: Throwable) { android.util.Log.w("QAYYID_CLICK", "performScrollTo for " + tag + " threw " + t.javaClass.simpleName + ": " + (t.message ?: "").take(120)) }
         Step.begin("click " + tag + " (settling after the scroll)")
@@ -1641,7 +1722,7 @@ class ScreensTest {
         try {
             // unlocked() has already entered the PIN and waited for Home: waiting for pin_title here waits for a screen that is gone.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
             click("cash_cur_KWD"); settle()
             cashAmount("1.234")
@@ -1930,16 +2011,22 @@ class ScreensTest {
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
-            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
-            // The two rows below are bare, and a bare row is only right because the header states the direction: both currencies are
-            // debts here, so the header has to name the debt side. Without this, a header that named the credit side would pass both
-            // "the figure alone" checks, which is exactly what they cannot see on their own.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance") }
-            check(!textsUnder("profile_balance").contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
+            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            // The card with two currencies states no direction at all any more: it says how many balances it holds, and each row says
+            // its own direction. A single chosen figure used to stand for the person and the header took its direction from that
+            // choice (Fateh's review, 12 Dec 2026), so what has to hold now is the count on the card and the direction on every row.
+            val twoCurCard = textsUnder("profile_balance")
+            check(twoCurCard.contains(S.currenciesCount(2))) { "the profile card does not say how many balances it holds: " + twoCurCard }
+            check(twoCurCard.count { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) } >= 1) { "no row states its own direction: " + twoCurCard }
+            check(!twoCurCard.contains("باقي رصيده")) { "the profile card names the credit side over two debts: " + twoCurCard }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_balance_open")
             // each row is one pair: the amount and the currency it belongs to. Swapping the two labels fails both checks.
-            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row: the figure alone under the card header")
-            checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row: the figure alone under the card header")
+            // Each row carries its own direction word, its figure and its code in one merged node: there is no header direction for the
+            // row to lean on, so all three have to be in the row itself.
+            val yerRow = textsUnder("bal_YER").joinToString(" ")
+            check(yerRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerRow.contains("1,250") && yerRow.contains(YER_SHORT)) { "the YER row: its own direction, its figure and its code: " + yerRow }
+            val sarRow = textsUnder("bal_SAR").joinToString(" ")
+            check(sarRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarRow.contains("300") && sarRow.contains(SAR_SHORT)) { "the SAR row: its own direction, its figure and its code: " + sarRow }
             check(textsUnder("profile_balance").contains(S.currenciesCount(2))) { "the profile does not say it holds two currencies: " + textsUnder("profile_balance") }
             // no added-together number anywhere on the profile
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
@@ -1957,13 +2044,17 @@ class ScreensTest {
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            backToHome(); click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
-            // Same header assertion after the base-currency change: the direction is the card's, not the display currency's.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) { "after the base change the profile card header does not state the debt side: " + textsUnder("profile_balance") }
+            backToHome(); click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            // Same contract after the base-currency change: the count on the card, the direction on each row.
+            val afterBase = textsUnder("profile_balance")
+            check(afterBase.contains(S.currenciesCount(2))) { "after the base change the card does not say how many balances it holds: " + afterBase }
+            check(afterBase.count { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) } >= 1) { "after the base change no row states its own direction: " + afterBase }
             check(!textsUnder("profile_balance").contains("باقي رصيده")) { "after the base change the profile card names the credit side over two debts: " + textsUnder("profile_balance") }
             openBalanceSheet("bal_YER"); settle(); shot("cur_profile_after_base_change")
-            checkTextsUnder("bal_YER", listOf("1,250", YER_SHORT), "the YER row after the base change: the figure alone under the card header")
-            checkTextsUnder("bal_SAR", listOf("300", SAR_SHORT), "the SAR row after the base change: the figure alone under the card header")
+            val yerAfterBase = textsUnder("bal_YER").joinToString(" ")
+            check(yerAfterBase.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerAfterBase.contains("1,250") && yerAfterBase.contains(YER_SHORT)) { "the YER row after the base change: its own direction, its figure and its code: " + yerAfterBase }
+            val sarAfterBase = textsUnder("bal_SAR").joinToString(" ")
+            check(sarAfterBase.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarAfterBase.contains("300") && sarAfterBase.contains(SAR_SHORT)) { "the SAR row after the base change: its own direction, its figure and its code: " + sarAfterBase }
         } finally { runCatching { sc.close() } }
     }
 
@@ -1999,7 +2090,7 @@ class ScreensTest {
             // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
             check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTag(PARTY_LIST)
+            click("tab_2"); waitTag(PARTY_LIST)
             // The room the list has, logged on both sides of the keyboard closing: the evidence the strip question needs, and no
             // assertion about its cause.
             val room = partyListRoom("party_order")
@@ -2120,7 +2211,7 @@ class ScreensTest {
                 app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTag(PARTY_LIST); settle()
+            click("tab_2"); waitTag(PARTY_LIST); settle()
             shot("party_rows_one_currency")
             checkAFullPartyRowAtTheListTop("320x640 with the one-currency view on")
         } finally { runCatching { sc.close() } }
@@ -2146,7 +2237,7 @@ class ScreensTest {
                 app.qayyid.ui.OneCurrencyView.base = "YER"
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("add_first"); settle()
-            click("tab_1"); waitTag("add_party"); settle()
+            click("tab_2"); waitTag("add_party"); settle()
             shot("party_empty_one_currency")
             val chip = rule.onAllNodesWithTag("one_currency_debtors").fetchSemanticsNodes()
             check(chip.isNotEmpty()) { "the empty customer list has no one-currency control; step: " + Step.name }
@@ -2172,7 +2263,7 @@ class ScreensTest {
             }
             sh("wm size 411x891"); Thread.sleep(1500)
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTag(PARTY_LIST); settle()
+            click("tab_2"); waitTag(PARTY_LIST); settle()
             shot("party_rows_phone")
             checkThreePartyRows("411x891 with the one-currency view on")
         } finally {
@@ -2188,7 +2279,7 @@ class ScreensTest {
     @Test fun supplierPayableEndToEnd() {
         var sc = freshApp()
         try {
-            click("tab_2"); waitTag("add_party"); click("add_party")
+            click("tab_3"); waitTag("add_party"); click("add_party")
             waitTag("party_name"); type("party_name", "مورد الأمل"); click("save"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("1250"); click("save")
             waitTag("saved_title"); shot("sup_debt_saved"); click("done"); waitTag("profile_balance")
@@ -2269,36 +2360,6 @@ class ScreensTest {
     }
 
     /**
-     * The guard under the picker's results list, tested on the shape that bit us: a 320x640 screen with the keyboard up, the
-     * search field focused, and a name typed that exists only on the other role so the add row is drawn as well. Before the
-     * body became one scroll area with no weighted child, the fixed content was taller than the window, the weighted results
-     * list got zero height, and the row was composed and in the semantics tree but never placed: waitTag found it and nothing
-     * could tap it. This asserts the placement directly, then taps, so a row that exists but cannot be reached fails here.
-     */
-    @Test fun thePickerShowsAnExistingPersonWithTheKeyboardUpOnASmallScreen() {
-        val qApp = seedBook()
-        val st = qApp.store()
-        newId(st.addParty("زبون لوحة المفاتيح", null, true, false))
-        var sc = unlocked()
-        try {
-            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
-            waitTag("person_search")
-            // Typing leaves the keyboard up, and on the payable side a customer-only name also draws the add row above the results.
-            type("person_search", "زبون لوحة المفاتيح")
-            waitTag("person_زبون لوحة المفاتيح"); settle()
-            shot("picker_keyboard_up")
-            val b = nodeOf("person_زبون لوحة المفاتيح").boundsInRoot
-            check(b.width > 0f && b.height > 0f) {
-                "the first result is composed but not placed with the keyboard up: bounds=" + b + ", root=" + rootNode().boundsInRoot
-            }
-            val root = rootNode().boundsInRoot
-            check(root.intersect(b).height > 0f) { "the first result is placed outside the window: bounds=" + b + ", root=" + root }
-            click("person_زبون لوحة المفاتيح"); waitTag("amount_text"); settle()
-            shot("picker_keyboard_up_tapped")
-        } finally { runCatching { sc.close() } }
-    }
-
-    /**
      * The mirror of [aDebtIOweACustomerDeductsFromHisBalance]: a supplier the shop owes 100, then «لك دين» of 30 for the same
      * person. The chosen side is the receivable one, the person gains the customer role with the row, and the net is 70 the
      * shop's way, which is -70 in receivable-minus-payable terms. Before the fix the row was filed payable and the shop's debt
@@ -2338,7 +2399,7 @@ class ScreensTest {
     @Test fun cashbookAmountIsKeptAsTypedAndRefusedAboveTheCap() {
         var sc = freshApp()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input")
             val cb = (ctx as QayyidApp).cashbook
             val before = cb.snapshot().entries.size
@@ -2396,7 +2457,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
@@ -2410,7 +2471,7 @@ class ScreensTest {
     @Test fun cashbookExportOpensTheSaveDialog() {
         val sc = freshApp()
         try {
-            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             waitTag("cash_download_file"); click("cash_download_file"); settle()
             check(systemPickerShown("cash_save")) { "the cashbook download button did not open the system save dialog; window focus: " + focusedWindow() }
@@ -2419,54 +2480,393 @@ class ScreensTest {
     }
 
     /**
-     * The person picker picks a person, and the only movement it starts is a debt with a direction, in both books.
+     * «ديون» holds both directions, each on its own view, and the collection working surface lives inside it.
      *
-     * The four-way chooser decided the type before this screen was reached, so a cash row under the person list asked the same
-     * question twice and a tap there silently changed the type that had just been chosen (Hameed, 12 Dec 2026: «شيل المصروف
-     * والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»). Asserted on the real screens in both books: no cash
-     * action in the picker, the chooser still carrying all four options so the way to a cash entry is untouched, and the picker's
-     * own row «إضافة دين» offering «دين لك» and «دين عليك» and setting the side the row will write.
+     * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» in place of «التحصيل», and inside it two views with his
+     * own labels, «دين لي» and «دين علي», because the action differs by direction. The bar's order is his: الرئيسية، ديون، العملاء،
+     * الموردون، المزيد. Above each view, the open total per currency for that direction, from the open amounts themselves, so a zero
+     * net cannot hide an open amount. And nothing collection could do is lost: the reminder card is on the «دين لي» view.
      */
-    @Test fun thePersonPickerPicksAPersonAndADebtDirection() = runPart("picker_no_cash") {
-        fun checkPicker(book: String) {
-            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
-            for (tag in listOf("ntx_debt_for_me", "ntx_debt_on_me", "ntx_income", "ntx_expense")) rule.expectTagShown(tag, Step.name)
-            click("ntx_debt_for_me"); waitTag("person_search"); settle()
-            for (tag in listOf("kind_cash_income", "kind_cash_expense")) {
-                val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
-                check(nodes.isEmpty()) { book + ": the picker still offers " + tag + ": " + nodes.size + " node(s)" }
+    @Test fun theDebtsTabHoldsBothDirections() = runPart("debts_tab") {
+        // A clean book, not seedShop(): the seeded shop already owes money of its own, and a total that mixes its fixtures with this
+        // case's would pass or fail on numbers the case did not write.
+        seedBook()
+        val st = (ctx as QayyidApp).store()
+        val c = newId(st.addParty("عميل ديون", null, true, false))
+        val s = newId(st.addParty("مورد ديون", null, false, true))
+        check(st.addDebt(c, Side.RECEIVABLE, "YER", 200_000, null) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+        check(st.addDebt(s, Side.PAYABLE, "YER", 50_000, null) is app.qayyid.domain.Result.Ok) { "seed supplier debt refused" }
+        val sc = unlocked()
+        try {
+            // The bar, in his order, with التحصيل gone from it.
+            waitTag("card_receivable"); settle()
+            val barLabels = (0..4).map { i -> textsUnder("tab_" + i).joinToString(" ") }
+            check(barLabels[0].contains(S.home)) { "tab 0 is not الرئيسية: " + barLabels }
+            check(barLabels[1].contains(S.debts)) { "tab 1 is not ديون: " + barLabels }
+            check(barLabels[2].contains(S.customers)) { "tab 2 is not العملاء: " + barLabels }
+            check(barLabels[3].contains(S.suppliers)) { "tab 3 is not الموردون: " + barLabels }
+            check(barLabels[4].contains(S.more)) { "tab 4 is not المزيد: " + barLabels }
+            check(barLabels.none { it.contains(S.collection) }) { "التحصيل is still on the bar: " + barLabels }
+            shot("debts_bar")
+            // The screen: both views by their own labels, and the open total for the side being shown.
+            clickTab(1); settle()
+            rule.expectTagShown("debts_view_mine", Step.name)
+            rule.expectTagShown("debts_view_on_me", Step.name)
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لي»" }
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين علي»" }
+            rule.expectTagShown("debts_total_value_YER", Step.name)
+            check(textsUnder("debts_total_value_YER").joinToString(" ").contains("2,000")) {
+                "the open total on «دين لي» is not the 2,000 the book holds: " + textsUnder("debts_total_value_YER")
             }
-            rule.expectTagShown("picker_add_debt", Step.name)
-            shot(book + "_picker_add_debt")
-            // A name typed first, so the side chips are on screen and the choice has something visible to change.
-            type("person_search", "سا"); settle()
-            click("picker_add_debt"); settle()
-            rule.expectTagShown("picker_debt_for_me", Step.name)
-            rule.expectTagShown("picker_debt_on_me", Step.name)
-            shot(book + "_picker_direction_asked")
-            click("picker_debt_for_me"); settle()
-            val selected = rule.onAllNodesWithTag("new_side_customer").fetchSemanticsNodes().firstOrNull()
-                ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
-            check(selected == true) { book + ": choosing «دين لك» did not put the picker on that side: selected=" + selected }
-            rule.expectTagShown("picker_add_debt", Step.name)
-            shot(book + "_picker_after_direction")
-        }
-        // The business book.
+            // Nothing collection could do is lost: the reminder card is inside this view.
+            rule.expectTagShown("remind_title", Step.name)
+            shot("debts_view_mine")
+            // The other direction: the shop's own debt, and its total.
+            click("debts_view_on_me"); settle()
+            check(textsUnder("debts_total_value_YER").joinToString(" ").contains("500")) {
+                "the open total on «دين علي» is not the 500 the book holds: " + textsUnder("debts_total_value_YER")
+            }
+            rule.expectTagShown("debts_on_me_مورد ديون", Step.name)
+            shot("debts_view_on_me")
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * «ديون» in a personal book, photographed rather than assumed.
+     *
+     * The case above only asserts the business bar. This one switches to a personal book and records what that bar actually says,
+     * into BAR_PERSONAL.txt, so the personal shape is evidence and not a claim: the four-tab bar (الرئيسية، ديون، الأشخاص، المزيد)
+     * is not built on this branch, and this case does not pretend it is.
+     */
+    @Test fun theDebtsTabInAPersonalBook() = runPart("debts_personal") {
         seedShop()
-        var sc = unlocked()
-        try { checkPicker("business") } finally { runCatching { sc.close() } }
-        // The personal book, made by the app's own first run. Not freshApp(): that helper already clicks through the first run and picks
-        // the business book, so it lands past Welcome and a wait for "start" there is a wait for a screen that is gone.
+        val qApp = ctx as QayyidApp
+        val sc = unlocked()
+        try {
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            // A book that was just made gets one prompt, and it stands over Home until it is answered.
+            if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+            settle()
+            waitTag("add_first")
+            val bar = (0..4).map { i -> runCatching { textsUnder("tab_" + i).joinToString(" ") }.getOrDefault("") }
+            saveFile("BAR_PERSONAL.txt", bar.joinToString("\n").toByteArray())
+            check(bar[0].contains(S.home)) { "tab 0 is not الرئيسية in a personal book: " + bar }
+            check(bar[1].contains(app.qayyid.P.debtsTab)) { "tab 1 is not «الديون» in a personal book: " + bar }
+            // The owner's personal bar (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. The two direction tabs are off it.
+            check(bar[2].contains(app.qayyid.P.cashbookTab)) { "tab 2 is not «الصندوق» in a personal book: " + bar }
+            check(bar[3].contains(app.qayyid.P.people)) { "tab 3 is not «الأشخاص» in a personal book: " + bar }
+            check(bar[4].contains(S.more)) { "tab 4 is not «المزيد» in a personal book: " + bar }
+            check(bar.none { it.contains(app.qayyid.P.debtors) || it.contains(app.qayyid.P.creditors) }) {
+                "a direction tab is still on the personal bar: " + bar
+            }
+            shot("debts_bar_personal")
+            // «الصندوق» opens the cashbook the book already has, rather than a tab of its own: it is clicked by its own tag, not
+            // through clickTab, because clickTab's contract is that the tab it taps becomes the selected one, and this one opens a
+            // route instead.
+            // The cashbook's balance card sits below the fold, so waiting for it here was a wait for a scroll nobody made (run
+            // 49005715769). The screen's own readiness marker is the title, which is what waitCashbookOpen checks.
+            click("tab_2"); waitCashbookOpen(); settle(); shot("cashbook_from_the_personal_bar")
+            pressBack(); settle()
+            // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button. A list with nobody in
+            // it has no search field and no filters - the screen shows its empty state and the add button - so the case puts one person
+            // in the book before it looks for them (run 49006821124 failed on exactly that).
+            clickTab(3); settle()
+            rule.expectTagShown("add_party", Step.name)
+            if (rule.onAllNodesWithTag("people_search").fetchSemanticsNodes().isEmpty()) {
+                // The screen's own add button, so the list really refreshes the way a person's would.
+                click("add_party"); waitTag("party_name"); type("party_name", "شخص القائمة"); click("save")
+                waitTag("profile_balance"); pressBack(); settle(); clickTab(3); settle()
+            }
+            rule.expectTagShown("people_search", Step.name)
+            for (f in listOf("all", "owes", "owed", "settled")) rule.expectTagShown("people_filter_" + f, Step.name)
+            rule.expectTagShown("add_party", Step.name)
+            shot("people_personal")
+            clickTab(1); settle()
+            rule.expectTagShown("debts_view_mine", Step.name)
+            rule.expectTagShown("debts_view_on_me", Step.name)
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لي»" }
+            shot("debts_mine_personal")
+            click("debts_view_on_me"); settle()
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين علي»" }
+            shot("debts_on_me_personal")
+        } finally { runCatching { sc.close() } }    }
+
+    /**
+     * A picture of every screen, in the order a person meets them, one image per step.
+     *
+     * Hameed asked for this on 12 Dec 2026: «جيب لي صور من كل الشاشات step by step». It is a walkthrough, not a test of behaviour:
+     * the only check is that each screen opened, a section that cannot be reached is written to WALKTHROUGH_gaps.txt and the walk
+     * carries on, so one run always produces the set. Images are named walkNN_<screen> and land with the other screenshots.
+     */
+    @Test fun walkthroughEveryScreen() {
+        val gaps = StringBuilder()
+        var stepNo = 0
+        fun shotStep(name: String) { stepNo++; shot("walk%02d_%s".format(stepNo, name)) }
+        fun gap(what: String, t: Throwable) {
+            gaps.append(what).append(" :: ").append(t.javaClass.simpleName).append(": ").append((t.message ?: "").take(400)).append('\n')
+            android.util.Log.w("QAYYID_WALK", "gap at " + what + ": " + t.javaClass.simpleName + ": " + (t.message ?: "").take(200))
+        }
+        fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
+
+        // The cashbook section ends with two Backs, which land on the More menu and not on Home. Every section after it then waited
+        // for a home tag that was never coming, and five sections were lost to that one wrong ending (run 49002268651). This walks
+        // back only as far as it must, and a tap on the home tab is the last resort.
+        fun homeOfTheBook() {
+            repeat(6) {
+                if (rule.onAllNodesWithTag("card_receivable").fetchSemanticsNodes().isNotEmpty()) { settle(); return }
+                // A system picker is a different app in front of ours: Back goes to it first, and a section that leaves one open would
+                // otherwise walk six times without moving. Clearing it is a no-op when nothing is open.
+                runCatching { closeSystemPicker() }
+                if (rule.onAllNodesWithTag("tab_0").fetchSemanticsNodes().isNotEmpty()) { runCatching { click("tab_0") }; settle() } else { pressBack(); settle() }
+            }
+            waitTag("card_receivable", 15_000)
+        }
+
         dir.listFiles()?.forEach { it.delete() }
         (ctx as QayyidApp).closeForSwap()
         ctx.deleteDatabase(QayyidApp.DB_NAME)
         (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        sc = ActivityScenario.launch(MainActivity::class.java)
+        var sc: ActivityScenario<MainActivity>? = ActivityScenario.launch(MainActivity::class.java)
         try {
-            waitTag("start"); click("start"); waitTag("mode_choice_personal"); click("mode_choice_personal")
-            waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue"); waitTag("new_tx")
-            checkPicker("personal")
-        } finally { runCatching { sc.close() } }
+            section("first run") {
+                waitTag("start"); shotStep("welcome"); click("start")
+                waitTag("mode_choice_personal"); shotStep("first_open_choice")
+                click("mode_choice_business"); waitTag("shop_name"); shotStep("book_name")
+                type("shop_name", "بقالة الأمل"); click("continue")
+                waitTag("add_first"); settle(); shotStep("home_empty")
+            }
+            section("first person") {
+                click("add_first"); waitTag("party_name"); type("party_name", "علي محمد"); shotStep("new_person")
+                click("save"); waitTag("profile_balance"); settle(); shotStep("profile_new")
+            }
+            section("debt and payment forms") {
+                // The forms are photographed as they open, with nothing typed: what this page shows is the screen, and a typed amount is
+                // where the earlier attempts died.
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
+                waitTag("profile_debt"); shotStep("debt_form"); pressBack(); settle()
+                waitTag("profile_balance"); openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form"); pressBack(); settle()
+                waitTag("profile_balance")
+            }
+            section("a book with a debt and a payment in it") {
+                // Seeded through the store, not typed: the pictures need a book with both sides in it, and the forms are already shot.
+                val qApp = ctx as QayyidApp
+                val st = qApp.store()
+                val id = st.snapshot().parties.firstOrNull { it.name == "علي محمد" }?.id
+                    ?: throw AssertionError("the person this walk created is not in the store")
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 200_000, null) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                check(st.addPayment(id, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                // No PIN has been set yet in this walk, so the app opens the book it was already in. A prompt about backup can
+                // sit on top of it and swallow every tap behind it: this wait used to ask for the lock screen that never comes,
+                // and every section after it failed on the prompt left standing.
+                if (runCatching { waitTag("pin_title", 5_000) }.isSuccess) { pad("1234"); runCatching { waitGone("pin_title", 5_000) } }
+                if (runCatching { waitTag("backup_prompt_later", 5_000) }.isSuccess) { click("backup_prompt_later"); settle() }
+                waitTag("card_receivable"); settle()
+                shotStep("home_with_book")
+            }
+            section("new transaction and the picker") {
+                click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("new_tx_chooser")
+                click("ntx_debt_for_me"); waitTag("person_search"); type("person_search", "علي")
+                settle(); shotStep("picker_keyboard_up")
+                pressBack(); settle(); pressBack(); settle()
+            }
+            section("lists") {
+                // The business bar is الرئيسية، ديون، العملاء، الموردون، المزيد since 12 Dec 2026: the customers list is the third tab,
+                // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لي». The indices here are the bar's.
+                waitTag("card_receivable"); clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                clickTab(1); settle(); shotStep("collection_list")
+            }
+            section("cashbook") {
+                clickTab(4); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+                shotStep("cashbook_top_and_closing_card")
+                runCatching { rule.preciseScrollTo("cash_card_balance", Step.name) }; settle(); shotStep("cashbook_cards")
+                // The ledger card opens the searchable ledger. This scroll is the one the passing cashbook tests use: a silent
+                // preciseScrollTo failure left the tap on nothing, the ledger never opened, and the six sections after this one
+                // failed on the screen it left behind.
+                waitTagScroll("cash_card_ledger"); settle()
+                click("cash_card_ledger"); waitTag("cashbook_search"); settle(); shotStep("cashbook_ledger")
+                pressBack(); settle(); pressBack(); settle()
+            }
+            section("party profile, wallet and statement") {
+                homeOfTheBook(); clickTab(2); allParties(); waitTag(PARTY_LIST)
+                waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
+                shotStep("profile_both_sides")
+                runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
+                click("prof_statement"); settle(); shotStep("statement"); pressBack(); settle()
+                shotStep("profile_after_statement")
+            }
+            section("export dialog") {
+                val snap = runCatching { (ctx as QayyidApp).store().snapshot() }.getOrNull()
+                val cur = snap?.business?.fxBase?.takeIf { it.isNotEmpty() }
+                    ?: snap?.currencies?.firstOrNull().orEmpty()
+                if (cur.isEmpty()) gap("export dialog", AssertionError("the book has no display currency")) else {
+                    // The download button is inside the statement sheet, not on the profile: the section before this one closes the
+                    // sheet before it ends, so this one has to open it again. Waiting for the button on a closed sheet is what made
+                    // this section a gap in every run (run 49006313878).
+                    waitTag("profile_balance")
+                    runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
+                    waitTag("prof_statement"); click("prof_statement"); settle()
+                    runCatching { rule.preciseScrollTo("profile_download_" + cur, Step.name) }
+                    waitTag("profile_download_" + cur); click("profile_download_" + cur); settle(); shotStep("export_dialog")
+                    closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
+                    homeOfTheBook()
+                }
+            }
+            section("more, settings, currencies, display currency") {
+                homeOfTheBook(); clickTab(4); settle(); shotStep("more_menu")
+                click("menu_settings"); waitTag("settings_currencies"); settle(); shotStep("settings")
+                click("settings_currencies"); settle(); shotStep("currencies"); pressBack(); waitTag("settings_currencies")
+                click("settings_rates"); settle(); shotStep("display_currency"); pressBack(); waitTag("settings_currencies")
+                // Settings was opened FROM the More menu, so one Back lands on that menu and not on Home. Waiting for the home tag
+                // there is what made this section a gap in run 49028657324.
+                pressBack(); settle()
+                homeOfTheBook(); clickTab(4); click("menu_rates"); settle(); shotStep("rates_screen"); pressBack(); settle()
+            }
+            section("backup and restore") {
+                homeOfTheBook(); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("backup_now"); shotStep("backup")
+                click("backup_now"); type("bk_pw", "كلمة-سر-قوية-1"); type("bk_pw2", "كلمة-سر-قوية-1"); shotStep("backup_password")
+                click("bk_next"); waitTag("recovery_key"); shotStep("backup_recovery_key")
+                click("key_saved"); settle(); shotStep("backup_ready")
+                // The key screen's next control is the folder picker: nothing is written until a place is chosen, and until then the
+                // screen stays on the key, so «استرجاع من نسخة» never appears. The passing backupExportOpensTheSaveDialog test does
+                // exactly this, and this section skipped it in run 49028657324.
+                reveal("choose_location"); click("choose_location"); settle(); shotStep("backup_location")
+                closeSystemPicker(); settle()
+                // Back on the book, the backup screen is where «استرجاع من نسخة» lives now that a backup exists.
+                homeOfTheBook(); clickTab(4); waitTag("menu_backup"); click("menu_backup"); waitTag("open_restore")
+                shotStep("backup_ready")
+                click("open_restore"); settle(); shotStep("restore")
+                closeSystemPicker(); settle(); pressBack(); settle(); pressBack(); settle()
+            }
+            section("security and the lock screen") {
+                homeOfTheBook(); clickTab(4); runCatching { rule.preciseScrollTo("menu_security", Step.name) }
+                click("menu_security"); waitTag("pin_enable"); shotStep("security_off")
+                click("pin_enable"); click("len_4"); shotStep("pin_length"); click("len_next")
+                waitTag("pin_title"); pad("1234"); shotStep("pin_confirm"); settle(); pad("1234")
+                waitTag("pin_saved"); shotStep("security_on"); click("back"); settle()
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                waitTag("pin_title"); shotStep("lock_screen")
+                pad("1234"); waitTag("card_receivable"); settle(); shotStep("home_after_unlock")
+            }
+        } finally {
+            runCatching { saveFile("WALKTHROUGH_gaps.txt", gaps.toString().toByteArray()) }
+            runCatching { sc?.close() }
+        }
+    }
+
+    /**
+     * The same walk through a PERSONAL book, which is the book Hameed asked about: «عايز صور للوضع الشخصي».
+     *
+     * The book is made by the app's own first-run choice, so every picture is a real personal book and not a business one with the
+     * captions changed. It photographs the two party tabs by their own words, a person who has a debt for him and a debt on him at
+     * the same time, the profile's net, the chooser with its four options, both forms, the collection list and the cashbook.
+     *
+     * It also records, per screen, whether any business word (عميل, مورد and their plurals) is still on screen, into
+     * PERSONAL_WORDING.txt. That file is the honest answer to "does the personal wording reach everywhere": a screen listed there
+     * shows a business word, and the picture beside it is not hiding it.
+     */
+    @Test fun walkthroughPersonalBook() {
+        val gaps = StringBuilder()
+        val wording = StringBuilder()
+        var stepNo = 0
+        fun shotStep(name: String) { stepNo++; shot("personal%02d_%s".format(stepNo, name)) }
+        fun businessWordsOnScreen(): List<String> {
+            val words = listOf("عميل", "مورد", "عملاء", "موردين", "العملاء", "الموردون")
+            return words.filter { w ->
+                runCatching {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(w, substring = true), useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            }
+        }
+        fun checkWording(where: String) {
+            val found = businessWordsOnScreen()
+            wording.append(where).append(" :: ").append(if (found.isEmpty()) "لا كلمة تجارية" else found.joinToString(", ")).append('\n')
+        }
+        fun gap(what: String, t: Throwable) {
+            gaps.append(what).append(" :: ").append(t.javaClass.simpleName).append(": ").append((t.message ?: "").take(400)).append('\n')
+            android.util.Log.w("QAYYID_WALK", "personal gap at " + what + ": " + t.javaClass.simpleName)
+        }
+        fun section(what: String, block: () -> Unit) { try { block() } catch (t: Throwable) { gap(what, t) } }
+
+        // The backup prompt can stand over the personal book and swallows the taps behind it, and a section that needs Home has
+        // to walk back to it: the section before it ends on a list tab, where the home button does not exist.
+        fun clearPrompt() { if (runCatching { waitTag("backup_prompt_later", 2_000) }.isSuccess) { click("backup_prompt_later"); settle() } }
+        fun backHome() { clearPrompt(); clickTab(0); waitTag("new_tx"); settle() }
+
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        var sc: ActivityScenario<MainActivity>? = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            section("the personal book") {
+                waitTag("start"); click("start")
+                waitTag("mode_choice_personal"); shotStep("first_open_choice")
+                click("mode_choice_personal"); waitTag("shop_name"); shotStep("book_name")
+                type("shop_name", "دفتر البيت"); click("continue")
+                waitTag("new_tx"); settle(); shotStep("home_empty_personal")
+                checkWording("الرئيسية الشخصية الفارغة")
+                check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this run made is not personal" }
+            }
+            section("a person with a debt for him and a debt on him") {
+                // Seeded through the store: the pictures need a person who has both sides at once, and the forms are photographed
+                // on their own below, where nothing has to be typed.
+                val qApp = ctx as QayyidApp
+                val st = qApp.store()
+                val id = newId(st.addParty("أخي محمد", null, true, true))
+                check(st.addDebt(id, Side.RECEIVABLE, "YER", 200_000, null) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
+                check(st.addPayment(id, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "seed payment refused" }
+                sc?.close(); settle()
+                sc = ActivityScenario.launch(MainActivity::class.java)
+                waitTag("new_tx"); settle(); shotStep("home_with_book")
+                checkWording("الرئيسية الشخصية وفيها حركة")
+            }
+            section("the chooser with its four options") {
+                click("new_tx"); waitTag("ntx_debt_for_me"); settle(); shotStep("chooser_four_options")
+                checkWording("اختيار نوع الحركة")
+                click("ntx_debt_for_me"); waitTag("person_search"); type("person_search", "أخي")
+                settle(); shotStep("picker_keyboard_up")
+                checkWording("اختيار الشخص")
+                pressBack(); settle(); pressBack(); settle()
+            }
+            section("the debts tab in both directions, and the people list") {
+                // The personal bar since 12 Dec 2026 is الرئيسية، الديون، الصندوق، الأشخاص، المزيد: both directions live inside «الديون»,
+                // and the one people list is its own tab. The two direction tabs and the collection tab are gone from it.
+                backHome(); clickTab(1); settle(); shotStep("debts_mine")
+                checkWording("الديون، دين لي")
+                click("debts_view_on_me"); settle(); shotStep("debts_on_me")
+                checkWording("الديون، دين علي")
+                clickTab(3); settle(); shotStep("people_list")
+                checkWording("قائمة الأشخاص")
+            }
+            section("the profile with both sides, and the two forms") {
+                backHome(); clickTab(3); settle()
+                waitTagScroll("person_row_أخي محمد", "people_list"); click("person_row_أخي محمد"); waitTag("profile_balance"); settle()
+                shotStep("profile_net_both_sides")
+                checkWording("الملف بالرصيد بين الطرفين")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_debt", Step.name) }
+                waitTag("profile_debt"); shotStep("debt_form"); checkWording("نموذج الدين")
+                pressBack(); settle(); waitTag("profile_balance")
+                openTile("تسجيل حركة"); runCatching { rule.preciseScrollTo("profile_payment", Step.name) }
+                waitTag("profile_payment"); shotStep("payment_form"); checkWording("نموذج الدفعة")
+                pressBack(); settle(); waitTag("profile_balance")
+                pressBack(); settle()
+            }
+            section("the cashbook in a personal book") {
+                backHome(); clickTab(4); runCatching { rule.preciseScrollTo("menu_cashbook", Step.name) }
+                click("menu_cashbook"); waitCashbookOpen(); settle(); shotStep("cashbook_personal")
+                checkWording("الصندوق في دفتر شخصي")
+            }
+        } finally {
+            runCatching { saveFile("PERSONAL_WORDING.txt", wording.toString().toByteArray()) }
+            runCatching { saveFile("WALKTHROUGH_personal_gaps.txt", gaps.toString().toByteArray()) }
+            runCatching { sc?.close() }
+        }
     }
 
     /** The backup export button (choose_location) goes through the same launcher path. */
@@ -2612,7 +3012,8 @@ class ScreensTest {
             // No PIN in this book: it opens straight onto Home, so wait for the card rather than for a lock screen that
             // was never set.
             waitTag("card_receivable"); settle()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            toCards("cash_card_expenses")   // the card this case reads, placed by the case
             // The rate the sheet would ask for, typed here the way the sheet types it: this session only, nothing stored.
             // On the UI thread: the view is Compose state, and writing it from the test thread makes the composition read
             // it from two threads, which Compose refuses with "Detected multithreaded access to SnapshotStateObserver".
@@ -2696,7 +3097,8 @@ class ScreensTest {
         seedShop()
         val sc = unlocked()
         try {
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            toCards()
             val off = textsUnder("cash_card_balance")
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) {
                 "the cashbook net is marked as an estimate with the view off: " + off
@@ -2795,7 +3197,7 @@ class ScreensTest {
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
             // The total is the first item of the list now, so it is read with the list at its top; scrolling to a row first would take it out of
             // composition and the read would come back empty.
-            click("tab_1"); allParties(); waitTag(PARTY_LIST); settle()
+            click("tab_2"); allParties(); waitTag(PARTY_LIST); settle()
             val debtorsOff = textsUnder("tab_total")
             waitTagScroll("party_علي محمد", PARTY_LIST); settle()
             shot("one_cur_debtors_off")
@@ -2839,14 +3241,14 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            clickTab(1); allParties(); waitTag(PARTY_LIST); settle()
+            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
             val debtorsOn = textsUnder("tab_total")
             waitTagScroll("party_علي محمد", PARTY_LIST); settle()
             shot("one_cur_debtors_on")
             check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
             check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
+            clickTab(3); allParties(); waitTag(PARTY_LIST); settle()
             val creditorsOn = textsUnder("tab_total")
             waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
             shot("one_cur_creditors_on")
@@ -2856,7 +3258,7 @@ class ScreensTest {
             // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
             // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
             // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            clickTab(1); allParties(); waitTag(PARTY_LIST); settle()
+            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
             // The total is an item of the list now, and typing leaves the soft keyboard up, which takes the room that item was using: a read after
             // the typing comes back with nothing (run 48256290201). So the total is read here, with the list at its top and the keyboard down, and
             // what the search leaves on screen is read from the rows themselves.
@@ -2897,7 +3299,7 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
             waitTag("card_receivable"); settle()
-            click("tab_1"); waitTag("add_party"); settle(); shot("cust_list_top")
+            click("tab_2"); waitTag("add_party"); settle(); shot("cust_list_top")
             // Before any sweep: does the list declare the row at all? Its own IndexForKey answers that from the declared keys, which
             // costs one fetch and no scroll, and it replaces nothing in the sweep below: the sweep still runs, but only past this
             // check, and a row that was never declared now says so in one line instead of twenty-four moves.
@@ -3078,7 +3480,7 @@ class ScreensTest {
             if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
-                click("tab_2"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                click("tab_3"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
                 checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
@@ -3112,16 +3514,16 @@ class ScreensTest {
             click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
             click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
             click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
-            click("menu_cashbook"); waitTag("cash_card_balance"); pressBack(); waitTag("menu_settings")
+            click("menu_cashbook"); waitCashbookOpen(); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
-            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
             pressBack(); waitTagScroll("party_سالم", PARTY_LIST)             // profile -> customer list
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
-            click("tab_1"); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            click("tab_2"); waitTag("add_party"); click("add_party"); waitTag("party_name")
             pressBack(); waitTag("add_party")                    // add screen -> list
             pressBack(); waitTag("new_tx")
             // and only Home leaves the app
@@ -3139,7 +3541,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_1"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
             openTile(S.log)
             waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
             // the note: empty at first, edited, saved, and shown on the card
@@ -3183,10 +3585,15 @@ class ScreensTest {
             waitTag("new_tx")
             check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this first run made is not the personal one" }
             waitChipNames("الوضع الشخصي")
-            for (label in listOf("عليهم دين", "لهم دين")) {
+            // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. The two direction tabs are off
+            // it and both directions live inside «الديون»; this replaces the 2026-12-07 shape this case used to assert.
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                     "the personal book's tab \"" + label + "\" is not on screen"
                 }
+            }
+            check(rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.P.debtors), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+                "\"" + app.qayyid.P.debtors + "\" is still on the personal bar"
             }
             shot("first_run_personal_home")
         } finally { runCatching { scenario.close() } }
@@ -3235,8 +3642,8 @@ class ScreensTest {
         waitTagScroll("entry_P-000001"); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
-        click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("customer_list")
-        click("tab_2"); waitTag("add_party"); shot("supplier_list_empty")
+        click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("customer_list")
+        click("tab_3"); waitTag("add_party"); shot("supplier_list_empty")
 
 
         // The journey ends here: the backup, settings, security, cashbook, statement and licence screens are their own
@@ -3645,11 +4052,11 @@ class ScreensTest {
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
-            click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("rtl_parties")
+            click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("rtl_parties")
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("rtl_cashbook")
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle(); shot("rtl_cashbook")
             backToHome()
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); backOnRight("settings")
             backToHome()
@@ -3696,7 +4103,7 @@ class ScreensTest {
             fun count() = qApp.cashbook.snapshot().entries.count { it.category == opening }
             fun openAdd() {
                 backToHome()
-                click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle()
+                click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
                 click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
                 click("cat_" + opening); settle()
                 cashAmount("100")
@@ -3885,7 +4292,7 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
             backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
-            click("tab_3"); settle(); shot("dark_collection"); click("tab_1"); settle(); shot("dark_customers"); click("tab_2"); settle(); shot("dark_suppliers")
+            click("tab_1"); settle(); shot("dark_collection"); click("tab_2"); settle(); shot("dark_customers"); click("tab_3"); settle(); shot("dark_suppliers")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
             // larger text, the way an older shopkeeper may run the phone
             sh("settings put system font_scale 1.6")
@@ -3895,7 +4302,7 @@ class ScreensTest {
             sh("settings put system font_scale 2.0")
             sc.close(); sc = unlocked(); shot("font2_home_top")
             rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("font2_home_scroll")
-            click("tab_3"); settle(); shot("font2_collection")
+            click("tab_1"); settle(); shot("font2_collection")
             // largest allowed amount (99,999,999,999.99), dark theme, font 2.0. Set up at normal size, then relaunch at 2.0 so the UI reads the new state.
             sh("settings put system font_scale 1.0")
             sc.close(); sc = unlocked()
@@ -3906,12 +4313,12 @@ class ScreensTest {
             sc.close(); sc = unlocked()
             // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
             // a difference is the large font or the list itself.
-            click("tab_1"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
+            click("tab_2"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
             sh("settings put system font_scale 2.0")
             sc.close(); sc = unlocked(); shot("font2_dark_home")
             rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("font2_dark_home_scroll")
-            click("tab_3"); settle(); shot("font2_dark_collection")
-            click("tab_1"); settle(); shot("font2_dark_customers")
+            click("tab_1"); settle(); shot("font2_dark_collection")
+            click("tab_2"); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
             waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
             rule.expectTagShown("party_علي محمد", Step.name); settle(); shot("font2_dark_customers_row")
@@ -3946,7 +4353,7 @@ class ScreensTest {
         check(st.addDebt(nop, Side.RECEIVABLE, "YER", 2_000_000L, null, daysAgo(50)) is app.qayyid.domain.Result.Ok) { "seed debt refused" }
         var sc = unlocked()
         try {
-            click("tab_3"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
+            click("tab_1"); waitTag("remind_title"); settle(); shot("remind_today_tiles"); click("remind_title"); settle(); shot("remind_today")
             waitTagScroll("remind_btn_عميل قديم للتذكير_YER")
             waitTagScroll("remind_row_عميل بلا رقم_YER"); rule.expectTextContains("remind_row_عميل بلا رقم_YER", S.remindNoPhone, Step.name, substring = true)
             check(rule.onAllNodesWithTag("remind_row_سالم أحمد_YER").fetchSemanticsNodes().isEmpty()) { "a 6-day debt must not be listed" }
@@ -3961,7 +4368,7 @@ class ScreensTest {
             check(qApp.prefs.lastWhatsappReminder(old + "|YER") == null) { "recorded a reminder although WhatsApp did not open" }
             qApp.prefs.setLastWhatsappReminder(old + "|YER", java.time.LocalDate.now().toString())
             sc.close(); sc = unlocked()
-            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.expectTextContains("remind_row_عميل قديم للتذكير_YER", S.remindOpened, Step.name, substring = true); settle(); shot("remind_today_recent")
+            click("tab_1"); waitTag("remind_title"); click("remind_title"); settle(); waitTagScroll("remind_row_عميل قديم للتذكير_YER"); rule.expectTextContains("remind_row_عميل قديم للتذكير_YER", S.remindOpened, Step.name, substring = true); settle(); shot("remind_today_recent")
             Thread.sleep(2100)
             click("remind_btn_عميل قديم للتذكير_YER"); waitTag("remind_again_yes"); shot("remind_again_dialog"); click("remind_again_no"); waitGone("remind_again_no")
             closeSheet("remind_row_عميل قديم للتذكير_YER") // the reminder sheet stays open after the dialog and would swallow the tap on tab_0
@@ -3979,7 +4386,7 @@ class ScreensTest {
             history("عميل ملتزم", 6); val lateId = history("عميل متابعة", 40)
             sc.close(); sc = unlocked()
             // Collection tab = two tiles. "Who do I remind today" holds the remind_row_ rows, "جميع العملاء المدينين" holds the collect_ rows.
-            click("tab_3"); waitTag("remind_title"); click("remind_title"); settle()
+            click("tab_1"); waitTag("remind_title"); click("remind_title"); settle()
             waitTagScroll("remind_row_عميل متابعة_YER"); rule.expectTextContains("remind_row_عميل متابعة_YER", "يحتاج متابعة", Step.name, substring = true); settle(); shot("badge_remind_sheet")
             closeSheet("remind_row_عميل متابعة_YER")
             openTile("جميع العملاء المدينين")
@@ -4049,14 +4456,15 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
-            // The personal book has every tab the business book has (the owner's decision, 2026-12-07): the same five, in the same
-            // order, so tab_4 is More in both books and every other case in this file still means what it says.
+            // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. Five tabs again, but not the
+            // business five: the two direction tabs are off it and «الأشخاص» is the one people list. This replaces the 2026-12-07 shape.
             for (i in 0..4) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
+            check(rule.onAllNodesWithTag("tab_5").fetchSemanticsNodes().isEmpty()) { "the personal book has a sixth tab" }
             // The two personal party labels are longer than the business ones, so whether they fit is measured on the device and not
             // assumed. The node measured is the label INSIDE each tab, found through the tab's own tag: asking the whole screen for the
             // words returns whichever node carries them first, and a wide one (a list row, a dialog) reports a comfortable size while the
             // tab itself could be cutting the text. All five are written once, one line each, so the numbers can be compared.
-            for (label in listOf("عليهم دين", "لهم دين")) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "the personal tab \"" + label + "\" is not on screen" }
             }
             val labelReport = StringBuilder()
@@ -4083,7 +4491,7 @@ class ScreensTest {
             }
             saveFile("tab_labels.txt", labelReport.toString().toByteArray())
             click("tab_4")
-            waitTag("menu_backup") // More is index 4 in this book too: its backup tile is what the fifth tab opens
+            waitTag("menu_backup") // «المزيد» is the personal bar's fifth tab (index 4): its backup tile is what it opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }
@@ -4191,7 +4599,7 @@ class ScreensTest {
             pressBack(); waitTag("new_tx")
 
             // A customer's profile: excluded, it types a wallet deposit in place with no guard to route the switch through.
-            click("tab_1"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            click("tab_2"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
             chipIsNotOffered("a party profile")
 
             // The entry form under it keeps the chip: GuardedExit routes the switch through the form's own leave guard.
@@ -4232,9 +4640,9 @@ class ScreensTest {
             pressBack(); waitTag("menu_license")
             click("menu_license"); waitTag("license_status"); chipIsNotOffered("the license screen")
             pressBack(); waitTag("menu_license")
-            click("menu_cashbook"); waitTag("cash_card_balance"); chipIsOffered("the cashbook")
+            click("menu_cashbook"); waitCashbookOpen(); chipIsOffered("the cashbook")
             click("cashbook_add_income"); waitTag("cash_amount_input"); chipIsOffered("the cash entry form")
-            pressBack(); waitTag("cashbook_add_income"); pressBack(); waitTag("menu_cashbook")
+            pressBack(); waitCashbookOpen(); pressBack(); waitTag("menu_cashbook")
             // About is the LAST tile in the More grid, and on a 320dp screen with the chip's own row above it, it sits below the fold:
             // a lazy grid has not composed it, so waiting for its tag fails on a screen that is working. Run 48338801485 failed here on
             // both legs for exactly that reason (the dump showed six of the seven tiles). It is brought into view the way a person does.
@@ -4294,7 +4702,7 @@ class ScreensTest {
         personalBookReady(qApp) // so the confirmed switch has somewhere to go without making a book
         val sc = unlocked()
         try {
-            click("tab_1"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            click("tab_2"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             amount("12.5")
             // The keyboard is closed first: the guard is about the typing, not about the IME, and a squeezed window is its own source of noise.
@@ -4337,6 +4745,9 @@ class ScreensTest {
             // The button being gone is not the dialog being gone: the defect this pins is a prompt that STAYED on screen, and a dialog whose
             // button vanished would still cover the book. So the window itself has to be gone too.
             rule.waitUntil(10_000) { rule.onAllNodes(androidx.compose.ui.test.isDialog()).fetchSemanticsNodes().isEmpty() }
+            // The prompt is a banner on Home now (the owner's call, 12 Dec 2026), so the shape that has to be gone is the banner itself:
+            // the dialog check above is kept because the defect it pins was a prompt that stayed, in whichever shape it was drawn.
+            check(rule.onAllNodesWithTag("backup_banner").fetchSemanticsNodes().isEmpty()) { "the banner stayed after لاحقًا" }
             sc.close()
             val again = unlocked()
             try {
@@ -4456,7 +4867,7 @@ class ScreensTest {
         app.qayyid.data.SessionRates.clear()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_1"); waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance")
+        click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance")
         openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
         // No cash / non-cash choice any more: every payment enters the cashbox.
         waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
@@ -4534,6 +4945,9 @@ class ScreensTest {
                 saveFile("logcat_$label.txt", bytes)
             } catch (_: Throwable) {}
         }
+        fun searchFieldShown(): Boolean = runCatching {
+            rule.onAllNodesWithTag("cashbook_search").fetchSemanticsNodes().any { it.boundsInWindow.width > 0f && it.boundsInWindow.height > 0f }
+        }.getOrDefault(false)
         fun look(label: String) {
             val sc = ActivityScenario.launch(MainActivity::class.java)
             try {
@@ -4566,8 +4980,17 @@ class ScreensTest {
                 // populated rows below the search field: scroll the page and capture what a user would see
                 repeat(2) { n -> rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeUp() }; settle(); Thread.sleep(500); shot("cardlook_${label}_page_rows_scrolled$n") }
                 // scroll back with a user-like drag that starts INSIDE the scrolling body (below the pinned header), then the search field must be visible again
-                repeat(3) { rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }; settle(); Thread.sleep(400) }
+                // Drags back up until the search field is on screen again, at most eight. Three fixed drags were not enough at font 2.0
+                // in dark mode (run 48938910552: cashbook_search clipped 0,0,0,0 after the three), because the two swipes up before them
+                // carry further at that font and the way back is a shorter drag. The assertion is unchanged: after the person drags the
+                // page back to its top, the search field must be visible.
+                var backDrags = 0
+                while (backDrags < 8 && !searchFieldShown()) {
+                    rule.touchOnTag("page_cash_card_ledger", Step.name) { swipeDown(startY = height * 0.55f, endY = height * 0.95f) }
+                    settle(); Thread.sleep(400); backDrags++
+                }
                 shot("cardlook_${label}_page_rows_back_at_top")
+                android.util.Log.w("QAYYID_CLICK", "back-to-top drags used for " + label + ": " + backDrags)
                 rule.expectTagShown("cashbook_search", Step.name)
                 closePage(label, "ledger")
                 // the cashbook is a lazy list that keeps its scroll position: at font 2.0 the balance tile can be above the fold and not composed
@@ -4875,5 +5298,85 @@ class ScreensTest {
         render("pdf_single_long_owed", owed, false)
         render("pdf_combined_long_owed", owed, true)
         render("pdf_combined_long_wallet", held, true)
+    }
+
+    /**
+     * The guard under the picker's results list, tested on the shape that bit us: a 320x640 screen with the keyboard up, the
+     * search field focused, and a name typed that exists only on the other role so the add row is drawn as well. Before the
+     * body became one scroll area with no weighted child, the fixed content was taller than the window, the weighted results
+     * list got zero height, and the row was composed and in the semantics tree but never placed: waitTag found it and nothing
+     * could tap it. This asserts the placement directly, then taps, so a row that exists but cannot be reached fails here.
+     */
+    @Test fun thePickerShowsAnExistingPersonWithTheKeyboardUpOnASmallScreen() {
+        val qApp = seedBook()
+        val st = qApp.store()
+        newId(st.addParty("زبون لوحة المفاتيح", null, true, false))
+        var sc = unlocked()
+        try {
+            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
+            waitTag("person_search")
+            // Typing leaves the keyboard up, and on the payable side a customer-only name also draws the add row above the results.
+            type("person_search", "زبون لوحة المفاتيح")
+            waitTag("person_زبون لوحة المفاتيح"); settle()
+            shot("picker_keyboard_up")
+            val b = nodeOf("person_زبون لوحة المفاتيح").boundsInRoot
+            check(b.width > 0f && b.height > 0f) {
+                "the first result is composed but not placed with the keyboard up: bounds=" + b + ", root=" + rootNode().boundsInRoot
+            }
+            val root = rootNode().boundsInRoot
+            check(root.intersect(b).height > 0f) { "the first result is placed outside the window: bounds=" + b + ", root=" + root }
+            click("person_زبون لوحة المفاتيح"); waitTag("amount_text"); settle()
+            shot("picker_keyboard_up_tapped")
+        } finally { runCatching { sc.close() } }
+    }
+    /**
+     * The person picker picks a person, and the only movement it starts is a debt with a direction, in both books.
+     *
+     * The four-way chooser decided the type before this screen was reached, so a cash row under the person list asked the same
+     * question twice and a tap there silently changed the type that had just been chosen (Hameed, 12 Dec 2026: «شيل المصروف
+     * والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»). Asserted on the real screens in both books: no cash
+     * action in the picker, the chooser still carrying all four options so the way to a cash entry is untouched, and the picker's
+     * own row «إضافة دين» offering «دين لي» and «دين علي» and setting the side the row will write.
+     */
+    @Test fun thePersonPickerPicksAPersonAndADebtDirection() = runPart("picker_no_cash") {
+        fun checkPicker(book: String) {
+            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
+            for (tag in listOf("ntx_debt_for_me", "ntx_debt_on_me", "ntx_income", "ntx_expense")) rule.expectTagShown(tag, Step.name)
+            click("ntx_debt_for_me"); waitTag("person_search"); settle()
+            for (tag in listOf("kind_cash_income", "kind_cash_expense")) {
+                val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                check(nodes.isEmpty()) { book + ": the picker still offers " + tag + ": " + nodes.size + " node(s)" }
+            }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_add_debt")
+            // A name typed first, so the side chips are on screen and the choice has something visible to change.
+            type("person_search", "سا"); settle()
+            click("picker_add_debt"); settle()
+            rule.expectTagShown("picker_debt_for_me", Step.name)
+            rule.expectTagShown("picker_debt_on_me", Step.name)
+            shot(book + "_picker_direction_asked")
+            click("picker_debt_for_me"); settle()
+            val selected = rule.onAllNodesWithTag("new_side_customer").fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
+            check(selected == true) { book + ": choosing «دين لي» did not put the picker on that side: selected=" + selected }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_after_direction")
+        }
+        // The business book.
+        seedShop()
+        var sc = unlocked()
+        try { checkPicker("business") } finally { runCatching { sc.close() } }
+        // The personal book, made by the app's own first run. Not freshApp(): that helper already clicks through the first run and picks
+        // the business book, so it lands past Welcome and a wait for "start" there is a wait for a screen that is gone.
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("start"); click("start"); waitTag("mode_choice_personal"); click("mode_choice_personal")
+            waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue"); waitTag("new_tx")
+            checkPicker("personal")
+        } finally { runCatching { sc.close() } }
     }
 }

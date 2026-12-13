@@ -72,7 +72,18 @@ class SweepTest {
     }
     private fun say(s: String) { report.append(s).append('\n') }
     private fun has(tag: String) = rule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
-    private fun waitTag(tag: String, ms: Long = 30_000) = rule.waitUntil(ms) { has(tag) }
+    private fun waitTag(tag: String, ms: Long = 30_000) {
+        try { rule.waitUntil(minOf(ms, 2_000L)) { has(tag) } }
+        catch (_: Throwable) {
+            // The cashbook's jewel cards are the last item of its lazy list since f81135b, so on a small screen they are not composed
+            // until the list is moved and a bare wait never sees them: S05 waited 30 s for cash_card_balance in run 48938910552.
+            // A precise scroll, not a fling: one fling travels about 1550 px on this list, past the thing being waited for
+            // (run 48962666013).
+            runCatching { rule.preciseScrollTo(tag, "sweep") }
+            settle()
+            rule.waitUntil(ms) { has(tag) }
+        }
+    }
     private fun waitGone(tag: String, ms: Long = 10_000) =
         rule.waitUntil(ms) { rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     private fun click(tag: String) {
@@ -204,6 +215,13 @@ class SweepTest {
     }
     private fun click_tile(title: String) { rule.tapFirstText(title, "sweep"); settle() }
 
+    /** The system Back, the way the other suites press it: the cashbook ledger closes on it and the keyboard goes first. */
+    private fun back() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        settle(); Thread.sleep(300); settle()
+    }
+
     @Test fun sweepScenarios() {
         scenario(1, "customer debt then part payment, word and figure") {
             fresh(); addCustomerViaUi("عميل الاختبار"); shot("s01_a_new_customer")
@@ -254,7 +272,7 @@ class SweepTest {
             check(st.snapshot().balance(pid, Side.RECEIVABLE, "YER") == -25_000L) { "ledger balance minor is " + st.snapshot().balance(pid, Side.RECEIVABLE, "YER") + ", expected -25000" }
         }
         scenario(3, "supplier credit purchase, part payment, statement") {
-            fresh(); click("tab_2"); waitTag("add_party"); click("add_party")
+            fresh(); click("tab_3"); waitTag("add_party"); click("add_party")
             waitTag("party_name"); type("party_name", "مورد الاختبار"); click("save"); waitTag("profile_balance"); shot("s03_a_new_supplier")
             record("تسجيل حركة", "profile_debt", "800"); shot("s03_b_purchase_800")
             record("تسجيل حركة", "profile_payment", "300"); shot("s03_c_payment_300")
@@ -294,19 +312,23 @@ class SweepTest {
             val openCard = textsUnder("page_card_receivable")
             check(has(numbers(openCard), 1250) && has(numbers(openCard), 200)) { "opened home receivable card does not list 1,250 and 200: " + openCard }
             closeSheet("page_card_receivable")
-            click("tab_1"); revealRow("party_list", "party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
+            click("tab_2"); revealRow("party_list", "party_عميل عملتين"); click("party_عميل عملتين"); waitTag("profile_balance")
             // The rows below are bare, and bare is only right because the HEADER states the direction: both currencies are debts, so
             // the card has to say what remains owed on him. Without this, a card that named the credit side would still pass the two
             // bare rows, which is what "the figure alone" checks on its own can never catch.
-            check(textsUnder("profile_balance").contains("باقي الدين عنده")) {
+            // Two currencies: the card says how many balances it holds and each row states its own direction (Fateh, 12 Dec 2026).
+            check(textsUnder("profile_balance").contains(S.currenciesCount(2))) {
                 "s04: the profile card header does not state the debt side the bare rows rely on: " + textsUnder("profile_balance")
             }
             check(!textsUnder("profile_balance").contains("باقي رصيده")) {
                 "s04: the profile card names the credit side over two debts: " + textsUnder("profile_balance")
             }
             openBalanceSheet("bal_YER"); shot("s04_b_profile_open")
-            expectTexts("bal_YER", listOf("1,250", YER), "YER row: the figure alone under the card header")
-            expectTexts("bal_SAR", listOf("200", SAR), "SAR row after a 100 payment on 300: the figure alone under the card header")
+            // Each row carries its own direction word, its figure and its code: one merged node per row.
+            val yerRow = textsUnder("bal_YER").joinToString(" ")
+            check(yerRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && yerRow.contains("1,250") && yerRow.contains(YER)) { "YER row: its own direction, its figure and its code: " + yerRow }
+            val sarRow = textsUnder("bal_SAR").joinToString(" ")
+            check(sarRow.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) && sarRow.contains("200") && sarRow.contains(SAR)) { "SAR row after a 100 payment on 300: its own direction, its figure and its code: " + sarRow }
             closeSheet("bal_YER")
             val f = StatementExport.csvCombined(st.snapshot(), pid, Side.RECEIVABLE, listOf("YER", "SAR"), daysAgo(0))!!
             val csvText = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s04_combined.csv", f.bytes)
@@ -328,20 +350,39 @@ class SweepTest {
             check(stored.size == 2 && stored.all { it.currency == "YER" }) { "entries in the store the Activity uses: " + stored.map { it.kind.name + ":" + it.currency + ":" + it.amountMinor } }
             runCatching { sc?.close() }; sc = ActivityScenario.launch(MainActivity::class.java)
             waitTag("tab_4")
-            click("tab_4"); click("menu_cashbook"); waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
+            click("tab_4"); click("menu_cashbook")
+            // The closing card grew three named rows, which pushed the balance card below the fold: scroll to it before waiting, the same
+            // way the ledger card is reached below.
+            runCatching { rule.preciseScrollTo("cash_card_balance", "sweep") }; settle()
+            waitTag("cash_card_balance"); settle(); shot("s05_a_cashbook_before")
             val before = textsUnder("cash_card_expenses")
             check(has(numbers(before), 500)) { "expenses card does not show 500: " + before }
             check(has(numbers(textsUnder("cash_card_balance")), 1500)) { "balance card does not show 1,500: " + textsUnder("cash_card_balance") }
             // delete the manual expense through its own link and dialog
-            click("cash_card_ledger"); settle(); shot("s05_b_ledger")
+            // The ledger card sits below the fold, and a tap on a clipped node lands on whatever is under it: this tap landed in the
+            // closing card's counted field, the keyboard came up and swallowed the rest of the case (run 49002268651). Scroll to the
+            // card precisely first, the way the passing cashbook cases and the walkthrough do.
+            runCatching { rule.preciseScrollTo("cash_card_ledger", "sweep") }; settle()
+            // A coordinate tap on this card landed in the closing card's counted-cash field twice (runs 49002268651, 49025314815), so the
+            // card is opened through its own click action, which cannot land anywhere else.
+            waitTag("cash_card_ledger"); rule.clickActionTag("cash_card_ledger", "sweep"); settle(); shot("s05_b_ledger")
             waitTag("cash_delete_link")
             rule.tapFirstTag("cash_delete_link", "sweep"); settle(); shot("s05_c_delete_dialog")
             check(rule.onAllNodesWithText(S.cashDeleteTitle).fetchSemanticsNodes().isNotEmpty()) { "delete dialog title missing" }
             rule.tapTag("cash_delete_confirm", "sweep"); settle(); Thread.sleep(500); shot("s05_d_after_delete")
             val left = cb.snapshot().entries
-            check(left.size == 1) { "entries after one delete: " + left.size }
-            check(left[0].id == incomeId && left.none { it.id == expenseId }) { "the wrong entry was deleted: left " + left.map { it.kind.name + ":" + it.amountMinor } }
-            check(left[0].kind == CashKind.INCOME && left[0].amountMinor == 200_000L) { "the remaining entry is not the 2,000 income" }
+            // The owner's own change (his commit f81135b): delete keeps the row and marks it cancelled, so nothing he entered
+            // disappears from the ledger. This case used to assert the row was gone, which was the old behaviour, so the assertion
+            // follows him: the row stays, it is marked, and only the row he deleted is marked.
+            check(left.size == 2) { "entries after one delete: " + left.size + " - " + left.map { it.kind.name + ":" + it.amountMinor + ":" + it.cancelled } }
+            check(left.single { it.id == expenseId }.cancelled) { "the deleted expense is not marked cancelled" }
+            check(!left.single { it.id == incomeId }.cancelled) { "the income was cancelled with it: " + left.map { it.kind.name + ":" + it.cancelled } }
+            // The totals must follow the cancellation: the cancelled expense counts nothing, and the balance is the income alone.
+            repeat(3) { if (!has("cash_card_balance")) { back() } }
+            waitTag("cash_card_balance"); settle()
+            val afterExp = textsUnder("cash_card_expenses")
+            check(!has(numbers(afterExp), 500)) { "the expenses card still counts the cancelled expense: " + afterExp }
+            check(has(numbers(textsUnder("cash_card_balance")), 2000)) { "the balance card does not drop to 2,000 after the delete: " + textsUnder("cash_card_balance") }
             say("  S05 NOT DRIVABLE: editing a cashbook entry. There is no edit control and no store call for it in this build (CashbookStore has addEntry and deleteEntry only). Nothing to tag.")
         }
         scenario(6, "backup then restore brings back the ledger and the cashbook") {

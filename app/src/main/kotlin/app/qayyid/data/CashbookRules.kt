@@ -76,6 +76,59 @@ data class CashbookClosing(
     val latest: CashCloseRevision get() = revisions.last()
 }
 
+/**
+ * A day's close, in parts, for one currency: what the day opened with, what came in, what went out, the signed movement, and what it
+ * closed with. Nothing is converted and nothing crosses a currency: every figure is in [currency] and comes from that currency's own
+ * live rows.
+ *
+ * closing = opening + inflow - outflow, and opening is every live row dated before the day. This is the same arithmetic the stored
+ * close already used for its expected balance, said out loud, so the card can name the parts instead of showing one figure.
+ */
+data class DayCloseParts(
+    val currency: String,
+    val dateIso: String,
+    val openingMinor: Long,
+    val inflowMinor: Long,
+    val outflowMinor: Long,
+    val movementMinor: Long,
+    val closingMinor: Long,
+)
+
+object CashbookDayRules {
+    fun parts(items: List<CashItem>, dateIso: String, currency: String): DayCloseParts {
+        val live = items.filter { it.currency == currency && !it.cancelled }
+        val before = live.filter { it.dateIso < dateIso }
+        val day = live.filter { it.dateIso == dateIso }
+        fun signed(list: List<CashItem>) = list.fold(0L) { total, item ->
+            Math.addExact(total, if (item.kind == CashKind.INCOME) item.amountMinor else -item.amountMinor)
+        }
+        val opening = signed(before)
+        val inflow = day.filter { it.kind == CashKind.INCOME }.fold(0L) { t2, i -> Math.addExact(t2, i.amountMinor) }
+        val outflow = day.filter { it.kind == CashKind.EXPENSE }.fold(0L) { t2, i -> Math.addExact(t2, i.amountMinor) }
+        val movement = Math.subtractExact(inflow, outflow)
+        return DayCloseParts(currency, dateIso, opening, inflow, outflow, movement, Math.addExact(opening, movement))
+    }
+
+    /**
+     * The currencies a calendar day needs a close in: every currency with at least one live movement that day. A currency with no
+     * movement that day needs no close, and one whose rows were all cancelled needs none either.
+     */
+    fun currenciesNeedingAClose(items: List<CashItem>, dateIso: String): List<String> =
+        items.filter { it.dateIso == dateIso && !it.cancelled }.map { it.currency }.distinct().sorted()
+
+    /**
+     * Whether the day is closed as a whole: every currency that needs a close on it has one. A day with one currency closed and
+     * another still open is not a closed day, which is what "the day is closed" has to mean now that a book can hold several.
+     */
+    fun dayFullyClosed(closings: List<CashbookClosing>, items: List<CashItem>, dateIso: String): Boolean? {
+        val needed = currenciesNeedingAClose(items, dateIso)
+        // A day with no movement is not an open day: the question does not apply, and answering "not closed" would tell the person to go
+        // and close a day that has nothing in it (the owner's call, 12 Dec 2026). Null is "no status", not "unclosed".
+        if (needed.isEmpty()) return null
+        return needed.all { c -> closings.any { it.dateIso == dateIso && it.currency == c } }
+    }
+}
+
 object CashbookClosingRules {
     fun snapshot(
         items: List<CashItem>,
@@ -163,6 +216,8 @@ object AdvancedTransactionSearch {
         filter: CashbookFilter,
         limit: Int = 100,
     ): List<LedgerSearchResult> {
+        // An amount with no currency is not a search this can answer: see the filter comment below.
+        if (filter.amountMinor != null && filter.currency == null) return emptyList()
         require(limit > 0)
         val parties = snapshot.parties.associateBy { it.id }
         val reversed = snapshot.reversedIds
@@ -178,6 +233,9 @@ object AdvancedTransactionSearch {
             .filter { filter.currency == null || it.currency == filter.currency }
             .filter { filter.fromIso == null || it.entryDate >= filter.fromIso }
             .filter { filter.toIso == null || it.entryDate <= filter.toIso }
+            // An exact-amount search needs a currency: the same raw integer is a different amount in every currency, so matching it across
+            // currencies returns rows that do not hold the amount asked for. Without one the search refuses rather than ignoring the amount
+            // and handing back every row, which would read as "these all hold 2,500".
             .filter { filter.amountMinor == null || it.amountMinor == filter.amountMinor }
             .filter { filter.transactionType == null || it.type == filter.transactionType }
             .filter { filter.kind == null || (

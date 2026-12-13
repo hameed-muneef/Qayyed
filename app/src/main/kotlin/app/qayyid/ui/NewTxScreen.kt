@@ -40,8 +40,8 @@ import app.qayyid.domain.Side
  * When the chooser has set a side, the results keep that side. Without a preset, a person with both roles appears
  * once per side. The amount screen asks whether this is a debt or a payment.
  *
- * The picker picks a person, and the only movement it can start from here is a debt: «إضافة دين», which offers «دين لك» and
- * «دين عليك» and sets the side the row will write. The same row in both books. Income and expense are not on this screen at all -
+ * The picker picks a person, and the only movement it can start from here is a debt: «إضافة دين», which offers «دين لي» and
+ * «دين علي» and sets the side the row will write. The same row in both books. Income and expense are not on this screen at all -
  * the four-way chooser decided the type before it was reached, and a cash row here asked the same question twice (Hameed,
  * 12 Dec 2026: «شيل المصروف والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»).
  */
@@ -217,7 +217,7 @@ fun NewTxScreen(
                 }
             }
             // The only thing this screen can add from here is a debt, and it asks which way it goes, in the owner's words:
-            // «دين لك» or «دين عليك», which set the side the row will write. The same row in both books (Hameed, 12 Dec 2026:
+            // «دين لي» or «دين علي», which set the side the row will write. The same row in both books (Hameed, 12 Dec 2026:
             // «في التجاري تحدد أيضاً»). Income and expense are not here at all: they live in the chooser and in the cashbook.
             if (askDirection) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

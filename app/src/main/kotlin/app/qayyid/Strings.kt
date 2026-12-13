@@ -26,6 +26,13 @@ object S {
     const val customers = "العملاء"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
+    /** The business bar's fourth tab, the owner's word (12 Dec 2026): one place for what people owe and what the shop owes. */
+    const val debts = "ديون"
+    /** The two views inside «ديون», the owner's words exactly (12 Dec 2026): «دين لي» and «دين علي». */
+    const val debtForMeTab = "دين لي"
+    const val debtOnMeTab = "دين علي"
+    const val debtsOpenTotal = "المفتوح"
+    const val debtsNoOpen = "لا يوجد مفتوح في هذا الاتجاه"
     /**
      * The two modes as the owner reads them. A notification title carries one, because the body names customers and a lock screen must
      * say which book it is about. The two mode names are approved by the owner (2026-12-06), as are the personalBackupPrompt* and
@@ -388,8 +395,10 @@ object S {
     const val newTxDebtsSection = "الديون والذمم"
     /** The picker's own bottom row, in the owner's words (12 Dec 2026): the debt, and then which way it goes. Both books. */
     const val pickerAddDebt = "إضافة دين"
-    const val pickerDebtForMe = "دين لك"
-    const val pickerDebtOnMe = "دين عليك"
+    // The picker's own row says what the debts tab says, in the owner's words (12 Dec 2026: «بدل لي وعلي خليها دين لي ودين علي»).
+    // Two surfaces, one concept, one phrasing.
+    const val pickerDebtForMe = debtForMeTab
+    const val pickerDebtOnMe = debtOnMeTab
     const val newTxCashSection = "الصندوق (كاش)"
     const val sendReceiptWhatsapp = "إرسال إيصال عبر واتساب"
     const val dateToday = "اليوم"
@@ -441,6 +450,13 @@ object S {
     const val cashClosingTitle = "إقفال يومية الصندوق"
     const val cashClosingDate = "تاريخ الإقفال"
     const val cashClosingExpected = "الرصيد المتوقع"
+    /**
+     * The day close's parts, named separately (Fateh's review, 12 Dec 2026): what the day opened with, what moved, what it closed
+     * with. These three labels are MINE, not the owner's words: they are written here for his approval, and no other screen uses them.
+     */
+    const val cashClosingOpening = "رصيد أول اليوم"
+    const val cashClosingMovement = "حركة اليوم"
+    const val cashClosingClosing = "رصيد آخر اليوم"
     const val cashClosingCounted = "النقد المعدود"
     const val cashClosingDifference = "الفرق"
     const val cashClosingIncome = "مدخول اليوم"
@@ -1062,6 +1078,11 @@ object S {
 object P {
     /** The party tabs, named for the debt and not for a customer or a supplier: «عليهم دين» is the receivable side and «لهم دين» the
      *  payable one. The owner's words (2026-12-07): only the names change in the personal book, every feature stays. */
+    /** The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق», in his words as he wrote them. */
+    const val debtsTab = "الديون"
+    /** The owner's word for the personal book's one people list (12 Dec 2026), the tab that replaces the two side lists there. */
+    const val people = "الأشخاص"
+    const val cashbookTab = "الصندوق"
     const val debtors = "عليهم دين"
     const val creditors = "لهم دين"
     /** One party on a statement: the debt's own words, not a customer and not a supplier. */
@@ -1099,6 +1120,11 @@ object P {
     const val agingHint = "اضغط على أي صف لعرض أسماء الأشخاص في هذه المدة"
     const val cashbookNote = "متابعة المدخولات والمصروفات مع احتساب دفعات الأشخاص تلقائيًا"
     const val cashAutoBadge = "شامل دفعات الأشخاص تلقائيًا"
+    /** The cashbook's two automatic lines, named by the debt instead of by a customer or a supplier. Both words are the ones
+     *  the personal cash rows already use («تحصيل دين», «سداد دين»); the closing card and the source filter need the short form
+     *  without «تلقائي · » in front of it. */
+    const val cashClosingCollections = "تحصيل دين"
+    const val cashClosingSupplierPayments = "سداد دين"
     const val cashSourceDebt = "تلقائي · تحصيل دين"
     const val cashSourcePayment = "تلقائي · سداد دين"
     fun peopleOweMeCount(n: Long) = S.counted(n, "شخص واحد عليه دين", "شخصان عليهما دين", "أشخاص عليهم دين", "شخصًا عليهم دين", zero = "لا يوجد أشخاص عليهم دين")

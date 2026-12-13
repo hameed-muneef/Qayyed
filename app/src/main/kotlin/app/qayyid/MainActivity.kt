@@ -78,7 +78,7 @@ import app.qayyid.ui.LocalModeChip
 import app.qayyid.ui.AddEntryScreen
 import app.qayyid.ui.BackupScreen
 import app.qayyid.ui.RestoreScreen
-import app.qayyid.ui.BackupPrompt
+import app.qayyid.ui.BackupBanner
 import app.qayyid.ui.shouldShowBackupPrompt
 import app.qayyid.ui.LockScreen
 import app.qayyid.ui.SecurityScreen
@@ -798,12 +798,17 @@ fun QayyidRoot(
     // The dismissal has to be state, not the pref read alone: a pref read in composition does not redraw, so "لاحقًا" wrote the pref and
     // left the dialog on screen. Keyed on the mode, so a book that is switched to is asked for itself (the pref is per mode).
     var backupPromptDone by remember(app.mode()) { mutableStateOf(app.prefs.backupPromptSeen) }
-    if (currentRoute is Route.Main && shouldShowBackupPrompt(backupPromptDone)) {
-        BackupPrompt(mode = app.mode(),
-            onPickFolder = { backupPromptDone = true; app.prefs.backupPromptSeen = true; push(Route.Backup) },
-            onLater = { backupPromptDone = true; app.prefs.backupPromptSeen = true },
-        )
-    }
+    // The owner's call (12 Dec 2026): a banner on Home, not a dialog over the book. It is drawn as Home's first item, so it never covers
+    // the book and never swallows a tap meant for it.
+    val backupBanner: (@Composable () -> Unit)? =
+        if (currentRoute is Route.Main && shouldShowBackupPrompt(backupPromptDone)) {
+            ({
+                BackupBanner(mode = app.mode(),
+                    onPickFolder = { backupPromptDone = true; app.prefs.backupPromptSeen = true; push(Route.Backup) },
+                    onLater = { backupPromptDone = true; app.prefs.backupPromptSeen = true },
+                )
+            })
+        } else null
     pendingCreate?.let { pc ->
         val book = if (pc.mode == Mode.PERSONAL) S.modePersonal else S.modeBusiness
         QayyidDialog(
@@ -864,6 +869,7 @@ fun QayyidRoot(
             onAddCash = { kind -> push(Route.AddCash(kind)) },
             cashUnreadable = cashError != null,
             cashUnreadableTitle = cashError?.let { unreadableView(it.afterRestore, it.hasBackupCopy, it.openFailedAfterRestore).title } ?: S.cashUnreadableTitle,
+            backupBanner = backupBanner,
         )
         Route.Cashbook -> if (cashError != null) CashbookUnreadableScreen(cashError!!.hasBackupCopy, cashError!!.afterRestore, { cashRun({ app.cashbook.restoreBackupCopy() }) }, { pop() }, cashError!!.openFailedAfterRestore) else CashbookScreen(
             ledger = sn,
