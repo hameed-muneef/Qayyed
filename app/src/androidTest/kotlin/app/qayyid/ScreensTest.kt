@@ -2462,31 +2462,38 @@ class ScreensTest {
     }
 
     /**
-     * Clearing the filters leaves the period where it was.
+     * Clearing the filters leaves the period exactly where the merchant had it.
      *
-     * «مسح التصفية» set the period to «الكل», so a merchant who cleared a filter to see his month's movements again got the whole
-     * book's history instead, and a cleared screen that lists every month reads as if the clear changed the period (Fateh's B-1,
-     * 13 Dec 2026). The proof is the summary's own figure: this month's income, not the book's.
+     * «مسح التصفية» set the period to «الكل». The fix must not swing the other way and reset it to the default month either: the
+     * period is the merchant's own choice and a filter clear has no business touching it (Fateh's B-1, 13 Dec 2026). So the case
+     * starts on «هذه السنة», which is not the default and not «الكل», and the three figures tell the three states apart: this
+     * year's 1,000 is right, the whole book's 1,700 means it fell to «الكل», and 100 means it was reset to this month.
      */
     @Test fun clearingTheFiltersLeavesThePeriodWhereItWas() = runPart("cash_clear_keeps_period") {
         val qApp = seedBook()
         val today = java.time.LocalDate.now().toString()
-        val older = java.time.LocalDate.now().minusDays(40).toString()
+        val thisYear = java.time.LocalDate.now().minusDays(120).toString()      // inside the year, outside this month
+        val lastYear = java.time.LocalDate.now().minusDays(400).toString()      // outside the year
         val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
         qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "اليوم")
-        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, older, "قديم")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, thisYear, "هذه السنة")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 70_000L, lastYear, "العام الماضي")
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
             click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             waitTag("cash_period_row"); settle()
-            // A period that is not the screen's default, so the clear chip is offered; then clear it.
-            click("cash_period_today"); settle()
+            click("cash_period_this_year"); settle()
+            val onYear = textsUnder("cash_period_summary").joinToString(" ")
+            check(onYear.contains("1,000")) { "the year chip does not show this year's 1,000 before anything is cleared: " + onYear }
+            // A type filter, so the clear chip is offered; then clear it, and the year must still be the period.
+            rule.tapText(S.cashFilterKind + ": " + S.periodAll, Step.name); settle()
             rule.tapText(S.cashFilterClear, Step.name); settle()
             shot("cash_clear_keeps_period")
             val summary = textsUnder("cash_period_summary").joinToString(" ")
-            check(!summary.contains("1,000")) { "clearing the filters moved the period to the whole book: " + summary }
-            check(summary.contains("100")) { "after clearing the filters the screen does not show this month's income: " + summary }
+            check(!summary.contains("1,700")) { "clearing the filters moved the period to the whole book: " + summary }
+            check(!summary.contains("100")) { "clearing the filters reset the period to this month: " + summary }
+            check(summary.contains("1,000")) { "after clearing the filters the screen is not on this year's figures: " + summary }
         } finally { runCatching { sc.close() } }
     }
 

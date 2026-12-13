@@ -1834,10 +1834,9 @@ fun CashbookScreen(
                             transactionTypeFilter = null
                             searchQuery = ""
                             searchAmount = ""
-                            // The period goes back to the one the screen opens with, not to «الكل»: clearing filters is not a
-                            // request to see the whole book's history, and a cleared screen that suddenly lists every month
-                            // reads as if the clear changed the period rather than the filter (Fateh's B-1, 13 Dec 2026).
-                            period = "this_month"
+                            // The period is not touched at all. Clearing the filters clears the filters: a merchant on «هذه السنة»
+                            // who clears the type filter stays on «هذه السنة» with that year's figures, and never gets «الكل» (which
+                            // is what this line used to do) or a silent jump back to the default month (Fateh's B-1, 13 Dec 2026).
                             customFrom = LocalClock.today().withDayOfMonth(1).toString()
                             customTo = LocalClock.today().toString()
                         }
