@@ -61,7 +61,8 @@ fun NewTxScreen(
     val t = LocalTokens.current
     val personal = isPersonalBook()
     var query by remember { mutableStateOf("") }
-    // The personal picker's «إضافة دين» opens the two directions; the business picker has no such row.
+    // «إضافة دين» opens the two directions. It is drawn in BOTH books (the owner: «في التجاري تحدد أيضاً»); an earlier
+    // comment here claimed the business book had no such row, and the code was right, so the comment is what changed.
     var askDirection by rememberSaveable { mutableStateOf(false) }
     // The side he taps survives a recreation (a font change, dark mode, the system language): a restore must not put the
     // picker back on the side the route carried and lose the one he chose. Kept by name because that is what a saved state
@@ -219,7 +220,10 @@ fun NewTxScreen(
             // The only thing this screen can add from here is a debt, and it asks which way it goes, in the owner's words:
             // «دين لي» or «دين علي», which set the side the row will write. The same row in both books (Hameed, 12 Dec 2026:
             // «في التجاري تحدد أيضاً»). Income and expense are not here at all: they live in the chooser and in the cashbook.
-            if (askDirection) {
+            // The direction only exists for the add row, and the add row only exists once something is typed. Shown on an
+            // empty search it read as a control that set the direction and did nothing (Fateh, 13 Dec 2026): with no name
+            // there is nobody to add, so there is no direction to choose. The query emptying takes it away again.
+            if (askDirection && q.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     SoftButton(S.pickerDebtForMe, "picker_debt_for_me", Modifier.weight(1f)) {
                         newSideName = Side.RECEIVABLE.name
@@ -231,7 +235,7 @@ fun NewTxScreen(
                     }
                 }
             } else {
-                SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) { askDirection = true }
+                if (q.isNotEmpty()) SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) { askDirection = true }
             }
         }
     }
