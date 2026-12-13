@@ -656,6 +656,50 @@ class ScenarioSuite {
                 expectTrue("the empty personal home still offers its button", has("new_tx"), "no new-transaction button on the empty personal home", "F1")
             }
 
+
+            scenario("N1", "business") {
+                fresh(personal = false)
+                val pid = party("صاحب المبلغين")
+                // His exact sequence: a debt of 5,000 on him, then 2,000 for him, then 200 dollars for him.
+                debt(pid, 500_000, "2026-12-12", side = Side.PAYABLE)
+                payment(pid, 200_000, "2026-12-12")
+                payment(pid, 20_000, "2026-12-12", cur = "USD")
+                restart("card_receivable")
+                val s = led()
+                expect("what he owes", 500_000, s.balance(pid, Side.PAYABLE, "YER"), "his repro, 13 Dec 2026")
+                expect("what is for him in riyals", 200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "his repro")
+                expect("what is for him in dollars", 20_000, s.balance(pid, Side.RECEIVABLE, "USD"), "his repro")
+                val card = runCatching { textsUnder("card_net") }.getOrDefault(emptyList())
+                expectShown("the riyal net", 3_000, numbers(card), "his repro (5,000 on him less 2,000 for him)")
+                expectShown("the dollar net", 200, numbers(card), "his repro (200 USD for him)")
+                // The defect he saw: the card's note was built by joining two null notes, which Kotlin renders as the word null.
+                expectTrue("no null on the net card", card.none { it.contains("null") }, "the card reads: " + card.joinToString(" | "), "his repro (the literal nullnull under the two balances)")
+            }
+
+            scenario("N2", "business") {
+                fresh(personal = false)
+                // A person added while recording a debt: the name he types carries into the person form, where the phone is,
+                // and the debt entry that follows still carries its note field.
+                click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
+                waitTag("person_search"); type("person_search", "زبون جديد")
+                rule.waitUntil(10_000) { has("add_new_person") }
+                click("add_new_person"); settle()
+                waitTag("party_phone"); settle()
+                expectTrue("the name he typed reaches the person form", has("party_name"), "no name field on the person form", "his report (13 Dec 2026: the phone no longer appeared while recording a debt)")
+                rule.expectTagShown("party_phone", "scenario")
+                type("party_phone", "777123456"); settle()
+                click("save"); settle()
+                // Saving the new person continues into the debt entry he was recording.
+                rule.waitUntil(20_000) { has("amount_text") || has("profile_balance") }
+                expectTrue("saving the new person continues into the debt entry", has("amount_text"), "it landed on the profile instead", "his flow (a debt being recorded)")
+                if (has("amount_text")) {
+                    rule.expectTagShown("note", "scenario")
+                    rule.typeTag("note", "ملاحظة على الدين", "scenario"); settle()
+                    val notes = runCatching { textsUnder("note") }.getOrDefault(emptyList())
+                    expectTrue("the note accepts what he types", notes.any { it.contains("ملاحظة على الدين") }, "the note field reads: " + notes.joinToString(" | "), "his report (no note field on a debt entry)")
+                }
+            }
+
             // ============ PERSONAL BOOK ============
 
             scenario("C1", "personal") {
