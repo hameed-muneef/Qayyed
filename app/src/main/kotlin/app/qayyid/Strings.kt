@@ -409,8 +409,10 @@ object S {
     // ---- due date on a debt (owner-approved label, 13 Dec 2026) ----
     const val dueDateLabel = "تاريخ الاستحقاق"
 
-    // ---- the search destination's bar label (mine, pending the owner's word) ----
+    // ---- the search destination: the bar label is the owner's own word (07:07), and «طرف» is his too - he used «الأطراف»
+    // himself when he asked for one list instead of customers and suppliers ----
     const val searchTab = "بحث"
+    const val addParty = "إضافة طرف"
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"

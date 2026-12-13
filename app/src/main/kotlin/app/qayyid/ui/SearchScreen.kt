@@ -28,6 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.qayyid.P
+import app.qayyid.S
 import app.qayyid.data.Snapshot
 import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.Side
@@ -73,7 +75,7 @@ fun SearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            placeholder = { Text("بحث بالاسم أو الرقم", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(S.search, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 4.dp).testTag("search_query"),
@@ -126,12 +128,12 @@ fun SearchScreen(
             if (rows.isEmpty()) {
                 item {
                     Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("لا توجد نتائج مطابقة للفلتر الحالي", color = colours.onSurfaceVariant, fontSize = 14.sp)
+                        Text(S.noMatchingParties, color = colours.onSurfaceVariant, fontSize = 14.sp)
                         // The add action is the reason this screen takes onAddParty: it is shown exactly when the search found
                         // nobody, which is when a merchant wants to add the person he just typed. The side it passes is the
                         // selected filter's side, and the receivable side under All.
                         Text(
-                            if (personal) "إضافة شخص" else "إضافة طرف",
+                            if (personal) P.newPerson else S.addParty,
                             color = colours.primary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
