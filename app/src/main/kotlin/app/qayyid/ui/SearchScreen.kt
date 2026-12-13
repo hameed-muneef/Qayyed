@@ -267,4 +267,5 @@ private fun roleWord(isCustomer: Boolean, isSupplier: Boolean): String = when {
  */
 private fun amountToken(minor: Long, currency: String): String = isolate(amountText(minor, currency) + " " + currency)
 
-private fun isolate(text: String): String = "\u2066" + text + "\u2069"
+// The app already has isolate in this package (Format.kt:193), so this file uses it rather than declaring a second one; two
+// top-level functions of the same name in one package do not compile.
