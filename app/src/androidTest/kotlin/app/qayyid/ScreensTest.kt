@@ -5447,6 +5447,8 @@ class ScreensTest {
             type("party_name", "مورد من الكل")
             click("party_role_supplier"); settle()
             click("save"); waitTag("profile_balance"); settle()
+            // The two actions live inside the movement tile, so it is opened before they are read: they are the side's own words.
+            openTile("تسجيل حركة"); waitTag("profile_debt"); settle()
             shot("handoff_supplier_profile")
             val debt = textsUnder("profile_debt").joinToString(" ")
             val payment = textsUnder("profile_payment").joinToString(" ")
@@ -5467,6 +5469,7 @@ class ScreensTest {
             type("party_name", "عميل من الموردون")
             click("party_role_customer"); settle()
             click("save"); waitTag("profile_balance"); settle()
+            openTile("تسجيل حركة"); waitTag("profile_debt"); settle()
             shot("handoff_customer_profile")
             val debt = textsUnder("profile_debt").joinToString(" ")
             val payment = textsUnder("profile_payment").joinToString(" ")
