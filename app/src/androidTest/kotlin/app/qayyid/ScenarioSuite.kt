@@ -669,8 +669,11 @@ class ScenarioSuite {
                 restart("card_receivable")
                 val s = led()
                 expect("what he owes", 500_000, s.balance(pid, Side.PAYABLE, "YER"), "his repro, 13 Dec 2026")
-                expect("what is for him in riyals", 200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "his repro")
-                expect("what is for him in dollars", 20_000, s.balance(pid, Side.RECEIVABLE, "USD"), "his repro")
+                // balance() is a SIGNED net, and a payment with no debt against it is credit, which is negative on the
+                // receivable side. C1 in this same suite pins that convention at -3_000 for exactly this shape, so the
+                // expected sign here is negative; asking for +200_000 asked the ledger to break its own rule.
+                expect("what is for him in riyals, as a signed net", -200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "his repro (credit of 2,000, nothing owed to him)")
+                expect("what is for him in dollars, as a signed net", -20_000, s.balance(pid, Side.RECEIVABLE, "USD"), "his repro (credit of 200, nothing owed to him)")
                 val card = runCatching { textsUnder("card_net") }.getOrDefault(emptyList())
                 expectShown("the riyal net", 3_000, numbers(card), "his repro (5,000 on him less 2,000 for him)")
                 expectShown("the dollar net", 200, numbers(card), "his repro (200 USD for him)")
