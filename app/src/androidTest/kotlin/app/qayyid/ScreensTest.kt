@@ -2467,17 +2467,23 @@ class ScreensTest {
      * «مسح التصفية» set the period to «الكل». The fix must not swing the other way and reset it to the default month either: the
      * period is the merchant's own choice and a filter clear has no business touching it (Fateh's B-1, 13 Dec 2026). So the case
      * starts on «هذه السنة», which is not the default and not «الكل», and the three figures tell the three states apart: this
-     * year's 1,000 is right, the whole book's 1,700 means it fell to «الكل», and 100 means it was reset to this month.
+     * year's 1,000 is right, the whole book's 1,700 means it fell to «الكل», and 100 means it was reset to this month. In January
+     * the year's start is also in this month, so a reset would read 1,000 too and the case cannot tell those two apart that month;
+     * it never fails for that, it simply proves less, and the dates are chosen so the year's meaning never moves with the month.
      */
     @Test fun clearingTheFiltersLeavesThePeriodWhereItWas() = runPart("cash_clear_keeps_period") {
         val qApp = seedBook()
-        val today = java.time.LocalDate.now().toString()
-        val thisYear = java.time.LocalDate.now().minusDays(120).toString()      // inside the year, outside this month
-        val lastYear = java.time.LocalDate.now().minusDays(400).toString()      // outside the year
+        // The fixtures hang off the CALENDAR YEAR, not off today: a row "120 days ago" is inside this year in December and in the
+        // previous one in February, so the same case would fail in March with the code perfectly right. The year's start and the
+        // year's end are the two dates that mean the same thing in every month.
+        val now = java.time.LocalDate.now()
+        val today = now.toString()
+        val yearStart = java.time.LocalDate.of(now.year, 1, 1).toString()
+        val lastYearEnd = java.time.LocalDate.of(now.year - 1, 12, 31).toString()
         val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
         qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "اليوم")
-        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, thisYear, "هذه السنة")
-        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 70_000L, lastYear, "العام الماضي")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, yearStart, "بداية السنة")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 70_000L, lastYearEnd, "العام الماضي")
         val sc = unlocked()
         try {
             waitTag("card_receivable"); settle()
