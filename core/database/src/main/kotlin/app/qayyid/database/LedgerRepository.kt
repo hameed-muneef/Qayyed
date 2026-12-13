@@ -401,6 +401,9 @@ class LedgerRepository(
                    grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
+        // A due date cannot fall before the debt was written: a mistyped year would make the debt late the instant it is saved.
+        // Refused here as well as bounded in the picker, so no other caller can put that row in the book.
+        if (due != null && due < date) return@tx err(LedgerError.InvalidDate)
         // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
         if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
