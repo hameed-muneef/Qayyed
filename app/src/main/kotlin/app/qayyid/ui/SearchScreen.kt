@@ -121,7 +121,8 @@ fun SearchScreen(
             }
         }
         LazyColumn(
-            Modifier.fillMaxWidth().weight(1f),
+            // The screen's own tag for its results, so a case can scroll a row into view without borrowing the old list's name.
+            Modifier.fillMaxWidth().weight(1f).testTag("search_results"),
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {

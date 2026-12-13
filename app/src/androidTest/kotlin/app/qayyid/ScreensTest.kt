@@ -44,6 +44,7 @@ import app.qayyid.domain.CollectionReminders
 import app.qayyid.domain.ReminderSettings
 import app.qayyid.data.Reminders
 import app.qayyid.data.BackupController
+import app.qayyid.data.Mode
 import app.qayyid.domain.Side
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.LedgerRepository
@@ -327,6 +328,52 @@ class ScreensTest {
      * unfiltered: the suppliers list was left on the overdue filter and the reveal then found no such node, which reads
      * as a missing row (run 48115128469).
      */
+    private val SEARCH_RESULTS = "search_results"
+
+    /** The book the app is actually showing, read from the app rather than assumed by the case. */
+    private fun bookMode(): Mode = (ctx as QayyidApp).mode()
+
+    /**
+     * Open the people list for one side, through the destination that book actually has.
+     *
+     * The business book reaches people through «بحث» with its role filter, because that is where its bar sends them; the personal
+     * book keeps its own people tab and its own list. The helper asserts where it landed: a wrong book or a role chip that did not
+     * take is a named failure here, not a case that quietly reads the wrong list and passes.
+     */
+    private fun openPeople(side: Side) {
+        when (bookMode()) {
+            Mode.BUSINESS -> {
+                waitTag("tab_3")
+                clickTab(3); settle()
+                waitTag("search_screen")
+                click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
+                waitTag("search_count")
+                check(tagPresent("search_screen")) { "openPeople landed on a screen that is not «بحث»" }
+                check(roleChipSelected(side)) { "the " + side.name + " role chip did not take, so this case would read the wrong list" }
+            }
+            Mode.PERSONAL -> {
+                waitTag("tab_3")
+                clickTab(3); settle()
+                waitTag(PARTY_LIST)
+            }
+        }
+    }
+
+    private fun roleChipSelected(side: Side): Boolean {
+        val tag = if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"
+        return runCatching {
+            rule.onNodeWithTag(tag).fetchSemanticsNode()
+                .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+        }.getOrDefault(false)
+    }
+
+    /** A party's row on the search destination, by the party's own id, so the case never guesses a tag. */
+    private fun peopleRow(name: String): String {
+        val snap = (ctx as QayyidApp).store().snapshot()
+        val party = snap.parties.firstOrNull { it.name == name } ?: error("no party named «" + name + "» in this book")
+        return "search_party_" + party.id
+    }
+
     private fun allParties() {
         waitTag("filter_all")
         val before = selectedFilterIds()
@@ -2011,7 +2058,7 @@ class ScreensTest {
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             // The card with two currencies states no direction at all any more: it says how many balances it holds, and each row says
             // its own direction. A single chosen figure used to stand for the person and the header took its direction from that
             // choice (Fateh's review, 12 Dec 2026), so what has to hold now is the count on the card and the direction on every row.
@@ -2044,7 +2091,7 @@ class ScreensTest {
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            backToHome(); click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            backToHome(); openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             // Same contract after the base-currency change: the count on the card, the direction on each row.
             val afterBase = textsUnder("profile_balance")
             check(afterBase.contains(S.currenciesCount(2))) { "after the base change the card does not say how many balances it holds: " + afterBase }
@@ -2457,7 +2504,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
@@ -3553,10 +3600,10 @@ class ScreensTest {
             click("menu_cashbook"); waitCashbookOpen(); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
-            pressBack(); waitTagScroll("party_سالم", PARTY_LIST)             // profile -> customer list
+            pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)             // profile -> the people list he came from
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
             click("tab_2"); waitTag("add_party"); click("add_party"); waitTag("party_name")
@@ -3577,7 +3624,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             openTile(S.log)
             waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
             // the note: empty at first, edited, saved, and shown on the card
@@ -3678,7 +3725,7 @@ class ScreensTest {
         waitTagScroll("entry_P-000001"); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
-        click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("customer_list")
+        openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); shot("customer_list")
         click("tab_3"); waitTag("add_party"); shot("supplier_list_empty")
 
 
@@ -4099,7 +4146,7 @@ class ScreensTest {
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
-            click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("rtl_parties")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); shot("rtl_parties")
             click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
