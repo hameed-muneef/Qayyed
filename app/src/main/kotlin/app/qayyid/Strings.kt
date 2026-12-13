@@ -393,6 +393,12 @@ object S {
     const val newTxDebtForMe = "لك دين"
     const val newTxDebtOnMe = "عليك دين"
     const val newTxDebtsSection = "الديون والذمم"
+    /** The picker's own bottom row, in the owner's words (12 Dec 2026): the debt, and then which way it goes. Both books. */
+    const val pickerAddDebt = "إضافة دين"
+    // The picker's own row says what the debts tab says, in the owner's words (12 Dec 2026: «بدل لي وعلي خليها دين لي ودين علي»).
+    // Two surfaces, one concept, one phrasing.
+    const val pickerDebtForMe = debtForMeTab
+    const val pickerDebtOnMe = debtOnMeTab
     const val newTxCashSection = "الصندوق (كاش)"
     const val sendReceiptWhatsapp = "إرسال إيصال عبر واتساب"
     const val dateToday = "اليوم"

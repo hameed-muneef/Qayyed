@@ -5299,4 +5299,84 @@ class ScreensTest {
         render("pdf_combined_long_owed", owed, true)
         render("pdf_combined_long_wallet", held, true)
     }
+
+    /**
+     * The guard under the picker's results list, tested on the shape that bit us: a 320x640 screen with the keyboard up, the
+     * search field focused, and a name typed that exists only on the other role so the add row is drawn as well. Before the
+     * body became one scroll area with no weighted child, the fixed content was taller than the window, the weighted results
+     * list got zero height, and the row was composed and in the semantics tree but never placed: waitTag found it and nothing
+     * could tap it. This asserts the placement directly, then taps, so a row that exists but cannot be reached fails here.
+     */
+    @Test fun thePickerShowsAnExistingPersonWithTheKeyboardUpOnASmallScreen() {
+        val qApp = seedBook()
+        val st = qApp.store()
+        newId(st.addParty("زبون لوحة المفاتيح", null, true, false))
+        var sc = unlocked()
+        try {
+            waitTag("new_tx"); click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
+            waitTag("person_search")
+            // Typing leaves the keyboard up, and on the payable side a customer-only name also draws the add row above the results.
+            type("person_search", "زبون لوحة المفاتيح")
+            waitTag("person_زبون لوحة المفاتيح"); settle()
+            shot("picker_keyboard_up")
+            val b = nodeOf("person_زبون لوحة المفاتيح").boundsInRoot
+            check(b.width > 0f && b.height > 0f) {
+                "the first result is composed but not placed with the keyboard up: bounds=" + b + ", root=" + rootNode().boundsInRoot
+            }
+            val root = rootNode().boundsInRoot
+            check(root.intersect(b).height > 0f) { "the first result is placed outside the window: bounds=" + b + ", root=" + root }
+            click("person_زبون لوحة المفاتيح"); waitTag("amount_text"); settle()
+            shot("picker_keyboard_up_tapped")
+        } finally { runCatching { sc.close() } }
+    }
+    /**
+     * The person picker picks a person, and the only movement it starts is a debt with a direction, in both books.
+     *
+     * The four-way chooser decided the type before this screen was reached, so a cash row under the person list asked the same
+     * question twice and a tap there silently changed the type that had just been chosen (Hameed, 12 Dec 2026: «شيل المصروف
+     * والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»). Asserted on the real screens in both books: no cash
+     * action in the picker, the chooser still carrying all four options so the way to a cash entry is untouched, and the picker's
+     * own row «إضافة دين» offering «دين لي» and «دين علي» and setting the side the row will write.
+     */
+    @Test fun thePersonPickerPicksAPersonAndADebtDirection() = runPart("picker_no_cash") {
+        fun checkPicker(book: String) {
+            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
+            for (tag in listOf("ntx_debt_for_me", "ntx_debt_on_me", "ntx_income", "ntx_expense")) rule.expectTagShown(tag, Step.name)
+            click("ntx_debt_for_me"); waitTag("person_search"); settle()
+            for (tag in listOf("kind_cash_income", "kind_cash_expense")) {
+                val nodes = rule.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes()
+                check(nodes.isEmpty()) { book + ": the picker still offers " + tag + ": " + nodes.size + " node(s)" }
+            }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_add_debt")
+            // A name typed first, so the side chips are on screen and the choice has something visible to change.
+            type("person_search", "سا"); settle()
+            click("picker_add_debt"); settle()
+            rule.expectTagShown("picker_debt_for_me", Step.name)
+            rule.expectTagShown("picker_debt_on_me", Step.name)
+            shot(book + "_picker_direction_asked")
+            click("picker_debt_for_me"); settle()
+            val selected = rule.onAllNodesWithTag("new_side_customer").fetchSemanticsNodes().firstOrNull()
+                ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
+            check(selected == true) { book + ": choosing «دين لي» did not put the picker on that side: selected=" + selected }
+            rule.expectTagShown("picker_add_debt", Step.name)
+            shot(book + "_picker_after_direction")
+        }
+        // The business book.
+        seedShop()
+        var sc = unlocked()
+        try { checkPicker("business") } finally { runCatching { sc.close() } }
+        // The personal book, made by the app's own first run. Not freshApp(): that helper already clicks through the first run and picks
+        // the business book, so it lands past Welcome and a wait for "start" there is a wait for a screen that is gone.
+        dir.listFiles()?.forEach { it.delete() }
+        (ctx as QayyidApp).closeForSwap()
+        ctx.deleteDatabase(QayyidApp.DB_NAME)
+        (ctx as QayyidApp).prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
+        sc = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            waitTag("start"); click("start"); waitTag("mode_choice_personal"); click("mode_choice_personal")
+            waitTag("shop_name"); type("shop_name", "دفتر البيت"); click("continue"); waitTag("new_tx")
+            checkPicker("personal")
+        } finally { runCatching { sc.close() } }
+    }
 }

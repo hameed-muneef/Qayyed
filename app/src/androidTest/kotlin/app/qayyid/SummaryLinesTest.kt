@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.qayyid.ui.CollapsibleCard
 import app.qayyid.ui.QayyidTheme
 import app.qayyid.ui.SummaryLine
+import app.qayyid.ui.SummaryCard
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +27,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class SummaryLinesTest {
     @get:Rule val rule = createComposeRule()
+
+    @Test fun anEmptySummaryDoesNotInventACurrencylessAmount() {
+        rule.setContent {
+            QayyidTheme {
+                SummaryCard("Summary", emptyList(), Color.Black, Color.White)
+            }
+        }
+        rule.onNodeWithText("—", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("0", useUnmergedTree = true).assertDoesNotExist()
+    }
 
     private fun show(lines: List<SummaryLine>?, more: String?, text: String?) {
         rule.setContent {
