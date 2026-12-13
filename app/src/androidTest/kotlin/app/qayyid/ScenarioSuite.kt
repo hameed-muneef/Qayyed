@@ -132,31 +132,40 @@ class ScenarioSuite {
     private fun st() = (ctx as QayyidApp).store()
     private fun cb() = (ctx as QayyidApp).cashbook
 
+    /**
+     * Deletes both books and both cashbooks. Called before a case, and again at the end of the suite: the personal book
+     * left behind by the last personal case is what made two of ScreensTest's own personal cases time out in run
+     * 49047654036, and a suite must not change the book the next test finds.
+     */
+    private fun resetBooks() {
+    // Both books live in their own database AND their own key file (DbSlot.PERSONAL is not qayyid.db), so deleting the
+    // business one left the personal book on disk. The second personal book of a run then landed on the name screen of the
+    // book that already existed and «متابعة» never got past it - the three personal cases in run 49041993973.
+    for (slot in listOf(DbSlot.BUSINESS, DbSlot.PERSONAL)) {
+        val path = ctx.getDatabasePath(slot.db)
+        var tries = 0
+        while (tries < 5) {
+            listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
+            ctx.deleteDatabase(slot.db)
+            if (!path.exists()) break
+            android.os.SystemClock.sleep(300); tries++
+        }
+        check(!path.exists()) { "the book survived the delete: " + slot.db }
+        listOf(slot.keyFile, slot.marker, slot.staging).forEach { File(ctx.noBackupFilesDir, it).delete() }
+    }
+    for (stem in listOf("cashbook", "cashbook.personal")) {
+        listOf("", ".bak", ".tmp", ".corrupt").forEach { File(ctx.noBackupFilesDir, stem + ".enc" + it).delete() }
+    }
+    File(ctx.filesDir, "qayyid_cashbook.json").delete()
+    }
+
     /** A clean book of the requested kind: files, prefs and cashbook deleted, onboarding done, empty Home. */
     private fun fresh(personal: Boolean) {
         runCatching { sc?.close() }
         val application = ctx as QayyidApp
         application.closeForSwap()
         application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        // Both books live in their own database AND their own key file (DbSlot.PERSONAL is not qayyid.db), so deleting the
-        // business one left the personal book on disk. The second personal book of a run then landed on the name screen of the
-        // book that already existed and «متابعة» never got past it - the three personal cases in run 49041993973.
-        for (slot in listOf(DbSlot.BUSINESS, DbSlot.PERSONAL)) {
-            val path = ctx.getDatabasePath(slot.db)
-            var tries = 0
-            while (tries < 5) {
-                listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
-                ctx.deleteDatabase(slot.db)
-                if (!path.exists()) break
-                android.os.SystemClock.sleep(300); tries++
-            }
-            check(!path.exists()) { "the book survived the delete: " + slot.db }
-            listOf(slot.keyFile, slot.marker, slot.staging).forEach { File(ctx.noBackupFilesDir, it).delete() }
-        }
-        for (stem in listOf("cashbook", "cashbook.personal")) {
-            listOf("", ".bak", ".tmp", ".corrupt").forEach { File(ctx.noBackupFilesDir, stem + ".enc" + it).delete() }
-        }
-        File(ctx.filesDir, "qayyid_cashbook.json").delete()
+        resetBooks()
         OneCurrencyView.clear()
         sc = ActivityScenario.launch(MainActivity::class.java)
         rule.waitUntil(20_000) { has("start") || has("add_first") || has("new_tx") }
@@ -702,6 +711,9 @@ class ScenarioSuite {
         } finally {
             runCatching { saveFile("scenario_report.txt", report.toString().toByteArray()) }
             runCatching { sc?.close() }
+            // Leave the device as the suite found it: no book of either kind, so the next test class starts from nothing.
+            runCatching { (ctx as QayyidApp).closeForSwap(Mode.PERSONAL) }
+            runCatching { resetBooks() }
         }
         say("passed " + passed.size + ", failed " + failed.size)
         check(failed.isEmpty()) { "scenarios that failed: " + failed.joinToString(", ") + " - see scenario_report.txt" }
