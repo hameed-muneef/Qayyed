@@ -1353,6 +1353,23 @@ fun BackupStatus(lastAt: Long, onBackup: () -> Unit) {
     }
 }
 
+/**
+ * The date line of a ledger row: the entry date, and beside it the debt's due date when the merchant set one.
+ *
+ * Nothing at all when it is empty, so a debt without a due date reads exactly as it does today (owner's call on the display,
+ * 13 Dec 2026). The due date is quiet text on the same line, not a badge and not a second row.
+ */
+internal fun entryDateLine(e: LedgerEntryEntity): String = buildString {
+    append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)))
+    val due = e.dueDate?.takeIf { it.isNotBlank() }
+    if (due != null) {
+        append("  ·  ")
+        append(S.dueDateLabel)
+        append(" ")
+        append(isolate(app.qayyid.export.StatementCsv.dateText(due)))
+    }
+}
+
 @Composable
 fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
@@ -1378,7 +1395,7 @@ fun EntryRow(snap: Snapshot, e: LedgerEntryEntity, showParty: Boolean, onClick: 
         Column(Modifier.weight(1f)) {
             val who = if (showParty) snap.party(e.partyId)?.name ?: "" else ""
             Text(if (who.isNotEmpty()) "$word · $who" else word, color = t.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(buildString { append(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate))); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
+            Text(buildString { append(entryDateLine(e)); if (cancelled) append("  ·  ${S.cancelled}") }, color = t.textSecondary, fontSize = 11.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
@@ -2507,7 +2524,7 @@ private fun TimelineRow(snap: Snapshot, e: LedgerEntryEntity, onClick: () -> Uni
                 Text(word, color = if (cancelled) t.textSecondary else t.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 if (cancelled) Pill(S.cancelled, t.textSecondary, Color.Transparent, outlined = true)
             }
-            Text(isolate(app.qayyid.export.StatementCsv.dateText(e.entryDate)), color = t.textSecondary, fontSize = 12.sp)
+            Text(entryDateLine(e), color = t.textSecondary, fontSize = 12.sp)
         }
         Text(
             // Direction is the row's own word (دين عنده / دفع لي); the figure beside it is the amount, never a sign.
@@ -2539,7 +2556,7 @@ fun entryBackAction(hasUnsaved: Boolean, busy: Boolean): EntryBack =
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
-    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, key: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, dueIso: String?, key: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
     cashbookEnabled: Boolean = false,
@@ -2559,6 +2576,8 @@ fun AddEntryScreen(
     var currency by rememberSaveable { mutableStateOf(defaultCur) }
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by rememberSaveable { mutableStateOf(initialDate) }
+    // Optional, empty by default, and only a debt carries one.
+    var dueDate by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
     // next digit would be prepended). -1 means "the end of the amount", which is where a field starts and where a fill leaves it.
@@ -2836,6 +2855,12 @@ fun AddEntryScreen(
                     }
                 }
                 QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
+                // The due date is optional and only a debt carries one. Empty is the default and the normal case: the reminder
+                // and the follow-up then keep the age-based behaviour they have today. The two labels below are MINE, not the
+                // owner's, and need his approval before this ships.
+                if (isDebt) {
+                    OptionalDueDateField(dueIso = dueDate, onDueChange = { dueDate = it })
+                }
                 OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
                 error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
             }
@@ -2848,7 +2873,7 @@ fun AddEntryScreen(
                     if (a <= 0) { error = S.errAmount; return@BigButton }
                     busy = true
                     submitInFlight = true
-                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, saveKey) { r ->
+                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, dueDate.takeIf { it.isNotBlank() }, saveKey) { r ->
                         busy = false
                         submitInFlight = false
                         when (r) {
@@ -3448,6 +3473,47 @@ private fun PeriodDateField(
         },
         modifier = modifier.testTag(tag),
     )
+}
+
+/**
+ * The due date on a debt: optional, and the row itself is the control.
+ *
+ * One row, the label the owner approved on 13 Dec 2026 and the date beside it. Tapping it opens the date picker, and clearing
+ * happens inside that picker, so the form carries no second phrase and no clear button of its own. Empty is the normal case: a
+ * debt with no due date keeps the age-based reminder it has always had.
+ */
+@Composable
+internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit) {
+    val t = LocalTokens.current
+    var showCal by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().testTag("due_date_field"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(S.dueDateLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            // A dash is the empty state: nothing is claimed about a date nobody set.
+            if (dueIso.isEmpty()) "—" else isolate(app.qayyid.export.StatementCsv.dateText(dueIso)),
+            color = if (dueIso.isEmpty()) t.textSecondary else t.navy,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .testTag("due_date_value")
+                .background(t.lavTint, RoundedCornerShape(8.dp))
+                .clickable { showCal = true }
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+    if (showCal) {
+        PeriodDatePickerDialog(
+            initialIso = dueIso.ifEmpty { app.qayyid.data.LocalClock.today().toString() },
+            minIso = null,
+            onSelect = { onDueChange(it); showCal = false },
+            onClear = { onDueChange(""); showCal = false },
+            onDismiss = { showCal = false },
+        )
+    }
 }
 
 @Composable

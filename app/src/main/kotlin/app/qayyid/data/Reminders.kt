@@ -48,7 +48,7 @@ object ReminderPlanner {
         // it. Do not swap this read for the enabled list without deciding what a reminder covers: that changes which debts
         // a customer is chased for, which is not a tidy-up.
         for (p in snap.partiesOf(Side.RECEIVABLE)) for (c in snap.inUseCurrencies)
-            for ((d, amt) in snap.openDebts(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, d, amt)
+            for (o in snap.openDebtsDetailed(p.id, Side.RECEIVABLE, c)) items += CollectionReminders.OpenItem(p.id, Side.RECEIVABLE, c, o.date, o.amountMinor, due = o.due)
         return items
     }
 

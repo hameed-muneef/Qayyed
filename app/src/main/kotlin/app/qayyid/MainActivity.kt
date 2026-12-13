@@ -1033,9 +1033,9 @@ fun QayyidRoot(
                 }
             })
         is Route.AddEntry -> AddEntryScreen(sn, r.debt, r.partyId, r.side,
-            save = { debt, pid, side, cur, amt, note, dateIso, key, done ->
+            save = { debt, pid, side, cur, amt, note, dateIso, dueIso, key, done ->
                 io({
-                    val r = if (debt) s.addDebt(pid, side, cur, amt, note, dateIso) else s.addPayment(pid, side, cur, amt, note, dateIso)
+                    val r = if (debt) s.addDebt(pid, side, cur, amt, note, dateIso, dueIso) else s.addPayment(pid, side, cur, amt, note, dateIso)
                     // Marked the moment the write returns, on the same IO hop and with no suspension point between: a
                     // recreation that cancels the coroutine before then() runs still leaves this evidence behind, so the
                     // restored form cannot save the same amount again.
