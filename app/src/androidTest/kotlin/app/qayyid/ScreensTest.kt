@@ -5586,6 +5586,10 @@ class ScreensTest {
                 ?: throw AssertionError("no entry was recorded for the supplier")
             check(entry.side == "PAYABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين علي» names" }
             check(entry.amountMinor == 7_000L) { "the entry's amount is " + entry.amountMinor + ", not 70.00" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * A supplier-only save from «الكل» lands on the payable profile, not the receivable one.
      *
      * The app used to open the profile on the side the form was OPENED with, so changing the role inside the form did not change
