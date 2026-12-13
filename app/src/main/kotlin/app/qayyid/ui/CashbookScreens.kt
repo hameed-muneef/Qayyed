@@ -412,13 +412,13 @@ private fun PeriodRow(c: CashTokens, period: String, onPick: (String) -> Unit, m
             "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
             "all" to S.periodAll,
         ).forEach { (key, label) ->
-            CashFilterChip(c, label, period == key, { onPick(key) }, tag = "cash_period_" + key)
+            CashFilterChip(c, label, period == key, tag = "cash_period_" + key) { onPick(key) }
         }
     }
 }
 
 @Composable
-private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, onClick: () -> Unit, tag: String? = null) {
+private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, tag: String? = null, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = if (selected) c.accentTint else c.surface,
