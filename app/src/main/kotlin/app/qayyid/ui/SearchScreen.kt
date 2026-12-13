@@ -29,7 +29,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.data.Snapshot
+import app.qayyid.domain.PersonSearch
 import app.qayyid.domain.Side
+import app.qayyid.domain.amountText
 
 /**
  * «البحث»: one destination that finds a party by name or phone and shows what is still open for the parties it found.
@@ -109,7 +111,7 @@ fun SearchScreen(
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 totals.forEach { line ->
                     Text(
-                        directionWord(line.side) + " · " + amountToken(line.minor, exponentOf(snap, line.currency), line.currency),
+                        directionWord(line.side) + " · " + amountToken(line.minor, line.currency),
                         color = colours.onSurfaceVariant,
                         fontSize = 12.sp,
                     )
@@ -134,6 +136,7 @@ fun SearchScreen(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
+                                .testTag("search_add_party")
                                 .clickable { onAddParty(role ?: Side.RECEIVABLE) }
                                 .padding(vertical = 6.dp),
                         )
@@ -161,7 +164,7 @@ fun SearchScreen(
                     row.phone?.let { Text(isolate(it), color = colours.onSurfaceVariant, fontSize = 11.5.sp) }
                     row.lines.forEach { line ->
                         Text(
-                            directionWord(line.side) + " · " + amountToken(line.minor, exponentOf(snap, line.currency), line.currency),
+                            directionWord(line.side) + " · " + amountToken(line.minor, line.currency),
                             color = colours.onSurface,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -207,7 +210,7 @@ private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchR
         .asSequence()
         .filter { it.archivedAt == null }
         .filter { role == null || (if (role == Side.RECEIVABLE) it.isCustomer else it.isSupplier) }
-        .filter { matches(it.name, it.phone, query) }
+        .filter { PersonSearch.matches(it.name, it.phone, query) }
         .map { p ->
             val lines = ArrayList<OpenLine>(4)
             for (side in sides) {
@@ -255,60 +258,11 @@ private fun roleWord(isCustomer: Boolean, isSupplier: Boolean): String = when {
     else -> "عميل"
 }
 
-/** The currency's own number of decimals, from the book's currency rows; two when the book has no row for it. */
-private fun exponentOf(snap: Snapshot, currency: String): Int =
-    snap.allCurrencies.firstOrNull { it.code == currency }?.minorExponent ?: 2
-
 /**
- * Minor units as text in the currency's own decimals, grouped thousands, a fraction only when it is real: the app's own
- * amount shape (domain amountText), repeated here because this file is delivered standalone and may import only Snapshot
- * and Side. Callers wrap it with the currency code in [amountToken], which keeps the pair left-to-right in an Arabic line.
+ * An amount and its currency code as one left-to-right island, so neither drifts inside an Arabic line. The digits are the
+ * app's own amount rule ([amountText], which the ui formatters wrap), so the currency's decimals are never guessed here; the
+ * code is the ISO one, because a line has to say which currency it is in without the reader decoding a short name.
  */
-private fun moneyText(minor: Long, exponent: Int): String {
-    var scale = 1L
-    repeat(exponent.coerceIn(0, 3)) { scale *= 10L }
-    val negative = minor < 0
-    val whole = if (negative) -(minor / scale) else minor / scale
-    val fraction = if (negative) -(minor % scale) else minor % scale
-    val body = whole.toString().reversed().chunked(3).joinToString(",").reversed()
-    val digits = exponent.coerceIn(0, 3)
-    val tail = if (fraction == 0L) "" else "." + fraction.toString().padStart(digits, '0')
-    return (if (negative) "-" else "") + body + tail
-}
-
-/** An amount and its currency code as one left-to-right island, so neither drifts inside an Arabic line. */
-private fun amountToken(minor: Long, exponent: Int, currency: String): String =
-    isolate(moneyText(minor, exponent) + " " + currency)
+private fun amountToken(minor: Long, currency: String): String = isolate(amountText(minor, currency) + " " + currency)
 
 private fun isolate(text: String): String = "\u2066" + text + "\u2069"
-
-/**
- * The name-or-phone search, by the app's own rule (domain PersonSearch): Arabic shapes normalised (diacritics and tatweel
- * dropped, أ إ آ ٱ = ا, ى = ي, ة = ه, Arabic-Indic digits = Latin, spaces dropped), the query matched inside the name, or
- * its digits inside the phone's digits when the query is only digits and phone punctuation.
- */
-private fun matches(name: String, phone: String?, query: String): Boolean {
-    val q = normalise(query)
-    if (q.isEmpty()) return true
-    if (normalise(name).contains(q)) return true
-    val digits = q.filter { it in '0'..'9' }
-    val onlyDigits = q.all { it in '0'..'9' || it == '+' || it == '-' }
-    return onlyDigits && digits.isNotEmpty() && phone != null && normalise(phone).filter { it in '0'..'9' }.contains(digits)
-}
-
-private fun normalise(text: String): String {
-    val out = StringBuilder()
-    for (ch in text) {
-        val mapped: Char? = when (ch) {
-            in '\u064B'..'\u0652', '\u0640', '\u0670', ' ', '\u00A0' -> null
-            'أ', 'إ', 'آ', 'ٱ' -> 'ا'
-            'ى' -> 'ي'
-            'ة' -> 'ه'
-            in '٠'..'٩' -> '0' + (ch - '٠')
-            in '۰'..'۹' -> '0' + (ch - '۰')
-            else -> ch.lowercaseChar()
-        }
-        if (mapped != null) out.append(mapped)
-    }
-    return out.toString()
-}
