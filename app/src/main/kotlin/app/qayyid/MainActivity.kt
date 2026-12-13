@@ -849,6 +849,8 @@ fun QayyidRoot(
             onNewPayment = { push(Route.NewTx()) },
             // The floating button asks the type first, then opens the form that fits it.
             onNewTx = { push(Route.NewTxType) },
+            // From the debts tab the direction is already known, so the form opens on that side instead of asking the type again.
+            onNewTxSide = { side -> push(Route.NewTx(side)) },
             onAddParty = { push(Route.AddParty(it)) },
             onParty = { id, side -> push(Route.Party(id, side)) },
             onEntry = { push(Route.Details(it)) },

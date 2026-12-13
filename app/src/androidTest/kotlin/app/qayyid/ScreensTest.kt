@@ -2532,6 +2532,33 @@ class ScreensTest {
     }
 
     /**
+     * The debts tab adds from the key it is showing, without asking the type again.
+     *
+     * «+ عملية جديدة» was on الرئيسية, العملاء and الموردون and missing from the debts tab, which is the one place the owner asked for
+     * it. Under «دين لي» it opens the person picker already on the customer side and under «دين علي» on the supplier side: the
+     * direction is the key's, and asking the type again would be asking the person what the screen already knows.
+     */
+    @Test fun theDebtsTabAddsFromTheKeyItIsShowing() = runPart("debts_new_action") {
+        seedBook()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(1); settle()
+            waitTag("debts_view_mine")
+            rule.expectTagShown("debts_new_tx", Step.name)
+            click("debts_new_tx"); waitTag("person_search"); settle()
+            shot("debts_new_mine")
+            check(selectedOf("new_side_customer") == true) { "the add action under «دين لي» did not open the picker on the customer side" }
+            pressBack(); waitTag("debts_view_mine")
+            click("debts_view_on_me"); settle()
+            rule.expectTagShown("debts_new_tx", Step.name)
+            click("debts_new_tx"); waitTag("person_search"); settle()
+            shot("debts_new_on_me")
+            check(selectedOf("new_side_supplier") == true) { "the add action under «دين علي» did not open the picker on the supplier side" }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * «ديون» in a personal book, photographed rather than assumed.
      *
      * The case above only asserts the business bar. This one switches to a personal book and records what that bar actually says,
