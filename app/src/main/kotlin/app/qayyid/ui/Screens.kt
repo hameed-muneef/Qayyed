@@ -203,6 +203,9 @@ enum class MainTab(val glyph: String) {
     /** The owner's fourth tab (12 Dec 2026): one place for both directions of the debts, in place of «التحصيل». */
     DEBTS("bell"),
     CUSTOMERS("users"),
+    /** The business book's search destination (settled structure, 13 Dec 2026): one place that finds a party by name or
+     *  phone and shows what is open, with the role filter inside it instead of a tab per role. */
+    SEARCH("search"),
     SUPPLIERS("truck"),
     /** The personal book's third tab (owner's words, 12 Dec 2026): the cashbook, reachable from the bar instead of from «المزيد». */
     CASHBOOK("cashbook"),
@@ -218,6 +221,8 @@ enum class MainTab(val glyph: String) {
  */
 fun MainTab.glyphFor(mode: Mode): String = when {
     this == MainTab.CASHBOOK -> "cashbook"
+    // «بحث» carries the app's own magnifier in both books.
+    this == MainTab.SEARCH -> "search"
     mode != Mode.PERSONAL -> glyph
     this == MainTab.SUPPLIERS -> "personArrow"
     this == MainTab.CUSTOMERS -> "personArrowIn"
@@ -229,6 +234,7 @@ fun MainTab.glyphFor(mode: Mode): String = when {
 fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.HOME -> S.home
     MainTab.CUSTOMERS -> if (mode == Mode.PERSONAL) P.debtors else S.customers
+    MainTab.SEARCH -> S.searchTab
     MainTab.SUPPLIERS -> if (mode == Mode.PERSONAL) P.creditors else S.suppliers
     // The owner's own labels for the personal bar (12 Dec 2026): «الديون» and «الصندوق». The business bar keeps «ديون» as it was.
     MainTab.DEBTS -> if (mode == Mode.PERSONAL) P.debtsTab else S.debts
@@ -247,7 +253,9 @@ fun tabsFor(mode: Mode): List<MainTab> = if (mode == Mode.PERSONAL)
     // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
     listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
 else
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CUSTOMERS, MainTab.SUPPLIERS, MainTab.MORE)
+    // The business bar with «بحث» in place of the two role tabs: the role filter lives inside that screen now, so the bar
+    // does not need a tab per role. «الصندوق» joins this bar with the bars step.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.SEARCH, MainTab.MORE)
 
 @Composable
 fun MainScaffold(
@@ -299,6 +307,9 @@ fun MainScaffold(
                     cashUnreadableTitle = cashUnreadableTitle,
                     onOpenCashbook = { onMore("cashbook") },
                     banner = backupBanner,
+                )
+                MainTab.SEARCH -> SearchScreen(
+                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
