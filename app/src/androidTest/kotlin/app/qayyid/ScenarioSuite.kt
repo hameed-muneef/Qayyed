@@ -118,6 +118,20 @@ class ScenarioSuite {
         }
         walk(rule.oneNodeWithTag(tag, "scenario", unmerged = true))
         return out
+
+    /**
+     * What a text field HOLDS, which is not what [textsUnder] returns: a field publishes its value as EditableText, and the Text
+     * nodes under it are its label and its placeholder. Reading only Text made a prefilled field look empty - the name check in N2
+     * reported «الاسم», the field's own label, for a field that was carrying the name.
+     */
+    private fun fieldValue(tag: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(nd: SemanticsNode) {
+            nd.config.getOrNull(SemanticsProperties.EditableText)?.let { out += plain(it.text) }
+            nd.children.forEach { walk(it) }
+        }
+        walk(rule.oneNodeWithTag(tag, "scenario", unmerged = true))
+        return out
     }
 
     /** The whole numbers a screen shows, in the major units it draws them in: "1,180" reads 1180, "30.00" reads 30. */
@@ -696,15 +710,16 @@ class ScenarioSuite {
                 waitTag("party_phone"); settle()
                 rule.expectTagShown("party_name", "scenario")
                 rule.expectTagShown("party_phone", "scenario")
-                val typedName = runCatching { textsUnder("party_name") }.getOrDefault(emptyList())
-                expectTrue("the name he typed reaches the person form", typedName.any { it.contains("زبون جديد") }, "the name field reads: " + typedName.joinToString(" | "), "his report")
+                val typedName = runCatching { fieldValue("party_name") }.getOrDefault(emptyList())
+                expectTrue("the name he typed reaches the person form", typedName.any { it.contains("زبون جديد") }, "the name field holds: " + typedName.joinToString(" | "), "his report")
                 rule.typeTag("party_phone", "777123456", "scenario"); settle()
                 click("save"); settle()
                 // Saving continues into the debt entry he was recording, and that form carries the note.
                 rule.waitUntil(20_000) { has("amount_text") || has("profile_balance") }
                 expectTrue("saving the new person continues into the debt entry", has("amount_text"), "it landed on the profile instead", "his flow")
                 if (has("amount_text")) {
-                    rule.expectTagShown("note", "scenario")
+                    // The note sits below the fold on a 320x640 screen: a person scrolls to it, and expectTagShown does not scroll.
+                    waitTag("note")
                     rule.typeTag("note", "ملاحظة على الدين", "scenario"); settle()
                     val notes = runCatching { textsUnder("note") }.getOrDefault(emptyList())
                     expectTrue("the note field accepts what he types", notes.any { it.contains("ملاحظة على الدين") }, "the note field reads: " + notes.joinToString(" | "), "his report")
