@@ -15,6 +15,7 @@ import app.qayyid.backup.Secret
 import app.qayyid.data.BackupController
 import app.qayyid.data.CashKind
 import app.qayyid.data.CashSource
+import app.qayyid.database.DbSlot
 import app.qayyid.data.CashbookAggregator
 import app.qayyid.data.CashbookClosing
 import app.qayyid.data.CashbookDayRules
@@ -137,16 +138,24 @@ class ScenarioSuite {
         val application = ctx as QayyidApp
         application.closeForSwap()
         application.prefs.sp.edit().clear().putBoolean("secure_screen", false).commit()
-        val path = ctx.getDatabasePath(QayyidApp.DB_NAME)
-        var tries = 0
-        while (tries < 5) {
-            ctx.deleteDatabase(QayyidApp.DB_NAME)
-            listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
-            if (!path.exists()) break
-            android.os.SystemClock.sleep(300); tries++
+        // Both books live in their own database AND their own key file (DbSlot.PERSONAL is not qayyid.db), so deleting the
+        // business one left the personal book on disk. The second personal book of a run then landed on the name screen of the
+        // book that already existed and «متابعة» never got past it - the three personal cases in run 49041993973.
+        for (slot in listOf(DbSlot.BUSINESS, DbSlot.PERSONAL)) {
+            val path = ctx.getDatabasePath(slot.db)
+            var tries = 0
+            while (tries < 5) {
+                listOf("", "-wal", "-shm", "-journal").forEach { File(path.path + it).delete() }
+                ctx.deleteDatabase(slot.db)
+                if (!path.exists()) break
+                android.os.SystemClock.sleep(300); tries++
+            }
+            check(!path.exists()) { "the book survived the delete: " + slot.db }
+            listOf(slot.keyFile, slot.marker, slot.staging).forEach { File(ctx.noBackupFilesDir, it).delete() }
         }
-        check(!path.exists()) { "the book survived the delete" }
-        listOf("cashbook.enc", "cashbook.enc.bak", "cashbook.enc.tmp", "cashbook.enc.corrupt").forEach { File(ctx.noBackupFilesDir, it).delete() }
+        for (stem in listOf("cashbook", "cashbook.personal")) {
+            listOf("", ".bak", ".tmp", ".corrupt").forEach { File(ctx.noBackupFilesDir, stem + ".enc" + it).delete() }
+        }
         File(ctx.filesDir, "qayyid_cashbook.json").delete()
         OneCurrencyView.clear()
         sc = ActivityScenario.launch(MainActivity::class.java)
