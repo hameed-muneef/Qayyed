@@ -172,14 +172,19 @@ object CollectionReminders {
             return Assessment(partyId, side, currency, null, 0, null, due = false, nextReminderDate = null, remainingWording = wording)
         }
         if (state.dismissed) {
-            val oldest = items.minOf { it.date }
+            val oldest = items.minOf { it.due?.takeIf { d -> IsoDate.isValid(d) } ?: it.date }
             return Assessment(
                 partyId, side, currency, bucketOf(ageInDays(oldest, today)), outstanding, oldest,
                 due = false, nextReminderDate = null, remainingWording = wording,
             )
         }
 
-        val oldest = items.minOf { it.date }
+        // The day each open debt is measured from: its own due date when the merchant set one, the day it was written when not.
+        // The bucket, the badge (Store.repayment) and the late check below all read THIS, so the app never says two ages for one debt.
+        fun dueOf(item: OpenItem): LocalDate? = item.due?.takeIf { IsoDate.isValid(it) }?.let(LocalDate::parse)
+        fun baseOf(item: OpenItem): LocalDate = dueOf(item) ?: LocalDate.parse(item.date)
+        val oldestBase = items.minOf(::baseOf)
+        val oldest = oldestBase.format(ISO)
         val bucket = bucketOf(ageInDays(oldest, today))
 
         // Snooze wins over everything except dismissal. Report the real next fireable date:
@@ -193,18 +198,16 @@ object CollectionReminders {
             return atWake.copy(due = false, bucket = bucket)
         }
 
-        // Two clocks, and which one an account runs on is decided by the debt itself (owner, 13 Dec 2026): a debt that carries a
-        // due date is late from the DAY AFTER that date, with no N-day wait at all, and the age rule does not apply to it. A debt
-        // with no due date keeps exactly the age rule the merchant has always had. When an account holds both, the earliest due
-        // date decides, because the merchant named a day and the app does not overrule it.
-        val earliestDue = items.mapNotNull { it.due?.takeIf { d -> IsoDate.isValid(d) } }.minOrNull()
-        val lateByDue = earliestDue != null && today > earliestDue
-        val lateByAge = earliestDue == null && ageInDays(oldest, today) > dueAfterDays
-        if (!lateByDue && !lateByAge) {
-            // Remind when the oldest open debt gets older than [dueAfterDays] (owner: 30 by default, one setting shared with the "who to remind" list),
-            // or the day after the earliest due date when the debts carry one.
-            val next = if (earliestDue != null) LocalDate.parse(earliestDue).plusDays(1L).format(ISO)
-            else items.minOf { LocalDate.parse(it.date).plusDays(dueAfterDays + 1L) }.format(ISO)
+        // Two clocks, and the choice is made PER DEBT (owner, 13 Dec 2026): a debt that carries a due date is late from the DAY
+        // AFTER that date, with no N-day wait at all, and the age rule does not apply to it; a debt with no due date keeps the age
+        // rule the merchant has always had. Per debt, not per account: one dated invoice must not silence the age-based follow-up
+        // on the undated invoices beside it, and one old undated invoice must not pull a dated one forward.
+        val todayDate = LocalDate.parse(today)
+        fun lateNow(item: OpenItem): Boolean = dueOf(item)?.let { todayDate > it } ?: (ageInDays(item.date, today) > dueAfterDays)
+        // The first day an open debt can be late: the day after its due date, or the day its age passes the merchant's own number.
+        fun lateFrom(item: OpenItem): LocalDate = dueOf(item)?.plusDays(1L) ?: LocalDate.parse(item.date).plusDays(dueAfterDays + 1L)
+        if (items.none(::lateNow)) {
+            val next = items.minOf(::lateFrom).format(ISO)
             return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)
         }
 

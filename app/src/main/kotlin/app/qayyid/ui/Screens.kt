@@ -2854,12 +2854,16 @@ fun AddEntryScreen(
                         setAmount(groupAmountInput(formatMinor(due, currency).filter { it.isDigit() || it == '.' }))
                     }
                 }
-                QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
+                QuickEntryDatePicker(dateIso = entryDate, onDateChange = {
+                    entryDate = it
+                    // The debt's date can move after a due date was set; a due date before it is not a value the book accepts.
+                    if (dueDate.isNotEmpty() && dueDate < it) dueDate = ""
+                })
                 // The due date is optional and only a debt carries one. Empty is the default and the normal case: the reminder
                 // and the follow-up then keep the age-based behaviour they have today. The two labels below are MINE, not the
                 // owner's, and need his approval before this ships.
                 if (isDebt) {
-                    OptionalDueDateField(dueIso = dueDate, onDueChange = { dueDate = it })
+                    OptionalDueDateField(dueIso = dueDate, entryDateIso = entryDate, onDueChange = { dueDate = it })
                 }
                 OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
                 error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
@@ -3483,7 +3487,7 @@ private fun PeriodDateField(
  * debt with no due date keeps the age-based reminder it has always had.
  */
 @Composable
-internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit) {
+internal fun OptionalDueDateField(dueIso: String, entryDateIso: String, onDueChange: (String) -> Unit) {
     val t = LocalTokens.current
     var showCal by remember { mutableStateOf(false) }
     Row(
@@ -3507,8 +3511,11 @@ internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit)
     }
     if (showCal) {
         PeriodDatePickerDialog(
-            initialIso = dueIso.ifEmpty { app.qayyid.data.LocalClock.today().toString() },
-            minIso = null,
+            // The earliest a due date can be is the day the debt was written: a mistyped year would otherwise make the debt late
+            // the instant it is saved. The first day offered is the debt's own date, not today, which would be wrong for a
+            // back-dated debt.
+            initialIso = dueIso.ifEmpty { entryDateIso },
+            minIso = entryDateIso,
             onSelect = { onDueChange(it); showCal = false },
             onClear = { onDueChange(""); showCal = false },
             onDismiss = { showCal = false },
