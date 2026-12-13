@@ -675,6 +675,9 @@ class ScenarioSuite {
                 expect("what is for him in riyals, as a signed net", -200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "his repro (credit of 2,000, nothing owed to him)")
                 expect("what is for him in dollars, as a signed net", -20_000, s.balance(pid, Side.RECEIVABLE, "USD"), "his repro (credit of 200, nothing owed to him)")
                 val card = runCatching { textsUnder("card_net") }.getOrDefault(emptyList())
+                // The picture is the evidence: when this line was red the report showed 7,000 where 5,000 - 2,000 = 3,000
+                // belongs, and no screenshot existed to say which figures the card actually printed. It exists now.
+                shot("N1_net_card")
                 expectShown("the riyal net", 3_000, numbers(card), "his repro (5,000 on him less 2,000 for him)")
                 expectShown("the dollar net", 200, numbers(card), "his repro (200 USD for him)")
                 // The defect he saw: the card's note was built by joining two null notes, which Kotlin renders as the word null.
