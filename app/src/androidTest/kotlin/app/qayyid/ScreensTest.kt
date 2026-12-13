@@ -2517,6 +2517,62 @@ class ScreensTest {
     }
 
     /**
+     * A «دين علي» row opens the party on the payable side, the side the row was on.
+     *
+     * The tab handed every row the receivable side, so the row that lists what the SHOP owes opened a profile whose two actions
+     * were the customer's - «دين عنده» and «دفع لي» - over a party who is a supplier. An entry made there could grant the missing
+     * role and land on the wrong side of the ledger, so the proof is the profile's own words (Fateh's defect 1, 13 Dec 2026).
+     */
+    @Test fun aDebtOnMeRowOpensThePartysPayableSide() = runPart("debts_on_me_side") {
+        seedBook()
+        val st = (ctx as QayyidApp).store()
+        val sup = newId(st.addParty("مورد الصفحة", null, false, true))
+        check(st.addDebt(sup, Side.PAYABLE, "YER", 70_000, null) is app.qayyid.domain.Result.Ok) { "the payable debt was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(1); settle()
+            waitTag("debts_view_on_me"); click("debts_view_on_me"); settle()
+            waitTag("debts_on_me_مورد الصفحة"); click("debts_on_me_مورد الصفحة"); waitTag("profile_balance"); settle()
+            // The two actions live inside the movement tile, so it is opened before they are read.
+            openTile("تسجيل حركة"); waitTag("profile_debt"); settle()
+            shot("debts_on_me_side")
+            val debt = textsUnder("profile_debt").joinToString(" ")
+            val payment = textsUnder("profile_payment").joinToString(" ")
+            check(debt.contains(S.debtWord(false))) { "the «دين علي» row opened the receivable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(false))) { "the «دين علي» row opened a profile with the customer's payment action: " + payment }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * An empty «بحث» names a filter only when one is set.
+     *
+     * With nothing typed and no role chosen the list is the whole book, so an empty list means an empty book. The screen said «لا
+     * توجد نتائج مطابقة للفلتر الحالي» anyway, which sends the merchant looking for a filter to clear that he never set (Fateh's
+     * defect 4, 13 Dec 2026). Both halves are read here: the empty book, then a search that really does match nobody.
+     */
+    @Test fun anEmptySearchNamesAFilterOnlyWhenOneIsSet() = runPart("search_empty_message") {
+        seedBook()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen"); settle()
+            val emptyBook = textsUnder("search_screen").joinToString(" ")
+            shot("search_empty_book")
+            check(!emptyBook.contains(S.noMatchingParties)) {
+                "an empty «بحث» with no filter set names a filter: " + emptyBook
+            }
+            check(emptyBook.contains(S.noPeopleYet)) { "an empty «بحث» does not say the book has no people yet: " + emptyBook }
+            // And the other half: a real search that matches nobody still names the filter, so the fix is a branch and not a deletion.
+            type("search_query", "لا أحد بهذا الاسم"); settle()
+            val noMatch = textsUnder("search_screen").joinToString(" ")
+            check(noMatch.contains(S.noMatchingParties)) {
+                "a search that matches nobody no longer says the results match the filter: " + noMatch
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * «ديون» in a personal book, photographed rather than assumed.
      *
      * The case above only asserts the business bar. This one switches to a personal book and records what that bar actually says,

@@ -426,6 +426,9 @@ object S {
     const val sortHighestDebt = "الأعلى دينًا"
     const val sortAlpha = "الأبجدية"
     const val noMatchingParties = "لا توجد نتائج مطابقة للفلتر الحالي"
+    /** «بحث» with nothing typed and no role chosen: the list is the whole book, so an empty one is an empty book, not a filter.
+     *  This line is mine (the agent's), not the owner's: it is here for his word and Fateh's read before it ships to anyone. */
+    const val noPeopleYet = "لا يوجد أشخاص بعد"
     const val cashSearchHint = "بحث في الديون والصندوق: الاسم أو الرقم أو الملاحظة..."
     const val cashExportTitle = "تصدير ومشاركة تقرير الصندوق"
     const val cashExportBtn = "تصدير / مشاركة التقرير"

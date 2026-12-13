@@ -320,7 +320,9 @@ fun MainScaffold(
                 // the personal walkthrough photographed.
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
-                MainTab.DEBTS -> DebtsScreen(snap) { id -> onParty(id, Side.RECEIVABLE) }
+                // The row decides the side: a «دين علي» row is the shop's own debt, and opening it on the receivable side
+                // showed the merchant a profile whose actions were the other direction's.
+                MainTab.DEBTS -> DebtsScreen(snap) { id, side -> onParty(id, side) }
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
@@ -3108,21 +3110,19 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
 @Composable
-fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
+fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
     // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
     var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
-    val totals = remember(snap, side) { snap.totals(side).filter { it.second != 0L } }
+    // Both figures are built from the live parties of the side: an archived party is out of every other list and every other
+    // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
+    val totals = remember(snap, side) {
+        DebtsTabRows.totals(snap.parties, side, snap.currencies) { id, s -> snap.entriesOf(id, s).map { it.currency to it.effectMinor } }
+    }
     val rows = remember(snap, side) {
-        snap.parties.mapNotNull { p ->
-            val open = snap.currencies.mapNotNull { c ->
-                val v = snap.openDebts(p.id, side, c).sumOf { it.second }
-                if (v != 0L) c to v else null
-            }
-            if (open.isEmpty()) null else p to open
-        }
+        DebtsTabRows.rows(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
     }
     Column(Modifier.fillMaxSize()) {
         // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
@@ -3153,14 +3153,14 @@ fun DebtsScreen(snap: Snapshot, onParty: (String) -> Unit) {
         }
         if (mine) {
             // The collection surface, unchanged: every control it had is inside this view.
-            Box(Modifier.weight(1f)) { CollectionScreen(snap, onParty, withTopBar = false) }
+            Box(Modifier.weight(1f)) { CollectionScreen(snap, { id -> onParty(id, Side.RECEIVABLE) }, withTopBar = false) }
         } else {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.emptySuppliers, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
                 items(rows.size) { i ->
                     val (p, open) = rows[i]
                     Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
-                        .clickable { onParty(p.id) }.padding(14.dp).testTag("debts_on_me_" + p.name), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        .clickable { onParty(p.id, Side.PAYABLE) }.padding(14.dp).testTag("debts_on_me_" + p.name), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         for ((c, v) in open) {
                             Text(rowWithWord(balanceWords(Side.PAYABLE, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),

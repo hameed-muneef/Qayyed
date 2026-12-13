@@ -137,8 +137,11 @@ fun SearchScreen(
                 item {
                     // Only the sentence: adding is a permanent action at the top of this screen, not something that appears once a
                     // search finds nobody. Two add affordances on one screen would also be one too many.
+                    // A sentence that names a filter may only appear when one is set. With nothing typed and no role chosen the
+                    // list is the whole book, so an empty one means the book has no people yet: naming a filter the person never
+                    // set sent him looking for a control to clear that was not there.
                     Text(
-                        S.noMatchingParties,
+                        if (query.isNotBlank() || role != null) S.noMatchingParties else S.noPeopleYet,
                         color = colours.onSurfaceVariant,
                         fontSize = 14.sp,
                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
