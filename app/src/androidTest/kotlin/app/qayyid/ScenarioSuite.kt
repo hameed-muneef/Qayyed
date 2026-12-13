@@ -224,11 +224,14 @@ class ScenarioSuite {
     private fun openPeople() {
         var opened = false
         for (i in 2..4) {
-            // Home first: one of the slots opens the cashbook as a route rather than a tab, and a route has no bottom bar, so an
-            // attempt that lands there would hide the slot the next attempt needs.
+            // Back to the bar before each attempt. One of the slots opens the cashbook as a ROUTE rather than a tab, and a route has
+            // no bottom bar at all - so an attempt that lands there leaves nothing to tap until the route is popped. Without this the
+            // loop tried the cashbook first, lost the bar, and never reached «بحث» at all.
+            if (!has("tab_0")) { back(); settle() }
             if (has("tab_0")) { click("tab_0"); settle() }
             if (!has("tab_" + i)) continue
             click("tab_" + i); settle()
+            rule.waitUntil(10_000) { has("search_screen") || has("tab_0") }
             if (has("search_screen")) { opened = true; break }
         }
         check(opened) { "no bar slot opened «بحث»" }
