@@ -3093,6 +3093,42 @@ class ScreensTest {
      * The marker is the only thing telling the person the net is a converted estimate rather than a figure written in the book:
      * a refactor that drops it leaves every other assertion green, so it is pinned here in both states.
      */
+    /**
+     * «بحث» on the small screen with a party that carries two currencies: the query field and the count stay put, and the row
+     * shows both currencies with their own codes, nothing added across them.
+     *
+     * The emulator is 320x640. The seeded customer «سالم أحمد» owes in Yemeni riyals and in Saudi riyals, so his row carries two
+     * amount lines in two currencies.
+     */
+    @Test fun theSearchDestinationOnTheSmallScreenWithSeveralCurrencies() = runPart("search_destination") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            // The business bar is الرئيسية · الديون · الصندوق · بحث · المزيد with the cashbook on and one tab shorter with it off, so
+            // the destination is found by the screen it opens rather than by a fixed index.
+            var opened = false
+            for (i in 2..4) {
+                if (has("tab_" + i)) {
+                    clickTab(i); settle()
+                    if (has("search_screen")) { opened = true; break }
+                }
+            }
+            check(opened) { "no tab opened the search destination" }
+            waitTag("search_query"); settle()
+            shot("search_destination_empty")
+            type("search_query", "سالم"); settle()
+            waitTag("search_count"); settle()
+            shot("search_destination_results")
+            val screen = textsUnder("search_screen")
+            check(screen.any { it.contains("1") }) { "the count line does not say one party: " + screen }
+            check(screen.any { it.contains(S.currencyShort("YER")) }) { "the row does not name the Yemeni riyal: " + screen }
+            check(screen.any { it.contains(S.currencyShort("SAR")) }) { "the row does not name the Saudi riyal: " + screen }
+            shot("search_destination_row")
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
     @Test fun theCashbookNetCarriesTheEstimateMarker() = runPart("one_currency_cashbook_marker") {
         seedShop()
         val sc = unlocked()
