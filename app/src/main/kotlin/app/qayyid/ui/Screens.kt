@@ -1722,6 +1722,10 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
     val customers = side == Side.RECEIVABLE
     var name by remember(prefillName) { mutableStateOf(prefillName ?: "") }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone ?: "") }
+    // The role is a visible choice inside the form, not a question asked before it and not a one-way switch: both roles are shown
+    // and either can be picked, pre-set from the side the form opened on. The switch beside it adds the other role as well, which
+    // is how a person ends up as both. The book still refuses a party with no role at all (LedgerRepository.addParty).
+    var isCustomer by remember(side) { mutableStateOf(side == Side.RECEIVABLE) }
     var both by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -1736,17 +1740,28 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
                 OutlinedTextField(name, { name = it; err = false }, label = { Text(S.name) }, isError = err,
                     supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
                 OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(true to S.customerRole, false to S.supplierRole).forEach { (customerRole, label) ->
+                        FilterChip(
+                            selected = isCustomer == customerRole,
+                            onClick = { isCustomer = customerRole },
+                            label = { Text(label, fontSize = 13.sp, fontWeight = if (isCustomer == customerRole) FontWeight.Bold else FontWeight.Medium) },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.testTag(if (customerRole) "party_role_customer" else "party_role_supplier"),
+                        )
+                    }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
+                    Text(if (personal) (if (isCustomer) P.alsoCreditor else P.alsoDebtor) else if (isCustomer) S.alsoSupplier else S.alsoCustomer, color = t.text, fontSize = 16.sp)
                     Switch(both, { both = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = t.teal, checkedThumbColor = t.onTeal, uncheckedTrackColor = t.border, uncheckedThumbColor = t.textSecondary, uncheckedBorderColor = t.textSecondary),
-                        modifier = Modifier.semantics { contentDescription = if (personal) (if (customers) P.alsoCreditor else P.alsoDebtor) else if (customers) S.alsoSupplier else S.alsoCustomer })
+                        modifier = Modifier.semantics { contentDescription = if (personal) (if (isCustomer) P.alsoCreditor else P.alsoDebtor) else if (isCustomer) S.alsoSupplier else S.alsoCustomer })
                 }
             }
             Box(Modifier.padding(16.dp)) {
                 BigButton(S.save, "save", enabled = !busy) {
                     if (name.isBlank()) err = true else {
                         busy = true
-                        onSave(name, phone.ifBlank { null }, customers || both, !customers || both) { busy = false }
+                        onSave(name, phone.ifBlank { null }, isCustomer || both, !isCustomer || both) { busy = false }
                     }
                 }
             }

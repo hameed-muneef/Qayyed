@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,9 +66,6 @@ fun SearchScreen(
     // Empty query and null side: null means All. Both survive a rotation.
     var query by rememberSaveable { mutableStateOf("") }
     var role by rememberSaveable { mutableStateOf<Side?>(null) }
-    // Under «الكل» the add asks which side first: the bar change took away the two visible add buttons a customers list and a
-    // suppliers list used to carry, and this restores the choice without adding a control to the person form.
-    var choosingSide by remember { mutableStateOf(false) }
 
     val rows = remember(snap, query, role) { searchRows(snap, query, role) }
     val totals = remember(rows) { openTotals(rows) }
@@ -117,7 +112,7 @@ fun SearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("search_add_party")
-                .clickable { if (role == null) choosingSide = true else onAddParty(role!!) }
+                .clickable { onAddParty(role ?: Side.RECEIVABLE) }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         )
         Text(
@@ -186,25 +181,6 @@ fun SearchScreen(
                 }
             }
         }
-    }
-    if (choosingSide) {
-        // The same two words the removed buttons used, and the form is untouched: it opens on the side picked here.
-        AlertDialog(
-            onDismissRequest = { choosingSide = false },
-            title = { Text(if (personal) P.newPerson else S.addParty) },
-            text = {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { choosingSide = false; onAddParty(Side.RECEIVABLE) }, modifier = Modifier.testTag("search_add_customer")) {
-                        Text(S.newCustomer.removePrefix("+ "))
-                    }
-                    TextButton(onClick = { choosingSide = false; onAddParty(Side.PAYABLE) }, modifier = Modifier.testTag("search_add_supplier")) {
-                        Text(S.newSupplier.removePrefix("+ "))
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { choosingSide = false }) { Text(S.back) } },
-        )
     }
 }
 

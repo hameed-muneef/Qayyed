@@ -413,6 +413,10 @@ object S {
     // himself when he asked for one list instead of customers and suppliers ----
     const val searchTab = "بحث"
     const val addParty = "إضافة طرف"
+
+    // ---- the two roles as the person form shows them, singular, the words the app's own counted phrases already use ----
+    const val customerRole = "عميل"
+    const val supplierRole = "مورد"
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"
