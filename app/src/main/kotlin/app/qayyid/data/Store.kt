@@ -193,11 +193,19 @@ class Snapshot(
         // live row of a payment and it is automatic again, because that is what the merchant withdrawing it means.
         var pool = 0L
         for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
+        return openDebtsDetailed(partyId, side, currency).map { it.date to it.amountMinor }
+    }
+
+    /** The same spread as [openDebts], keeping each open debt's id and due date so the reminder can key off it. */
+    fun openDebtsDetailed(partyId: String, side: Side, currency: String): List<CollectionReminders.FifoOpen> {
+        val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
+        var pool = 0L
+        for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
         val rows = es.filter { it.type == "DEBT" }.map {
             CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L),
-                it.createdAt, it.reference)
+                it.createdAt, it.reference, it.dueDate)
         }
-        return CollectionReminders.fifoOpen(rows, pool)
+        return CollectionReminders.fifoOpenDetailed(rows, pool)
     }
 
     /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
@@ -218,8 +226,12 @@ class Snapshot(
             else toEntry(p)
         }
         val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
-        val open = openDebts(partyId, Side.RECEIVABLE, currency)
-        val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
+        val open = openDebtsDetailed(partyId, Side.RECEIVABLE, currency)
+        // The badge measures the debt the merchant set a day for from that day, the same clock the reminder runs on; a debt
+        // with no due date keeps counting from the day it was written.
+        val days = open.firstOrNull()?.let {
+            app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.due ?: it.date), today)
+        }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 
@@ -535,7 +547,7 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
     fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
 
-    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
+    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today(), dueDate: String? = null): Result<LedgerEntryEntity> {
         // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
         // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
         // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
@@ -546,7 +558,10 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         // grantMissingRole: the side is the merchant's choice (the chooser asked for it), so a party who does not hold that
         // role yet gains it in the same transaction as the row. Never the other way round: the row is not moved to the side
         // the party already has, which is what made «عليك دين» for a customer land as another debt owed to the shop.
-        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true, grantMissingRole = true)
+        // The due date is optional and lands in the column that already exists (Entities.kt due_date), so the reminder and the
+        // follow-up can key off it when it is set and fall back to age when it is not.
+        return repo.recordDebt(partyId, side, currency, Minor(amount), date, due = dueDate?.takeIf { it.isNotBlank() },
+            description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true, grantMissingRole = true)
     }
 
     /**
