@@ -314,6 +314,11 @@ internal fun refusesAmountChange(previous: String, raw: String, currency: String
     if (overlongFraction(raw, currency)) return true
     val added = insertedChar(previous, raw)
     if (added == ',' || added == '\u066C') return malformedSeparator(raw)
+    // A decimal point in a currency that has no decimals. A bare point carries no fraction digits, so [overlongFraction] never
+    // saw it and the keystroke was accepted; the sanitiser then dropped the point, because "decimals > 0" is false, and the next
+    // digit joined the whole part: typing 1, 2, point, 5 in JPY read 125 and saved 125. The paste path already refuses the whole
+    // "12.5", so the two disagreed and the typed one was the silent one. Refused now, the same way an extra decimal digit is.
+    if ((added == '.' || added == '\u066B') && app.qayyid.domain.Currencies.exponent(currency) == 0) return true
     return false
 }
 
