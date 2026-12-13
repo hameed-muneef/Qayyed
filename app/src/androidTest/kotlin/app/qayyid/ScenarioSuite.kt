@@ -224,15 +224,17 @@ class ScenarioSuite {
     private fun openPeople() {
         var opened = false
         for (i in 2..4) {
-            // Back to the bar before each attempt. One of the slots opens the cashbook as a ROUTE rather than a tab, and a route has
-            // no bottom bar at all - so an attempt that lands there leaves nothing to tap until the route is popped. Without this the
-            // loop tried the cashbook first, lost the bar, and never reached «بحث» at all.
-            if (!has("tab_0")) { back(); settle() }
-            if (has("tab_0")) { click("tab_0"); settle() }
+            // Back to the bar before each attempt, and keep pressing back until it is really there. One of the slots opens the cashbook
+            // as a ROUTE rather than a tab, and a route has no bottom bar at all, so an attempt that lands there leaves nothing to tap.
+            // One press and a settle was not enough: a run went red with "no bar slot opened «بحث»" because the bar had not been drawn
+            // again yet and the next slot was skipped (main, 1dbb01e, scenario C6).
+            var presses = 0
+            while (!has("tab_0") && !has("search_screen") && presses < 3) { back(); settle(); presses++ }
+            if (has("search_screen")) { opened = true; break }
+            if (!has("tab_0")) break
+            click("tab_0"); settle()
             if (!has("tab_" + i)) continue
             click("tab_" + i); settle()
-            // No wait for the bar here: the slot that opens the cashbook as a route leaves no bar on purpose, and waiting for one
-            // turned a wrong guess into a ten-second timeout instead of the next attempt. The next iteration pops back first.
             if (has("search_screen")) { opened = true; break }
         }
         check(opened) { "no bar slot opened «بحث»" }
