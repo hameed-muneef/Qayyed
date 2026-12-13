@@ -2539,7 +2539,7 @@ fun entryBackAction(hasUnsaved: Boolean, busy: Boolean): EntryBack =
 @Composable
 fun AddEntryScreen(
     snap: Snapshot, initialDebt: Boolean, presetParty: String?, presetSide: Side,
-    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, key: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
+    save: (debt: Boolean, partyId: String, side: Side, currency: String, amount: Long, note: String?, dateIso: String, dueIso: String?, key: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     undo: (entryId: String, done: (Result<LedgerEntryEntity>) -> Unit) -> Unit,
     snapshotNow: () -> Snapshot, onClose: () -> Unit,
     cashbookEnabled: Boolean = false,
@@ -2559,6 +2559,8 @@ fun AddEntryScreen(
     var currency by rememberSaveable { mutableStateOf(defaultCur) }
     val initialDate = remember { app.qayyid.data.LocalClock.today().toString() }
     var entryDate by rememberSaveable { mutableStateOf(initialDate) }
+    // Optional, empty by default, and only a debt carries one.
+    var dueDate by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     // Where the caret sits in the grouped text, saved with the text so a recreation does not send it back to zero (where the
     // next digit would be prepended). -1 means "the end of the amount", which is where a field starts and where a fill leaves it.
@@ -2836,6 +2838,12 @@ fun AddEntryScreen(
                     }
                 }
                 QuickEntryDatePicker(dateIso = entryDate, onDateChange = { entryDate = it })
+                // The due date is optional and only a debt carries one. Empty is the default and the normal case: the reminder
+                // and the follow-up then keep the age-based behaviour they have today. The two labels below are MINE, not the
+                // owner's, and need his approval before this ships.
+                if (isDebt) {
+                    OptionalDueDateField(dueIso = dueDate, onDueChange = { dueDate = it })
+                }
                 OutlinedTextField(note, { note = it }, label = { Text(S.note) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("note"))
                 error?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.testTag("error")) }
             }
@@ -2848,7 +2856,7 @@ fun AddEntryScreen(
                     if (a <= 0) { error = S.errAmount; return@BigButton }
                     busy = true
                     submitInFlight = true
-                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, saveKey) { r ->
+                    save(isDebt, partyId!!, side, currency, a, note.ifBlank { null }, entryDate, dueDate.takeIf { it.isNotBlank() }, saveKey) { r ->
                         busy = false
                         submitInFlight = false
                         when (r) {
@@ -3451,6 +3459,35 @@ private fun PeriodDateField(
 }
 
 @Composable
+/**
+ * The due date on a debt: optional, empty by default, and nothing at all when it is not set.
+ *
+ * A debt with no due date keeps today's behaviour everywhere (the reminder and the follow-up key off age); one with a date
+ * lets them key off the date instead. It reuses [QuickEntryDatePicker] rather than introducing a control of its own, so the
+ * look of the form does not change.
+ *
+ * The two labels here are MINE, not the owner's: «تاريخ الاستحقاق» and «بدون تاريخ» need his approval before this ships.
+ */
+@Composable
+internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit) {
+    val t = LocalTokens.current
+    Column(Modifier.fillMaxWidth().testTag("due_date_field"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("تاريخ الاستحقاق", color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (dueIso.isNotEmpty()) {
+                TextButton(onClick = { onDueChange("") }, modifier = Modifier.testTag("due_date_clear")) {
+                    Text("بدون تاريخ", color = t.textSecondary, fontSize = 12.sp)
+                }
+            }
+        }
+        if (dueIso.isEmpty()) {
+            SoftButton("تحديد تاريخ الاستحقاق", "due_date_set", Modifier.fillMaxWidth()) { onDueChange(app.qayyid.data.LocalClock.today().toString()) }
+        } else {
+            QuickEntryDatePicker(dateIso = dueIso, onDateChange = onDueChange)
+        }
+    }
+}
+
 internal fun QuickEntryDatePicker(dateIso: String, onDateChange: (String) -> Unit, maxIso: String? = null) {
     val t = LocalTokens.current
     val today = app.qayyid.data.LocalClock.today()

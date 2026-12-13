@@ -535,7 +535,7 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     /** Delete a customer: archived, his history kept. Refused while he still has a balance in any currency. */
     fun deleteParty(id: String, reason: String? = null): Result<Unit> = repo.deleteParty(id, reason)
 
-    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today()): Result<LedgerEntryEntity> {
+    fun addDebt(partyId: String, side: Side, currency: String, amount: Long, note: String?, date: String = today(), dueDate: String? = null): Result<LedgerEntryEntity> {
         // A customer who holds credit the merchant placed by hand: his wallet covers the debt as it is saved, the way a
         // prepaid balance works in a shop. Automatic credit needs nothing here, because it already covers the debts as
         // they stand at read time, and placing it by hand would freeze a spread that is meant to follow the debts.
@@ -546,7 +546,10 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         // grantMissingRole: the side is the merchant's choice (the chooser asked for it), so a party who does not hold that
         // role yet gains it in the same transaction as the row. Never the other way round: the row is not moved to the side
         // the party already has, which is what made «عليك دين» for a customer land as another debt owed to the shop.
-        return repo.recordDebt(partyId, side, currency, Minor(amount), date, description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true, grantMissingRole = true)
+        // The due date is optional and lands in the column that already exists (Entities.kt due_date), so the reminder and the
+        // follow-up can key off it when it is set and fall back to age when it is not.
+        return repo.recordDebt(partyId, side, currency, Minor(amount), date, due = dueDate?.takeIf { it.isNotBlank() },
+            description = note?.trim()?.ifEmpty { null }, collectWallet = true, useCurrency = true, grantMissingRole = true)
     }
 
     /**
