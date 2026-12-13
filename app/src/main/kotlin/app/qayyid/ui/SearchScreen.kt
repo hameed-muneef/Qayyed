@@ -101,6 +101,20 @@ fun SearchScreen(
                 )
             }
         }
+        // Adding a person is permanent here: the bar no longer carries a customers tab and a suppliers tab, so «بحث» owns the
+        // way to add one and must not be a dead end when the search finds nobody. Visible under every role filter, including
+        // All, and it passes the selected filter's side (receivable under All).
+        Text(
+            if (personal) P.newPerson else S.addParty,
+            color = colours.primary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("search_add_party")
+                .clickable { onAddParty(role ?: Side.RECEIVABLE) }
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
         Text(
             "عدد الأطراف: " + isolate(rows.size.toString()),
             color = colours.onSurface,
@@ -127,22 +141,14 @@ fun SearchScreen(
         ) {
             if (rows.isEmpty()) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(S.noMatchingParties, color = colours.onSurfaceVariant, fontSize = 14.sp)
-                        // The add action is the reason this screen takes onAddParty: it is shown exactly when the search found
-                        // nobody, which is when a merchant wants to add the person he just typed. The side it passes is the
-                        // selected filter's side, and the receivable side under All.
-                        Text(
-                            if (personal) P.newPerson else S.addParty,
-                            color = colours.primary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .testTag("search_add_party")
-                                .clickable { onAddParty(role ?: Side.RECEIVABLE) }
-                                .padding(vertical = 6.dp),
-                        )
-                    }
+                    // Only the sentence: adding is a permanent action at the top of this screen, not something that appears once a
+                    // search finds nobody. Two add affordances on one screen would also be one too many.
+                    Text(
+                        S.noMatchingParties,
+                        color = colours.onSurfaceVariant,
+                        fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
                 }
             }
             items(rows, key = { it.id }) { row ->
