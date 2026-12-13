@@ -711,9 +711,11 @@ class ScenarioSuite {
         } finally {
             runCatching { saveFile("scenario_report.txt", report.toString().toByteArray()) }
             runCatching { sc?.close() }
-            // Leave the device as the suite found it: no book of either kind, so the next test class starts from nothing.
-            runCatching { (ctx as QayyidApp).closeForSwap(Mode.PERSONAL) }
-            runCatching { resetBooks() }
+            // Leave the device where every other test class expects to start: a fresh, empty business book. Deleting the
+            // books and stopping there left the prefs saying a book exists, so the app opened on its own missing-book screen
+            // and the whole ScreensTest class failed behind it (run 49052199809, 59 failures).
+            runCatching { fresh(personal = false) }
+            runCatching { sc?.close() }
         }
         say("passed " + passed.size + ", failed " + failed.size)
         check(failed.isEmpty()) { "scenarios that failed: " + failed.joinToString(", ") + " - see scenario_report.txt" }
