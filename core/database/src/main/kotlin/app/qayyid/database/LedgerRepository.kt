@@ -517,9 +517,6 @@ class LedgerRepository(
     fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
     fun boxes(): List<BoxEntity> = dao.boxes()
     fun box(boxId: String): BoxEntity? = dao.box(boxId)
-
-    /** Every box this book belongs to, oldest first. A book belongs to one; a restore can bring a book that had one. */
-    fun boxes(): List<BoxEntity> = dao.boxes()
     fun deleteBox(boxId: String) = dao.deleteBox(boxId)
 
     /**
