@@ -1750,20 +1750,6 @@ fun CashbookScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val personalSources = isPersonalBook()
-                    // ONE period row for the whole screen (decision of 13 Dec 2026): the summary card above follows this choice and
-                    // carries no switcher of its own. The week starts Saturday. "custom" stays reachable from the export sheet, where
-                    // a date range belongs; it is not one of these five.
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(
-                            "today" to S.dateToday,
-                            "this_week" to S.cashPeriodWeek,
-                            "this_month" to S.periodThisMonth,
-                            "this_year" to S.cashPeriodSummaryYear,
-                            "all" to S.periodAll,
-                        ).forEach { (pid, plbl) ->
-                            CashFilterChip(c, plbl, period == pid) { period = pid }
-                        }
-                    }
                     val sources = listOf(
                         null to S.cashSourceAll,
                         CashSource.MANUAL to S.cashSourceManualShort,
@@ -2292,9 +2278,11 @@ fun CashbookScreen(
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             listOf(
+                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
+                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
                                 "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
-                                "custom" to S.cashPeriodCustom,
+                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+                                "all" to S.periodAll,
                             ).forEach { (key, label) ->
                                 CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
                             }
@@ -2313,9 +2301,11 @@ fun CashbookScreen(
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             listOf(
+                                // The one period row (decision of 13 Dec 2026): five choices, and the summary card above follows
+                                // this same choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
                                 "today" to S.dateToday, "this_week" to S.cashPeriodWeek,
-                                "this_month" to S.periodThisMonth, "all" to S.periodAll,
-                                "custom" to S.cashPeriodCustom,
+                                "this_month" to S.periodThisMonth, "this_year" to S.cashPeriodSummaryYear,
+                                "all" to S.periodAll,
                             ).forEach { (key, label) ->
                                 CashFilterChip(c, label, period == key) { period = key; exportMsg = null }
                             }
