@@ -193,11 +193,19 @@ class Snapshot(
         // live row of a payment and it is automatic again, because that is what the merchant withdrawing it means.
         var pool = 0L
         for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
+        return openDebtsDetailed(partyId, side, currency).map { it.date to it.amountMinor }
+    }
+
+    /** The same spread as [openDebts], keeping each open debt's id and due date so the reminder can key off it. */
+    fun openDebtsDetailed(partyId: String, side: Side, currency: String): List<CollectionReminders.FifoOpen> {
+        val es = (byAccount[Triple(partyId, side.name, currency)] ?: emptyList()).filter { live(it) }
+        var pool = 0L
+        for (e in es) if (e.type == "PAYMENT" && (allocFromByPayment[e.id] ?: 0L) == 0L) pool += e.amountMinor
         val rows = es.filter { it.type == "DEBT" }.map {
             CollectionReminders.FifoDebt(it.id, it.entryDate, it.amountMinor - (allocToByDebt[it.id] ?: 0L),
-                it.createdAt, it.reference)
+                it.createdAt, it.reference, it.dueDate)
         }
-        return CollectionReminders.fifoOpen(rows, pool)
+        return CollectionReminders.fifoOpenDetailed(rows, pool)
     }
 
     /** Repayment habit of one customer in one currency (draft rules in RepaymentBadge; owner approved the numbers). Computed from the live ledger each time, nothing stored. */
@@ -218,8 +226,12 @@ class Snapshot(
             else toEntry(p)
         }
         val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
-        val open = openDebts(partyId, Side.RECEIVABLE, currency)
-        val days = open.firstOrNull()?.let { app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.first), today) }
+        val open = openDebtsDetailed(partyId, Side.RECEIVABLE, currency)
+        // The badge measures the debt the merchant set a day for from that day, the same clock the reminder runs on; a debt
+        // with no due date keeps counting from the day it was written.
+        val days = open.firstOrNull()?.let {
+            app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.due ?: it.date), today)
+        }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
 

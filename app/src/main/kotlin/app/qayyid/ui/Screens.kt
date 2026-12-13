@@ -3459,31 +3459,43 @@ private fun PeriodDateField(
 }
 
 /**
- * The due date on a debt: optional, empty by default, and nothing at all when it is not set.
+ * The due date on a debt: optional, and the row itself is the control.
  *
- * A debt with no due date keeps today's behaviour everywhere (the reminder and the follow-up key off age); one with a date
- * lets them key off the date instead. It reuses [QuickEntryDatePicker] rather than introducing a control of its own, so the
- * look of the form does not change.
- *
- * The two labels here are MINE, not the owner's: «تاريخ الاستحقاق» and «بدون تاريخ» need his approval before this ships.
+ * One row, the label the owner approved on 13 Dec 2026 and the date beside it. Tapping it opens the date picker, and clearing
+ * happens inside that picker, so the form carries no second phrase and no clear button of its own. Empty is the normal case: a
+ * debt with no due date keeps the age-based reminder it has always had.
  */
 @Composable
 internal fun OptionalDueDateField(dueIso: String, onDueChange: (String) -> Unit) {
     val t = LocalTokens.current
-    Column(Modifier.fillMaxWidth().testTag("due_date_field"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text("تاريخ الاستحقاق", color = t.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            if (dueIso.isNotEmpty()) {
-                TextButton(onClick = { onDueChange("") }, modifier = Modifier.testTag("due_date_clear")) {
-                    Text("بدون تاريخ", color = t.textSecondary, fontSize = 12.sp)
-                }
-            }
-        }
-        if (dueIso.isEmpty()) {
-            SoftButton("تحديد تاريخ الاستحقاق", "due_date_set", Modifier.fillMaxWidth()) { onDueChange(app.qayyid.data.LocalClock.today().toString()) }
-        } else {
-            QuickEntryDatePicker(dateIso = dueIso, onDateChange = onDueChange)
-        }
+    var showCal by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().testTag("due_date_field"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(S.dueDateLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            // A dash is the empty state: nothing is claimed about a date nobody set.
+            if (dueIso.isEmpty()) "—" else isolate(app.qayyid.export.StatementCsv.dateText(dueIso)),
+            color = if (dueIso.isEmpty()) t.textSecondary else t.navy,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .testTag("due_date_value")
+                .background(t.lavTint, RoundedCornerShape(8.dp))
+                .clickable { showCal = true }
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+    if (showCal) {
+        PeriodDatePickerDialog(
+            initialIso = dueIso.ifEmpty { app.qayyid.data.LocalClock.today().toString() },
+            minIso = null,
+            onSelect = { onDueChange(it); showCal = false },
+            onClear = { onDueChange(""); showCal = false },
+            onDismiss = { showCal = false },
+        )
     }
 }
 

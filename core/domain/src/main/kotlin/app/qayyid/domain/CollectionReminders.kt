@@ -39,6 +39,8 @@ object CollectionReminders {
         val date: String,
         /** Open amount in minor units, always positive. */
         val outstandingMinor: Long,
+        /** The debt's own due date, ISO "yyyy-MM-dd", when the merchant set one. A debt with one is late from the day after it. */
+        val due: String? = null,
     )
 
     /** Per (party, side, currency) reminder bookkeeping the app persists between runs. */
@@ -104,7 +106,7 @@ object CollectionReminders {
      * that only has an id on the old rule.
      */
     class FifoDebt(val id: String, val date: String, val amountMinor: Long,
-                   val created: Long = 0L, val reference: String = id)
+                   val created: Long = 0L, val reference: String = id, val due: String? = null)
 
     /** The spread's order: date, then when the debt was written, then its reference, then its id. */
     private val byDate: Comparator<FifoDebt> =
@@ -119,10 +121,16 @@ object CollectionReminders {
      * allocates payments, so a stored allocation and this spread never disagree about which same-date debt a payment
      * covered first.
      */
-    fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> {
+    /** One debt still open after the spread, with the due date it carries so the reminder can key off it. */
+    class FifoOpen(val id: String, val date: String, val amountMinor: Long, val due: String? = null)
+
+    fun fifoOpen(debts: List<FifoDebt>, paymentsMinor: Long): List<Pair<String, Long>> =
+        fifoOpenDetailed(debts, paymentsMinor).map { it.date to it.amountMinor }
+
+    fun fifoOpenDetailed(debts: List<FifoDebt>, paymentsMinor: Long): List<FifoOpen> {
         require(paymentsMinor >= 0)
         var remaining = paymentsMinor
-        val open = ArrayList<Pair<String, Long>>()
+        val open = ArrayList<FifoOpen>()
         for (d in debts.sortedWith(byDate)) {
             // A row whose placements already exceed it arrives here as a negative amount. It must count as nothing: a
             // negative left made the pool GROW below (applied is negative, so remaining went up) and covered the next
@@ -134,7 +142,7 @@ object CollectionReminders {
                 left -= applied
                 remaining -= applied
             }
-            if (left > 0) open += d.date to left
+            if (left > 0) open += FifoOpen(d.id, d.date, left, d.due)
         }
         return open
     }
@@ -185,9 +193,18 @@ object CollectionReminders {
             return atWake.copy(due = false, bucket = bucket)
         }
 
-        if (ageInDays(oldest, today) <= dueAfterDays) {
-            // Remind when the oldest open debt gets older than [dueAfterDays] (owner: 30 by default, one setting shared with the "who to remind" list).
-            val next = items.minOf { LocalDate.parse(it.date).plusDays(dueAfterDays + 1L) }.format(ISO)
+        // Two clocks, and which one an account runs on is decided by the debt itself (owner, 13 Dec 2026): a debt that carries a
+        // due date is late from the DAY AFTER that date, with no N-day wait at all, and the age rule does not apply to it. A debt
+        // with no due date keeps exactly the age rule the merchant has always had. When an account holds both, the earliest due
+        // date decides, because the merchant named a day and the app does not overrule it.
+        val earliestDue = items.mapNotNull { it.due?.takeIf { d -> IsoDate.isValid(d) } }.minOrNull()
+        val lateByDue = earliestDue != null && today > earliestDue
+        val lateByAge = earliestDue == null && ageInDays(oldest, today) > dueAfterDays
+        if (!lateByDue && !lateByAge) {
+            // Remind when the oldest open debt gets older than [dueAfterDays] (owner: 30 by default, one setting shared with the "who to remind" list),
+            // or the day after the earliest due date when the debts carry one.
+            val next = if (earliestDue != null) LocalDate.parse(earliestDue).plusDays(1L).format(ISO)
+            else items.minOf { LocalDate.parse(it.date).plusDays(dueAfterDays + 1L) }.format(ISO)
             return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)
         }
 

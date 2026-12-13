@@ -405,6 +405,9 @@ object S {
     const val dateYesterday = "أمس"
     const val dateOther = "تاريخ آخر"
     const val entryDateLabel = "تاريخ العملية"
+
+    // ---- due date on a debt (owner-approved label, 13 Dec 2026) ----
+    const val dueDateLabel = "تاريخ الاستحقاق"
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"
