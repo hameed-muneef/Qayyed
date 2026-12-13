@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +65,7 @@ fun NewTxScreen(
     // «إضافة دين» opens the two directions. It is drawn in BOTH books (the owner: «في التجاري تحدد أيضاً»); an earlier
     // comment here claimed the business book had no such row, and the code was right, so the comment is what changed.
     var askDirection by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     // The side he taps survives a recreation (a font change, dark mode, the system language): a restore must not put the
     // picker back on the side the route carried and lose the one he chose. Kept by name because that is what a saved state
     // holds, and read back through the enum so a name this build does not know falls back to the route's side rather than
@@ -106,7 +108,7 @@ fun NewTxScreen(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(query, { query = it }, placeholder = { Text(S.pickPerson) }, singleLine = true,
                 leadingIcon = { SearchGlyph(t.textSecondary) }, shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().testTag("person_search"))
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).testTag("person_search"))
             // Keep the side chips under the search field even when the matching role makes the add row disappear.
             if (q.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -235,7 +237,13 @@ fun NewTxScreen(
                     }
                 }
             } else {
-                if (q.isNotEmpty()) SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) { askDirection = true }
+                // Always drawn, because the row is the way in and a control that appears only sometimes is a control nobody
+                // finds. With nothing typed it advances visibly: the caret goes to the search field, which is the thing that has
+                // to happen before a direction can mean anything (Fateh's point, and the picker tests that expect the row to be
+                // there from the moment the screen opens).
+                SoftButton(S.pickerAddDebt, "picker_add_debt", Modifier.fillMaxWidth()) {
+                    if (q.isBlank()) runCatching { searchFocus.requestFocus() } else askDirection = true
+                }
             }
         }
     }
