@@ -2157,6 +2157,14 @@ class ScreensTest {
         settle()
         val (list, inside) = rowsInsideList(listTag)
         val rowH = runCatching { laidOutRect(nodeOf(peopleRow("أحمد"))).height }.getOrNull() ?: -1f
+        // A row that carries a name and no amount is not a party row: every seeded party here owes money, so every visible row has to
+        // say so. Without this the case passes on a list of names, which is not the screen anybody uses.
+        for (tag in inside) {
+            val lines = textsUnder(tag)
+            check(lines.any { it.contains("عليه دين") || it.contains("له دين") }) {
+                label + ": the row " + tag + " is inside the viewport but carries no amount line: " + lines
+            }
+        }
         check(inside.isNotEmpty()) {
             label + ": the list is " + list.height + " px tall at its top and no party row is laid out fully inside it; a row is " + rowH +
                 " px, the results list is " + layoutRectOfTag(SEARCH_RESULTS) + ", list=" + list + ", rows laid out inside=" + inside +
@@ -2186,6 +2194,13 @@ class ScreensTest {
         check(inside.size >= 3) {
             label + ": after asking the list for the last party only " + inside.size + " row(s) are laid out fully inside the viewport " + after + ": " + inside +
                 "; step: " + Step.name
+        }
+        // Each of those rows must carry an amount, not just a name: a row without its amounts is the failure this case exists to catch.
+        for (tag in inside) {
+            val lines = textsUnder(tag)
+            check(lines.any { it.contains("عليه دين") || it.contains("له دين") }) {
+                label + ": the row " + tag + " is inside the viewport but carries no amount line: " + lines
+            }
         }
     }
 
@@ -5584,8 +5599,14 @@ class ScreensTest {
                 waitTagScroll("search_party_" + fresh, "search_results"); settle()
                 waitTagScroll("search_party_" + cancelled, "search_results"); settle()
                 shot("search_row_settled_negatives")
+                // Both the row's text and the badge's own node: a badge drawn outside the row would satisfy the text check alone,
+                // and the claim is that this party does not carry the badge at all.
+                check(!tagPresent("search_settled_" + fresh)) { "a party with no history at all carries the settled badge" }
                 check(textsUnder("search_party_" + fresh).none { it.contains(S.filterSettled) }) {
                     "a party with no history at all says «مسدّد»: " + textsUnder("search_party_" + fresh)
+                }
+                check(!tagPresent("search_settled_" + cancelled)) {
+                    "a party whose only entry was reversed carries the settled badge, so a cancelled debt reads as settled"
                 }
                 check(textsUnder("search_party_" + cancelled).none { it.contains(S.filterSettled) }) {
                     "a party whose only entry was reversed says «مسدّد», so a cancelled debt reads as settled: " + textsUnder("search_party_" + cancelled)
