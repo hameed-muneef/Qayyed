@@ -5492,7 +5492,9 @@ class ScreensTest {
             // And a party whose only entry was reversed is not settled either: it never paid, the debt was cancelled. Telling the
             // merchant otherwise says a cancelled debt was settled.
             val cancelled = newId(st.addParty("طرف ملغي", null, true, false))
-            val debtId = newId(st.addDebt(cancelled, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1)))
+            val debtEntry = st.addDebt(cancelled, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1))
+            check(debtEntry is app.qayyid.domain.Result.Ok) { "the debt was refused for the fixture" }
+            val debtId = (debtEntry as app.qayyid.domain.Result.Ok).value.id
             check(st.cancel(debtId) is app.qayyid.domain.Result.Ok) { "the debt could not be cancelled for the fixture" }
             sc.close()
             val sc2 = unlocked()
