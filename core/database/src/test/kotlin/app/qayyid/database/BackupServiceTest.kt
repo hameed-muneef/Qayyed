@@ -518,8 +518,12 @@ class BackupServiceTest {
     }
 
     /**
-     * A restored origin row says this device wrote it, at the restore time, and keeps its own creation time, entry, box
-     * and actor. Not covered: the controller building the stamp from the phone's settings (a device test).
+     * A restored origin row says this device wrote it, and keeps its own last-change and creation times, entry, box and actor.
+     *
+     * CHANGED ASSERTION (13 Dec 2026, reported): this case used to require updatedAt == the restore time. That is the defect Fateh
+     * found - every restored row looked like it changed today, so a same-day box export carried months of history and could hand
+     * another shop's restored ledger to the group. The device fields are the part of the stamp that was right, and they stay.
+     * Not covered: the controller building the stamp from the phone's settings (a device test).
      */
     @Test fun aRestoredOriginRowCarriesTheRestoringDevicesStamp() {
         repo.ensureBox("box-1", "صندوق")
@@ -531,11 +535,48 @@ class BackupServiceTest {
         val row = dst.ledgerDao().allSharedOps().single()
         assertEquals("dev-new", row.deviceId)
         assertEquals("هاتف جديد", row.deviceName)
-        assertEquals(9_000L, row.updatedAt)
+        assertEquals("the row's own last-change time was rewritten by the restore", 20L, row.updatedAt)
         assertEquals(10L, row.createdAt)
         assertEquals(id, row.entryId)
         assertEquals("box-1", row.boxId)
         assertEquals("a", row.actor)
+    }
+
+    /**
+     * A restored historical row stays out of a same-day box export.
+     *
+     * The row was last changed in November and the phone was restored in December. Before this fix the restore moved the row's
+     * last-change to the restore time, so the December day file carried it, and the merchant sharing that day's file to the box
+     * group sent rows from months ago - possibly rows another shop's file had brought in. The day file for the row's own day is
+     * still the one that carries it, which is what the second half checks.
+     */
+    @Test fun aRestoredHistoricalRowStaysOutOfASameDayExport() {
+        repo.ensureBox("box-1", "صندوق")
+        val id = src.ledgerDao().allEntries().first().id
+        val zone = java.time.ZoneId.systemDefault()
+        val nov = java.time.LocalDate.of(2026, 11, 1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val today = java.time.LocalDate.of(2026, 12, 13)
+        val todayNoon = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        src.ledgerDao().insertSharedOp(SharedOpEntity(id, "box-1", "dev-a", "هاتف أ", nov, nov, "a"))
+
+        val dst = staging()
+        BackupService.restoreInto(dst, export(), Secret.Password(pw), RestoreStamp("dev-new", "هاتف جديد", todayNoon), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        val restored = dst.ledgerDao().allSharedOps().single()
+        assertEquals("the restored row lost its own last-change time", nov, restored.updatedAt)
+        assertEquals("dev-new", restored.deviceId)
+
+        val dstRepo = LedgerRepository(dst) { todayNoon }
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        val todayFile = dstRepo.buildBoxFile("box-1", "dev-new", "هاتف جديد", todayNoon, today.toString(), today.toString(), start, end)
+        val ops = app.qayyid.domain.SharedBox.decode(todayFile.text, "box-1").file!!.ops
+        assertTrue("a restored historical row travelled in today's box file: " + ops.map { it.id }, ops.none { it.id == id })
+
+        val novStart = java.time.LocalDate.of(2026, 11, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val novEnd = java.time.LocalDate.of(2026, 11, 2).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        val novFile = dstRepo.buildBoxFile("box-1", "dev-new", "هاتف جديد", todayNoon, "2026-11-01", "2026-11-01", novStart, novEnd)
+        val novOps = app.qayyid.domain.SharedBox.decode(novFile.text, "box-1").file!!.ops
+        assertTrue("the row is not in its own day's file either: " + novOps.map { it.id }, novOps.any { it.id == id })
     }
 
     @Test fun theHeaderSaysTheSchemaVersionTheDatabaseHas() {
