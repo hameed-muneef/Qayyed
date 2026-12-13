@@ -2,6 +2,9 @@ package app.qayyid.data
 
 import app.qayyid.domain.PersonSearch
 import java.security.MessageDigest
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 import java.util.PriorityQueue
 
 enum class CashItemStatus { ACTIVE, CANCELLED }
@@ -47,6 +50,21 @@ object CashbookFiltering {
             item.amountMinor.toString(),
         ).any { PersonSearch.normalize(it).contains(q) }
     }
+}
+
+/**
+ * The cashbook's calendar week, in one place: every cashbook period that says "this week" starts on [START].
+ *
+ * The owner's decision (13 Dec 2026): Saturday through Friday. Changing the week start is this one line and nothing else.
+ * A rolling window is not a calendar week and must not read this constant: a "last 7 days" period stays 7 days back from
+ * today whatever [START] says.
+ */
+object CashbookWeek {
+    /** Saturday, by the owner's decision of 13 Dec 2026. */
+    val START: DayOfWeek = DayOfWeek.SATURDAY
+
+    /** The first day of the calendar week [day] falls in, counting back to [START]. */
+    fun startOf(day: LocalDate): LocalDate = day.with(TemporalAdjusters.previousOrSame(START))
 }
 
 enum class CashCloseStatus { BALANCED, SHORTAGE, SURPLUS }

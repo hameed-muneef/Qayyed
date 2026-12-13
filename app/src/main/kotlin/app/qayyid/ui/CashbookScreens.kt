@@ -79,6 +79,7 @@ import app.qayyid.data.CashCloseStatus
 import app.qayyid.data.CashItemStatus
 import app.qayyid.data.AdvancedTransactionSearch
 import app.qayyid.data.CashbookSnapshot
+import app.qayyid.data.CashbookWeek
 import app.qayyid.data.LocalClock
 import app.qayyid.data.ShareStatement
 import app.qayyid.data.Snapshot
@@ -334,8 +335,10 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
     val today = LocalClock.today()
     return when (preset) {
         "today" -> today.toString() to today.toString()
+        // A rolling window, not a calendar week: it stays 7 days back from today and does not read CashbookWeek.START.
         "7d" -> today.minusDays(6).toString() to today.toString()
-        "this_week" -> today.with(java.time.DayOfWeek.MONDAY).toString() to today.toString()
+        // The calendar week starts on CashbookWeek.START (Saturday, the owner's decision of 13 Dec 2026), from one constant.
+        "this_week" -> CashbookWeek.startOf(today).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
         "custom" -> null to today.toString()
         // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
