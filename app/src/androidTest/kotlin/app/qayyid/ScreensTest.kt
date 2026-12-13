@@ -2566,10 +2566,10 @@ class ScreensTest {
             val statement = clipboardText()
             check(statement.contains("المورد")) { "the statement built from a «دين علي» row does not name the party a supplier: " + statement.take(300) }
             check(!statement.contains("العميل")) { "the statement built from a «دين علي» row calls the supplier a customer: " + statement.take(300) }
-            check(shareCaptionFor("مورد الصفحة", Side.PAYABLE) == S.supplierShareText("مورد الصفحة")) {
+            check(app.qayyid.ui.shareCaptionFor("مورد الصفحة", Side.PAYABLE) == S.supplierShareText("مورد الصفحة")) {
                 "the prepared greeting for a payable profile is not the supplier's"
             }
-            check(shareCaptionFor("مورد الصفحة", Side.RECEIVABLE) == S.customerShareText("مورد الصفحة")) {
+            check(app.qayyid.ui.shareCaptionFor("مورد الصفحة", Side.RECEIVABLE) == S.customerShareText("مورد الصفحة")) {
                 "the prepared greeting for a receivable profile is not the customer's"
             }
         } finally { runCatching { sc.close() } }
