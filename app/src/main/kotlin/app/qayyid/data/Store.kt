@@ -53,7 +53,11 @@ class Snapshot(
     val displayBase: String
         get() {
             val chosen = fxBase.ifEmpty { countryCurrencyCode }
-            return if (chosen.isNotEmpty() && currencies.contains(chosen)) chosen else countryCurrencyCode
+            if (chosen.isNotEmpty() && currencies.contains(chosen)) return chosen
+            // A stored code the book no longer offers, and a country whose currency this book does not have: changing the country
+            // used to point every amount at a currency nothing here holds, with no rate and no total behind it (Fateh, 13 Dec 2026).
+            // The fallback is a currency the book really has, and only an empty book falls back to the country's.
+            return currencies.firstOrNull() ?: countryCurrencyCode
         }
 
     /** The empty-home rule: no parties and no entries at all (a supplier-only or archived-only shop has data). HomeScreen and the unit test both use this. */
@@ -454,6 +458,7 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
                   now: Long = System.currentTimeMillis()) = repo.importBox(text, expectedBox, deviceId, deviceName, now)
 
     fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
+    fun boxes(): List<app.qayyid.database.BoxEntity> = repo.boxes()
     fun deleteBox(boxId: String) = repo.deleteBox(boxId)
 
     /**

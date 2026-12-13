@@ -21,6 +21,16 @@ interface BoxIdentity {
     fun memberSeen(deviceId: String, name: String, date: String) {}
 }
 
+/**
+ * The box identity a restore should adopt: the restored book's own box, but only on a phone that has no box of its own.
+ *
+ * The box rows travel in the backup; the identity is this phone's settings and does not. A phone set up fresh therefore restored a
+ * book full of box rows and still said "not in a box", and nothing could be imported into it. A phone already in a box keeps its
+ * own: the restore must not move it into the restored book's box behind its back (Fateh's defect 7, 13 Dec 2026).
+ */
+fun boxIdentityToAdopt(current: String?, boxes: List<Pair<String, String>>): Pair<String, String>? =
+    if (current != null) null else boxes.singleOrNull()
+
 /** The box identity as this app keeps it: in prefs, which also survives a database restore. */
 class PrefsBoxIdentity(private val p: Prefs) : BoxIdentity {
     override var boxId: String? get() = p.boxId; set(v) { p.boxId = v }

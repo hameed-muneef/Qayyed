@@ -103,6 +103,19 @@ class AllocationScreensTest {
         rule.expectTagShown("alloc_full", "allocation")
     }
 
+    /**
+     * «الباقي من الدين» goes down as the merchant types for that debt.
+     *
+     * The row showed the debt's whole open amount plus this payment's own share, so a debt of 1,000.00 with 300.00 of it already
+     * allocated from this payment read 1,000.00: the merchant watched money go onto a debt whose remaining never moved (Fateh's
+     * defect 9, 13 Dec 2026).
+     */
+    @Test fun theDebtRowShowsWhatIsLeftAfterWhatWasAllocatedToIt() {
+        show(view(1, seeded = mapOf("d1" to 30_000L)))
+        rule.expectTextShown(app.qayyid.ui.formatMoneyEquivalent(970_000L, "YER"), "allocation")
+        rule.expectTextGone(app.qayyid.ui.formatMoneyEquivalent(1_000_000L, "YER"), "allocation")
+    }
+
     @Test fun overThePaymentDisablesSaveAndSaysWhy() {
         show(view(1)) // debt room is huge; the payment is the binding limit
         type("9", "9", "9", "9", "9", "9") // 999,999.00 >> 1,500.00

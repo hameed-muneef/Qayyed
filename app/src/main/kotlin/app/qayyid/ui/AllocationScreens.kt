@@ -84,6 +84,10 @@ fun PaymentAllocationScreen(
     val distributed = parsedAll.values.fold(0L) { acc, v -> acc + (v ?: 0L) }
     val remaining = view.payment.amountMinor - distributed
     fun room(line: PaymentAllocations.DebtLine) = line.openMinor + line.fromThisPayment
+    // What is still owed on the debt once what is typed for it is taken off. [room] is the debt's whole open amount (its own open
+    // figure plus this payment's stored share), so the row that says «الباقي من الدين» said the whole debt and never went down as
+    // the merchant typed: a 100 debt with 30 allocated read 100 (Fateh, 13 Dec 2026).
+    fun leftOf(line: PaymentAllocations.DebtLine) = room(line) - (parsedAll[line.debtId] ?: 0L)
     val overDebt = view.lines.any { (parsedAll[it.debtId] ?: 0L) > room(it) }
     val editable = !busy && !view.reversed
     val valid = editable && !anyInvalid && remaining >= 0 && !overDebt
@@ -161,7 +165,7 @@ fun PaymentAllocationScreen(
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(debtOpenLabel, color = t.textSecondary, fontSize = 13.sp)
-                        Text(formatMoneyEquivalent(room(line), view.payment.currency), color = t.textSecondary, fontSize = 13.sp)
+                        Text(formatMoneyEquivalent(leftOf(line), view.payment.currency), color = if (over) t.rust else t.textSecondary, fontSize = 13.sp)
                     }
                 }
             }
