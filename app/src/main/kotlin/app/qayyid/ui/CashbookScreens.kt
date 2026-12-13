@@ -75,7 +75,9 @@ import app.qayyid.data.CashbookFilter
 import app.qayyid.data.CashbookFiltering
 import app.qayyid.data.CashItemStatus
 import app.qayyid.data.AdvancedTransactionSearch
+import app.qayyid.data.CashbookPeriodSummaryRules
 import app.qayyid.data.CashbookSnapshot
+import app.qayyid.data.CashbookSummaryPeriod
 import app.qayyid.data.CashbookWeek
 import app.qayyid.data.LocalClock
 import app.qayyid.data.ShareStatement
@@ -1091,6 +1093,79 @@ private fun CashDateGroupedLedger(
                             }
                             if (idx < dayItems.lastIndex) {
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(c.border))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The period summary that stands where the day close used to: today, this week, this month and this year, and for each currency
+ * the inflow, outflow and net of its live rows in that period.
+ *
+ * Read-only by design: every figure is worked out from the rows each time the card is drawn, so there is no opening balance, no
+ * closing balance, no counted cash, no snapshot and nothing to go stale. [items] is the stored feed, not the one-currency view's
+ * converted rows: the card names a currency beside each figure, so every figure has to be in that currency.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>) {
+    val c = rememberCashTokens()
+    var periodName by rememberSaveable { mutableStateOf(CashbookSummaryPeriod.TODAY.name) }
+    val choices = listOf(
+        CashbookSummaryPeriod.TODAY to S.dateToday,
+        CashbookSummaryPeriod.WEEK to S.cashPeriodWeek,
+        CashbookSummaryPeriod.MONTH to S.periodThisMonth,
+        CashbookSummaryPeriod.YEAR to S.cashPeriodSummaryYear,
+    )
+    val period = choices.firstOrNull { it.first.name == periodName }?.first ?: CashbookSummaryPeriod.TODAY
+    val today = LocalClock.today()
+    // A currency with no live row in the period is left out instead of drawn as three zeros; when that is every currency, one line
+    // says so. The order is the book's own currency order, the same one the bar above offers.
+    val rows = remember(items, currencies, period, today) {
+        CashbookPeriodSummaryRules.totalsByCurrency(items, currencies, period, today)
+            .filter { it.inflowMinor != 0L || it.outflowMinor != 0L }
+    }
+    CashCard(c, padding = PaddingValues(14.dp), modifier = Modifier.testTag("cash_period_summary")) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(S.cashPeriodSummaryTitle, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                Text(S.cashPeriodSummaryUntilToday, color = c.text2, fontSize = 11.sp)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                choices.forEach { (p, label) ->
+                    CashFilterChip(c, label, period == p) { periodName = p.name }
+                }
+            }
+            if (rows.isEmpty()) {
+                Text(S.cashPeriodSummaryEmpty, color = c.text2, fontSize = 12.sp, modifier = Modifier.testTag("cash_period_empty"))
+            }
+            rows.forEach { totals ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = c.recessed,
+                    border = BorderStroke(1.dp, c.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(S.currencyShort(totals.currency), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        listOf(
+                            Triple(S.cashTotalIncome, totals.inflowMinor, "inflow"),
+                            Triple(S.cashTotalExpense, totals.outflowMinor, "outflow"),
+                            Triple(S.netLabel, totals.netMinor, "net"),
+                        ).forEach { (label, value, key) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(label, color = c.text2, fontSize = 11.5.sp)
+                                Text(
+                                    formatMoney(value, totals.currency),
+                                    color = if (key == "net" && value < 0L) c.exp else c.text,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (key == "net") FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    modifier = Modifier.testTag("cash_period_" + key + "_" + totals.currency),
+                                )
                             }
                         }
                     }
@@ -2233,6 +2308,12 @@ fun CashbookScreen(
                     S.noRateShort,
                     color = c.text2, fontSize = 11.sp, maxLines = 3,
                 )
+                }
+            }
+
+            if (curs.isNotEmpty()) {
+                item {
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs)
                 }
             }
 
