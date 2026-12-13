@@ -680,34 +680,31 @@ class ScenarioSuite {
 
             scenario("N2", "business") {
                 fresh(personal = false)
-                // The phone field, reached the way the app offers it today: a number typed in the picker opens the person form,
-                // which is the only screen carrying that field. Whether adding by NAME should open the same form is Hameed's
-                // answer to give, so this case does not assert a route he has not chosen.
+                // His report, end to end: adding a person while recording a debt must offer the phone, and the debt entry that
+                // follows must carry its note. The add row opens the person form with the name he typed, then continues into
+                // the debt entry (his complaint, 13 Dec 2026: «لم يعد يظهر إضافة ملاحظة أو رقم تلفون عند تسجيل دين»).
                 click("new_tx"); waitTag("ntx_debt_on_me"); click("ntx_debt_on_me")
-                waitTag("person_search"); type("person_search", "777123456"); settle()
+                waitTag("person_search"); type("person_search", "زبون جديد"); settle()
                 rule.waitUntil(10_000) { has("add_new_person") }
                 click("add_new_person"); settle()
                 waitTag("party_phone"); settle()
+                rule.expectTagShown("party_name", "scenario")
                 rule.expectTagShown("party_phone", "scenario")
-                rule.typeTag("party_phone", "9", "scenario"); settle()
-                val phone = runCatching { textsUnder("party_phone") }.getOrDefault(emptyList())
-                expectTrue("the phone field accepts what he types", phone.any { it.contains("7771234569") || it.contains("777123456") }, "the phone field reads: " + phone.joinToString(" | "), "his report (13 Dec 2026: no phone number while recording a debt)")
-                back(); settle()
-                // The note field on the debt entry itself: pick the person the phone form just made, and the form he lands on.
-                click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me")
-                waitTag("person_search"); type("person_search", "777123456"); settle()
-                rule.waitUntil(10_000) { has("add_new_person") || led().parties.any { it.phone == "7771234569" } }
-                // The party exists in the book with the phone he typed, whichever row the picker shows for him.
-                val made = led().parties.firstOrNull { it.phone != null && it.phone!!.startsWith("777123456") }
-                expectTrue("the phone he typed was saved on the person", made != null, "no party carries a phone starting 777123456", "his report (the phone field must reach the book)")
-                if (made != null) {
-                    rule.waitUntil(10_000) { has("person_" + made.name) }
-                    click("person_" + made.name); waitTag("amount_text"); settle()
+                val typedName = runCatching { textsUnder("party_name") }.getOrDefault(emptyList())
+                expectTrue("the name he typed reaches the person form", typedName.any { it.contains("زبون جديد") }, "the name field reads: " + typedName.joinToString(" | "), "his report")
+                rule.typeTag("party_phone", "777123456", "scenario"); settle()
+                click("save"); settle()
+                // Saving continues into the debt entry he was recording, and that form carries the note.
+                rule.waitUntil(20_000) { has("amount_text") || has("profile_balance") }
+                expectTrue("saving the new person continues into the debt entry", has("amount_text"), "it landed on the profile instead", "his flow")
+                if (has("amount_text")) {
                     rule.expectTagShown("note", "scenario")
                     rule.typeTag("note", "ملاحظة على الدين", "scenario"); settle()
                     val notes = runCatching { textsUnder("note") }.getOrDefault(emptyList())
-                    expectTrue("the note field accepts what he types", notes.any { it.contains("ملاحظة على الدين") }, "the note field reads: " + notes.joinToString(" | "), "his report (no note field on a debt entry)")
+                    expectTrue("the note field accepts what he types", notes.any { it.contains("ملاحظة على الدين") }, "the note field reads: " + notes.joinToString(" | "), "his report")
                 }
+                val made = led().parties.firstOrNull { it.phone != null && it.phone!!.startsWith("777123456") }
+                expectTrue("the phone he typed was saved on the person", made != null, "no party carries a phone starting 777123456", "his report (the phone field must reach the book)")
             }
 
             // ============ PERSONAL BOOK ============
