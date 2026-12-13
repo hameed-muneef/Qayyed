@@ -2284,7 +2284,7 @@ class ScreensTest {
                 app.qayyid.ui.OneCurrencyView.base = "YER"
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("add_first"); settle()
-            click("tab_2"); waitTag("add_party"); settle()
+            openPeople(Side.RECEIVABLE); waitTag("search_add_party"); settle()
             shot("party_empty_one_currency")
             val chip = rule.onAllNodesWithTag("one_currency_debtors").fetchSemanticsNodes()
             check(chip.isNotEmpty()) { "the empty customer list has no one-currency control; step: " + Step.name }
@@ -2326,7 +2326,7 @@ class ScreensTest {
     @Test fun supplierPayableEndToEnd() {
         var sc = freshApp()
         try {
-            click("tab_3"); waitTag("add_party"); click("add_party")
+            openPeople(Side.PAYABLE); waitTag("search_add_party"); click("search_add_party")
             waitTag("party_name"); type("party_name", "مورد الأمل"); click("save"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("1250"); click("save")
             waitTag("saved_title"); shot("sup_debt_saved"); click("done"); waitTag("profile_balance")
@@ -3382,7 +3382,7 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
             waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag("add_party"); settle(); shot("cust_list_top")
+            openPeople(Side.RECEIVABLE); waitTag("search_add_party"); settle(); shot("cust_list_top")
             // Before any sweep: does the list declare the row at all? Its own IndexForKey answers that from the declared keys, which
             // costs one fetch and no scroll, and it replaces nothing in the sweep below: the sweep still runs, but only past this
             // check, and a row that was never declared now says so in one line instead of twenty-four moves.
@@ -3563,7 +3563,7 @@ class ScreensTest {
             if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
-                click("tab_3"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                openPeople(Side.PAYABLE); waitTagScroll(peopleRow(saved[2]), SEARCH_RESULTS); click(peopleRow(saved[2])); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
                 checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
@@ -3606,7 +3606,7 @@ class ScreensTest {
             pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)             // profile -> the people list he came from
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
-            click("tab_2"); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            openPeople(Side.RECEIVABLE); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
             pressBack(); waitTag("add_party")                    // add screen -> list
             pressBack(); waitTag("new_tx")
             // and only Home leaves the app
@@ -3726,7 +3726,7 @@ class ScreensTest {
 
         click("back"); waitTag("card_receivable"); shot("home")
         openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); shot("customer_list")
-        click("tab_3"); waitTag("add_party"); shot("supplier_list_empty")
+        openPeople(Side.PAYABLE); waitTag("search_add_party"); shot("supplier_list_empty")
 
 
         // The journey ends here: the backup, settings, security, cashbook, statement and licence screens are their own
@@ -4386,7 +4386,7 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
             backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
-            click("tab_1"); settle(); shot("dark_collection"); click("tab_2"); settle(); shot("dark_customers"); click("tab_3"); settle(); shot("dark_suppliers")
+            click("tab_1"); settle(); shot("dark_collection"); openPeople(Side.RECEIVABLE); settle(); shot("dark_customers"); openPeople(Side.PAYABLE); settle(); shot("dark_suppliers")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
             // larger text, the way an older shopkeeper may run the phone
             sh("settings put system font_scale 1.6")
