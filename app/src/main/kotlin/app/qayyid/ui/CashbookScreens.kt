@@ -392,7 +392,6 @@ private fun CashCard(
     }
 }
 
-@Composable
 /**
  * The one period row (decision of 13 Dec 2026): اليوم · الأسبوع · الشهر · السنة · الكل, and the summary card follows this same
  * choice. «فترة مخصصة» is not one of them - a custom range belongs to the export sheet.
@@ -418,6 +417,7 @@ private fun PeriodRow(c: CashTokens, period: String, onPick: (String) -> Unit, m
     }
 }
 
+@Composable
 private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, onClick: () -> Unit, tag: String? = null) {
     Surface(
         shape = RoundedCornerShape(10.dp),
