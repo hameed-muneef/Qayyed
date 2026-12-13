@@ -214,6 +214,36 @@ class ScenarioSuite {
         settle()
     }
 
+    /**
+     * «بحث» with the customers role chosen: the business book's people screen since the two role tabs left the bar.
+     *
+     * The suite used to walk to the customers list by tab index and wait for party_list, which stopped existing when «بحث» took
+     * those tabs' place. The destination is found by the screen it opens rather than by an index, so a bar change fails here by
+     * name and not with a timeout three steps later.
+     */
+    private fun openPeople() {
+        var opened = false
+        for (i in 2..4) {
+            // Home first: one of the slots opens the cashbook as a route rather than a tab, and a route has no bottom bar, so an
+            // attempt that lands there would hide the slot the next attempt needs.
+            if (has("tab_0")) { click("tab_0"); settle() }
+            if (!has("tab_" + i)) continue
+            click("tab_" + i); settle()
+            if (has("search_screen")) { opened = true; break }
+        }
+        check(opened) { "no bar slot opened «بحث»" }
+        click("search_role_customers"); settle()
+        rule.waitUntil(20_000) { has("search_results") }
+        settle()
+    }
+
+    /** The row «بحث» draws for a party, by its id: the search list's own tag, never the retired party_list. */
+    private fun personRow(name: String): String {
+        val p = st().snapshot().parties.firstOrNull { it.name == name }
+            ?: throw AssertionError("no party named «" + name + "» in this book")
+        return "search_party_" + p.id
+    }
+
     private fun party(name: String, customer: Boolean = true, supplier: Boolean = false): String =
         id(st().addParty(name, null, customer, supplier))
 
@@ -297,9 +327,9 @@ class ScenarioSuite {
                 expect("December collections on the month card", 9_000, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-12-01", "2026-12-31"), "case 1, oracle (collected 9000)")
                 expect("November collections on the month card", 4_000, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-11-01", "2026-11-30"), "case 1, oracle (collected 4000)")
                 // The screen: the party card carries one row of 30.00 YER with the credit word, and nothing is owed.
-                click("tab_2"); waitTag("party_list")
-                rule.waitUntil(10_000) { has("party_عميل الدفعات") }
-                click("party_عميل الدفعات"); waitTag("profile_balance"); settle()
+                openPeople()
+                rule.waitUntil(10_000) { has(personRow("عميل الدفعات")) }
+                click(personRow("عميل الدفعات")); waitTag("profile_balance"); settle()
                 val card = runCatching { textsUnder("profile_balance") }.getOrDefault(emptyList())
                 expectShown("the party card's credit figure", 30, numbers(card), "case 1, oracle (30.00 YER, credit word)")
                 expectTrue("the card does not call a credit a debt", card.none { it.contains(app.qayyid.export.Unsigned.ROW_DEBT_ON_CUSTOMER) }, "card reads: " + card.joinToString(" | "), "case 1, oracle (credit word, nothingOwed false)")
@@ -321,9 +351,13 @@ class ScenarioSuite {
                 expect("signed net, lifetime", 7_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 2, oracle")
                 expect("debtor count membership", 1, s.customersWithBalance().toLong(), "case 2, oracle")
                 expect("aging 31-60 as at 2026-12-13", 10_000, s.aging(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13))[1], "case 2, oracle")
-                click("tab_2"); waitTag("party_list")
-                val rows = runCatching { textsUnder("party_عميل التخصيص") }.getOrDefault(emptyList())
-                expectShown("the debtors list row (signed net)", 70, numbers(rows), "case 2, oracle (70.00 owed, from the net; membership from the open invoice)")
+                openPeople()
+                rule.waitUntil(10_000) { has(personRow("عميل التخصيص")) }
+                // Changed subject, and the change is deliberate: «بحث» states the OPEN amount of each direction, not the signed
+                // net the old list showed. The net lives on the profile card and is asserted there; here the row has to say what
+                // is still owed, which is the 100.00 invoice the oracle calls outstanding (the 30.00 credit is not an open debt).
+                val rows = runCatching { textsUnder(personRow("عميل التخصيص")) }.getOrDefault(emptyList())
+                expectShown("the debtors list row (open debt)", 100, numbers(rows), "case 2, oracle (100.00 open on invoice A; the net 70.00 is the card's figure, not the list's)")
             }
 
             scenario("B3", "business") {
@@ -462,9 +496,9 @@ class ScenarioSuite {
                 OneCurrencyView.base = "YER"; OneCurrencyView.putRate("USD", 250_000_000)
                 expect("the USD row converted at the fixture rate", -500_000, inBase(-2_000, "USD", "YER") ?: Long.MIN_VALUE, "case 5, oracle (-2000 x 250)")
                 restart("card_receivable")
-                click("tab_2"); waitTag("party_list")
-                rule.waitUntil(10_000) { has("party_عميل العملتين") }
-                click("party_عميل العملتين"); waitTag("profile_balance"); settle()
+                openPeople()
+                rule.waitUntil(10_000) { has(personRow("عميل العملتين")) }
+                click(personRow("عميل العملتين")); waitTag("profile_balance"); settle()
                 val card = runCatching { textsUnder("profile_balance") }.getOrDefault(emptyList())
                 expectShown("the 1,000 YER row", 1_000, numbers(card), "case 5, oracle (1000.00 YER)")
                 expectShown("the 20 USD row", 20, numbers(card), "case 5, oracle (20.00 USD)")
@@ -492,9 +526,9 @@ class ScenarioSuite {
                 restart("card_receivable")
                 val s = led()
                 expect("the person's EUR balance", 20_000, s.balance(pid, Side.RECEIVABLE, "EUR"), "case 6, oracle (native row, no rate needed)")
-                click("tab_2"); waitTag("party_list")
-                rule.waitUntil(10_000) { has("party_عميل بدون سعر") }
-                click("party_عميل بدون سعر"); waitTag("profile_balance"); settle()
+                openPeople()
+                rule.waitUntil(10_000) { has(personRow("عميل بدون سعر")) }
+                click(personRow("عميل بدون سعر")); waitTag("profile_balance"); settle()
                 val card = runCatching { textsUnder("profile_balance") }.getOrDefault(emptyList())
                 expectShown("the EUR row with no rate", 200, numbers(card), "case 6, oracle (200.00 EUR, both rows native)")
                 expectShown("the YER row", 1_000, numbers(card), "case 6, oracle (1000.00 YER)")
@@ -546,9 +580,9 @@ class ScenarioSuite {
                 val s = led()
                 expect("what he owes the shop", 200_000, s.balance(pid, Side.RECEIVABLE, "YER"), "A2: a debt each way, one currency")
                 expect("what the shop owes him", 70_000, s.balance(pid, Side.PAYABLE, "YER"), "A2")
-                click("tab_2"); waitTag("party_list")
-                rule.waitUntil(10_000) { has("party_عميل الاتجاهين") }
-                click("party_عميل الاتجاهين"); waitTag("profile_balance"); settle()
+                openPeople()
+                rule.waitUntil(10_000) { has(personRow("عميل الاتجاهين")) }
+                click(personRow("عميل الاتجاهين")); waitTag("profile_balance"); settle()
                 val card = runCatching { textsUnder("profile_balance") }.getOrDefault(emptyList())
                 expectShown("the debt row", 2_000, numbers(card), "A2 (2000.00 owed to the shop)")
                 // The 700 lives on the payable side, which is its own screen: this card must not net the two sides into one figure.
