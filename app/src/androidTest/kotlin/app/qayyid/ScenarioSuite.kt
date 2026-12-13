@@ -118,6 +118,7 @@ class ScenarioSuite {
         }
         walk(rule.oneNodeWithTag(tag, "scenario", unmerged = true))
         return out
+    }
 
     /**
      * What a text field HOLDS, which is not what [textsUnder] returns: a field publishes its value as EditableText, and the Text
