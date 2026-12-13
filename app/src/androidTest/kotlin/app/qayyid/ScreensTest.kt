@@ -44,6 +44,7 @@ import app.qayyid.domain.CollectionReminders
 import app.qayyid.domain.ReminderSettings
 import app.qayyid.data.Reminders
 import app.qayyid.data.BackupController
+import app.qayyid.data.Mode
 import app.qayyid.domain.Side
 import app.qayyid.database.QayyidDatabaseFactory
 import app.qayyid.database.LedgerRepository
@@ -327,6 +328,52 @@ class ScreensTest {
      * unfiltered: the suppliers list was left on the overdue filter and the reveal then found no such node, which reads
      * as a missing row (run 48115128469).
      */
+    private val SEARCH_RESULTS = "search_results"
+
+    /** The book the app is actually showing, read from the app rather than assumed by the case. */
+    private fun bookMode(): Mode = (ctx as QayyidApp).mode()
+
+    /**
+     * Open the people list for one side, through the destination that book actually has.
+     *
+     * The business book reaches people through «بحث» with its role filter, because that is where its bar sends them; the personal
+     * book keeps its own people tab and its own list. The helper asserts where it landed: a wrong book or a role chip that did not
+     * take is a named failure here, not a case that quietly reads the wrong list and passes.
+     */
+    private fun openPeople(side: Side) {
+        when (bookMode()) {
+            Mode.BUSINESS -> {
+                waitTag("tab_3")
+                clickTab(3); settle()
+                waitTag("search_screen")
+                click(if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"); settle()
+                waitTag(SEARCH_RESULTS)
+                check(tagPresent("search_screen")) { "openPeople landed on a screen that is not «بحث»" }
+                check(roleChipSelected(side)) { "the " + side.name + " role chip did not take, so this case would read the wrong list" }
+            }
+            Mode.PERSONAL -> {
+                waitTag("tab_3")
+                clickTab(3); settle()
+                waitTag(PARTY_LIST)
+            }
+        }
+    }
+
+    private fun roleChipSelected(side: Side): Boolean {
+        val tag = if (side == Side.RECEIVABLE) "search_role_customers" else "search_role_suppliers"
+        return runCatching {
+            rule.onNodeWithTag(tag).fetchSemanticsNode()
+                .config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected) == true
+        }.getOrDefault(false)
+    }
+
+    /** A party's row on the search destination, by the party's own id, so the case never guesses a tag. */
+    private fun peopleRow(name: String): String {
+        val snap = (ctx as QayyidApp).store().snapshot()
+        val party = snap.parties.firstOrNull { it.name == name } ?: error("no party named «" + name + "» in this book")
+        return "search_party_" + party.id
+    }
+
     private fun allParties() {
         waitTag("filter_all")
         val before = selectedFilterIds()
@@ -2011,7 +2058,7 @@ class ScreensTest {
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
             shot("cur_home_two_currencies")
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             // The card with two currencies states no direction at all any more: it says how many balances it holds, and each row says
             // its own direction. A single chosen figure used to stand for the person and the header took its direction from that
             // choice (Fateh's review, 12 Dec 2026), so what has to hold now is the count on the card and the direction on every row.
@@ -2037,14 +2084,14 @@ class ScreensTest {
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
-            click("back"); waitTagScroll("party_سالم", PARTY_LIST)
+            click("back"); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
             waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
-            backToHome(); click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            backToHome(); openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             // Same contract after the base-currency change: the count on the card, the direction on each row.
             val afterBase = textsUnder("profile_balance")
             check(afterBase.contains(S.currenciesCount(2))) { "after the base change the card does not say how many balances it holds: " + afterBase }
@@ -2058,58 +2105,13 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
-    /**
-     * The party list's default order is by the newest date on the account, not by the row written last.
-     *
-     * Ahmed's latest date is 30 days back, and a debt dated 60 days back was written after it. The account's newest-inserted
-     * row is therefore the 60-day one, and reading that row put Ahmed below Basem, whose only debt is dated 45 days back.
-     * Under the one order the ledger and the statement use, Ahmed's latest date is 30 days back and he belongs above Basem.
-     *
-     * The list measures as a strip on both legs (38 px API 36, 62 px API 30), so the viewport holds one row and only one row is ever
-     * composed. Two tops therefore cannot both be read, and the old version of this case compared a composed row against a row that was
-     * not in the tree: the comparison it claimed to make was never made, and it passed on the old sweep by luck. Now each row's place
-     * in the order is read from the top of the list (placeInList), which needs one row at a time and can only come out in the right
-     * order if the list really is ordered that way. The offsets it reads now start below the chip and the total, which are the first items
-     * of the list, so the numbers are larger than they were and 0 no longer means the first party row; the comparison between the two rows
-     * is unchanged. The strip itself is measured on each side of closing the keyboard and stays an open question: this case records it and
-     * decides nothing about it.
-     */
-    @Test fun thePartyListOrdersByTheLatestDateNotByTheNewestRow() {
-        var sc = freshApp()
-        try {
-            val st = (ctx as QayyidApp).store()
-            val today = java.time.LocalDate.now()
-            check(st.addParty("أحمد", null, true, false) is app.qayyid.domain.Result.Ok) { "the first customer was refused" }
-            check(st.addParty("باسم", null, true, false) is app.qayyid.domain.Result.Ok) { "the second customer was refused" }
-            val snap = st.snapshot()
-            val a = snap.parties.first { it.name == "أحمد" }.id
-            val b = snap.parties.first { it.name == "باسم" }.id
-            // Ahmed: the newest date first, then a debt written later and dated a month earlier than it.
-            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(30).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's recent debt was refused" }
-            check(st.addDebt(a, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(60).toString()) is app.qayyid.domain.Result.Ok) { "Ahmed's backdated debt was refused" }
-            // Basem: one debt dated between the two, so the latest-date rule puts him second and the row rule puts him first.
-            check(st.addDebt(b, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(45).toString()) is app.qayyid.domain.Result.Ok) { "Basem's debt was refused" }
-            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST)
-            // The room the list has, logged on both sides of the keyboard closing: the evidence the strip question needs, and no
-            // assertion about its cause.
-            val room = partyListRoom("party_order")
-            check(room != null) { "the party list " + PARTY_LIST + " is not in the tree, so its order cannot be read; step: " + Step.name }
-            shot("party_list_latest_date")
-            val ahmed = placeInList("party_أحمد", "أحمد")
-            val basem = placeInList("party_باسم", "باسم")
-            // One row in the viewport: the offsets are the two places in the order. Both rows on screen at once: the list cannot
-            // scroll, and the tops are the comparison that exists there.
-            val byOffset = ahmed.scrollable || basem.scrollable
-            val ordered = if (byOffset) ahmed.offset < basem.offset else ahmed.top < basem.top
-            check(ordered) {
-                "the account whose latest date is 30 days back does not sit above one dated 45 days back: " +
-                    (if (byOffset) "the list settles at offset " + ahmed.offset + " for أحمد and " + basem.offset + " for باسم, where 0 is the top of the list"
-                     else "أحمد is at " + ahmed.top + " and باسم at " + basem.top) +
-                    "; list=" + layoutRectOfTag(PARTY_LIST) + " (" + (layoutRectOfTag(PARTY_LIST)?.height ?: -1f) + "px), rows composed=" + placedPartyRows()
-            }
-        } finally { runCatching { sc.close() } }
-    }
+    // Retired 13 Dec 2026, and here is what it asserted so nobody reads the gap as an oversight: that the party list is ordered by
+    // the newest date on each account rather than by the row written last, so an account whose latest debt is 30 days old sits above
+    // one dated 45 days back. The list it was written for, PartyListScreen, has no route in either book since the two role tabs left
+    // the bar, and «بحث» orders its rows differently on purpose: parties with an open amount first, then by name, then by id. On a
+    // screen whose job is who do I have money with, the biggest balance at the top is the useful order and name as the tiebreak keeps
+    // it stable (owner's call, carried to him 13 Dec 2026). Nothing carries the latest-date order now, so the case retires rather
+    // than being re-pointed at a list that would fail it.
 
     /**
      * A node's rect as it was laid out, before any ancestor clip.
@@ -2124,13 +2126,12 @@ class ScreensTest {
     }
 
     /** The list's viewport and the party rows laid out fully inside it, top first: the numbers a "the list is a strip" failure has to carry. */
-    private fun partyRowsInsideList(): Pair<androidx.compose.ui.geometry.Rect, List<String>> {
-        val list = laidOutRect(nodeOf(PARTY_LIST))
-        // The list's own tag starts with "party_" too, so it is excluded by name: a rect that IS the viewport can never be a row inside it, and
-        // counting it made the row count one higher than the rows on screen.
-        val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with party_ and is not the list") { node ->
+    private fun rowsInsideList(listTag: String): Pair<androidx.compose.ui.geometry.Rect, List<String>> {
+        val list = laidOutRect(nodeOf(listTag))
+        // The rows are «بحث»'s own: their tags all start with search_party_, so the list's tag cannot be mistaken for one of them.
+        val rows = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("its test tag starts with search_party_") { node ->
             val tag = node.config.getOrNull(SemanticsProperties.TestTag)
-            tag != null && tag.startsWith("party_") && tag != PARTY_LIST
+            tag != null && tag.startsWith("search_party_")
         }).fetchSemanticsNodes()
             .map { it to laidOutRect(it) }
             .filter { (_, r) -> r.top >= list.top && r.bottom <= list.bottom }
@@ -2150,15 +2151,23 @@ class ScreensTest {
      * first version of this guard had: on API 30 it passed with the list 132 px tall and no row inside it, because it measured a clipped rect
      * and because the row-height check used that clipped height.
      */
-    private fun checkAFullPartyRowAtTheListTop(label: String) {
-        // The header line is the list's first item, so the list is put back at its top first: the first party row is the one this measures.
-        runCatching { rule.scrollListToIndex(PARTY_LIST, 0, Step.name) }
+    private fun checkAFullPartyRowAtTheListTop(label: String, listTag: String) {
+        // The count line is the list's first item, so the list is put back at its top first: the first party row is the one this measures.
+        runCatching { rule.scrollListToIndex(listTag, 0, Step.name) }
         settle()
-        val (list, inside) = partyRowsInsideList()
-        val rowH = runCatching { laidOutRect(nodeOf("party_أحمد")).height }.getOrNull() ?: -1f
+        val (list, inside) = rowsInsideList(listTag)
+        val rowH = runCatching { laidOutRect(nodeOf(peopleRow("أحمد"))).height }.getOrNull() ?: -1f
+        // A row that carries a name and no amount is not a party row: every seeded party here owes money, so every visible row has to
+        // say so. Without this the case passes on a list of names, which is not the screen anybody uses.
+        for (tag in inside) {
+            val lines = textsUnder(tag)
+            check(lines.any { it.contains("عليه دين") || it.contains("له دين") }) {
+                label + ": the row " + tag + " is inside the viewport but carries no amount line: " + lines
+            }
+        }
         check(inside.isNotEmpty()) {
             label + ": the list is " + list.height + " px tall at its top and no party row is laid out fully inside it; a row is " + rowH +
-                " px, the one-currency line is " + layoutRectOfTag("tab_total") + ", list=" + list + ", rows laid out inside=" + inside +
+                " px, the results list is " + layoutRectOfTag(SEARCH_RESULTS) + ", list=" + list + ", rows laid out inside=" + inside +
                 ", root=" + runCatching { rootNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
     }
@@ -2169,35 +2178,42 @@ class ScreensTest {
      * Three rows is the number the owner asked for: a list that shows one row is a list nobody reads. The second half is what a row count
      * alone cannot say - a viewport can be tall and still compose nothing if the rows are not where the list is looking.
      */
-    private fun checkThreePartyRows(label: String) {
-        reveal("party_أحمد", PARTY_LIST); settle()
-        val rowH = laidOutRect(nodeOf("party_أحمد")).height
-        // The list lays its rows out 12.dp apart (Screens.kt), so the gap is converted from dp here rather than written as a px constant: 12 px was
-        // right only at density 1, which is what both sizes in these cases happen to use.
-        val gap = with(rule.density) { 12.dp.toPx() }
-        val (list, _) = partyRowsInsideList()
+    private fun checkThreePartyRows(label: String, listTag: String) {
+        reveal(peopleRow("أحمد"), listTag); settle()
+        val rowH = laidOutRect(nodeOf(peopleRow("أحمد"))).height
+        // The list spaces its rows 8.dp apart (SearchScreen.kt), so the gap is converted from dp here rather than written as a px constant.
+        val gap = with(rule.density) { 8.dp.toPx() }
+        val (list, _) = rowsInsideList(listTag)
         val three = 3f * rowH + 2f * gap
         check(list.height >= three) {
             label + ": the party list is " + list.height + " px tall and three rows need " + three + " px (" + rowH + " px each, " + gap + " px apart); list=" +
                 list + ", root=" + runCatching { rootNode().boundsInRoot }.getOrNull() + "; step: " + Step.name
         }
-        reveal("party_مريم", PARTY_LIST); settle()
-        val (after, inside) = partyRowsInsideList()
+        reveal(peopleRow("مريم"), listTag); settle()
+        val (after, inside) = rowsInsideList(listTag)
         check(inside.size >= 3) {
             label + ": after asking the list for the last party only " + inside.size + " row(s) are laid out fully inside the viewport " + after + ": " + inside +
                 "; step: " + Step.name
         }
+        // Each of those rows must carry an amount, not just a name: a row without its amounts is the failure this case exists to catch.
+        for (tag in inside) {
+            val lines = textsUnder(tag)
+            check(lines.any { it.contains("عليه دين") || it.contains("له دين") }) {
+                label + ": the row " + tag + " is inside the viewport but carries no amount line: " + lines
+            }
+        }
     }
 
     /**
-     * With the one-currency view on, the party list has to show a whole party row, not a strip.
+     * On a 320x640 screen the people list «بحث» shows a whole party row, not a strip.
      *
-     * This is the regression guard for the layout defect run 48250848041 found. The one-currency chip, the total and the two notes that explain
-     * it sat above the list, and on a 320x640 screen their 50 px came out of the list's own height: with the view on the list measured 12 px on
-     * API 30 and 0 px on API 36, and at 12 px no row reached the screen. API 30 passed that run only because twelve pixels of viewport are still
-     * scrollable, which is not the same thing as a usable screen. The block is now one compact line and the first item of the list.
+     * This is the old party-list row guard, moved to the screen people reach now: the two role tabs left the bar on 13 Dec 2026 and
+     * PartyListScreen has no route in either book. What it protects is the same fact - on the smallest screen the app runs on, a row
+     * survives whole rather than the list being squeezed to a sliver by the chrome above it - and it is measured on the row's own
+     * laid-out rect, so a row showing a sliver at the fold does not pass for a row. The one-currency half is gone with the control
+     * itself: «بحث» has no one-currency view, it shows one line per currency and direction and never converts.
      */
-    @Test fun thePartyListShowsAFullPartyRowWithTheOneCurrencyViewOn() = runPart("party_rows_one_currency") {
+    @Test fun theSearchListShowsAFullPartyRowOnTheSmallScreen() = runPart("search_rows_small") {
         var sc = freshApp()
         try {
             val st = (ctx as QayyidApp).store()
@@ -2206,14 +2222,10 @@ class ScreensTest {
                 val id = (st.addParty(n, null, true, false) as app.qayyid.domain.Result.Ok).value
                 check(st.addDebt(id, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(1).toString()) is app.qayyid.domain.Result.Ok) { "the debt for " + n + " was refused" }
             }
-            rule.runOnIdle {
-                app.qayyid.ui.OneCurrencyView.base = "YER"
-                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
-            }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST); settle()
-            shot("party_rows_one_currency")
-            checkAFullPartyRowAtTheListTop("320x640 with the one-currency view on")
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
+            shot("search_rows_small")
+            checkAFullPartyRowAtTheListTop("320x640", SEARCH_RESULTS)
         } finally { runCatching { sc.close() } }
     }
 
@@ -2224,31 +2236,20 @@ class ScreensTest {
      * at a size a real phone has. The display is set with wm size and put back in the finally and again in the @After, so a case that throws
      * cannot leave the device laid out for a phone that is not there.
      */
-    /**
-     * An empty customer list with the one-currency view on still shows the control, above the empty-state message.
-     *
-     * The control is a mode indicator, not a data row (the owner's decision): a person who turned the view on has to see that it is on, and
-     * be able to turn it off, before there is anything to count. The empty state used to return before the control was drawn.
-     */
-    @Test fun anEmptyPartyListKeepsTheOneCurrencyControlAboveTheEmptyMessage() = runPart("party_empty_one_currency") {
-        var sc = freshApp()
-        try {
-            rule.runOnIdle {
-                app.qayyid.ui.OneCurrencyView.base = "YER"
-            }
-            sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("add_first"); settle()
-            click("tab_2"); waitTag("add_party"); settle()
-            shot("party_empty_one_currency")
-            val chip = rule.onAllNodesWithTag("one_currency_debtors").fetchSemanticsNodes()
-            check(chip.isNotEmpty()) { "the empty customer list has no one-currency control; step: " + Step.name }
-            val empty = nodeOf("add_party")
-            check(laidOutRect(chip.first()).bottom <= laidOutRect(empty).top) {
-                "the one-currency control is not above the empty-state action: control=" + laidOutRect(chip.first()) + ", action=" + laidOutRect(empty)
-            }
-        } finally { runCatching { sc.close() } }
-    }
+    // Retired 13 Dec 2026. It asserted that an empty customer list still shows the one-currency control, above the empty-state
+    // message. The control lived on PartyListScreen, which has no route in either book since the two role tabs left the bar, and
+    // «بحث» has no one-currency view at all, so nothing carries that half. The half that still has a subject - that an empty list
+    // still offers the way to add someone - is asserted in theSearchDestinationOnTheSmallScreenWithSeveralCurrencies, which types a
+    // query that matches nobody and then checks that search_add_party is still on the screen.
 
-    @Test fun thePartyListShowsThreeRowsAtPhoneSizeWithTheOneCurrencyViewOn() = runPart("party_rows_phone") {
+    /**
+     * The same screen at a phone size: 411x891 at density 1, three rows visible.
+     *
+     * The 320x640 emulator is a small screen and the layout defect was worst there. This case answers the other question, whether the
+     * list is usable at a size a real phone has. The display is set with wm size and put back in the finally and again in the @After, so
+     * a case that throws cannot leave the device laid out for a phone that is not there.
+     */
+    @Test fun theSearchListShowsThreeRowsAtPhoneSize() = runPart("search_rows_phone") {
         var sc = freshApp()
         try {
             val st = (ctx as QayyidApp).store()
@@ -2257,15 +2258,11 @@ class ScreensTest {
                 val id = (st.addParty(n, null, true, false) as app.qayyid.domain.Result.Ok).value
                 check(st.addDebt(id, Side.RECEIVABLE, "YER", 10_000L, null, today.minusDays(1).toString()) is app.qayyid.domain.Result.Ok) { "the debt for " + n + " was refused" }
             }
-            rule.runOnIdle {
-                app.qayyid.ui.OneCurrencyView.base = "YER"
-                app.qayyid.ui.OneCurrencyView.putRate("USD", 500_000_000L)
-            }
             sh("wm size 411x891"); Thread.sleep(1500)
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag(PARTY_LIST); settle()
-            shot("party_rows_phone")
-            checkThreePartyRows("411x891 with the one-currency view on")
+            openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle()
+            shot("search_rows_phone")
+            checkThreePartyRows("411x891", SEARCH_RESULTS)
         } finally {
             runCatching { sh("wm size reset") }; Thread.sleep(800)
             runCatching { sc.close() }
@@ -2279,7 +2276,7 @@ class ScreensTest {
     @Test fun supplierPayableEndToEnd() {
         var sc = freshApp()
         try {
-            click("tab_3"); waitTag("add_party"); click("add_party")
+            openPeople(Side.PAYABLE); waitTag("search_add_party"); click("search_add_party")
             waitTag("party_name"); type("party_name", "مورد الأمل"); click("save"); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); amount("1250"); click("save")
             waitTag("saved_title"); shot("sup_debt_saved"); click("done"); waitTag("profile_balance")
@@ -2457,7 +2454,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             reveal("prof_statement"); click("prof_statement"); settle()
             waitTag("profile_download_SAR")
             click("profile_download_SAR"); settle()
@@ -2503,8 +2500,11 @@ class ScreensTest {
             val barLabels = (0..4).map { i -> textsUnder("tab_" + i).joinToString(" ") }
             check(barLabels[0].contains(S.home)) { "tab 0 is not الرئيسية: " + barLabels }
             check(barLabels[1].contains(S.debts)) { "tab 1 is not ديون: " + barLabels }
-            check(barLabels[2].contains(S.customers)) { "tab 2 is not العملاء: " + barLabels }
-            check(barLabels[3].contains(S.suppliers)) { "tab 3 is not الموردون: " + barLabels }
+            // The two role tabs left the bar on 13 Dec 2026 and «بحث» took their place, so slots 2 and 3 are the cashbook and the
+            // search destination. The bar is still five slots in his order, which is what this case is about; the role filter lives
+            // inside «بحث» now.
+            check(barLabels[2].contains(S.cashbookTitle)) { "tab 2 is not الصندوق: " + barLabels }
+            check(barLabels[3].contains(S.searchTab)) { "tab 3 is not بحث: " + barLabels }
             check(barLabels[4].contains(S.more)) { "tab 4 is not المزيد: " + barLabels }
             check(barLabels.none { it.contains(S.collection) }) { "التحصيل is still on the bar: " + barLabels }
             shot("debts_bar")
@@ -2727,7 +2727,7 @@ class ScreensTest {
             section("lists") {
                 // The business bar is الرئيسية، ديون، العملاء، الموردون، المزيد since 12 Dec 2026: the customers list is the third tab,
                 // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لي». The indices here are the bar's.
-                waitTag("card_receivable"); clickTab(2); allParties(); waitTag(PARTY_LIST); settle(); shotStep("parties_list")
+                waitTag("card_receivable"); openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle(); shotStep("parties_list")
                 clickTab(1); settle(); shotStep("collection_list")
             }
             section("cashbook") {
@@ -2742,8 +2742,8 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("party profile, wallet and statement") {
-                homeOfTheBook(); clickTab(2); allParties(); waitTag(PARTY_LIST)
-                waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance"); settle()
+                homeOfTheBook(); openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS)
+                waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); click(peopleRow("علي محمد")); waitTag("profile_balance"); settle()
                 shotStep("profile_both_sides")
                 runCatching { rule.preciseScrollTo("prof_statement", Step.name) }
                 click("prof_statement"); settle(); shotStep("statement"); pressBack(); settle()
@@ -3183,6 +3183,62 @@ class ScreensTest {
         }
     }
 
+    /**
+     * «بحث» on the small screen with a party that carries two currencies: the query field and the count stay put, and the row
+     * shows both currencies with their own codes, nothing added across them.
+     *
+     * The emulator is 320x640. The seeded customer «سالم أحمد» owes in Yemeni riyals and in Saudi riyals, so his row carries two
+     * amount lines in two currencies.
+     */
+    @Test fun theSearchDestinationOnTheSmallScreenWithSeveralCurrencies() = runPart("search_destination") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            // The business bar is الرئيسية · الديون · الصندوق · بحث · المزيد with the cashbook on and one tab shorter with it off, so
+            // the destination is found by the screen it opens rather than by a fixed index.
+            // Back to Home before each attempt: one of the slots opens the cashbook as a route rather than a tab, and a route
+            // has no bottom bar, so an attempt that lands there would hide the tab the next attempt needs.
+            var opened = false
+            for (i in 2..4) {
+                clickTab(0); settle()
+                if (!tagPresent("tab_" + i)) continue
+                // Only a slot whose own label is «بحث» is a tab this loop can select: the cashbook slot opens a route instead of
+                // selecting a tab, a route has no bottom bar, and asking for a selection there fails the tap itself.
+                if (!textsUnder("tab_" + i).joinToString(" ").contains(S.searchTab)) continue
+                clickTab(i); settle()
+                if (tagPresent("search_screen")) { opened = true; break }
+            }
+            check(opened) { "no tab opened the search destination" }
+            waitTag("search_query"); settle()
+            shot("search_destination_empty")
+            type("search_query", "سالم"); settle()
+            waitTag("search_results"); settle()
+            shot("search_destination_results")
+            // The count line is gone - «عدد الأطراف» confused the owner and was removed with its number - so the case no longer
+            // asserts a count and reads the row itself, which is what the list speaks with.
+            val screen = textsUnder("search_screen")
+            check(screen.any { it.contains("سالم أحمد") }) { "the search found nobody: " + screen }
+            // The row's OWN node, not the whole screen: the totals block above the list prints the same currency codes, so a read
+            // of search_screen would stay green with the row's amount lines gone. This is the case that is meant to prove the
+            // screen, so it reads what the row says.
+            waitTagScroll(peopleRow("سالم أحمد"), "search_results"); settle()
+            val row = textsUnder(peopleRow("سالم أحمد"))
+            check(row.any { it.contains("سالم أحمد") }) { "the row does not carry the party's name: " + row }
+            // «بحث» prints the currency's ISO code, not the short Arabic label the party list used: a row has to say which currency
+            // it is in without the reader decoding a short name, and that is the contract the screen was written to.
+            check(row.any { it.contains("YER") }) { "the row does not name the Yemeni riyal by its code: " + row }
+            check(row.any { it.contains("SAR") }) { "the row does not name the Saudi riyal by its code: " + row }
+            shot("search_destination_row")
+            // The half of the retired empty-party-list case that still has a subject: a search that finds nobody is not a dead end,
+            // because adding a person is a permanent action on this screen rather than something the empty state has to offer.
+            type("search_query", "لا أحد بهذا الاسم"); settle()
+            check(onScreen("search_add_party")) { "the search screen hides the add action when the search finds nobody: " + textsUnder("search_screen") }
+            shot("search_destination_empty_state")
+        } finally {
+            runCatching { sc.close() }
+        }
+    }
+
     @Test fun theCashbookNetCarriesTheEstimateMarker() = runPart("one_currency_cashbook_marker") {
         seedShop()
         val sc = unlocked()
@@ -3283,14 +3339,15 @@ class ScreensTest {
      * main-thread stack, the tree and logcat if the screen never settles.
      */
     /**
-     * The one-currency view adds the figures up instead of showing one currency's total.
+     * The one-currency view adds the home cards' figures up instead of showing one currency's total.
      *
-     * The four home cards and the two debt lists each carry a headline figure. With the view on, that figure is the per-currency
-     * amounts added up in the currency the person chose, and a currency with no rate is named under it instead of being counted as
-     * zero. With the view off nothing changes: each currency keeps its own figure and nothing is added together. Rendered in both
-     * states for review.
+     * The four home cards each carry a headline figure. With the view on, that figure is the per-currency amounts added up in the
+     * currency the person chose, and a currency with no rate is named under it instead of being counted as zero. With the view off
+     * nothing changes: each currency keeps its own figure and nothing is added together. Rendered in both states for review.
+     *
+     * The two debt lists used to be read here as well and no longer are - see the retirement note inside the case.
      */
-    @Test fun oneCurrencyAddsUpOnHomeAndTheDebtTabs() = runPart("one_currency_totals") {
+    @Test fun oneCurrencyAddsUpOnHome() = runPart("one_currency_home_totals") {
         val qApp = seedShop()
         val st = qApp.store()
         val c1 = st.snapshot().parties.first { it.name == "علي محمد" }.id
@@ -3315,15 +3372,12 @@ class ScreensTest {
             check(off.any { it.contains("126,000") }) { "the receivable card does not state the book's own currency total: " + off }
             check(off.none { it.contains("261,000") }) { "the card added currencies up with the view off: " + off }
             check(off.none { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the card marks a figure as an estimate with the view off: " + off }
-            // The total is the first item of the list now, so it is read with the list at its top; scrolling to a row first would take it out of
-            // composition and the read would come back empty.
-            click("tab_2"); allParties(); waitTag(PARTY_LIST); settle()
-            val debtorsOff = textsUnder("tab_total")
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
-            shot("one_cur_debtors_off")
-            check(debtorsOff.any { it.contains("126,000") } && debtorsOff.any { it.contains("350") }) {
-                "with the view off the debtors total has to show each currency on its own: " + debtorsOff
-            }
+            // Retired 13 Dec 2026, and here is what it asserted so the gap is not read as an oversight: that the debtors and creditors
+            // lists show a converted total in the chosen currency, marked as an estimate, naming the currency left out for want of a
+            // rate - and, with the view off, each currency on its own. Those two lists were PartyListScreen's, which has no route in
+            // either book since the two role tabs left the bar, and «بحث» never converts and never adds across currencies: it prints one
+            // line per currency and direction. A converted total there would be a single figure resting on a rate the reader cannot see,
+            // so the per-currency lines are the honest version and this half retires with the list (owner's call, carried to him).
             // View on: one number in the chosen currency. 126,000 YER, plus 200.00 USD at the typed 500, plus 350.00 SAR at the
             // typed 100, is 261,000 YER. The 400.00 AED has no rate and stays out of it, named under the figure.
             click("tab_0"); waitTag("card_receivable")
@@ -3361,44 +3415,6 @@ class ScreensTest {
             // assertions read.
             rule.onNodeWithTag("one_currency_apply").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             settle()
-            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
-            val debtorsOn = textsUnder("tab_total")
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle()
-            shot("one_cur_debtors_on")
-            check(debtorsOn.any { it.contains("261,000") }) { "the debtors list has no total in the chosen currency: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the debtors total is not marked as an estimate: " + debtorsOn }
-            check(debtorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the debtors total does not say which currency was left out and why: " + debtorsOn }
-            clickTab(3); allParties(); waitTag(PARTY_LIST); settle()
-            val creditorsOn = textsUnder("tab_total")
-            waitTagScroll("party_مورد الدفعة", PARTY_LIST); settle()
-            shot("one_cur_creditors_on")
-            check(creditorsOn.any { it.contains("80,000") }) { "the creditors list has no total in the chosen currency: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the creditors total does not say which currency was left out and why: " + creditorsOn }
-            check(creditorsOn.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the creditors total is not marked as an estimate: " + creditorsOn }
-            // Typing leaves the soft keyboard up, and with it up the window is too short to bring a party row into view: the reveal
-            // then swipes container after container and the swipes walk the app out to the launcher. So the typing is the last thing
-            // this case does, after every tab switch, and nothing has to dismiss the keyboard.
-            clickTab(2); allParties(); waitTag(PARTY_LIST); settle()
-            // The total is an item of the list now, and typing leaves the soft keyboard up, which takes the room that item was using: a read after
-            // the typing comes back with nothing (run 48256290201). So the total is read here, with the list at its top and the keyboard down, and
-            // what the search leaves on screen is read from the rows themselves.
-            val beforeSearch = textsUnder("tab_total")
-            check(beforeSearch.any { it.contains("261,000") }) { "the debtors total before the search is not the whole book: " + beforeSearch }
-            typeChecked("search", "محمد"); settle()
-            shot("one_cur_debtors_search")
-            // Keyboard down and the list back at its top before anything is read: with the keyboard up the list composes nothing but itself, so a
-            // read straight after the typing comes back with the list's tag and no row (run 48293768447) and with no total either (run 48256290201).
-            runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
-            settle()
-            runCatching { rule.scrollListToIndex(PARTY_LIST, 0, Step.name) }
-            settle()
-            val shownRows = placedPartyRows()
-            check(shownRows.contains("party_علي محمد")) { "the search left no row for علي محمد: " + shownRows }
-            check(!shownRows.contains("party_مريم علي")) { "the search left a party it does not match: " + shownRows }
-            // The total has to count only what the search left.
-            val searched = textsUnder("tab_total")
-            check(searched.any { it.contains("112,000") }) { "the total did not follow the search: " + searched }
-            check(searched.none { it.contains("261,000") }) { "the total still counts the parties the search hid: " + searched }
         } finally {
             // The view is process-wide Compose state: leaving it on would convert every later case in this run.
             app.qayyid.ui.OneCurrencyView.clear()
@@ -3419,25 +3435,25 @@ class ScreensTest {
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
             waitTag("card_receivable"); settle()
-            click("tab_2"); waitTag("add_party"); settle(); shot("cust_list_top")
+            openPeople(Side.RECEIVABLE); waitTag("search_add_party"); settle(); shot("cust_list_top")
             // Before any sweep: does the list declare the row at all? Its own IndexForKey answers that from the declared keys, which
             // costs one fetch and no scroll, and it replaces nothing in the sweep below: the sweep still runs, but only past this
             // check, and a row that was never declared now says so in one line instead of twenty-four moves.
             val key = lastId ?: throw AssertionError("the fixture returned no id for the last party; step: " + Step.name)
-            val declared = declaredIndex(PARTY_LIST, key)
-            android.util.Log.w("QAYYID_CLICK", "customer list declares key=" + key + " at index=" + declared + " " + listRangeLine(PARTY_LIST))
+            val declared = declaredIndex(SEARCH_RESULTS, key)
+            android.util.Log.w("QAYYID_CLICK", "customer list declares key=" + key + " at index=" + declared + " " + listRangeLine(SEARCH_RESULTS))
             check(declared >= 0) {
                 "the customer list does not declare the last party at all: key=" + key + " index=" + declared + " " +
-                    listRangeLine(PARTY_LIST) + "; step: " + Step.name
+                    listRangeLine(SEARCH_RESULTS) + "; step: " + Step.name
             }
-            val last = "party_عميل رقم 24 من قائمة طويلة"
-            waitTagScroll(last, PARTY_LIST)
+            val last = peopleRow("عميل رقم 24 من قائمة طويلة")
+            waitTagScroll(last, SEARCH_RESULTS)
             shot("cust_list_last")
             check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
             // back up the list too: scrolling up must settle as well, not only down
             repeat(2) { rule.swipeOnRoot(up = false, step = Step.name); settle() }
-            waitTag("add_party")
+            waitTag("search_add_party")
             shot("cust_list_back_up")
         } finally { runCatching { sc.close() } }
     }
@@ -3600,7 +3616,7 @@ class ScreensTest {
             if (runCatching { rule.waitUntil(5_000) { onScreen("pin_title") } }.isSuccess) pad("1234")
             val home = runCatching { rule.waitUntil(20_000) { onScreen("new_tx") || onScreen("card_receivable") } }.isSuccess
             if (home) {
-                click("tab_3"); waitTagScroll("party_" + saved[2]); click("party_" + saved[2]); waitTag("profile_balance")
+                openPeople(Side.PAYABLE); waitTagScroll(peopleRow(saved[2]), SEARCH_RESULTS); click(peopleRow(saved[2])); waitTag("profile_balance")
                 openBalanceSheet("bal_" + saved[4]); settle()
                 checkTextsUnder("bal_" + saved[4], listOf("1,250", S.currencyShort(saved[4])), "the row after the restart")
                 shot("persist_phase2_after_force_stop")
@@ -3637,14 +3653,14 @@ class ScreensTest {
             click("menu_cashbook"); waitCashbookOpen(); pressBack(); waitTag("menu_settings")
             pressBack(); waitTag("new_tx")                       // more -> home
             // the customer list, a profile, and the screen under the profile
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             pressBack(); waitTag("profile_balance")              // amount screen -> profile
-            pressBack(); waitTagScroll("party_سالم", PARTY_LIST)             // profile -> customer list
+            pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)             // profile -> the people list he came from
             pressBack(); waitTag("new_tx")                       // list -> home
             // adding a customer, then Back out of it
-            click("tab_2"); waitTag("add_party"); click("add_party"); waitTag("party_name")
-            pressBack(); waitTag("add_party")                    // add screen -> list
+            openPeople(Side.RECEIVABLE); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
+            pressBack(); waitTag("search_add_party")             // add screen -> the search screen he added from
             pressBack(); waitTag("new_tx")
             // and only Home leaves the app
             pressBack()
@@ -3661,7 +3677,7 @@ class ScreensTest {
             val cid = st.snapshot().parties.first { it.isCustomer }.id
             check(st.addDebt(cid, Side.RECEIVABLE, "SAR", 30_000L, null) is app.qayyid.domain.Result.Ok) { "SAR debt refused" }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java); waitTag("card_receivable"); settle()
-            click("tab_2"); waitTagScroll("party_سالم", PARTY_LIST); click("party_سالم"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             openTile(S.log)
             waitTagScroll("entry_D-000001"); click("entry_D-000001"); waitTag("cancel_entry")
             // the note: empty at first, edited, saved, and shown on the card
@@ -3762,13 +3778,13 @@ class ScreensTest {
         waitTagScroll("entry_P-000001"); settle(); shot("profile_timeline")
 
         click("back"); waitTag("card_receivable"); shot("home")
-        click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("customer_list")
-        click("tab_3"); waitTag("add_party"); shot("supplier_list_empty")
+        openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); shot("customer_list")
+        openPeople(Side.PAYABLE); waitTag("search_add_party"); shot("supplier_list_empty")
 
 
         // The journey ends here: the backup, settings, security, cashbook, statement and licence screens are their own
         // cases below, so a failure in one of them cannot hide the journey and the journey cannot hide them.
-        waitTag("add_party"); settle(); shot("journey_end_suppliers")
+        waitTag("search_add_party"); settle(); shot("journey_end_suppliers")
     }
 
     /**
@@ -4183,8 +4199,8 @@ class ScreensTest {
                 check(b.boundsInRoot.center.x > root.width / 2f) { "$label: back button is on the left (x=" + b.boundsInRoot.center.x + " of " + root.width + ")" }
                 shot("rtl_" + label)
             }
-            click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); shot("rtl_parties")
-            click("party_علي محمد"); waitTag("profile_balance"); backOnRight("party_profile")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); shot("rtl_parties")
+            click(peopleRow("علي محمد")); waitTag("profile_balance"); backOnRight("party_profile")
             openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment"); waitTag("save"); backOnRight("new_payment")
             backToHome()
             click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle(); shot("rtl_cashbook")
@@ -4423,7 +4439,7 @@ class ScreensTest {
         try {
             click("tab_4"); click("menu_settings"); waitTag("theme_dark"); click("theme_dark"); settle()
             backToHome(); waitTag("card_receivable"); settle(); shot("dark_home")
-            click("tab_1"); settle(); shot("dark_collection"); click("tab_2"); settle(); shot("dark_customers"); click("tab_3"); settle(); shot("dark_suppliers")
+            click("tab_1"); settle(); shot("dark_collection"); openPeople(Side.RECEIVABLE); settle(); shot("dark_customers"); openPeople(Side.PAYABLE); settle(); shot("dark_suppliers")
             click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome()
             // larger text, the way an older shopkeeper may run the phone
             sh("settings put system font_scale 1.6")
@@ -4444,17 +4460,17 @@ class ScreensTest {
             sc.close(); sc = unlocked()
             // Control, same case and same fixture: the same two nodes on the same list at normal text, so the record says whether
             // a difference is the large font or the list itself.
-            click("tab_2"); settle(); probe("party_علي محمد", "at10"); probe("add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
+            openPeople(Side.RECEIVABLE); settle(); probe(peopleRow("علي محمد"), "at10"); probe("search_add_party", "at10"); shot("font1_dark_customers_control"); click("tab_0"); settle()
             sh("settings put system font_scale 2.0")
             sc.close(); sc = unlocked(); shot("font2_dark_home")
             rule.swipeOnRoot(up = true, step = Step.name); settle(); shot("font2_dark_home_scroll")
             click("tab_1"); settle(); shot("font2_dark_collection")
-            click("tab_2"); settle(); shot("font2_dark_customers")
+            openPeople(Side.RECEIVABLE); settle(); shot("font2_dark_customers")
             // the list must have room for real rows at 2.0 (it once showed one empty card), and the add button must be reachable
-            waitTagScroll("party_علي محمد", PARTY_LIST); settle(); probe("party_علي محمد", "at20"); shot("font2_dark_customers_row_before")
-            rule.expectTagShown("party_علي محمد", Step.name); settle(); shot("font2_dark_customers_row")
-            waitTagScroll("add_party"); settle(); probe("add_party", "at20"); shot("font2_dark_customers_add_before")
-            rule.expectTagShown("add_party", Step.name); settle(); shot("font2_dark_customers_add")
+            waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); settle(); probe(peopleRow("علي محمد"), "at20"); shot("font2_dark_customers_row_before")
+            rule.expectTagShown(peopleRow("علي محمد"), Step.name); settle(); shot("font2_dark_customers_row")
+            waitTagScroll("search_add_party"); settle(); probe("search_add_party", "at20"); shot("font2_dark_customers_add_before")
+            rule.expectTagShown("search_add_party", Step.name); settle(); shot("font2_dark_customers_add")
             // a roomier screen
             sh("settings put system font_scale 1.0")
             sh("wm size 1080x2280"); sh("wm density 440")
@@ -4730,7 +4746,7 @@ class ScreensTest {
             pressBack(); waitTag("new_tx")
 
             // A customer's profile: excluded, it types a wallet deposit in place with no guard to route the switch through.
-            click("tab_2"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم أحمد"), SEARCH_RESULTS); click(peopleRow("سالم أحمد")); waitTag("profile_balance")
             chipIsNotOffered("a party profile")
 
             // The entry form under it keeps the chip: GuardedExit routes the switch through the form's own leave guard.
@@ -4752,9 +4768,9 @@ class ScreensTest {
             pressBack(); waitTag("cancel_entry"); pressBack(); waitTag("profile_balance")
 
             // The new party form keeps it, for the same guard as the entry form.
-            pressBack(); waitTagScroll("party_سالم أحمد", PARTY_LIST); waitTag("add_party"); click("add_party"); waitTag("party_name")
+            pressBack(); waitTagScroll(peopleRow("سالم أحمد"), SEARCH_RESULTS); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
             chipIsOffered("the new party form")
-            pressBack(); waitTag("add_party"); pressBack(); waitTag("new_tx")
+            pressBack(); waitTag("search_add_party"); pressBack(); waitTag("new_tx")
 
             // The More menu's pages. Each one is named by a tag of its own before the chip is judged.
             click("tab_4"); waitTag("menu_settings")
@@ -4833,7 +4849,7 @@ class ScreensTest {
         personalBookReady(qApp) // so the confirmed switch has somewhere to go without making a book
         val sc = unlocked()
         try {
-            click("tab_2"); waitTagScroll("party_سالم أحمد", PARTY_LIST); click("party_سالم أحمد"); waitTag("profile_balance")
+            openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم أحمد"), SEARCH_RESULTS); click(peopleRow("سالم أحمد")); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
             amount("12.5")
             // The keyboard is closed first: the guard is about the typing, not about the IME, and a squeezed window is its own source of noise.
@@ -4998,7 +5014,7 @@ class ScreensTest {
         app.qayyid.data.SessionRates.clear()
         val sc = ActivityScenario.launch(MainActivity::class.java)
         waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
-        click("tab_2"); waitTagScroll("party_علي محمد", PARTY_LIST); click("party_علي محمد"); waitTag("profile_balance")
+        openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("علي محمد"), SEARCH_RESULTS); click(peopleRow("علي محمد")); waitTag("profile_balance")
         openTile("تسجيل حركة"); waitTag("profile_payment"); click("profile_payment")
         // No cash / non-cash choice any more: every payment enters the cashbox.
         waitTag("save"); check(rule.onAllNodesWithTag("pay_cash").fetchSemanticsNodes().isEmpty() && rule.onAllNodesWithTag("pay_noncash").fetchSemanticsNodes().isEmpty()) { "the payment screen must not offer a payment method" }
@@ -5570,6 +5586,180 @@ class ScreensTest {
                 ?: throw AssertionError("no entry was recorded for the supplier")
             check(entry.side == "PAYABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين علي» names" }
             check(entry.amountMinor == 7_000L) { "the entry's amount is " + entry.amountMinor + ", not 70.00" }
+     * A supplier-only save from «الكل» lands on the payable profile, not the receivable one.
+     *
+     * The app used to open the profile on the side the form was OPENED with, so changing the role inside the form did not change
+     * where the merchant landed: he arrived on an empty receivable profile, with receivable actions, for a party that has no
+     * receivable side at all - and an entry made there could grant the missing role and save on the wrong side (Fateh's read,
+     * 13 Dec 2026). The proof is what the merchant sees: the profile's own buttons carry the side's words, «دين له عندي» and
+     * «ما دفعته له» on the payable side against «دين عنده» and «دفع لي» on the receivable one.
+     */
+    @Test fun aSupplierOnlySaveFromAllLandsOnThePayableProfile() = runPart("handoff_supplier") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_all"); settle()
+            click("search_add_party"); waitTag("party_name")
+            type("party_name", "مورد من الكل")
+            click("party_role_supplier"); settle()
+            click("save"); waitTag("profile_balance"); settle()
+            // The two actions live inside the movement tile, so it is opened before they are read: they are the side's own words.
+            openTile("تسجيل حركة"); waitTag("profile_debt"); settle()
+            shot("handoff_supplier_profile")
+            val debt = textsUnder("profile_debt").joinToString(" ")
+            val payment = textsUnder("profile_payment").joinToString(" ")
+            check(debt.contains(S.debtWord(false))) { "a supplier-only save from «الكل» did not open the payable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(false))) { "a supplier-only save from «الكل» opened a profile with the customer's payment action: " + payment }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /** The mirror: a customer-only save from «الموردون» lands on the receivable profile. */
+    @Test fun aCustomerOnlySaveFromSuppliersLandsOnTheReceivableProfile() = runPart("handoff_customer") {
+        seedShop()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_suppliers"); settle()
+            click("search_add_party"); waitTag("party_name")
+            type("party_name", "عميل من الموردون")
+            click("party_role_customer"); settle()
+            click("save"); waitTag("profile_balance"); settle()
+            openTile("تسجيل حركة"); waitTag("profile_debt"); settle()
+            shot("handoff_customer_profile")
+            val debt = textsUnder("profile_debt").joinToString(" ")
+            val payment = textsUnder("profile_payment").joinToString(" ")
+            check(debt.contains(S.debtWord(true))) { "a customer-only save from «الموردون» did not open the receivable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(true))) { "a customer-only save from «الموردون» opened a profile with the supplier's payment action: " + payment }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * The row says every open amount the party has, whichever filter is showing.
+     *
+     * The filter decides who is in the list, not what a row may say. Reading only the filtered side hid real money: a party who is
+     * both, with everything open on the payable side, showed the role words «عميل ومورد» and then no amount at all under «العملاء»,
+     * which reads as nothing owed either way.
+     */
+    @Test fun aBothRolesPartyShowsItsPayableAmountUnderTheCustomersFilter() = runPart("search_row_both_sides") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val id = newId(st.addParty("طرف الاتجاهين", null, true, true))
+        check(st.addDebt(id, Side.RECEIVABLE, "YER", 50_000L, null, daysAgo(2)) is app.qayyid.domain.Result.Ok) { "the receivable debt was refused" }
+        check(st.addDebt(id, Side.PAYABLE, "YER", 125_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the payable debt was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_customers"); settle()
+            waitTagScroll("search_party_" + id, "search_results"); settle()
+            shot("search_row_both_sides")
+            val row = textsUnder("search_party_" + id)
+            // Both directions, each on its own line, with its own word and the currency code: the point of the fix is that the row
+            // says everything the party has, and the filter only decides who is in the list.
+            val recv = row.indexOfFirst { it.contains("عليه دين") && it.contains("500") }
+            val pay = row.indexOfFirst { it.contains("له دين") && it.contains("1,250") }
+            check(recv >= 0) { "the row under «العملاء» does not state the receivable line: " + row }
+            check(pay >= 0) { "the row under «العملاء» hid the party's payable amount: " + row }
+            check(pay > recv) { "the two directions are not separate lines in a stable order (receivable first): " + row }
+            check(row.count { it.contains("YER") } >= 2) { "a row line does not say which currency it is in: " + row }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A party with entries and nothing open says «مسدّد».
+     *
+     * Without it, a settled party and a party with no activity at all looked identical: name, role, phone and nothing else. The word
+     * is the app's own, the one the old lists used, and the two states stay distinguishable: no history shows no word.
+     */
+    @Test fun aSettledPartySaysSettled() = runPart("search_row_settled") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val id = newId(st.addParty("طرف مسدد", null, true, false))
+        check(st.addDebt(id, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1)) is app.qayyid.domain.Result.Ok) { "the debt was refused" }
+        check(st.addPayment(id, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(0)) is app.qayyid.domain.Result.Ok) { "the payment was refused" }
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            clickTab(3); settle(); waitTag("search_screen")
+            click("search_role_all"); settle()
+            waitTagScroll("search_party_" + id, "search_results"); settle()
+            shot("search_row_settled")
+            check(textsUnder("search_settled_" + id).joinToString(" ").contains(S.filterSettled)) {
+                "a party with entries and nothing open does not say «مسدّد»: " + textsUnder("search_party_" + id)
+            }
+            // The two negatives. A party with no history at all is not settled: nothing happened, so there is nothing to report.
+            val fresh = newId(st.addParty("طرف بلا حركة", null, true, false))
+            // And a party whose only entry was reversed is not settled either: it never paid, the debt was cancelled. Telling the
+            // merchant otherwise says a cancelled debt was settled.
+            val cancelled = newId(st.addParty("طرف ملغي", null, true, false))
+            val debtEntry = st.addDebt(cancelled, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(1))
+            check(debtEntry is app.qayyid.domain.Result.Ok) { "the debt was refused for the fixture" }
+            val debtId = (debtEntry as app.qayyid.domain.Result.Ok).value.id
+            check(st.cancel(debtId) is app.qayyid.domain.Result.Ok) { "the debt could not be cancelled for the fixture" }
+            sc.close()
+            val sc2 = unlocked()
+            try {
+                waitTag("card_receivable"); settle()
+                clickTab(3); settle(); waitTag("search_screen")
+                click("search_role_all"); settle()
+                waitTagScroll("search_party_" + fresh, "search_results"); settle()
+                waitTagScroll("search_party_" + cancelled, "search_results"); settle()
+                shot("search_row_settled_negatives")
+                // Both the row's text and the badge's own node: a badge drawn outside the row would satisfy the text check alone,
+                // and the claim is that this party does not carry the badge at all.
+                check(!tagPresent("search_settled_" + fresh)) { "a party with no history at all carries the settled badge" }
+                check(textsUnder("search_party_" + fresh).none { it.contains(S.filterSettled) }) {
+                    "a party with no history at all says «مسدّد»: " + textsUnder("search_party_" + fresh)
+                }
+                check(!tagPresent("search_settled_" + cancelled)) {
+                    "a party whose only entry was reversed carries the settled badge, so a cancelled debt reads as settled"
+                }
+                check(textsUnder("search_party_" + cancelled).none { it.contains(S.filterSettled) }) {
+                    "a party whose only entry was reversed says «مسدّد», so a cancelled debt reads as settled: " + textsUnder("search_party_" + cancelled)
+                }
+            } finally { runCatching { sc2.close() } }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A quick-add from the new-transaction picker keeps the merchant's own direction.
+     *
+     * He chose «دين لي» before he added the person, so the movement is a receivable one even if he marks the person a supplier in the
+     * form: the form's role is about the person, the entry's side is about the money he is recording. The two destinations were split
+     * for exactly this (Fateh's scope note, 13 Dec 2026) and nothing proved it, so this drives a save through the picker and reads
+     * the entry's own side back out of the ledger.
+     */
+    @Test fun aQuickAddFromThePickerKeepsTheMerchantsSide() = runPart("quick_add_side") {
+        seedShop()
+        val st = (ctx as QayyidApp).store()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
+            click("ntx_debt_for_me"); waitTag("person_search"); settle()
+            // A name that is not in the book, so the picker offers its own add row rather than a match.
+            type("person_search", "مورد سريع"); settle()
+            waitTag("add_new_person"); click("add_new_person"); waitTag("party_name"); settle()
+            // The person is marked a supplier in the form; the movement he started is still «دين لي».
+            click("party_role_supplier"); settle()
+            click("save"); waitTag("amount_text"); settle()
+            shot("quick_add_entry_screen")
+            amount("100"); click("save"); waitTag("saved_title"); settle()
+            shot("quick_add_saved")
+            val p = st.snapshot().parties.firstOrNull { it.name == "مورد سريع" }
+                ?: throw AssertionError("the quick-add did not create the person")
+            check(p.isSupplier) { "the form's role did not take: the person is not a supplier" }
+            check(p.isCustomer) { "the receivable entry did not give the person the customer role the merchant's movement implied" }
+            val entry = st.snapshot().entries.lastOrNull { it.partyId == p.id }
+                ?: throw AssertionError("the entry was not recorded")
+            check(entry.side == "RECEIVABLE") { "the entry was recorded on the " + entry.side + " side, not the side the merchant was on" }
+            check(entry.amountMinor == 10_000L) { "the entry's amount is " + entry.amountMinor + ", not 100.00" }
+            check(st.snapshot().balance(p.id, Side.RECEIVABLE, "YER") == 10_000L) {
+                "the receivable balance is " + st.snapshot().balance(p.id, Side.RECEIVABLE, "YER") + ", not 100.00"
+            }
         } finally { runCatching { sc.close() } }
     }
 }
