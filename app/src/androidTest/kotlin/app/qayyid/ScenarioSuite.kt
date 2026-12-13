@@ -235,6 +235,13 @@ class ScenarioSuite {
         click("search_role_customers"); settle()
         rule.waitUntil(20_000) { has("search_results") }
         settle()
+        // The chip has to have TAKEN, not merely been tapped: a suite that reads the wrong list without noticing is worse than
+        // no case at all. Same rule as the ScreensTest helper.
+        val selected = runCatching {
+            rule.onAllNodesWithTag("search_role_customers").fetchSemanticsNodes().first()
+                .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Selected) { false }
+        }.getOrDefault(false)
+        check(selected) { "the customers role chip did not take, so this scenario would read the wrong list" }
     }
 
     /** The row «بحث» draws for a party, by its id: the search list's own tag, never the retired party_list. */

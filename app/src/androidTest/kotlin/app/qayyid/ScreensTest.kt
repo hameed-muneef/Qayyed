@@ -3152,11 +3152,16 @@ class ScreensTest {
             // asserts a count and reads the row itself, which is what the list speaks with.
             val screen = textsUnder("search_screen")
             check(screen.any { it.contains("سالم أحمد") }) { "the search found nobody: " + screen }
+            // The row's OWN node, not the whole screen: the totals block above the list prints the same currency codes, so a read
+            // of search_screen would stay green with the row's amount lines gone. This is the case that is meant to prove the
+            // screen, so it reads what the row says.
+            waitTagScroll(peopleRow("سالم أحمد"), "search_results"); settle()
+            val row = textsUnder(peopleRow("سالم أحمد"))
+            check(row.any { it.contains("سالم أحمد") }) { "the row does not carry the party's name: " + row }
             // «بحث» prints the currency's ISO code, not the short Arabic label the party list used: a row has to say which currency
-            // it is in without the reader decoding a short name, and that is the contract the screen was written to. So the case
-            // reads the code, which is what is on the screen.
-            check(screen.any { it.contains("YER") }) { "the row does not name the Yemeni riyal by its code: " + screen }
-            check(screen.any { it.contains("SAR") }) { "the row does not name the Saudi riyal by its code: " + screen }
+            // it is in without the reader decoding a short name, and that is the contract the screen was written to.
+            check(row.any { it.contains("YER") }) { "the row does not name the Yemeni riyal by its code: " + row }
+            check(row.any { it.contains("SAR") }) { "the row does not name the Saudi riyal by its code: " + row }
             shot("search_destination_row")
             // The half of the retired empty-party-list case that still has a subject: a search that finds nobody is not a dead end,
             // because adding a person is a permanent action on this screen rather than something the empty state has to offer.
@@ -5586,6 +5591,45 @@ class ScreensTest {
                     "a party whose only entry was reversed says «مسدّد», so a cancelled debt reads as settled: " + textsUnder("search_party_" + cancelled)
                 }
             } finally { runCatching { sc2.close() } }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
+     * A quick-add from the new-transaction picker keeps the merchant's own direction.
+     *
+     * He chose «دين لي» before he added the person, so the movement is a receivable one even if he marks the person a supplier in the
+     * form: the form's role is about the person, the entry's side is about the money he is recording. The two destinations were split
+     * for exactly this (Fateh's scope note, 13 Dec 2026) and nothing proved it, so this drives a save through the picker and reads
+     * the entry's own side back out of the ledger.
+     */
+    @Test fun aQuickAddFromThePickerKeepsTheMerchantsSide() = runPart("quick_add_side") {
+        seedShop()
+        val st = (ctx as QayyidApp).store()
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("new_tx"); waitTag("ntx_debt_for_me"); settle()
+            click("ntx_debt_for_me"); waitTag("person_search"); settle()
+            // A name that is not in the book, so the picker offers its own add row rather than a match.
+            type("person_search", "مورد سريع"); settle()
+            waitTag("add_new_person"); click("add_new_person"); waitTag("party_name"); settle()
+            // The person is marked a supplier in the form; the movement he started is still «دين لي».
+            click("party_role_supplier"); settle()
+            click("save"); waitTag("amount_text"); settle()
+            shot("quick_add_entry_screen")
+            amount("100"); click("save"); waitTag("saved_title"); settle()
+            shot("quick_add_saved")
+            val p = st.snapshot().parties.firstOrNull { it.name == "مورد سريع" }
+                ?: throw AssertionError("the quick-add did not create the person")
+            check(p.isSupplier) { "the form's role did not take: the person is not a supplier" }
+            check(p.isCustomer) { "the receivable entry did not give the person the customer role the merchant's movement implied" }
+            val entry = st.snapshot().entries.lastOrNull { it.partyId == p.id }
+                ?: throw AssertionError("the entry was not recorded")
+            check(entry.side == "RECEIVABLE") { "the entry was recorded on the " + entry.side + " side, not the side the merchant was on" }
+            check(entry.amountMinor == 10_000L) { "the entry's amount is " + entry.amountMinor + ", not 100.00" }
+            check(st.snapshot().balance(p.id, Side.RECEIVABLE, "YER") == 10_000L) {
+                "the receivable balance is " + st.snapshot().balance(p.id, Side.RECEIVABLE, "YER") + ", not 100.00"
+            }
         } finally { runCatching { sc.close() } }
     }
 }
