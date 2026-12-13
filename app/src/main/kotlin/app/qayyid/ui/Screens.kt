@@ -1686,11 +1686,11 @@ private fun Pill(text: String, fg: Color, bg: Color, outlined: Boolean = false) 
 // ---------- party ----------
 
 @Composable
-fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String? = null, onSave: (String, String?, Boolean, Boolean, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
+fun AddPartyScreen(side: Side, prefillPhone: String? = null, onSave: (String, String?, Boolean, Boolean, onFail: () -> Unit) -> Unit, onBack: () -> Unit) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
     val customers = side == Side.RECEIVABLE
-    var name by remember(prefillName) { mutableStateOf(prefillName ?: "") }
+    var name by remember { mutableStateOf("") }
     var phone by remember(prefillPhone) { mutableStateOf(prefillPhone ?: "") }
     var both by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf(false) }
