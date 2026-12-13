@@ -339,6 +339,7 @@ private fun cashPeriodBounds(preset: String): Pair<String?, String?> {
         // The calendar week starts on CashbookWeek.START (Saturday, the owner's decision of 13 Dec 2026), from one constant.
         "this_week" -> CashbookWeek.startOf(today).toString() to today.toString()
         "this_month" -> today.withDayOfMonth(1).toString() to today.toString()
+        "this_year" -> today.withDayOfYear(1).toString() to today.toString()
         "custom" -> null to today.toString()
         // "All" ends today too, so an entry or payment dated in the future is not counted in the box until its day comes.
         else -> null to today.toString()
@@ -350,6 +351,7 @@ private fun cashPeriodLabel(preset: String): String = when (preset) {
     "7d" -> "آخر 7 أيام"
     "this_week" -> S.cashPeriodWeek
     "this_month" -> S.periodThisMonth
+    "this_year" -> S.cashPeriodSummaryYear
     "custom" -> S.cashPeriodCustom
     else -> S.periodAll
 }
@@ -1110,18 +1112,25 @@ private fun CashDateGroupedLedger(
  * closing balance, no counted cash, no snapshot and nothing to go stale. [items] is the stored feed, not the one-currency view's
  * converted rows: the card names a currency beside each figure, so every figure has to be in that currency.
  */
+/**
+ * The card's period, from the one row the whole screen shares. The five choices of that row are the five periods; anything else
+ * (the export sheet's "custom" range) is not a period the card knows, and it shows «الكل» rather than a figure it cannot name.
+ */
+private fun summaryPeriodOf(preset: String): CashbookSummaryPeriod = when (preset) {
+    "today" -> CashbookSummaryPeriod.TODAY
+    "this_week" -> CashbookSummaryPeriod.WEEK
+    "this_month" -> CashbookSummaryPeriod.MONTH
+    "this_year" -> CashbookSummaryPeriod.YEAR
+    else -> CashbookSummaryPeriod.ALL
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>) {
+private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String>, preset: String) {
     val c = rememberCashTokens()
-    var periodName by rememberSaveable { mutableStateOf(CashbookSummaryPeriod.TODAY.name) }
-    val choices = listOf(
-        CashbookSummaryPeriod.TODAY to S.dateToday,
-        CashbookSummaryPeriod.WEEK to S.cashPeriodWeek,
-        CashbookSummaryPeriod.MONTH to S.periodThisMonth,
-        CashbookSummaryPeriod.YEAR to S.cashPeriodSummaryYear,
-    )
-    val period = choices.firstOrNull { it.first.name == periodName }?.first ?: CashbookSummaryPeriod.TODAY
+    // ONE period row for the whole screen: the card follows the same choice the movements list below it follows, and carries
+    // no switcher of its own (the owner's side's decision, 13 Dec 2026).
+    val period = summaryPeriodOf(preset)
     val today = LocalClock.today()
     // A currency with no live row in the period is left out instead of drawn as three zeros; when that is every currency, one line
     // says so. The order is the book's own currency order, the same one the bar above offers.
@@ -1134,11 +1143,6 @@ private fun CashPeriodSummaryCard(items: List<CashItem>, currencies: List<String
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(S.cashPeriodSummaryTitle, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 Text(S.cashPeriodSummaryUntilToday, color = c.text2, fontSize = 11.sp)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                choices.forEach { (p, label) ->
-                    CashFilterChip(c, label, period == p) { periodName = p.name }
-                }
             }
             if (rows.isEmpty()) {
                 Text(S.cashPeriodSummaryEmpty, color = c.text2, fontSize = 12.sp, modifier = Modifier.testTag("cash_period_empty"))
@@ -1730,6 +1734,20 @@ fun CashbookScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val personalSources = isPersonalBook()
+                    // ONE period row for the whole screen (decision of 13 Dec 2026): the summary card above follows this choice and
+                    // carries no switcher of its own. The week starts Saturday. "custom" stays reachable from the export sheet, where
+                    // a date range belongs; it is not one of these five.
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "today" to S.dateToday,
+                            "this_week" to S.cashPeriodWeek,
+                            "this_month" to S.periodThisMonth,
+                            "this_year" to S.cashPeriodSummaryYear,
+                            "all" to S.periodAll,
+                        ).forEach { (pid, plbl) ->
+                            CashFilterChip(c, plbl, period == pid) { period = pid }
+                        }
+                    }
                     val sources = listOf(
                         null to S.cashSourceAll,
                         CashSource.MANUAL to S.cashSourceManualShort,
@@ -2313,7 +2331,7 @@ fun CashbookScreen(
 
             if (curs.isNotEmpty()) {
                 item {
-                    CashPeriodSummaryCard(items = rawItems, currencies = curs)
+                    CashPeriodSummaryCard(items = rawItems, currencies = curs, preset = period)
                 }
             }
 

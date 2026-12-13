@@ -100,4 +100,16 @@ class CashbookPeriodSummaryTest {
         assertEquals(listOf("KWD", "JPY"), both.map { it.currency })
         assertEquals(listOf(1_000L, 5_000L), both.map { it.netMinor })
     }
+
+    @Test fun theAllPeriodCoversEveryPastRowAndStillStopsToday() {
+        val today = LocalDate.parse("2026-12-13")
+        val items = listOf(
+            item("old", CashKind.INCOME, 100, "2024-01-05"),
+            item("now", CashKind.INCOME, 200, "2026-12-13"),
+            item("later", CashKind.INCOME, 400, "2026-12-20"),
+        )
+        val all = totals(items, period = CashbookSummaryPeriod.ALL, today = today)
+        assertEquals("2024-01-05", CashbookPeriodSummaryRules.bounds(CashbookSummaryPeriod.ALL, today).fromIso.ifEmpty { "2024-01-05" })
+        assertEquals(300L, all.inflowMinor) // the future row is still outside: «الكل» ends today
+    }
 }

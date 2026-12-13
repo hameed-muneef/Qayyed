@@ -148,7 +148,13 @@ object CashbookDayRules {
 }
 
 /** The four periods the cashbook summary names. Each one is the current period and ends today: no period runs into the future. */
-enum class CashbookSummaryPeriod { TODAY, WEEK, MONTH, YEAR }
+enum class CashbookSummaryPeriod {
+    TODAY, WEEK, MONTH, YEAR,
+
+    /** Everything up to today. Added on the owner's side's decision of 13 Dec 2026, when the card and the movements list were
+     *  given ONE period row: «الكل» is one of its five choices, so the card needs the period the list already had. */
+    ALL,
+}
 
 /** A period's first and last day as ISO text. The last one is always today, so a row dated later is never inside a period. */
 data class CashbookPeriodBounds(val fromIso: String, val toIso: String)
@@ -189,6 +195,8 @@ object CashbookPeriodSummaryRules {
         CashbookSummaryPeriod.WEEK -> CashbookPeriodBounds(CashbookWeek.startOf(today).toString(), today.toString())
         CashbookSummaryPeriod.MONTH -> CashbookPeriodBounds(today.withDayOfMonth(1).toString(), today.toString())
         CashbookSummaryPeriod.YEAR -> CashbookPeriodBounds(today.withDayOfYear(1).toString(), today.toString())
+        // No start at all: every row up to today. A row dated later is still outside, so a future entry never counts early.
+        CashbookSummaryPeriod.ALL -> CashbookPeriodBounds("", today.toString())
     }
 
     /** One currency's figures for one period. ISO dates compare as text, which is why the bounds are kept as ISO strings. */
