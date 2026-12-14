@@ -30,6 +30,27 @@ object CashbookExport {
     private const val FOOTER = "تم إنشاء هذا التقرير آلياً بواسطة تطبيق قيّد (Qayyid)"
 
     /**
+     * The period line a custom-period file carries.
+     *
+     * «فترة مخصصة» alone does not say which days it covers, so two files built for two different ranges were identical on
+     * the cover and in the header. The dates go into the label itself because the label is the one line every format
+     * prints: plain text, the cover, the xlsx summary rows and the PDF. Fateh's release-candidate review, 14 Dec 2026.
+     *
+     * A range with only one end says only that end; with neither end there is nothing to say and the label is the plain
+     * preset word.
+     */
+    fun customPeriodLabel(base: String, fromIso: String?, toIso: String?): String {
+        val from = fromIso?.takeIf { it.isNotBlank() }
+        val to = toIso?.takeIf { it.isNotBlank() }
+        return when {
+            from != null && to != null -> "$base · ${S.periodFrom} ${StatementCsv.dateText(from)} ${S.periodTo} ${StatementCsv.dateText(to)}"
+            from != null -> "$base · ${S.periodFrom} ${StatementCsv.dateText(from)}"
+            to != null -> "$base · ${S.periodTo} ${StatementCsv.dateText(to)}"
+            else -> base
+        }
+    }
+
+    /**
      * The figure with its currency, and never a sign: direction is carried by the row's word (مدخول / مصروف) or by
      * [netWords] on a total. A negative cannot print a minus here even if one is passed by mistake.
      */
