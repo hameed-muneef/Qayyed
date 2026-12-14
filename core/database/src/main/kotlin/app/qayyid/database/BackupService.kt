@@ -458,9 +458,12 @@ internal object Rows {
     fun boxWithDays(e: BoxEntity, days: List<String>) =
         toMap(e).apply { if (days.isNotEmpty()) put("days", days.joinToString(",")) }
 
-    /** The days a restored box record carried, if any. An older file has no field and gives none. */
+    /**
+     * The days a restored box record carried, if any. An older file has no such field at all, and a missing key must read as "none"
+     * rather than fail the whole restore - the seeded test caught exactly that (14 Dec 2026).
+     */
     fun boxDays(m: Map<String, Any?>): List<String> =
-        s(m, "days").split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        (sn(m, "days") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
     fun toMap(e: SharedOpEntity) = linkedMapOf<String, Any?>("entry_id" to e.entryId, "box_id" to e.boxId,
         "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
         "actor" to e.actor)
