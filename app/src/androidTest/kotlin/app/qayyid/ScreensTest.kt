@@ -5336,18 +5336,23 @@ class ScreensTest {
                 throw e
             } finally { sc.close() }
         }
-        fun theme(t: String) {
+        // [fontAfter] is the font scale the NEXT launch must see. The theme row lives on the settings screen, and at font 2.0 the
+        // «المزيد» menu's rows are tall enough that a tap meant for «الإعدادات» landed on the row beside it: run 49232584719 opened
+        // «عملة العرض» instead, and the wait for the theme row timed out on a screen that has no theme row at all. The switch does not
+        // depend on the font size, so the font goes to 1.0 for it and is put back for the look that follows.
+        fun theme(t: String, fontAfter: Float = 1.0f) {
+            sh("settings put system font_scale 1.0")
             val sc = launched()
             try {
                 if (tagPresent("pin_title")) pad("1234")
                 waitTag("card_receivable", 60_000); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back")
-            } finally { sc.close() }
+            } finally { sc.close(); sh("settings put system font_scale " + fontAfter) }
         }
         try {
             look("light")
             theme("theme_dark"); look("dark")
             sh("settings put system font_scale 2.0"); look("dark_font2")
-            theme("theme_light"); look("light_font2")
+            theme("theme_light", fontAfter = 2.0f); look("light_font2")
         } finally {
             // a failure above must not leave the phone at font 2.0 or in dark mode for the tests that follow
             sh("settings put system font_scale 1.0")
