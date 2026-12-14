@@ -105,10 +105,12 @@ fun PaymentAllocationScreen(
     }
 
     // One fraction, never two numbers: one string, and at the largest text it may wrap after the slash rather than lose a digit.
-    // The zero-width space after the slash is the break opportunity: at twice the type the fraction is wider than a 320dp screen, and
-    // without it the paragraph had nowhere to break and was drawn on one line and clipped (runs 49369560279 and 49406908826). It draws
-    // nothing and reads the same to a screen reader.
-    val distributedText = "${formatMinor(distributed, view.payment.currency)} /\u200B${formatMinor(view.payment.amountMinor, view.payment.currency)}"
+    // The fraction, and the form it is drawn in. The only difference is a zero-width space after the slash: at twice the type the fraction
+    // is wider than a 320dp screen, and without a break opportunity the paragraph was drawn on one line and clipped (runs 49369560279 and
+    // 49406908826). The space is DISPLAY ONLY - it is never parsed, stored, exported or asserted on, and every consumer of the drawn form is
+    // a Text; anything that ever needs the characters themselves takes distributedFraction, not distributedText.
+    val distributedFraction = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
+    val distributedText = distributedFraction.replace(" / ", " /\u200B")
 
     Column(Modifier.fillMaxSize().background(t.bg).testTag("alloc_root")) {
         // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
