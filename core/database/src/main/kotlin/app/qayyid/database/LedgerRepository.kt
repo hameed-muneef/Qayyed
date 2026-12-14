@@ -1390,6 +1390,11 @@ class LedgerRepository(
     fun editEntryDate(entryId: String, newDate: String): Result<Unit> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(newDate)) return@tx err(LedgerError.InvalidDate)
+        // The same rule recordDebt and recordPayment apply, on the same boundary: nothing is dated after today (owner, 14 Dec 2026).
+        // It belongs here as well, or the merchant reaches by an edit a state the app refuses to create: a row moved into the future
+        // reduces the open debt now and falls in no cash period until its date arrives. A stored row is never re-judged - this is the
+        // date being TYPED, not a row being read - so an existing book with a later row still opens and still restores.
+        if (newDate > todayIso()) return@tx err(LedgerError.FutureDate)
         // The same rule recordDebt applies (domain EntryDates): a debt's date may not move past its own due date. Without this,
         // editing a date reached a state the app refuses to create, and every age figure was built on a due date before the debt.
         if (!app.qayyid.domain.EntryDates.dueIsAllowed(newDate, o.dueDate)) return@tx err(LedgerError.InvalidDate)
