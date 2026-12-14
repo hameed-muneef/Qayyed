@@ -128,6 +128,15 @@ class StagedCashbook(
 
         /** The pending file was there and could not be read, on the hand-over path where an unreadable file must not pass as "nothing to do". */
         PENDING_UNREADABLE("handover_pending_unreadable"),
+
+        /**
+         * A retry found a pending file already in place while a staged one was still owed: the earlier restore's file has not been dealt with, so
+         * this one cannot be moved in. Named rather than folded into the rename failure, because nothing was attempted.
+         */
+        PENDING_ALREADY_PRESENT("handover_pending_present"),
+
+        /** A retry found the pending file already marked applied, so moving the staged one in would put it over a file that was never cleared. */
+        PENDING_ALREADY_APPLIED("handover_pending_applied"),
     }
 
     /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
@@ -160,11 +169,11 @@ class StagedCashbook(
         }
         if (!apply()) return false
         if (waiting && staged.exists()) {
-            // The staged file was not the one applied. Its turn comes now that the earlier pending is gone.
-            if (pending.exists() || appliedGet() || !staged.renameTo(pending)) {
-                if (!pending.exists() && !appliedGet()) handOverFailure = HandOverFailure.STAGED_NOT_MOVED
-                return false
-            }
+            // The staged file was not the one applied. Its turn comes now that the earlier pending is gone - and each way it cannot come is named,
+            // because "returned false with no reason" is what this path used to do.
+            if (pending.exists()) { handOverFailure = HandOverFailure.PENDING_ALREADY_PRESENT; return false }
+            if (appliedGet()) { handOverFailure = HandOverFailure.PENDING_ALREADY_APPLIED; return false }
+            if (!staged.renameTo(pending)) { handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
             appliedSet(false)
             if (!apply()) return false
         }

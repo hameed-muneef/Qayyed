@@ -119,6 +119,28 @@ class StagedCashbookTest {
         assertNull(c.applyFailure)
     }
 
+    /**
+     * The retry path's own failures, each named. It used to return false with nothing recorded, so a retry that could not hand the cash book over
+     * reached the merchant's warning with nothing in the ring to identify it by.
+     */
+    @Test fun aRetryWhoseRenameFailsNamesItself() {
+        // The staged file is owed (kept is true) and the pending name sits in a directory that does not exist, so the move cannot happen while
+        // pending itself is absent - that is the rename failure, not a pending file in the way.
+        val staged = tmp.newFile("retry1").apply { writeText("cash") }
+        val pending = File(tmp.root, "missing-dir/cashbook.pending")
+        val c = StagedCashbook(staged, pending, { true }, { })
+        assertFalse(c.retry { true })
+        assertEquals(StagedCashbook.HandOverFailure.STAGED_NOT_MOVED, c.handOverFailure)
+    }
+
+    @Test fun aRetryWithAPendingFileInTheWayNamesThatRatherThanTheRename() {
+        val staged = tmp.newFile("retry2").apply { writeText("cash") }
+        val pending = File(tmp.root, "cashbook.pending.retry2").apply { writeText("earlier") }
+        val c = StagedCashbook(staged, pending, { true }, { })
+        assertFalse(c.retry { true })
+        assertEquals(StagedCashbook.HandOverFailure.PENDING_ALREADY_PRESENT, c.handOverFailure)
+    }
+
     @Test fun aHandOverWhoseOwnCashbookCannotBeOpenedIsNotApplied() {
         val staged = tmp.newFile("s2").apply { writeText("sealed") }; val pending = File(staged.parentFile, "cashbook.pending3")
         val c = StagedCashbook(staged, pending, { kept }, { kept = it }, { unreadable }, { unreadable = it })
