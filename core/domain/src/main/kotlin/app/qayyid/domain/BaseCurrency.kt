@@ -54,13 +54,20 @@ object BaseCurrency {
         return out
     }
 
-    class Estimate(val base: String, val totalMinor: Long, val missing: List<String>)
+    /**
+     * [missing] is currencies with no rate typed; [unrepresentable] is currencies whose conversion cannot be represented at all. They are two
+     * different facts with two different words, and this class used to keep only the first: the total was computed correctly but the reason a
+     * currency was left out was thrown away before any surface could say it. Carried through now, so a caller cannot inherit the loss by
+     * accident. (The Home card does not use this function - it converts through totalInBase and already renders both notes - so this is a
+     * correctness fix to the model, not a change to what a merchant sees today.)
+     */
+    class Estimate(val base: String, val totalMinor: Long, val missing: List<String>, val unrepresentable: List<String> = emptyList())
 
     /** Estimate for the home card, or null when it must not be shown. Amounts of zero do not count as "in use". */
     fun estimate(base: String, amounts: List<Pair<String, Long>>, rates: Map<String, Long>): Estimate? {
         val inUse = amounts.filter { it.second != 0L }.map { it.first }
         if (!showEstimate(inUse)) return null
         val r = FxEstimate.total(base, amounts, rates)
-        return Estimate(base, r.totalMinor, r.missing.distinct())
+        return Estimate(base, r.totalMinor, r.missing.distinct(), r.unrepresentable.distinct())
     }
 }
