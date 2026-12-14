@@ -222,6 +222,17 @@ object S {
     const val callWord = "اتصال"
     const val statementSaved = "تم حفظ كشف الحساب"
     const val statementFailed = "تعذر حفظ كشف الحساب"
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): what a statement save that did not complete says. Three sentences
+    // because the app knows three different things - nothing was written, the file may be incomplete, or it is written with a size that does
+    // not match - and a fourth for a save whose size could not be verified. None of them claims an older copy was preserved or lost: the app
+    // cannot know either, and saying so would be a guess about the merchant's own file.
+    const val statementNotSavedNoFile = "لم يُحفظ الكشف: لم يصل التطبيق إلى ملف يكتب فيه. جرّب مكانًا آخر."
+    const val statementNotSavedOpen = "لم يُحفظ الكشف: تعذّر فتح الملف المختار للكتابة. جرّب مكانًا آخر."
+    fun statementIncomplete(file: String) = "تعذّر إكمال كتابة الكشف في «" + file + "»، وقد يكون الملف غير مكتمل. تحقّق منه قبل أن تشاركه."
+    fun statementSizeMismatch(file: String) = "حُفظ الكشف في «" + file + "»، لكن حجمه لا يطابق ما كُتب. تحقّق منه قبل أن تشاركه."
+    const val statementSavedUnverified = "حُفظ الكشف، ولم نتمكّن من التحقّق من حجمه."
+    const val statementTheFileYouChose = "الملف الذي اخترته"
     /** Nothing to export: this party has no currency to report at all (no movements), so no statement can be built.
      *  An empty period is not this case: it still produces a file with the opening balance. */
     const val statementEmpty = "لا توجد حركات لتصديرها"

@@ -1280,6 +1280,8 @@ fun CashbookScreen(
     var exportFrom by rememberSaveable { mutableStateOf(customFrom) }
     var exportTo by rememberSaveable { mutableStateOf(customTo) }
     var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
+    // The file the last save attempt targeted, so a retry on the same one can ask the provider to truncate it.
+    var lastSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     val activeCur = oneBase ?: if (cur in curs) cur else curs.firstOrNull() ?: "YER"
     // The export always names a currency the cashbook really holds; the one-currency view is a display mode, not an export target.
@@ -1370,14 +1372,26 @@ fun CashbookScreen(
         pendingSave = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save.
+            // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save, and each failure
+            // says which of the three it was instead of one sentence for all of them.
+            val retry = uri == lastSaveUri
             val outcome = attempt {
                 withContext(Dispatchers.IO) {
-                    app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                    val name = app.qayyid.data.StatementSave.pickerDisplayName(ctx, uri)
+                    app.qayyid.data.StatementSave.save(
+                        f.bytes,
+                        retrySameFile = retry,
+                        reportedSize = { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { n -> n >= 0 } },
+                        open = { mode -> ctx.contentResolver.openOutputStream(uri, mode) },
+                    ) to name
                 }
             }
             onMain("cashbookStatementSave") {
-                exportMsg = if (outcome.getOrDefault(false)) true to S.statementSaved else false to S.statementFailed
+                outcome.onSuccess { (r, name) ->
+                    lastSaveUri = uri
+                    app.qayyid.data.StatementSave.record(ctx, r)
+                    exportMsg = r.saved to app.qayyid.data.StatementSave.sentenceOf(r, name)
+                }.onFailure { exportMsg = false to S.statementFailed }
             }
         }
     }

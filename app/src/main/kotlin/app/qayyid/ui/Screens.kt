@@ -1845,16 +1845,32 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var pending by remember { mutableStateOf<app.qayyid.data.StatementFile?>(null) }
         var stmtBusy by remember { mutableStateOf(false) }
         val stmtScope = androidx.compose.runtime.rememberCoroutineScope()
+        var lastSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
         fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
             if (uri == null || f == null) return
             stmtScope.launch {
+                // A retry on the same file asks the provider to truncate it; a first save does not. Whether the provider honours that is its
+                // business, and nothing on screen promises it.
+                val retry = uri == lastSaveUri
                 val outcome = attempt {
                     withContext(Dispatchers.IO) {
-                        app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                        val name = app.qayyid.data.StatementSave.pickerDisplayName(ctx, uri)
+                        app.qayyid.data.StatementSave.save(
+                            f.bytes,
+                            retrySameFile = retry,
+                            // The size the destination reports, read only after the write: null when it cannot say, which the result records
+                            // as unverified rather than as a match.
+                            reportedSize = { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { n -> n >= 0 } },
+                            open = { mode -> ctx.contentResolver.openOutputStream(uri, mode) },
+                        ) to name
                     }
                 }
                 onMain("statementSave") {
-                    msg = if (outcome.getOrDefault(false)) S.statementSaved else S.statementFailed
+                    outcome.onSuccess { (r, name) ->
+                        lastSaveUri = uri
+                        app.qayyid.data.StatementSave.record(ctx, r)
+                        msg = app.qayyid.data.StatementSave.sentenceOf(r, name)
+                    }.onFailure { msg = S.statementFailed }
                 }
             }
         }
