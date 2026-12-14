@@ -893,6 +893,12 @@ class LedgerRepository(
         // counted where they are named.
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = rejectedRows.size; var alreadyR = 0
         val alreadyDetail = ArrayList<String>()
+        // Rows whose dates cannot be used: applyEntry refuses them, and the audit line names them instead of dropping them quietly.
+        val badDateRows = file.ops.filter { o ->
+            !app.qayyid.domain.IsoDate.isValid(o.entryDate) ||
+                (o.dueDate != null && !app.qayyid.domain.IsoDate.isValid(o.dueDate)) ||
+                !app.qayyid.domain.EntryDates.dueIsAllowed(o.entryDate, o.dueDate)
+        }.map { it.id }
         var aP = 0; var uP = 0; var rP = 0
         var aA = 0; var vA = 0; var sA = 0; var kA = 0; var skippedPlacements = 0
         val renumbered = ArrayList<String>()
@@ -1050,7 +1056,8 @@ class LedgerRepository(
                         "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
                         "placements_added" to aA.toString(), "placements_voided" to vA.toString(),
                         "reversals_already_there" to alreadyR.toString(),
-                        "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
+                        "reversals_already_there_detail" to alreadyDetail.joinToString("; "),
+                        "rejected_bad_date" to badDateRows.joinToString(" ")))
             }
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             // A cancelled import is not a refusal by anyone. The transaction has rolled back; the cancellation goes on up.
@@ -1077,6 +1084,16 @@ class LedgerRepository(
                            decision: app.qayyid.domain.SharedBox.Decision,
                            senderDeviceName: String,
                            ref: String = o.reference): app.qayyid.domain.SharedBox.Decision {
+        // The dates first, on both branches that write them. A row whose entry date or due date does not parse, or whose due date falls
+        // before its own date, is not applied: it would count in the balance and fall out of every date-filtered period, which is money
+        // the merchant can see in a total and cannot find in a statement. The rule is the book's own (domain EntryDates), the same one
+        // recordDebt, editEntryDate and the restore apply, and the row is named in the import's audit line rather than dropped quietly.
+        if (decision == app.qayyid.domain.SharedBox.Decision.NEW || decision == app.qayyid.domain.SharedBox.Decision.UPDATE) {
+            val datesUsable = app.qayyid.domain.IsoDate.isValid(o.entryDate) &&
+                (o.dueDate == null || app.qayyid.domain.IsoDate.isValid(o.dueDate)) &&
+                app.qayyid.domain.EntryDates.dueIsAllowed(o.entryDate, o.dueDate)
+            if (!datesUsable) return app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE
+        }
         when (decision) {
             app.qayyid.domain.SharedBox.Decision.NEW -> {
                 dao.insertEntry(LedgerEntryEntity(o.id, ref, o.type, o.partyId, o.side, o.currency,
@@ -1314,7 +1331,13 @@ class LedgerRepository(
         // reported to the failure log as a refusal. Refuse here so a caller gets AllocationAlreadyVoided instead.
         if (a.voidedAt != null) return@tx err(LedgerError.AllocationAlreadyVoided)
         if (dao.voidAllocation(allocationId, clock()) == 1) {
-            audit("allocation.void", "payment_allocation", allocationId, null, null)
+            // The before/after the other two void records carry (:1297 replaced, :1332 payment reversed): which payment the row was on,
+            // which debt it was covering and by how much, so the trail says what reopened and by how much. Without it the record named
+            // only the allocation id and the money that came back was invisible in the log.
+            val at = clock()
+            audit("allocation.void", "payment_allocation", allocationId,
+                json("payment" to a.paymentEntryId, "debt" to a.debtEntryId, "amount" to a.amountMinor.toString()),
+                json("voided_at" to at.toString()))
         }
         Result.Ok(Unit)
     }
