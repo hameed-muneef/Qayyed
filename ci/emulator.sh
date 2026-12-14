@@ -3,6 +3,9 @@
 # check (with a real force-stop between the phases), then pulls screenshots.
 mkdir -p screens
 adb shell rm -rf /data/local/tmp/qscreens
+# Recreated at once: a filtered run skips the phases that used to create it, and then every dump and screenshot a case writes
+# fails with "failed to stat remote object /data/local/tmp/qscreens/." and the pull has nothing to collect (run 49412986837).
+adb shell mkdir -p /data/local/tmp/qscreens
 # A filtered run (workflow_dispatch input `filter`) is the fast signal for one flow: only that class or method runs, and
 # the release smoke and the process-death phases are skipped, because they test something else and cost minutes.
 FILTER_ARGS=()
@@ -81,7 +84,15 @@ for i in $(seq 1 "$REPEAT"); do
   adb logcat -c >/dev/null 2>&1 || true
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
   # timeout -k: TERM at the limit, KILL 60 seconds later if gradle ignores it. Exit 124 is the timeout, 137 is the KILL.
-  timeout -k 60 "$LIMIT_SEC" ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
+  # A filter names app test classes, so a filtered run runs the app's connected task alone: the filter was being passed to
+  # :core:database too, which has no such class and failed with "Failed loading specified test class" before a single app test
+  # ran (run 49409850370). The full run keeps both tasks.
+  if [ -n "$QAYYID_TEST_FILTER" ]; then
+    GRADLE_TASKS=(:app:connectedDebugAndroidTest "${RERUN[@]}")
+  else
+    GRADLE_TASKS=(:core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}")
+  fi
+  timeout -k 60 "$LIMIT_SEC" ./gradlew "${GRADLE_TASKS[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
   rc=$?
   elapsed=$(( $(date +%s) - start ))

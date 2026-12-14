@@ -4,7 +4,7 @@ name: CI
 # feature/filter/<Class> and its name says so. The full suite stays the gate before merge - a filtered run proves the classes
 # it names and nothing else, and anything touching a shared model, a token, or a screen more than one flow uses is run full
 # regardless of how small the change looks.
-run-name: CI ${{ github.ref_name }}${{ inputs.filter && format(' (filter: {0})', inputs.filter) || '' }}
+run-name: CI ${{ github.ref_name }}
 
 on:
   push:
