@@ -2510,8 +2510,9 @@ class ScreensTest {
             fun numbers() = Regex("[0-9][0-9,]*").findAll(textsUnder("cash_period_summary").joinToString(" ")).map { it.value }.toSet()
             val onYear = numbers()
             check(onYear.contains("1,000")) { "the year chip does not show this year's 1,000 before anything is cleared: " + textsUnder("cash_period_summary") }
-            // A type filter, so the clear chip is offered; then clear it, and the year must still be the period.
-            rule.tapText(S.cashFilterKind + ": " + S.periodAll, Step.name); settle()
+            // A filter, so the clear chip is offered; then clear it, and the year must still be the period. The status chip is the one
+            // this screen draws (there is no kind chip here), and every seeded row is active, so its figures do not move.
+            rule.tapText(S.cashFilterStatus + ": " + S.periodAll, Step.name); settle()
             rule.tapText(S.cashFilterClear, Step.name); settle()
             shot("cash_clear_keeps_period")
             val summary = numbers()
@@ -2567,8 +2568,10 @@ class ScreensTest {
             click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             waitTag("cash_period_row"); settle()
             click("cash_period_all"); settle()
-            // One tap on the kind chip takes it from «الكل» to «دخل», which hides the expense from the screen.
-            rule.tapText(S.cashFilterKind + ": " + S.periodAll, Step.name); settle()
+            // Two taps on the status chip take it from «الكل» to «نشطة» to «ملغاة», which hides both movements from the screen while the
+            // export's own scope still holds them.
+            rule.tapText(S.cashFilterStatus + ": " + S.periodAll, Step.name); settle()
+            rule.tapText(S.cashFilterStatus + ": " + S.cashStatusActive, Step.name); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             shot("cash_export_scope")
             val preview = textsUnder("cashbook_toggle_export").joinToString(" ")
@@ -2686,9 +2689,9 @@ class ScreensTest {
      */
     @Test fun anEmptySearchNamesAFilterOnlyWhenOneIsSet() = runPart("search_empty_message") {
         seedBook()
-        val sc = unlocked()
+        // A book with no people is a first-run Home: it shows «أضف أول عميل», not the receivables card.
+        val sc = unlocked("add_first")
         try {
-            waitTag("card_receivable"); settle()
             clickTab(3); settle(); waitTag("search_screen"); settle()
             val emptyBook = textsUnder("search_screen").joinToString(" ")
             shot("search_empty_book")
