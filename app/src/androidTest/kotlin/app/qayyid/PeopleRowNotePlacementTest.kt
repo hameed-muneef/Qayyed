@@ -11,6 +11,9 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToString
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -69,10 +72,38 @@ class PeopleRowNotePlacementTest {
 
     private fun note() = missingNote(listOf("USD"))!!
 
+    /**
+     * Evidence for a failing placement, written where CI pulls it: the whole semantics tree, the measured node's own bounds, and the chain
+     * of its ancestors. It answers the question a bare bounds comparison cannot - whether the node the text matcher returned is the note
+     * inside this row, or a different node elsewhere on the screen that happens to carry the same words.
+     */
+    private fun dumpTree(tag: String, row: androidx.compose.ui.geometry.Rect, note: androidx.compose.ui.geometry.Rect) {
+        val node = rule.onNodeWithText(note()).fetchSemanticsNode()
+        val chain = generateSequence(node) { it.parent }.map { n ->
+            val t = n.config.getOrNull(SemanticsProperties.TestTag)
+            val txt = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("|")
+            "id=" + n.id + " tag=" + t + " text=" + txt + " bounds=" + n.boundsInRoot
+        }.toList()
+        val out = StringBuilder()
+        out.appendLine("== " + tag)
+        out.appendLine("row bounds: " + row)
+        out.appendLine("note bounds: " + note)
+        out.appendLine("-- the node the matcher returned, and its ancestors --")
+        chain.forEach { out.appendLine(it) }
+        out.appendLine("-- whole tree --")
+        out.appendLine(rule.onRoot().printToString(maxDepth = 30))
+        val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/" + tag + ".txt")
+        android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toString().toByteArray()) }
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfds[0]).use { it.readBytes() }
+        println("TREE " + tag + ": " + out)
+    }
+
     @Test fun atLargeTypeTheNoteIsUnderTheRowAndInsideIt() {
         show(2.0f)
         val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
         val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        dumpTree("people_row_tree_font2", row, noteNode)
         assertTrue("the note is drawn at all", noteNode.width > 0f)
         assertTrue("the note starts inside the row", noteNode.left >= row.left - 1f)
         assertTrue("and ends inside it, so nothing is clipped", noteNode.right <= row.right + 1f)
@@ -93,6 +124,7 @@ class PeopleRowNotePlacementTest {
         show(1.0f)
         val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
         val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        dumpTree("people_row_tree_font1", row, noteNode)
         assertTrue("the note is drawn at all", noteNode.width > 0f)
         assertTrue("it stays inside the row", noteNode.right <= row.right + 1f)
         assertTrue(
