@@ -382,7 +382,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             // The line carries the kind, the class and the stable code - never the reason text, which can name a row - and it goes
                             // to the ring of the book this restore is for.
                             runCatching {
-                                val line = WriteFailure.logLine(e, System.currentTimeMillis())
+                                // Qualified: this file imports nothing from app.qayyid.data, and the unqualified name was the one
+                                // compile error that stopped run 49344362208 on both gates (BackupScreens.kt:385).
+                                val line = app.qayyid.data.WriteFailure.logLine(e, System.currentTimeMillis())
                                 app.prefsOf(ctlMode).recordStartupFailure(line)
                             }
                             step = RStep.SECRET
