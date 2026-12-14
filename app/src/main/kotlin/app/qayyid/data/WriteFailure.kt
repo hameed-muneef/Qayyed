@@ -120,19 +120,20 @@ object WriteFailure {
             .replace('\n', ' ').replace('\r', ' ').trim()
 
     /**
-     * A startup line for a task that threw: what the task was, then the same class-and-code line a failed write gets. The
-     * callers that used to paste the exception's message into the line use this instead, so the two buffers agree on what a
-     * line may contain.
-     */
-    /**
      * The one line a failed cash-book hand-over writes, from a closed-set code and never a message, a path or a file name.
      *
      * Both paths use it - the hand-over straight after a restore, and the retry at the next start - so the ring says which failure it was in the
-     * same words either way. Before this the retry path wrote nothing at all.
+     * same words either way. Before this the retry path wrote nothing at all. It builds the line through startupLine, so the sentence the
+     * hand-over path already wrote is unchanged to the byte.
      */
     fun handOverLine(bookKey: String, code: String, at: Long = System.currentTimeMillis()): String =
         startupLine("mode " + bookKey + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start", TaskFailed(code), at)
 
+    /**
+     * A startup line for a task that threw: what the task was, then the same class-and-code line a failed write gets. The
+     * callers that used to paste the exception's message into the line use this instead, so the two buffers agree on what a
+     * line may contain.
+     */
     fun startupLine(task: String, t: Throwable, at: Long = System.currentTimeMillis()): String =
         task + " " + logLine(t, at)
 
