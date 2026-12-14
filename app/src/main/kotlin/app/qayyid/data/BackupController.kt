@@ -261,6 +261,15 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             mode.slot.finish(dir, app.noBackupFilesDir) // finished restore: the next start must not roll it back
         }
         // The swap is final, so the backup's cashbook (staged by this restore) is owed to the phone: the marker raised above says so.
+        // The box rows came back with the book; the box identity is this phone's and did not. A phone with no box of its own
+        // adopts the restored book's, or the box screen says "not in a box" over a book full of box rows and no file can be
+        // imported into it (Fateh's defect 7, 13 Dec 2026).
+        runCatching {
+            if (mode == Mode.BUSINESS) {
+                val boxes = LedgerRepository(app.db(mode)).boxes().map { it.id to it.name }
+                boxIdentityToAdopt(app.prefs.boxId, boxes)?.let { (id, name) -> app.prefs.boxId = id; app.prefs.boxName = name }
+            }
+        }
         runCatching { app.prefsOf(mode).clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
