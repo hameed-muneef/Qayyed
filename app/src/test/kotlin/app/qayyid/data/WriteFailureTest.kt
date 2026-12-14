@@ -42,7 +42,8 @@ class WriteFailureTest {
 
     @Test fun theLogKeepsTheKindTheTimeAndTheReason() {
         val line = WriteFailure.logLine(full, 1_700_000_000_000L)
-        assertTrue(line, line.startsWith("STORAGE 1700000000000 IOException: ENOSPC"))
+        // Kind, class and code: the message that used to follow the class is what the buffer may not carry.
+        assertTrue(line, line.startsWith("STORAGE 1700000000000 IOException io"))
         assertEquals("one line per failure, so a list can hold it", 1, line.lines().size)
         val multiline = WriteFailure.logLine(IOException("first\nsecond"), 1L)
         assertEquals("a message with a newline cannot break the list", 1, multiline.lines().size)

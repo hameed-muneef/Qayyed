@@ -2,6 +2,7 @@ package app.qayyid.database
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.qayyid.domain.LedgerError
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side

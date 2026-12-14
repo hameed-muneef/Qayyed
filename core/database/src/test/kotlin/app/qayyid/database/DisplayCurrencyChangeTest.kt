@@ -37,7 +37,7 @@ class DisplayCurrencyChangeTest {
     @After fun tearDown() = db.close()
 
     @Test fun changingTheDisplayCurrencyRecordsItAndLeavesNoSavedRateBehind() {
-        repo.setFxRate("USD", 500_000L, "2026-12-01").ok()
+        repo.setFxRate("USD", 500_000L, "2026-12-01", "YER").ok()
         assertEquals("the rate was saved before the change", 1, db.ledgerDao().fxRateCount())
 
         repo.setFxBase("USD", "YER").ok()

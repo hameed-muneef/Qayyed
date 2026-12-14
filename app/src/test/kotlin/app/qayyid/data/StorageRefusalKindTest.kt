@@ -39,8 +39,9 @@ class StorageRefusalKindTest {
     @Test fun aFullDiskAndACorruptFileAreToldApartInTheLog() {
         val fullLine = WriteFailure.logLine(full, 1_000L)
         val corruptLine = WriteFailure.logLine(corrupt, 1_000L)
-        assertTrue(fullLine, fullLine.startsWith("STORAGE 1000 SQLiteFullException: "))
-        assertTrue(corruptLine, corruptLine.startsWith("STORAGE 1000 SQLiteDatabaseCorruptException: "))
+        // Kind, class and stable code, never the exception's own words: the buffer is unencrypted and a message can carry a value.
+        assertTrue(fullLine, fullLine.startsWith("STORAGE 1000 SQLiteFullException db_storage"))
+        assertTrue(corruptLine, corruptLine.startsWith("STORAGE 1000 SQLiteDatabaseCorruptException db_storage"))
         assertNotEquals("one line must not stand for both", fullLine, corruptLine)
     }
 
@@ -56,7 +57,7 @@ class StorageRefusalKindTest {
 
     @Test fun theRefusalKeepsWhatTheDatabaseSaid() {
         val line = WriteFailure.logLine(refused, 1_000L)
-        assertTrue(line, line.startsWith("REFUSED 1000 SQLiteConstraintException: "))
-        assertTrue("and keeps what the database said", line.contains("refused"))
+        // The code says which failure it was; the trigger's own words stay out of the buffer, which is the promise that matters.
+        assertTrue(line, line.startsWith("REFUSED 1000 SQLiteConstraintException db_constraint"))
     }
 }

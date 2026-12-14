@@ -27,7 +27,8 @@ class StartupTasksTest {
         assertFalse("the caller sees the failure", ok)
         assertEquals(1, recorded.size)
         assertTrue("the record names the task: ${recorded.first()}", recorded.first().startsWith("reminders "))
-        assertTrue("and keeps the reason: ${recorded.first()}", recorded.first().contains("no alarm slots"))
+        // The reason is a stable code, not the exception's sentence: the buffer may not carry a message.
+        assertTrue("and keeps the reason as a code: ${recorded.first()}", recorded.first().contains("other"))
     }
 
     @Test fun oneTaskFailingDoesNotStopTheNext() = runBlocking {
