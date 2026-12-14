@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -102,7 +103,13 @@ fun PaymentAllocationScreen(
     Column(Modifier.fillMaxSize().background(t.bg)) {
         TopBar(title = title, onBack = onBack, subtitle = partyName, trailing = null)
 
-        // FIXED total block: the total against the payment, the reason, and the remainder note never scroll.
+        // The summary block and the debt rows scroll TOGETHER, and the pad and the buttons stay pinned at the bottom.
+        //
+        // It used to be the other way round: the block was fixed and the rows took the leftover height. At the largest system text the
+        // block took all of it, the rows got none, and the screen a merchant on large text saw was the total and the pad with no debt on
+        // it at all - a payment that cannot be allocated (device screenshot, run 49245278888). The block gives way now, the rows keep a
+        // minimum height so at least one is always reachable, and no text is shrunk: the size is the merchant's choice.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("alloc_list")) {
         Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
             Text("${view.payment.reference} · ${view.payment.entryDate}", color = t.textSecondary, fontSize = 12.sp)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -132,12 +139,12 @@ fun PaymentAllocationScreen(
             }
         }
 
-        // Only the debt list scrolls, and it is a plain scrollable column, not a lazy list: a lazy list here sits in a
-        // page whose height the keyboard shrinks (the shared container applies imePadding), and with items in it that is
-        // the shape that left Compose with a pending measure nothing cleared on the new-transaction screen. A payment
-        // has few debts, so nothing needs the recycling.
+        // The rows are a plain column inside the one scroll region, not a lazy list: a lazy list here sits in a page whose height the
+        // keyboard shrinks (the shared container applies imePadding), and with items in it that is the shape that left Compose with a
+        // pending measure nothing cleared on the new-transaction screen. A payment has few debts, so nothing needs the recycling.
+        // The minimum height is what guarantees at least one row is on screen even when the block above it is at its largest.
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp).testTag("alloc_list"),
+            Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (view.lines.isEmpty()) {
@@ -169,6 +176,7 @@ fun PaymentAllocationScreen(
                     }
                 }
             }
+        }
         }
 
         errorText?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_error")) }
