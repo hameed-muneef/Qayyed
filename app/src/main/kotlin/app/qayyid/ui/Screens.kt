@@ -102,6 +102,23 @@ internal fun collectionAgeIsUnknown(openDebts: List<app.qayyid.domain.Collection
     openDebts.any { !app.qayyid.domain.IsoDate.isValid(it.date) }
 
 /**
+ * What a collection row draws where its age goes, as one value instead of two independent branches: the age, the sentence that the date
+ * cannot be read, or nothing. One value is what makes "never both, never neither" a property of the code rather than a promise about it.
+ */
+internal sealed interface CollectionAgeSlot {
+    /** A date that cannot be read: the sentence goes where the badge would be. */
+    object Unknown : CollectionAgeSlot
+    /** The row's age, ready to draw. */
+    data class Days(val text: String) : CollectionAgeSlot
+    /** Nothing to say: no age, and no date that cannot be read. */
+    object None : CollectionAgeSlot
+}
+
+internal fun collectionAgeSlot(openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt>, oldestDays: Long): CollectionAgeSlot =
+    if (collectionAgeIsUnknown(openDebts)) CollectionAgeSlot.Unknown
+    else ageBadgeText(oldestDays)?.let { CollectionAgeSlot.Days(it) } ?: CollectionAgeSlot.None
+
+/**
  * True when the book on screen is the personal one. Read from the app rather than passed down: these screens only ever render the
  * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
  */
@@ -3429,10 +3446,12 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 // A row whose only date cannot be read has no age: it says so where the age would be, instead of drawing an age
                                 // computed from an invented date, and instead of leaving a blank the merchant cannot act on.
-                                if (collectionAgeIsUnknown(it0.openDebts)) {
-                                    Text(S.agingUnknownDate, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.background(t.surface, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
-                                } else {
-                                    ageBadgeText(it0.oldestDays)?.let { age -> Text(age, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}")) }
+                                when (val ageSlot = collectionAgeSlot(it0.openDebts, it0.oldestDays)) {
+                                    CollectionAgeSlot.Unknown ->
+                                        Text(S.agingUnknownDate, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.background(t.surface, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                    is CollectionAgeSlot.Days ->
+                                        Text(ageSlot.text, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                    CollectionAgeSlot.None -> Unit
                                 }
                                 // The last-payment column of the summary: the date of the newest payment that still stands,
                                 // read off the same age the engine already computed so the two can never disagree.

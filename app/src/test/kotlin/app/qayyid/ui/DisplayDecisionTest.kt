@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.domain.CollectionFilter
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,12 +31,14 @@ class DisplayDecisionTest {
         assertFalse("a row with no open debts has no unknown date either", collectionAgeIsUnknown(emptyList()))
     }
 
-    @Test fun theTwoStatesAreExclusive() {
-        // The row draws the sentence when the age is unknown and the badge otherwise: never both, never neither.
-        for (rows in listOf(listOf(debt("2026-01-01")), listOf(debt("bad")), listOf(debt("2026-01-01"), debt("bad")))) {
-            val unknown = collectionAgeIsUnknown(rows)
-            val drawsAge = !unknown
-            assertTrue("exactly one of the two is drawn", unknown != drawsAge)
-        }
+    @Test fun theRowDrawsExactlyOneOfTheTwoWhereItsAgeGoes() {
+        // The row's own decision, read as one value. Every expectation here is stated, not computed from the function under test: the
+        // sentence when a date cannot be read, the age when they all read, nothing when there is no age to draw.
+        assertEquals("an unreadable date draws the sentence, never an age", CollectionAgeSlot.Unknown, collectionAgeSlot(listOf(debt("not-a-date")), 30L))
+        assertTrue("readable dates draw the age", collectionAgeSlot(listOf(debt("2026-01-01")), 30L) is CollectionAgeSlot.Days)
+        assertEquals("no age to draw, nothing drawn", CollectionAgeSlot.None, collectionAgeSlot(listOf(debt("2026-01-01")), -1L))
+        assertEquals("a row with no open debts has nothing to draw", CollectionAgeSlot.None, collectionAgeSlot(emptyList(), -1L))
+        // The failure this exists for: an unreadable date must not borrow an age, however old the row would otherwise look.
+        assertTrue("one unreadable date wins over a readable one and a long age", collectionAgeSlot(listOf(debt("2026-01-01"), debt("not-a-date")), 400L) is CollectionAgeSlot.Unknown)
     }
 }
