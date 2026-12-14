@@ -270,24 +270,10 @@ fun MainTab.label(mode: Mode): String = when (this) {
     MainTab.MORE -> S.more
 }
 
-/**
- * The tabs a book has. Both books have every feature; only the names differ (they live in [P]), and the personal book has one fewer slot.
- * Which tabs a mode has is still this one function, so a future difference has one place to live.
- */
-fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> {
-    val bar = if (mode == Mode.PERSONAL)
-        // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
-        // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.MORE)
-    else
-        // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
-        // two role tabs because the role filter lives inside that screen now.
-        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
-    // One condition, applied to both bars, and kept apart from the shape of each bar on purpose: a book with its cashbook switched
-    // off never offers the tab, so the bar cannot open a screen the book does not have. The switch is PER BOOK (Prefs.k), which is
-    // why this reads the caller's own book's value and not a shared one.
-    return bar.filter { it != MainTab.CASHBOOK || cashbookEnabled }
-}
+/** Both books share five destinations when Cashbook is enabled in that book. */
+fun tabsFor(@Suppress("UNUSED_PARAMETER") mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> =
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
 
 @Composable
 fun MainScaffold(
@@ -3282,23 +3268,24 @@ fun DebtsScreen(
                 for (c in debtsSummaryCurrencies(totals, credits)) {
                     val v = totals.firstOrNull { it.first == c }?.second
                     if (v != null && v != 0L) {
-                    Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
-                        // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
-                        Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
-                            color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("debts_total_value_" + c))
+                        Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                            // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
+                            Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                                color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("debts_total_value_" + c))
+                        }
                     }
-                }
-                credits.firstOrNull { it.first == c }?.let { (_, credit) ->
-                    if (credit != 0L) {
-                        Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                            // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
-                            // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
-                            // already paid.
-                            Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
-                            Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
-                                modifier = Modifier.testTag("debts_credit_value_" + c))
+                    credits.firstOrNull { it.first == c }?.let { (_, credit) ->
+                        if (credit != 0L) {
+                            Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                                // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
+                                // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
+                                // already paid.
+                                Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
+                                Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                                    modifier = Modifier.testTag("debts_credit_value_" + c))
+                            }
                         }
                     }
                 }
