@@ -87,12 +87,27 @@ class AllocationScreensTest {
         shot("alloc_small_font2")
     }
 
-    @Test fun fixedTotalStaysVisibleWhileTheDebtListScrolls() {
+    /**
+     * The pad and the buttons stay put while the block and the rows scroll together.
+     *
+     * The summary block used to be the fixed thing and the rows took the leftover height - which at the largest text was nothing at all,
+     * so a merchant on large text had no debt row to allocate against. They scroll together now and the pad is what is pinned, so this
+     * case asserts the invariant the screen actually has: scrolling the list moves the block, and save is still exactly where it was.
+     */
+    @Test fun thePadAndButtonsStayPutWhileTheBlockAndRowsScroll() {
         show(view(12))
+        val saveBefore = rule.onNodeWithTag("alloc_save").fetchSemanticsNode().boundsInRoot
+        val blockBefore = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
-        rule.expectTagShown("alloc_fixed_total", "allocation")
+        // The list has to have moved, or nothing was tested: the last row is on screen and the block has moved up with it.
+        rule.expectTagShown("alloc_debt_d12", "allocation")
+        val blockAfter = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
+        check(blockAfter.top < blockBefore.top) { "the block did not move with the list it now scrolls in: " + blockBefore + " -> " + blockAfter }
         rule.expectTagShown("alloc_save", "allocation")
         rule.expectTagShown("alloc_full", "allocation")
+        check(rule.onNodeWithTag("alloc_save").fetchSemanticsNode().boundsInRoot == saveBefore) {
+            "the save button moved with the list: " + saveBefore + " -> " + rule.onNodeWithTag("alloc_save").fetchSemanticsNode().boundsInRoot
+        }
     }
 
     /**
@@ -104,6 +119,10 @@ class AllocationScreensTest {
      */
     @Test fun aDebtRowIsOnScreenAndTakesAnAllocationAtFontScale2() {
         show(view(12), fontScale = 2.0f)
+        // Reachable is the requirement, not visible without moving: at 2.0 the summary block fills the top of the one scroll region, so
+        // the merchant scrolls a little and the first row is there. Before this the list had no height at all and no scroll could reach
+        // a row (run 49261947293: the row's clipped bounds were Rect(0,0,0,0) with nothing to scroll).
+        rule.preciseScrollTo("alloc_debt_d1", "allocation"); rule.waitForIdle()
         rule.expectTagShown("alloc_debt_d1", "allocation")
         // On screen means inside the viewport, not merely composed: a row laid out below the fold is not reachable at 2.0 either.
         val listTop = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot.top
