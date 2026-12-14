@@ -333,8 +333,12 @@ class LedgerRepository(
     fun deleteParty(partyId: String, reason: String? = null): Result<Unit> = tx {
         val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
         if (o.archivedAt != null) return@tx Result.Ok(Unit)
+        // Zero on every surface the app reads, not the net. Every list, the «ديون» total, the credit line, the customer count and the
+        // wallet are built from the open amounts and the credit SEPARATELY, and balance = open - credit: a party whose open debt equals
+        // his unapplied credit nets to zero while both figures are still real on every screen. Archiving on the net alone took both off
+        // the screens and left the rows in the book, so the merchant lost sight of a real exposure (Fateh, 14 Dec 2026).
         for (side in Side.values()) for (c in dao.allCurrencies()) {
-            if (dao.balance(partyId, side.name, c.code) != 0L) return@tx err(LedgerError.PartyHasBalance)
+            if (hasVisibleMoney(partyId, side, c.code)) return@tx err(LedgerError.PartyHasBalance)
         }
         val at = clock()
         dao.archiveParty(partyId, at)
@@ -769,13 +773,26 @@ class LedgerRepository(
             for (p in dao.allParties()) {
                 if (p.archivedAt == null) continue
                 if (only != null && p.id !in only) continue
-                if (accounts.none { it.partyId == p.id && dao.balance(p.id, it.side, it.currency) != 0L }) continue
+                if (accounts.none { it.partyId == p.id && hasVisibleMoney(p.id, Side.valueOf(it.side), it.currency) }) continue
                 dao.unarchiveParty(p.id)
                 audit("party.reactivate", "party", p.id, json("archived_at" to p.archivedAt.toString()), json("archived_at" to null), reason)
                 brought += p.id to p.name
             }
         }
         return brought
+    }
+
+    /**
+     * True when this account has anything a screen shows: a net balance, an open amount, or credit held.
+     *
+     * The net alone is not enough wherever the answer decides whether a party may leave the lists (deleteParty) or must come back to
+     * them (reactivateArchivedWithBalance). balance = open - credit, so a party with 600 open and 600 of credit reads as zero there while
+     * both figures are on the customer's card and in the «ديون» total; a decision made on the net hides them.
+     */
+    private fun hasVisibleMoney(partyId: String, side: Side, currency: String): Boolean {
+        if (dao.balance(partyId, side.name, currency) != 0L) return true
+        val st = walletOf(partyId, side, currency)
+        return st.openDebts.sumOf { it.second } != 0L || st.total != 0L
     }
 
     fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
@@ -1199,11 +1216,18 @@ class LedgerRepository(
      * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
      * debts it was covering at read time show open again, so no balance is ever phantom.
      */
-    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
-        val side = Side.RECEIVABLE.name
-        val debts = dao.activeEntries(partyId, side, currency, EntryType.DEBT.name)
-        val payments = dao.activeEntries(partyId, side, currency, EntryType.PAYMENT.name)
-        val allocs = dao.liveAllocationsForAccount(partyId, side, currency)
+    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State =
+        walletOf(partyId, Side.RECEIVABLE, currency)
+
+    /**
+     * The same state for either side, because the rule is the same on both: a supplier's bill is a debt and a payment to him is a
+     * payment. [deleteParty] asks it per side and currency so it can refuse on the OPEN amount and the CREDIT separately rather than
+     * on their net, which is all `balance` can tell it.
+     */
+    private fun walletOf(partyId: String, side: Side, currency: String): app.qayyid.domain.Wallet.State {
+        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side.name, currency)
         return app.qayyid.domain.Wallet.state(
             debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
             payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
