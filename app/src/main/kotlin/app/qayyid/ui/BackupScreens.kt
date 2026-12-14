@@ -26,6 +26,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -238,7 +240,34 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
 }
 
-private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
+internal enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
+
+/**
+ * The restore screen's completion state, saved across a recreation.
+ *
+ * Two values and nothing else: which step the screen is on, and what the commit said about the cash book. Both used to be plain `remember`,
+ * so a recreation returned the merchant to file selection as though the restore had never run, and dropped the line that says the cash book
+ * was not applied. The password is deliberately not here - see the note on `secret` in the screen - so a recreation still asks for it again.
+ */
+internal class RestoreProgress(step: RStep = RStep.PICK, cashApplied: Boolean = true) {
+    val stepState = mutableStateOf(step)
+    val cashAppliedState = mutableStateOf(cashApplied)
+
+    companion object {
+        /** Saved as the step's name and the cash-book answer: no object, no file, no secret. */
+        val Saver: Saver<RestoreProgress, Any> = listSaver(
+            save = { listOf(it.stepState.value.name, it.cashAppliedState.value) },
+            restore = { saved ->
+                val name = saved.getOrNull(0) as? String
+                val cash = saved.getOrNull(1) as? Boolean
+                RestoreProgress(
+                    step = RStep.values().firstOrNull { it.name == name } ?: RStep.PICK,
+                    cashApplied = cash ?: true,
+                )
+            },
+        )
+    }
+}
 
 /**
  * What a failed restore says. It is a function of the exception alone so it can be tested without a screen, and because the sentence is the
@@ -325,7 +354,8 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     // Saved, not merely remembered: a recreation during the completion step used to drop the merchant back to file selection, as if the
     // restore had never happened, and erased the warning that the cash book was not applied. The password stays out of saved state on
     // purpose (see the comment on `secret`).
-    var step by rememberSaveable { mutableStateOf(RStep.PICK) }
+    val progress = rememberSaveable(saver = RestoreProgress.Saver) { RestoreProgress() }
+    var step by progress.stepState
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var useKey by remember { mutableStateOf(false) }
     // Deliberately NOT rememberSaveable: a typed password is not written into saved instance state, so a recreate clears it
@@ -338,7 +368,7 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     var staged by remember { mutableStateOf<BackupController.StagedRestore?>(null) }
     // Saved with the step, because the completion screen's outcome is these lines: a recreation must not turn "the cash book was not
     // applied" into a plain success.
-    var cashApplied by rememberSaveable { mutableStateOf(true) }
+    var cashApplied by progress.cashAppliedState
     var askDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
