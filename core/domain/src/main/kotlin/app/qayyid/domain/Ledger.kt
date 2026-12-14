@@ -61,6 +61,11 @@ sealed interface LedgerError {
     data object NotAPayment : LedgerError
     data object NotADebt : LedgerError
     data object InvalidDate : LedgerError
+    /**
+     * A movement dated after today. The owner's decision (14 Dec 2026, «ارفض التاريخ المستقبلي»): rejected at entry rather than kept as a pending
+     * line, because a row that reduces the open debt today while appearing in no cash period is a figure the merchant cannot reconcile.
+     */
+    data object FutureDate : LedgerError
     data object InvalidCorrection : LedgerError
     data object PartyNeedsRole : LedgerError
     /** A party name that is blank, or that carries a control character: it is written into headers and file names. */

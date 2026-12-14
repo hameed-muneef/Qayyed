@@ -660,6 +660,8 @@ object S {
         LedgerError.NothingInWallet -> errWalletEmpty
         LedgerError.NotAPayment, LedgerError.NotADebt -> errWrongKind
         LedgerError.InvalidDate -> dateInvalid + " 31/1/2026"
+        // Composed by the agent, for Hameed to reword: a movement dated after today is refused at entry by his decision (14 Dec 2026).
+        LedgerError.FutureDate -> "لا يمكن تسجيل حركة بتاريخ بعد اليوم. اختر تاريخ اليوم أو تاريخًا سابقًا."
         LedgerError.InvalidCorrection -> errCorrectionRule
         LedgerError.PartyNeedsRole -> errPartyNeedsRole
         LedgerError.PartyNameInvalid, LedgerError.BusinessNameInvalid -> shopNameBad

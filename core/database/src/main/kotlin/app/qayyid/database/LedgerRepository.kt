@@ -53,6 +53,9 @@ class LedgerRepository(
      */
     private fun reportRefusal(e: Throwable) = StorageRefusals.report(bookTag, e)
     private class Rollback : RuntimeException()
+    /** Today in the book's own clock, as an ISO date: the boundary the future-date rule compares against. */
+    private fun todayIso(): String =
+        java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
     private fun err(e: LedgerError) = Result.Err(e)
 
     private fun audit(action: String, type: String, id: String, before: String?, after: String?, reason: String? = null) {
@@ -406,6 +409,9 @@ class LedgerRepository(
                    grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
+        // No movement is dated after today: the owner's decision (14 Dec 2026). A future row would reduce the open debt now and fall in no cash
+        // period until its date arrives, which is a figure the merchant cannot reconcile against anything he can see.
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         // A due date cannot fall before the debt was written: a mistyped year would make the debt late the instant it is saved.
         // The rule itself is domain EntryDates, because the date edit and the restore reach the same rule and each used to be on its own.
         if (!app.qayyid.domain.EntryDates.dueIsAllowed(date, due)) return@tx err(LedgerError.InvalidDate)
@@ -427,6 +433,8 @@ class LedgerRepository(
                       useCurrency: Boolean = false, grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         // Adding the currency is part of this transaction: if the payment is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
         if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
@@ -1354,6 +1362,8 @@ class LedgerRepository(
     fun reverse(entryId: String, date: String, reason: String? = null): Result<LedgerEntryEntity> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
         if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
         if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
