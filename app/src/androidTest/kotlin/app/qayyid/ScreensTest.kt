@@ -2782,6 +2782,70 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }    }
 
     /**
+     * A personal book asks which side the debt is on, in his own two words, and the answer lands on that side.
+     *
+     * The form kept the business pair (عميل / مورد) in a personal book: the person being added was asked whether he was a
+     * customer of a shop he does not have (Hameed, 14 Dec 2026: «في الوضع الشخصي عند اضافة شخص بيظهر عميل ومورد، المفروض
+     * يظهر له دين او عليه دين»). The question and the answer are the same pair the debts tab uses - «دين لي» on the
+     * receivable side, «دين علي» on the payable one - and the stored role is untouched: the first chip is still the
+     * receivable side, the second still the payable one. Both halves are checked here, because a wording change that
+     * swapped the sides would put every new person under the wrong key and still look right on the form.
+     */
+    @Test fun aPersonalBookAsksWhichSideTheDebtIsOn() = runPart("personal_party_sides") {
+        seedShop()
+        val qApp = ctx as QayyidApp
+        val sc = unlocked()
+        try {
+            click("mode_switch")
+            rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
+            settle()
+            clickTab(3); settle()
+            rule.expectTagShown("add_party", Step.name)
+            click("add_party"); waitTag("party_name"); settle()
+
+            // What the form asks, read from the chips themselves.
+            val first = textsUnder("party_role_customer").joinToString(" ")
+            val second = textsUnder("party_role_supplier").joinToString(" ")
+            shot("personal_party_form_sides")
+            check(first.contains(S.debtForMeTab)) { "the first role chip is not «دين لي» in a personal book: " + first }
+            check(second.contains(S.debtOnMeTab)) { "the second role chip is not «دين علي» in a personal book: " + second }
+            val business = listOf(S.customerRole, S.supplierRole).filter { w ->
+                runCatching {
+                    rule.onAllNodes(androidx.compose.ui.test.hasText(w, substring = true), useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty()
+                }.getOrDefault(false)
+            }
+            check(business.isEmpty()) { "the personal person form still offers a business role: " + business }
+
+            // «دين لي» is the side the form opens on: a save with nothing touched stores the receivable role and nothing else.
+            type("party_name", "شخص دين لي")
+            click("save"); waitTag("profile_balance"); settle()
+            val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لي" }
+            check(mine != null) { "the person saved on «دين لي» is not in the book" }
+            check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لي» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
+            pressBack(); settle(); clickTab(3); settle()
+
+            // The other side, chosen in the form: the payable role, and not the receivable one.
+            rule.expectTagShown("add_party", Step.name)
+            click("add_party"); waitTag("party_name"); settle()
+            type("party_name", "شخص دين علي")
+            click("party_role_supplier"); settle()
+            click("save"); waitTag("profile_balance"); settle()
+            val onMe = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين علي" }
+            check(onMe != null) { "the person saved on «دين علي» is not in the book" }
+            check(!onMe!!.isCustomer && onMe.isSupplier) { "a person saved on «دين علي» did not land on the payable side: customer=" + onMe.isCustomer + " supplier=" + onMe.isSupplier }
+
+            // And the debts tab reads them under the same two words, on the matching side.
+            pressBack(); settle(); clickTab(1); settle()
+            click("debts_view_mine"); settle()
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first debts view is not «دين لي»" }
+            click("debts_view_on_me"); settle()
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second debts view is not «دين علي»" }
+            shot("personal_debts_after_both_sides")
+        } finally { runCatching { sc.close() } }    }
+
+    /**
      * A picture of every screen, in the order a person meets them, one image per step.
      *
      * Hameed asked for this on 12 Dec 2026: «جيب لي صور من كل الشاشات step by step». It is a walkthrough, not a test of behaviour:
