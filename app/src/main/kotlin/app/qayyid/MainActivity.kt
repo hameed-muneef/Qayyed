@@ -93,6 +93,7 @@ import app.qayyid.ui.PaymentAllocationScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
 import app.qayyid.ui.NewTxScreen
+import app.qayyid.ui.SearchScreen
 import app.qayyid.ui.NewTxTypeScreen
 import app.qayyid.ui.ModeChoiceScreen
 import app.qayyid.ui.PartyProfileScreen

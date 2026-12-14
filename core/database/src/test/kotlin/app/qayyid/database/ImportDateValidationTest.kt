@@ -55,10 +55,28 @@ class ImportDateValidationTest {
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
     private fun exportA(): String = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
 
-    /** The file with [from] replaced by [to], and an assertion that it really changed: a silent no-op replace would make the case pass for the wrong reason. */
-    private fun corrupted(text: String, from: String, to: String): String {
-        val out = text.replace(from, to)
-        assertNotEquals("the date text was not in the file, so this case did not corrupt anything", text, out)
+    /** One row of the file with its dates replaced, everything else untouched. */
+    private fun app.qayyid.domain.SharedBox.Op.withDates(entry: String, due: String?) =
+        app.qayyid.domain.SharedBox.Op(id, type, partyId, side, currency, amountMinor, effectMinor, entry, reference, due,
+            description, reversesEntryId, correctionOfId, actor, purpose, createdAt, updatedAt, deviceId)
+
+    /**
+     * The exported file with one row's dates rewritten AND the checksum recomputed, and an assertion that it really changed.
+     *
+     * A text replace is not enough here, and that is what run 49286633480 proved: the file carries a checksum over its sections, so
+     * editing a date in the text makes the file fail as CHECKSUM and the import refuses the WHOLE file before any row rule runs. All
+     * three cases failed on the same line, "the import itself is not a failure: CHECKSUM null", which is the harness talking, not the
+     * rule under test. So the file is decoded, one row's dates are replaced, and it is encoded again, which is what a phone that
+     * really sent this row would have produced. Every assertion below is unchanged.
+     */
+    private fun rewritten(text: String, change: (app.qayyid.domain.SharedBox.Op) -> app.qayyid.domain.SharedBox.Op): String {
+        val read = app.qayyid.domain.SharedBox.decode(text, box)
+        assertTrue("the exported file did not read back: ${read.error}", read.ok)
+        val f = read.file!!
+        val h = f.header
+        val out = app.qayyid.domain.SharedBox.encode(h.boxId, h.deviceId, h.deviceName, h.exportedAt, h.from, h.to,
+            f.ops.map(change), f.parties, f.allocations)
+        assertNotEquals("the file did not change, so this case would pass for the wrong reason", text, out)
         return out
     }
 
@@ -66,7 +84,7 @@ class ImportDateValidationTest {
         val p = a.addParty("سالم", null, isCustomer = true, isSupplier = false).ok(); now += 1000
         a.recordDebt(p, R, "YER", Minor(1_000), "2026-12-02").ok(); now += 1000
 
-        val o = b.importBox(corrupted(exportA(), "2026-12-02", "2026-13-45"), box, "dev-b", "هاتف ب", now)
+        val o = b.importBox(rewritten(exportA()) { it.withDates("2026-13-45", it.dueDate) }, box, "dev-b", "هاتف ب", now)
         assertTrue("the import itself is not a failure: ${o.readError} ${o.refusal}", o.ok)
         assertEquals("no row was written", 0, dbB.ledgerDao().allEntries().size)
         assertEquals("the row is counted as rejected, not as added", 0, o.counts!!.entriesAdded)
@@ -81,7 +99,7 @@ class ImportDateValidationTest {
 
         // A change on A makes the incoming row newer than B's copy, so the import takes the UPDATE branch.
         assertTrue(a.editEntryDate(debt.id, "2026-12-05") is Result.Ok); now += 1000
-        val o = b.importBox(corrupted(exportA(), "2026-12-05", "2026-13-45"), box, "dev-b", "هاتف ب", now)
+        val o = b.importBox(rewritten(exportA()) { it.withDates("2026-13-45", it.dueDate) }, box, "dev-b", "هاتف ب", now)
         assertTrue("the import itself is not a failure: ${o.readError} ${o.refusal}", o.ok)
         assertEquals("B kept the date it had", "2026-12-02", dbB.ledgerDao().entry(debt.id)!!.entryDate)
         assertEquals("and nothing was added", 1, dbB.ledgerDao().allEntries().size)
@@ -91,7 +109,7 @@ class ImportDateValidationTest {
         val p = a.addParty("سالم", null, isCustomer = true, isSupplier = false).ok(); now += 1000
         a.recordDebt(p, R, "YER", Minor(1_000), "2026-12-02", due = "2026-12-10").ok(); now += 1000
 
-        val o = b.importBox(corrupted(exportA(), "2026-12-10", "2026-12-01"), box, "dev-b", "هاتف ب", now)
+        val o = b.importBox(rewritten(exportA()) { it.withDates(it.entryDate, "2026-12-01") }, box, "dev-b", "هاتف ب", now)
         assertTrue(o.ok)
         assertEquals("the row whose due date precedes it was not written", 0, dbB.ledgerDao().allEntries().size)
     }
