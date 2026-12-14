@@ -248,6 +248,19 @@ object S {
     const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض، إذا كنت أدخلت سعر الصرف في ورقة العملة الواحدة. لا يتغيّر أي رصيد ولا أي حركة."
     /** The file could not be READ, which is not the same as a corrupt backup: a revoked permission or a cloud file that would not open. */
     /** The file carries the same row twice. Composed by the agent, for Hameed to reword. */
+    // The reviewer's own product copy, supplied as a file at pin 00dd42d7981df1aec3dc57029bdb356480ca132d, used verbatim: not shortened, not
+    // merged, punctuation unchanged. Every one says the merchant's entries and data did not change, and the internal one does not blame the copy.
+    const val errRestoreDamaged = "الملف تالف أو ناقص. لم تتغيّر حركات دفترك ولا بياناته. استعد نسخة أخرى."
+    const val errRestoreInconsistent = "النسخة غير متّسقة: أرقامها أو تواريخها لا تطابق نفسها. لم تتغيّر حركات دفترك ولا بياناته. استعد نسخة أخرى."
+    const val errRestoreInternal = "لم تكتمل الاستعادة، ولم يتّضح السبب. لم تتغيّر حركات دفترك ولا بياناته. أعد المحاولة، وإن تكرّرت فأبلغنا."
+    /** Group five, reserved for a CONFIRMED disk-full: the reviewer's own sentence, verbatim. */
+    const val errRestoreNoSpace = "لا توجد مساحة كافية على الجهاز. لم تتغيّر حركات دفترك ولا بياناته."
+    /**
+     * The sixth sentence, composed by the agent in the same shape and marked for Hameed's wording: a storage failure whose class is known but whose
+     * kind is not - a revoked permission, a cloud file that will not open, a corrupt file. It says the phone could not read or write the copy, does
+     * not blame the file, and makes no claim about space.
+     */
+    const val errRestoreStorage = "لم تكتمل الاستعادة لأن هذا الجهاز تعذّر عليه قراءة النسخة أو كتابتها. لم تتغيّر حركات دفترك ولا بياناته. أعد المحاولة."
     const val errRestoreDuplicateRow = "الملف يحمل الحركة نفسها أكثر من مرة. لم يتغيّر شيء في دفترك. اطلب نسخة جديدة من الجهاز الذي صدّرها."
     const val errRestoreFileUnreadable = "تعذّر فتح الملف المختار. لم يتغيّر شيء. جرّب ملفًا محفوظًا على هذا الجهاز."
     const val rateTooHigh = "السعر أكبر من الحد المسموح"

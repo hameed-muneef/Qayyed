@@ -243,11 +243,21 @@ private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
  * whole point: a file that belongs to the other book and a book with no key are both REFUSALS that changed nothing, and telling the merchant
  * "the copy did not pass the check" sends him to retype a password for a file that is intact.
  */
+/**
+ * Which of the restore reader's refusals a merchant can act on.
+ *
+ * The kind comes from the reader's own closed set (RestoreRefusalKind), not from matching on the code text: the code used to be derived from the
+ * reason, so it varied with the data (a currency code, a table name) and a text match would silently fall through for a book with a different
+ * currency. DAMAGED and INCONSISTENT both mean "restore another copy", and the second says why a file that looked fine was refused. INTERNAL is
+ * this app's own state or an invariant: the generic line, because a merchant cannot act on it and a sentence would only make him retry the same
+ * file.
+ */
 internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     is WrongSecretException -> S.errWrongSecret
     is NewerFormatException -> S.errNewer
     is CorruptBackupException -> S.errCorrupt
-    is DiskFullException -> S.errNoSpace
+    // A confirmed full disk is the only case that may say "no space", and it says it in the reviewer's own words.
+    is DiskFullException -> S.errRestoreNoSpace
     is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
     // The file's own book is named: "this file is the other book's" is a fact the merchant can act on, not a damaged file.
     // The file's own book is named, and so is the way to it: a merchant who is told only "this is the other book's" is left
@@ -269,8 +279,18 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     // The file carries a row it already has: a fact about the file the merchant can act on, not a database constraint name and not
     // "the copy did not pass the check".
     is app.qayyid.database.RestoreDuplicateRowException -> S.errRestoreDuplicateRow
-    is java.io.IOException, is android.database.sqlite.SQLiteException -> S.errNoSpace
-    is RestoreFailedException -> S.errCheckFailed
+    // The phone, not the file - but NOT the low-space advice unless the disk is confirmed full (DiskFullException above owns that sentence).
+    // An IO or SQLite failure can be a revoked permission, a cloud file that would not open or a corrupt file, and telling a merchant to free
+    // space when that is not the problem sends him to fix the wrong thing.
+    is java.io.IOException, is android.database.sqlite.SQLiteException -> S.errRestoreStorage
+    // The reader's own refusals, told apart by the kind its closed set declares. Everything internal keeps the generic line on purpose.
+    is RestoreFailedException -> when (e.refusal?.kind) {
+        // One action for both, and the same sentence shape: restore another saved copy.
+        app.qayyid.database.RestoreRefusalKind.DAMAGED -> S.errRestoreDamaged
+        app.qayyid.database.RestoreRefusalKind.INCONSISTENT -> S.errRestoreInconsistent
+        // Our state or our invariant: it says the restore did not happen and does not blame the merchant's copy.
+        app.qayyid.database.RestoreRefusalKind.INTERNAL, null -> S.errRestoreInternal
+    }
     else -> S.errCheckFailed
 }
 
@@ -358,6 +378,13 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             err = null; askDiscard = true; step = RStep.SECRET
                         } else {
                             err = restoreFailureMessage(e)
+                            // A refused restore used to leave no trace anywhere: the screen said one sentence and the diagnostics got nothing.
+                            // The line carries the kind, the class and the stable code - never the reason text, which can name a row - and it goes
+                            // to the ring of the book this restore is for.
+                            runCatching {
+                                val line = WriteFailure.logLine(e, System.currentTimeMillis())
+                                app.prefsOf(ctlMode).recordStartupFailure(line)
+                            }
                             step = RStep.SECRET
                         }
                     }
