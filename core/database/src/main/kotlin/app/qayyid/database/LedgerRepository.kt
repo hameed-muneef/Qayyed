@@ -22,8 +22,10 @@ class LedgerRepository(
     private val actor: String = "owner",
     /**
      * Which book this repository writes, for the refusal log ([StorageRefusals]). The app passes the mode key; the default is the
-     * unnamed book, which is what a test or a staging database is. A refusal from an unnamed tag is held under that tag and handed to
-     * the first listener that registers for it, so nothing is dropped and nothing is filed under whichever book opened last.
+     * unnamed book, which is what a test or a staging database is. A refusal from an unnamed tag is held under that tag (bounded, ten lines)
+     * and handed to the first listener that registers for it. Nothing in the app registers a listener for the unnamed tag, so in production
+     * such a line is HELD, not delivered - it is not dropped, and it is not filed under whichever book opened last, but nothing reads it
+     * either. A repository built without a tag is therefore a repository whose refusals nobody sees; the app always passes one.
      */
     private val bookTag: String = "",
 ) {

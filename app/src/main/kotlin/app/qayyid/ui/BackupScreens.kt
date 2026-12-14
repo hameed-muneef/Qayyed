@@ -314,9 +314,17 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
+            // A provider that refuses the read - a revoked permission, a cloud file that will not open - is the phone, not the file: calling
+            // that "corrupt" sends the merchant to look for another backup when the one he has is fine.
+            var unreadable = false
+            val b = withContext(Dispatchers.IO) {
+                try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } }
+                catch (e: java.io.IOException) { unreadable = true; null }
+                catch (e: SecurityException) { unreadable = true; null }
+                catch (e: Exception) { null } // too big = not a backup (no out-of-memory crash)
+            }
             onMain("restorePicked") {
-                if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+                if (b == null) err = if (unreadable) S.errRestoreFileUnreadable else S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
             }
         }
     }

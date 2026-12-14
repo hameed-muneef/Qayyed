@@ -1490,7 +1490,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             val oldestDays = meta?.third?.first ?: -1L
             when (filter) {
                 "debt" -> hasDebt
-                "overdue" -> hasDebt && oldestDays >= remindAfterDays
+                // Strictly older, the same boundary CollectionRule uses for the age rule: at exactly the merchant's number a debt is not yet
+                // past it, and one day must not separate the badge's verdict from the reminder's on the same debt.
+                "overdue" -> hasDebt && oldestDays > remindAfterDays
                 "settled" -> isSettled
                 else -> true
             }

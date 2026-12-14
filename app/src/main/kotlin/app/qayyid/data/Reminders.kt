@@ -176,7 +176,22 @@ class ReminderReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             val at = intent?.getStringExtra(Reminders.EXTRA_AT)?.let { runCatching { LocalTime.parse(it) }.getOrNull() } ?: LocalTime.parse(CollectionReminders.FIRE_TIME_LOCAL)
-            try { Reminders.runNow(ctx, at) } catch (_: Exception) { } finally { Reminders.schedule(ctx); pending.finish() }
+            try { Reminders.runNow(ctx, at) } catch (_: Exception) { } finally {
+                // Re-arming is the only call here that talks to the system, and it used to sit in the same statement as the completion: a throw
+                // from it skipped pending.finish(), so the broadcast was never finished. The completion runs whatever happens, and the failure is
+                // recorded with its own code - an inexact alarm gives no result and no readback, so "the arming call threw" is the whole fact.
+                try { Reminders.schedule(ctx) } catch (e: Exception) {
+                    runCatching {
+                        val app = ctx.applicationContext as? app.qayyid.QayyidApp
+                        if (app != null) {
+                            val line = WriteFailure.startupLine("reminders", WriteFailure.TaskFailed(WriteFailure.TaskFailed.SCHEDULE_THREW), System.currentTimeMillis())
+                            Prefs(app, Mode.BUSINESS).recordStartupFailure(line)
+                        }
+                        WriteTrace.log("reminders rearm failed: " + WriteFailure.codeOf(e))
+                    }
+                }
+                pending.finish()
+            }
         }.start()
     }
 }

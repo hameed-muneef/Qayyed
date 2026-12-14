@@ -245,7 +245,9 @@ object S {
      * Says what actually happens: an equivalent appears where the merchant typed a rate in the one-currency view for that session, not
      * everywhere and not automatically. Composed by the agent, for Hameed to reword.
      */
-    const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض، إذا كنت أدخلت سعر الصرف في شاشة الأسعار. لا يتغيّر أي رصيد ولا أي حركة."
+    const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض، إذا كنت أدخلت سعر الصرف في ورقة العملة الواحدة. لا يتغيّر أي رصيد ولا أي حركة."
+    /** The file could not be READ, which is not the same as a corrupt backup: a revoked permission or a cloud file that would not open. */
+    const val errRestoreFileUnreadable = "تعذّر فتح الملف المختار. لم يتغيّر شيء. جرّب ملفًا محفوظًا على هذا الجهاز."
     const val rateTooHigh = "السعر أكبر من الحد المسموح"
     /** Shown before a restore of a file written before the rates moved into the book. */
     const val baseTitle = "العملة الأساسية"

@@ -19,10 +19,11 @@ class TaskFailureCodeTest {
     }
 
     @Test
-    fun aBookThatWasNotOpenedHasItsOwnStableCode() {
-        val t = WriteFailure.TaskFailed(WriteFailure.TaskFailed.BOOK_NOT_OPENED)
-        assertEquals("task:book_not_opened", WriteFailure.codeOf(t))
-        assertEquals(WriteFailureKind.OTHER, WriteFailure.kindOf(t))
+    fun thereIsNoCodeForABookThatWasNotOpened() {
+        // Deliberately absent: that line keeps the real exception and its class, which say more than a composed code would. A code nothing
+        // emits is dead vocabulary, and this one was deleted rather than wired at the cost of the exception.
+        val codes = WriteFailure.TaskFailed::class.java.declaredFields.map { it.name }
+        assertFalse("no book-not-opened code survives", codes.any { it.contains("BOOK_NOT_OPENED") })
     }
 
     @Test

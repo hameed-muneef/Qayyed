@@ -161,7 +161,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
             val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode, bookTag = mode.key)
             summary.cashbook?.let { rec ->
-                try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
+                try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record is not usable", e) }
             }
             return summary
         } catch (e: Throwable) {
@@ -219,7 +219,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
                 // sees the normal "this file cannot be used" step and nothing is replaced.
                 val snap = try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) {
-                    throw RestoreFailedException("cashbook record: " + e.message)
+                    // The codec's own message is written for whoever reads the code; the cause is what a diagnostic needs, so it travels.
+                    throw RestoreFailedException("cashbook record is not usable", e)
                 }
                 stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbookOf(mode).wrapperForStaging())) } }
             }
@@ -288,7 +289,17 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         if (!prefs.getBoolean(pk("cashbook_staged_own"), false)) stagedHandoff.forget()
         prefs.edit().putBoolean(pk("cashbook_staged_own"), false).apply()
         // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
-        return stagedHandoff.handOff { applyPending(fromHandOff = true) }
+        val handed = stagedHandoff.handOff { applyPending(fromHandOff = true) }
+        if (!handed) stagedHandoff.applyFailure?.let { e ->
+            // Book-scoped and sanitized: the line names this mode and carries the class and the stable code, never the message. The ledger
+            // restore has already committed at this point, so the fact to record is "the book came back, its cash book did not yet".
+            runCatching {
+                app.prefsOf(mode).recordStartupFailure(
+                    WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start", e)
+                )
+            }
+        }
+        return handed
     }
 
     /**

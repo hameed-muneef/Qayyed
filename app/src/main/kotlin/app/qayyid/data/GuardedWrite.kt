@@ -91,8 +91,18 @@ class StagedCashbook(
             // The restore is in. A file that cannot be deleted must not be applied a second time at the next start.
             if (!pending.delete()) appliedSet(true)
             true
-        } catch (e: Exception) { false }
+        } catch (e: Exception) {
+            // The file was read and could not be applied. It is kept for the next start (nothing is deleted here), so this is not a lost
+            // cashbook - but it is a restored book running without its cash book until that retry lands, and until now nothing recorded why.
+            // The cause is kept for the caller's log; the merchant-facing line is the caller's to choose.
+            applyFailure = e
+            false
+        }
     }
+
+    /** Why the last [applyPending] could not apply the file it read, or null. For the failure log: the merchant's line is the caller's. */
+    var applyFailure: Throwable? = null
+        private set
 
     /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
     fun clearUnreadable() = unreadableSet(false)

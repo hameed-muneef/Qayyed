@@ -58,10 +58,9 @@ object WriteFailure {
      * A failure the app states itself, with no exception message worth carrying: [code] is a fixed literal from the companion, never a value,
      * so a line built from it can be stored unencrypted like every other.
      *
-     * Two startup tasks have no exception of their own to report. A reminder that could not get an alarm slot and a book that was not opened
-     * this launch are both facts this app knows directly; before this they were written as a sentence with the failing detail pasted in, and a
-     * line that carries a detail is a line that can carry a value. The code says which task failed; the task name in front of the line says
-     * where; and neither can contain anything the merchant typed.
+     * One startup task has no exception of its own to report: arming the reminder alarm. The platform reports nothing for an inexact alarm, so
+     * the only observable fact is that the call threw, and that is what the code says. The book-not-opened case deliberately does NOT get a code:
+     * there the real exception and its class are the more useful fact, and a code would cost them.
      */
     class TaskFailed(val code: String) : Exception() {
         companion object {
@@ -71,8 +70,6 @@ object WriteFailure {
              * record, and a code that described one would be a claim the platform cannot support. What can be observed is the throw.
              */
             const val SCHEDULE_THREW = "schedule_threw"
-            /** The book exists but was not opened this launch: its restore completion failed or its database could not be opened, and nothing was changed. */
-            const val BOOK_NOT_OPENED = "book_not_opened"
         }
     }
 
