@@ -58,7 +58,10 @@ class RestoreCompletionStateTest {
         val scope = object : SaverScope {
             override fun canBeSaved(value: Any): Boolean = true
         }
-        val saved: Any? = with(scope) { RestoreProgress.Saver.save(RestoreProgress(RStep.DONE, false)) }
+        // Both receivers implicit: `Saver.save` is a member of Saver with a SaverScope receiver, and calling it as
+        // `Saver.save(...)` inside `with(scope)` does not resolve in Kotlin 2.0 (verified with the compiler on this box, and the
+        // reason run 49369450327 still said "Unresolved reference 'save'"). Written as the two nested receivers it resolves.
+        val saved: Any? = with(RestoreProgress.Saver) { with(scope) { save(RestoreProgress(RStep.DONE, false)) } }
         assertEquals("the step's name and the cash-book answer, nothing else", listOf<Any>("DONE", false), saved)
         assertFalse(
             "no string but the step's name may be saved",
