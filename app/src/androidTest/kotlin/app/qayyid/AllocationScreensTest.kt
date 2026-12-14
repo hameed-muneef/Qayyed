@@ -109,9 +109,13 @@ class AllocationScreensTest {
         show(view(12))
         val before = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
-        // The list has to have moved, or nothing was tested: the last row is on screen and the first one left it.
+        // The list has to have moved, or nothing was tested: the last row is on screen and the first one has left the viewport. It is a
+        // plain scrollable Column, not a lazy list, so the first row stays in the semantics tree after it scrolls out - asserting it GONE
+        // was asserting something the widget cannot do (run 49245278888). What the merchant sees is that it is above the list's top.
         rule.expectTagShown("alloc_debt_d12", "allocation")
-        rule.expectTagGone("alloc_debt_d1", "allocation")
+        val listTop = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot.top
+        val firstRow = rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot
+        check(firstRow.bottom <= listTop + 1f) { "the first debt row is still inside the list after scrolling to the last one: row=" + firstRow + " listTop=" + listTop }
         // ...and the fixed block must still be exactly where it was, drawn.
         val after = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
         check(after == before) { "the fixed total moved with the debt list: " + before + " -> " + after }

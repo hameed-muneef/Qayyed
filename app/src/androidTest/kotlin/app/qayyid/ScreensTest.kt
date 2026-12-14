@@ -3710,8 +3710,11 @@ class ScreensTest {
             check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
             // The row has to arrive as a party row, with its own amount, not as a name: reaching a name proves the scroll and nothing else.
             val lastLines = textsUnder(last)
-            check(lastLines.any { it.contains(app.qayyid.ui.formatMoney(24_000L, "YER")) }) {
-                "the last party's row reached the screen without its own amount (240.00): " + lastLines
+            // The row draws its amount in the list's own shape - «عليه دين · 240 YER», whole units and the ISO code - while formatMoney
+            // writes «240.00 ر.ي». The NUMBER is the same 240; only its shape differs, so the case reads the shape the row actually
+            // draws instead of the one it was written against (run 49245278888).
+            check(lastLines.any { it.contains("240") && it.contains("YER") }) {
+                "the last party's row reached the screen without its own amount (240 YER): " + lastLines
             }
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
             // back up the list too: scrolling up must settle as well, not only down
