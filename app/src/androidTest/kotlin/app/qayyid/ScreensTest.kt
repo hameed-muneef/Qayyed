@@ -2884,7 +2884,9 @@ class ScreensTest {
             val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لي" }
             check(mine != null) { "the person saved on «دين لي» is not in the book" }
             check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لي» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
-            pressBack(); settle(); clickTab(3); settle()
+            // Back from the profile lands on the people list, which lives inside «ديون»: the same route as the first visit, because
+            // tab_3 is «بحث» on the personal bar now.
+            pressBack(); settle(); clickTab(1); settle(); click("debts_view_people"); settle()
 
             // The other side, chosen in the form: the payable role, and not the receivable one.
             rule.expectTagShown("add_party", Step.name)
