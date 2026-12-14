@@ -33,11 +33,11 @@ class StatementNoteTest {
         val debtId = l.entries.first().id
         val lines = String(StatementCsv.exportAccount(l, acc, notes = mapOf(debtId to "بضاعة")), Charsets.UTF_8)
             .removePrefix("\uFEFF").trimEnd().split("\r\n").map { it.split(",") }
-        assertEquals("ملاحظة", lines[0][8])
-        assertEquals("دين عنده", lines[1][1], "the label is still the entry type")
-        assertEquals("بضاعة", lines[1][8])
-        assertEquals("", lines[2][8], "an entry with no note leaves the cell empty")
-        for (row in lines) assertEquals(9, row.size)
+        assertEquals("ملاحظة", lines[0][9])
+        assertEquals("دين عنده", lines[1][2], "the label is still the entry type")
+        assertEquals("بضاعة", lines[1][9])
+        assertEquals("", lines[2][9], "an entry with no note leaves the cell empty")
+        for (row in lines) assertEquals(10, row.size)
     }
 
     @Test fun aNoteThatCouldBeAFormulaIsGuardedLikeEveryOtherTextCell() {

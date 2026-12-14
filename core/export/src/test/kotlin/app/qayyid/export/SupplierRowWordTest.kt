@@ -37,18 +37,18 @@ class SupplierRowWordTest {
         val l = ledger()
         l.recordDebt(supplier, Minor(10_000), "2026-01-01").ok()
         val owed = StatementCsv.exportAccount(l, supplier)
-        assertEquals(Unsigned.WE_OWE_SUPPLIER, owed.rows()[1][6], "what the shop still owes the supplier")
+        assertEquals(Unsigned.WE_OWE_SUPPLIER, owed.rows()[1][7], "what the shop still owes the supplier")
         assertFalse(owed.text().contains(Unsigned.ROW_OWED), "a supplier page never carries the customer's word")
         // A payment bigger than the bill leaves the supplier holding money for the shop: the debt stands on him.
         l.recordPayment(supplier, Minor(14_000), "2026-01-02").ok()
-        assertEquals(Unsigned.SUPPLIER_OWES_US, StatementCsv.exportAccount(l, supplier).rows()[2][6])
+        assertEquals(Unsigned.SUPPLIER_OWES_US, StatementCsv.exportAccount(l, supplier).rows()[2][7])
     }
 
     @Test fun aCustomerStatementKeepsItsOwnWords() {
         val l = ledger()
         l.recordDebt(customer, Minor(10_000), "2026-01-01").ok()
         val csv = StatementCsv.exportAccount(l, customer)
-        assertEquals(Unsigned.ROW_OWED, csv.rows()[1][6])
+        assertEquals(Unsigned.ROW_OWED, csv.rows()[1][7])
         assertFalse(csv.text().contains(Unsigned.WE_OWE_SUPPLIER), "a customer page never carries the supplier's word")
     }
 }

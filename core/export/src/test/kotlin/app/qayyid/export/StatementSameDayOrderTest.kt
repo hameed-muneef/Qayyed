@@ -64,9 +64,9 @@ class StatementSameDayOrderTest {
             debt("e2", 200, "2026-03-09", 2_000, "D-000002"),
         )
         val rows = rows(StatementCsv.exportAccount(Ledger.ofStoredEntries(setOf("YER"), stored), customer)).dropLast(1)
-        assertEquals(listOf("1", "2", "3"), rows.map { it[3] }, "the debt column is in written order")
+        assertEquals(listOf("1", "2", "3"), rows.map { it[4] }, "the debt column is in written order")
         // The running balance is what the reader acts on: it has to follow the same sequence.
-        assertEquals(listOf("1", "3", "6"), rows.map { it[5] })
+        assertEquals(listOf("1", "3", "6"), rows.map { it[6] })
     }
 
     @Test fun oneWrittenMomentFallsBackToTheReferenceReadAsANumber() {
@@ -76,8 +76,8 @@ class StatementSameDayOrderTest {
             debt("e9", 900, "2026-03-09", 5_000, "D-000009"),
         )
         val rows = rows(StatementCsv.exportAccount(Ledger.ofStoredEntries(setOf("YER"), stored), customer)).dropLast(1)
-        assertEquals(listOf("9", "10"), rows.map { it[3] })
-        assertEquals(listOf("9", "19"), rows.map { it[5] })
+        assertEquals(listOf("9", "10"), rows.map { it[4] })
+        assertEquals(listOf("9", "19"), rows.map { it[6] })
     }
 
     @Test fun aPaymentWrittenBetweenTwoDebtsPrintsBetweenThemAndTheBalanceFollows() {
@@ -90,10 +90,10 @@ class StatementSameDayOrderTest {
         )
         val all = rows(StatementCsv.exportAccount(Ledger.ofStoredEntries(setOf("YER"), stored), customer))
         val rows = all.dropLast(1)
-        assertEquals(listOf("10", "2", "5"), rows.map { it[3].ifEmpty { it[4] } })
-        assertEquals(listOf("10", "8", "13"), rows.map { it[5] })
+        assertEquals(listOf("10", "2", "5"), rows.map { it[4].ifEmpty { it[5] } })
+        assertEquals(listOf("10", "8", "13"), rows.map { it[6] })
         // The closing block is unchanged by the order: the period ends on the same money either way.
-        assertEquals("13", all.last()[5])
+        assertEquals("13", all.last()[6])
     }
 
     @Test fun rowsOfDifferentDaysKeepDateOrderWhateverTheirWrittenTime() {
@@ -102,6 +102,6 @@ class StatementSameDayOrderTest {
             debt("early", 200, "2026-03-09", 9_000, "D-000002"),
         )
         val rows = rows(StatementCsv.exportAccount(Ledger.ofStoredEntries(setOf("YER"), stored), customer)).dropLast(1)
-        assertEquals(listOf("2", "1"), rows.map { it[3] })
+        assertEquals(listOf("2", "1"), rows.map { it[4] })
     }
 }
