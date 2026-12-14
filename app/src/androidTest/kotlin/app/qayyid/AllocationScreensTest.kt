@@ -95,6 +95,29 @@ class AllocationScreensTest {
         rule.expectTagShown("alloc_full", "allocation")
     }
 
+    /**
+     * At the largest system text a debt row is on screen and can be allocated against.
+     *
+     * The screen used to be the total and the pad with no debt on it at all (device screenshot, run 49245278888): the summary block
+     * was fixed, the rows took the leftover height, and at 2.0 there was none left. This case is the merchant's own path at 2.0 -
+     * the row is there, it takes a tap, the pad types against it, and the screen is ready to save.
+     */
+    @Test fun aDebtRowIsOnScreenAndTakesAnAllocationAtFontScale2() {
+        show(view(12), fontScale = 2.0f)
+        rule.expectTagShown("alloc_debt_d1", "allocation")
+        // On screen means inside the viewport, not merely composed: a row laid out below the fold is not reachable at 2.0 either.
+        val listTop = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot.top
+        val listBottom = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot.bottom
+        val row = rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot
+        check(row.height > 0f && row.top >= listTop - 1f && row.bottom <= listBottom + 1f) {
+            "at 2.0 the first debt row is not inside the list: row=" + row + " list=" + listTop + ".." + listBottom
+        }
+        rule.onNodeWithTag("alloc_debt_d1").performClick()
+        type("5")
+        rule.expectTextContains("alloc_value_d1", "5", "allocation", unmerged = true)
+        rule.expectEnabled("alloc_save", "allocation")
+    }
+
     @Test fun fixedTotalAndButtonsSurviveFontScale2() {
         show(view(12), fontScale = 2.0f)
         rule.expectTagShown("alloc_fixed_total", "allocation")
