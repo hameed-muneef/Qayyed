@@ -2594,6 +2594,36 @@ class ScreensTest {
     }
 
     /**
+     * The export's own range decides what the file carries, read out of a real generated report.
+     *
+     * Two movements in opposite ranges - one today, one far outside this month - and the report's own text is read from the app's copy
+     * action, which is the same builder the download and the share use. The file must carry the in-range row and leave the other out,
+     * and its own period line must say which range it is (Fateh's B-2 check, 14 Dec 2026).
+     */
+    @Test fun theExportFileCarriesOnlyItsOwnRange() = runPart("cash_export_file_range") {
+        val qApp = seedBook()
+        val today = java.time.LocalDate.now().toString()
+        val longAgo = java.time.LocalDate.now().minusDays(200).toString()
+        val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "دخل هذا الشهر")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, longAgo, "دخل قديم")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            // The sheet opens on the screen's period, which is this month: the old row is outside it.
+            rule.tapText(S.periodThisMonth, Step.name); settle()
+            click("cash_copy_text"); settle()
+            rule.waitUntil(10_000) { clipboardText().isNotEmpty() }
+            shot("cash_export_file_range")
+            val report = clipboardText()
+            check(report.contains("دخل هذا الشهر")) { "the report left out the row inside its own range: " + report.take(400) }
+            check(!report.contains("دخل قديم")) { "the report carried a row from outside its own range: " + report.take(400) }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * «ديون» holds both directions, each on its own view, and the collection working surface lives inside it.
      *
      * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» in place of «التحصيل», and inside it two views with his
@@ -5305,10 +5335,21 @@ class ScreensTest {
         fun searchFieldShown(): Boolean = runCatching {
             rule.onAllNodesWithTag("cashbook_search").fetchSemanticsNodes().any { it.boundsInWindow.width > 0f && it.boundsInWindow.height > 0f }
         }.getOrDefault(false)
+        // A theme change recreates the activity, and closing and relaunching straight after it can leave the new launch waiting on the
+        // one that is still finishing: a run sat 28 seconds after the theme step's Back and then timed out waiting for the lock screen
+        // (run 49198233388, cashbookEntriesAndTiles), while the same case passed on either side of it. The relaunch gets a window that
+        // tolerates the splash and the old activity going away, and it accepts any of the three screens a launch can land on.
+        fun launched(): ActivityScenario<MainActivity> {
+            settle(); Thread.sleep(500)
+            val s = ActivityScenario.launch(MainActivity::class.java)
+            rule.waitUntil(60_000) { tagPresent("pin_title") || tagPresent("card_receivable") || tagPresent("add_first") }
+            return s
+        }
         fun look(label: String) {
-            val sc = ActivityScenario.launch(MainActivity::class.java)
+            val sc = launched()
             try {
-                waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                if (tagPresent("pin_title")) pad("1234")
+                waitTag("card_receivable", 60_000); settle()
                 for (tag in listOf("card_net", "card_receivable", "card_payable")) {
                     reveal(tag); settle(); shot("cardlook_${label}_tile_$tag")
                     openPage(tag, label); shot("cardlook_${label}_page_$tag"); closePage(label, tag)
@@ -5359,15 +5400,23 @@ class ScreensTest {
                 throw e
             } finally { sc.close() }
         }
-        fun theme(t: String) {
-            val sc = ActivityScenario.launch(MainActivity::class.java)
-            try { waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back") } finally { sc.close() }
+        // [fontAfter] is the font scale the NEXT launch must see. The theme row lives on the settings screen, and at font 2.0 the
+        // «المزيد» menu's rows are tall enough that a tap meant for «الإعدادات» landed on the row beside it: run 49232584719 opened
+        // «عملة العرض» instead, and the wait for the theme row timed out on a screen that has no theme row at all. The switch does not
+        // depend on the font size, so the font goes to 1.0 for it and is put back for the look that follows.
+        fun theme(t: String, fontAfter: Float = 1.0f) {
+            sh("settings put system font_scale 1.0")
+            val sc = launched()
+            try {
+                if (tagPresent("pin_title")) pad("1234")
+                waitTag("card_receivable", 60_000); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back")
+            } finally { sc.close(); sh("settings put system font_scale " + fontAfter) }
         }
         try {
             look("light")
             theme("theme_dark"); look("dark")
             sh("settings put system font_scale 2.0"); look("dark_font2")
-            theme("theme_light"); look("light_font2")
+            theme("theme_light", fontAfter = 2.0f); look("light_font2")
         } finally {
             // a failure above must not leave the phone at font 2.0 or in dark mode for the tests that follow
             sh("settings put system font_scale 1.0")
