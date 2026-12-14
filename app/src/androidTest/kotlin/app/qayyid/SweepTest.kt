@@ -255,7 +255,9 @@ class SweepTest {
             check(s01Pay.size == 10) { "s01 payment row, cell count: " + s01Pay }
             check(Regex("""^P-\d+$""").matches(s01Pay[1])) { "s01: the reference cell is not this book's own label: " + s01Pay[1] }
             check(s01Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), s01Pay[1], app.qayyid.S.paymentWord(true), app.qayyid.S.currencyName("YER"), "", "500", "750", app.qayyid.export.Unsigned.ROW_OWED, "", "")) { "s01 payment row, cell by cell: " + s01Pay }
-            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s01Pay[i])) { "s01: a money cell carries no comma and no quoting: " + s01Pay[i] }
+            // Cells 5 and 6 are the money columns: the debt cell (4) is empty on a payment row, and the reference took cell 1,
+            // so the money moved one place right and an index list of 4 and 5 would test the empty debt cell instead.
+            for (i in listOf(5, 6)) check(Regex("""\d+(?:\.\d+)?""").matches(s01Pay[i])) { "s01: a money cell carries no comma and no quoting: " + s01Pay[i] }
         }
         scenario(2, "overpayment: credit word and direction on open and collapsed card") {
             fresh(); addCustomerViaUi("عميل الرصيد")
@@ -300,7 +302,8 @@ class SweepTest {
             check(s03Pay.size == 10) { "s03 payment row, cell count: " + s03Pay }
             check(Regex("""^P-\d+$""").matches(s03Pay[1])) { "s03: the reference cell is not this book's own label: " + s03Pay[1] }
             check(s03Pay[3] == app.qayyid.S.currencyName("YER") && s03Pay[4] == "" && s03Pay[5] == "300" && s03Pay[6] == "500") { "s03 payment row cells: " + s03Pay }
-            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
+            // Same shift as s01: 5 and 6 are the money columns, 4 is the empty debt cell on a payment row.
+            for (i in listOf(5, 6)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
         }
         scenario(4, "two currencies agree on the profile card and the statement") {
             fresh()
