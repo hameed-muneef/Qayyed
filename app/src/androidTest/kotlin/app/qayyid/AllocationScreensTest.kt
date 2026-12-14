@@ -228,7 +228,11 @@ class AllocationScreensTest {
         // say so - the fraction at 127x45, one line, every glyph drawn, flag true (run 49414296784). didOverflowHeight has no such problem
         // and is asserted.
         fun wholeWhat(what: String, layout: TextLayoutResult) {
-            check(!layout.didExceedMaxLines) { at + ": " + what + " dropped characters to its maxLines: " + layout }
+            // Nothing dropped for maxLines: the paragraph's own line count against the one drawn. This Compose version has no
+            // didExceedMaxLines on the layout result (it did not compile), and the paragraph's count is the same fact from the same object.
+            check(layout.multiParagraph.lineCount == layout.lineCount) {
+                at + ": " + what + " dropped " + (layout.multiParagraph.lineCount - layout.lineCount) + " line(s) to its maxLines: " + layout
+            }
             check(!layout.didOverflowHeight) { at + ": " + what + " is cut vertically: " + layout }
             val ellipsised = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
             check(ellipsised.isEmpty()) { at + ": " + what + " is ellipsised on line(s) " + ellipsised + ": " + layout }
