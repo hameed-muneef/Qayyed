@@ -48,7 +48,7 @@ class UseCurrencyRefusalTest {
     @After fun tearDown() { StorageRefusals.forget(Mode.BUSINESS.key); db.close() }
 
     private fun assertStopped(r: Result<*>) {
-        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
         assertEquals("the refusal was reported once", 1, seen.size)
         // Same assertion, but it says WHAT it found when it fails: a row here would mean a refused write landed, and the next reader needs its
         // id, type, currency and date to tell that from a case counting a row it made itself.
@@ -72,7 +72,7 @@ class UseCurrencyRefusalTest {
         db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_currency")
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_entry BEFORE INSERT ON ledger_entry BEGIN SELECT RAISE(ABORT, 'refused'); END")
         val r = store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01")
-        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
         assertEquals("the currency was added in the same transaction as the entry, so it was rolled back with it", null, db.ledgerDao().currency("USD"))
     }
 

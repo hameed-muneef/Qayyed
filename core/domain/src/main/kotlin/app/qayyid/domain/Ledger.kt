@@ -84,8 +84,15 @@ sealed interface LedgerError {
     data object PartyHasBalance : LedgerError
 
     /**
-     * The database refused the write after the domain checks had passed (a trigger or a unique index: two saves racing).
-     * Nothing was written; the screens show their generic "could not save" line.
+     * The BOOK refused the write after the domain checks had passed: a trigger's RAISE(ABORT) or a unique index, as when two saves race.
+     * Nothing was written. It is the value's refusal, not the phone's: the merchant's next move is to change what he entered, so it does not
+     * share the storage line, which tells him to free space and restart.
+     */
+    data object RefusedByBook : LedgerError
+
+    /**
+     * The phone could not store the write: a full disk, a corrupt or unopenable file. Nothing was written, and the same save fails the same
+     * way until there is space, which is why it keeps its own line.
      */
     data object Storage : LedgerError
 }

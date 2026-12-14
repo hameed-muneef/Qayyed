@@ -31,11 +31,11 @@ class StorageRefusalTest {
 
     @After fun tearDown() { db.close() }
 
-    @Test fun aTriggerRefusalIsAStorageResultAndNothingIsWritten() {
+    @Test fun aTriggerRefusalIsTheBooksRefusalAndNothingIsWritten() {
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_party BEFORE INSERT ON party BEGIN SELECT RAISE(ABORT, 'refused'); END")
         val before = db.ledgerDao().allParties().size
         val r = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
-        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
         assertEquals("the rolled-back write left no party", before, db.ledgerDao().allParties().size)
         db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_party")
         assertTrue("the repository still works afterwards", repo.addParty("علي", null, isCustomer = true, isSupplier = false) is Result.Ok)
@@ -47,7 +47,7 @@ class StorageRefusalTest {
         try {
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_party BEFORE INSERT ON party BEGIN SELECT RAISE(ABORT, 'refused'); END")
             val r = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
-            assertEquals(LedgerError.Storage, (r as Result.Err).error)
+            assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
             assertEquals("the refusal was reported once, and once only", 1, seen.size)
             assertTrue("what was reported is the database's own exception", seen[0] is android.database.sqlite.SQLiteException)
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_party")
@@ -63,19 +63,19 @@ class StorageRefusalTest {
         try {
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_party BEFORE INSERT ON party BEGIN SELECT RAISE(ABORT, 'refused'); END")
             val r = repo.addParty("علي", null, isCustomer = true, isSupplier = false)
-            assertEquals("the caller still gets the refusal, not the listener's exception", LedgerError.Storage, (r as Result.Err).error)
+            assertEquals("the caller still gets the refusal, not the listener's exception", LedgerError.RefusedByBook, (r as Result.Err).error)
         } finally {
             StorageRefusals.forget("")
         }
     }
 
-    @Test fun aRefusedSetupIsAStorageResultAndIsReported() {
+    @Test fun aRefusedSetupIsTheBooksRefusalAndIsReported() {
         val seen = mutableListOf<Throwable>()
         StorageRefusals.listen("") { seen.add(it) }
         try {
             db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_business BEFORE INSERT ON business BEGIN SELECT RAISE(ABORT, 'refused'); END")
             val r = repo.setupBusiness("Other", "YE", listOf("YER"))
-            assertEquals(LedgerError.Storage, (r as Result.Err).error)
+            assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
             assertEquals(1, seen.size)
         } finally {
             StorageRefusals.forget("")

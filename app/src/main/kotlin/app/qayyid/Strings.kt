@@ -656,6 +656,10 @@ object S {
     /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */
     const val errStorageSave = "لم يُحفظ شيء: تعذّر على التطبيق حفظ البيانات. أغلق التطبيق وافتحه، وتأكد من وجود مساحة فارغة على الهاتف."
 
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): the book refused the entry after every check passed. It is not the
+    // phone, so it does not tell him to free space or restart; it says the entry itself was refused.
+    const val errRefusedByBook = "لم يُحفظ شيء: رفض الدفتر هذه الحركة. راجع البيانات ثم أعد المحاولة." 
+
     /**
      * The merchant's line for a refused ledger write: the one place [LedgerError] becomes words, so the same refusal reads the
      * same on every screen. A new value in the ledger's list fails to compile here until it is given a line.
@@ -688,6 +692,7 @@ object S {
         LedgerError.PartyNameTooLong -> errPartyNameTooLong(ShopName.PARTY_MAX)
         LedgerError.FreeLimitReached -> errLimit
         LedgerError.PartyHasBalance -> errPartyHasBalance
+        LedgerError.RefusedByBook -> errRefusedByBook
         LedgerError.Storage -> errStorageSave
     }
 

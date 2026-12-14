@@ -36,10 +36,16 @@ class LedgerRepository(
         try {
             db.runInTransaction { out = block(); if (out is Result.Err) throw Rollback() }
         } catch (_: Rollback) {
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            // The domain checks passed and the BOOK refused: a trigger's RAISE(ABORT), or a unique index when two saves race. The transaction
+            // is rolled back and nothing is written. It is the value's refusal, not the phone's, so it gets its own result rather than the
+            // storage one: the merchant's next move is to change what he entered. reportRefusal is untouched, so the trigger's own name still
+            // reaches the diagnostics exactly once.
+            reportRefusal(e)
+            return err(LedgerError.RefusedByBook)
         } catch (e: android.database.sqlite.SQLiteException) {
-            // The domain checks passed and the database still refused (a trigger or a unique index, as when two saves race).
-            // The transaction is rolled back; the caller gets a result instead of an exception it does not handle. The
-            // exception itself goes to whoever is listening, so the refusal is still one line in the failure log.
+            // Every other database failure is the phone: a full disk, a corrupt or unopenable file. The transaction is rolled back; the caller
+            // gets a result instead of an exception it does not handle, and the exception goes to whoever is listening.
             reportRefusal(e)
             return err(LedgerError.Storage)
         }
