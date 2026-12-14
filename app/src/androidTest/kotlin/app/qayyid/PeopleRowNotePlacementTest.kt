@@ -16,6 +16,7 @@ import androidx.compose.ui.test.printToString
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.qayyid.data.Snapshot
@@ -29,6 +30,7 @@ import app.qayyid.ui.missingNote
 import java.io.File
 import java.io.FileOutputStream
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -92,7 +94,7 @@ class PeopleRowNotePlacementTest {
         out.appendLine("-- the node the matcher returned, and its ancestors --")
         chain.forEach { out.appendLine(it) }
         out.appendLine("-- whole tree --")
-        out.appendLine(rule.onRoot().printToString(maxDepth = 30))
+        out.appendLine(rule.onRoot(useUnmergedTree = true).printToString(maxDepth = 40))
         val ua = InstrumentationRegistry.getInstrumentation().uiAutomation
         val pfds = ua.executeShellCommandRw("dd of=/data/local/tmp/qscreens/" + tag + ".txt")
         android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfds[1]).use { it.write(out.toString().toByteArray()) }
@@ -107,10 +109,24 @@ class PeopleRowNotePlacementTest {
         // That is why these two cases failed on run 49388409156 - the dump showed note bounds identical to row bounds, node #1377, the row.
         val noteNode = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         dumpTree("people_row_tree_font2", row, noteNode)
-        assertTrue("the note is drawn at all", noteNode.width > 0f)
+        // "Drawn" is geometry, not presence: run 49399466857's dump showed this node composed with bounds 0,0,0,0 - a note the merchant
+        // cannot see, over a total it says is short. So: a real height, its own text fully laid out, and inside the row that holds it.
+        assertTrue("the note has no height at 2.0: " + noteNode, noteNode.height > 0f)
+        assertTrue("the note has no width at 2.0: " + noteNode, noteNode.width > 0f)
+        val noteLayout = rule.onNodeWithText(note(), useUnmergedTree = true).textLayout()
+        assertFalse("the note's own text is clipped at 2.0: " + noteLayout, noteLayout.hasVisualOverflow)
+        assertTrue(
+            "the note's text is ellipsised at 2.0 on line(s) " + (0 until noteLayout.lineCount).filter { noteLayout.isLineEllipsized(it) },
+            (0 until noteLayout.lineCount).none { noteLayout.isLineEllipsized(it) },
+        )
+        assertTrue(
+            "the note is " + noteNode.height + "px tall, less than one 11.sp line needs at this scale",
+            noteNode.height >= with(rule.density) { 11.sp.toPx() },
+        )
         assertTrue("the note starts inside the row", noteNode.left >= row.left - 1f)
         assertTrue("and ends inside it, so nothing is clipped", noteNode.right <= row.right + 1f)
         assertTrue("it sits under the row, not beside the amount", noteNode.top > row.top + 1f)
+        assertTrue("the row grew to hold it: note bottom " + noteNode.bottom + ", row bottom " + row.bottom, noteNode.bottom <= row.bottom + 1f)
         assertTrue(
             "and it is given the row's width to wrap in, not the amount column's",
             noteNode.width > row.width / 2f,
@@ -121,6 +137,25 @@ class PeopleRowNotePlacementTest {
         val file = File(dir, "people_row_font_2.png")
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         println("SCREENSHOT people row at font 2.0: " + file.absolutePath)
+    }
+
+    /**
+     * Every text on this screen, at the largest system text, has to have been laid out: a node with words and no size is a sentence the
+     * merchant cannot read, and the money notes are exactly the sentences that matter most. One pass rather than one picture at a time.
+     */
+    @Test fun noTextOnThePeopleScreenIsMeasuredToNothingAtLargeType() {
+        show(2.0f)
+        val collapsed = mutableListOf<String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("|")?.trim()
+            val b = n.boundsInRoot
+            if (!text.isNullOrEmpty() && (b.width <= 0f || b.height <= 0f)) {
+                collapsed += "id=" + n.id + " text=" + text + " bounds=" + b
+            }
+            n.children.forEach { walk(it) }
+        }
+        walk(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+        assertTrue("text laid out to nothing at 2.0:\n" + collapsed.joinToString("\n"), collapsed.isEmpty())
     }
 
     @Test fun atOrdinaryTypeTheNoteStaysBesideTheAmount() {
