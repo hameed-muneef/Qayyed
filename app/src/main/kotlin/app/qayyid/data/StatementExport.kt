@@ -34,6 +34,9 @@ object StatementExport {
                 id = it.id, type = EntryType.valueOf(it.type),
                 account = AccountKey(it.partyId, Side.valueOf(it.side), it.currency),
                 amount = Minor(it.amountMinor), effect = it.effectMinor, entryDate = it.entryDate,
+                // The written time and the reference travel with the row so the CSV writer can order one day's rows the way
+                // the screen does (BookOrder) instead of the order the rows were handed over.
+                createdAt = it.createdAt, reference = it.reference,
                 reversesId = it.reversesEntryId, correctionOfId = it.correctionOfId,
             )
         },

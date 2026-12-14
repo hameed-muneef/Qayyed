@@ -37,6 +37,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+      # Cheapest gate first: a schema bump without a versionCode bump cannot be told apart from the build it replaces.
+      - name: Build identity (a schema bump needs a versionCode bump)
+        run: bash ci/check_build_identity.sh
       - name: Cache the Android jars Robolectric downloads
         uses: actions/cache@v4
         with:

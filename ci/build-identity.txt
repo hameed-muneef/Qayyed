@@ -1,0 +1,8 @@
+# The last build identity that shipped. Read by ci/check_build_identity.sh.
+#
+# schema      = DB_SCHEMA_VERSION in core/database/.../QayyidDatabase.kt
+# versionCode = versionCode in app/build.gradle.kts
+#
+# A schema bump without a versionCode bump fails the check. When a build ships, move both numbers here.
+schema=8
+versionCode=2

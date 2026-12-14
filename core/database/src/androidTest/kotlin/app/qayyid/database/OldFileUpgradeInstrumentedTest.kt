@@ -19,7 +19,7 @@ import java.io.File
 /**
  * A merchant's phone upgrading over an old install: the database file his released build wrote, opened by this one.
  *
- * The files in `assets/old` were built from the schema Room exported at versions 1, 2 and 3, with the triggers those
+ * The files in `assets/old` were built from the schema Room exported at versions 1, 2, 3 and 7, with the triggers those
  * builds installed on create and a small book in them (see `ci/make-old-db-assets.py`). They are checked in rather than
  * built here, because a file this code produced would agree with this code by construction and prove nothing about an
  * install that predates it.
@@ -42,7 +42,7 @@ class OldFileUpgradeInstrumentedTest {
     private val currentVersion = DB_SCHEMA_VERSION
 
     @After fun deleteUpgradedFiles() {
-        for (v in 1..3) ctx.deleteDatabase(dbName(v))
+        for (v in listOf(1, 2, 3, 7)) ctx.deleteDatabase(dbName(v))
     }
 
     private fun dbName(version: Int) = "upgrade-v$version.db"
@@ -134,6 +134,36 @@ class OldFileUpgradeInstrumentedTest {
         assertStillEncrypted(3)
     }
 
+    /**
+     * The last release before this one, and the case that matters most: if 7 -> 8 fails, the book does not open on the first
+     * launch after the update. The step adds box.created_here with DEFAULT 0, and the exported schema declares the column
+     * without a default, which is the one place Room could disagree with the migration and refuse the file.
+     *
+     * What must survive: the ledger rows and the balance they add up to, the box the book already holds, and the day it
+     * already handed to that box. What must be true afterwards: created_here reads 0 for that box (provenance we do not
+     * have is not invented), and box_sent_day is there with its row still in it.
+     */
+    @Test fun aVersion7FileWithABoxOpensAndReadsCreatedHereAsZero() {
+        val db = upgrade(7)
+        try {
+            assertAtCurrentSchema(db)
+            val dao = db.ledgerDao()
+            // The money: the rows and the balance they add up to are unchanged by the upgrade.
+            assertEquals(8_000_000L, dao.entry("d1")!!.amountMinor)
+            assertEquals(-2_000_000L, dao.entry("y1")!!.effectMinor)
+            assertEquals(6_000_000L, dao.balance("p1", "RECEIVABLE", "YER"))
+            // The box the book already held, now carrying the new column.
+            val box = dao.box("b1")
+            assertNotNull("the box row did not survive the upgrade", box)
+            assertEquals("Box", box!!.name)
+            assertFalse("a box that existed before the column must not claim it was created here", box.createdHere)
+            // The day already handed to that box, still handed off: a lost row would offer the merchant the same day again.
+            assertEquals(1, dao.boxSentDayCount())
+            assertEquals(listOf("2026-11-29"), dao.boxSentDays("b1"))
+        } finally { db.close() }
+        assertStillEncrypted(7)
+    }
+
     /** Everything the current schema must have after any upgrade, whichever version the file started at. */
     private fun assertAtCurrentSchema(db: QayyidDatabase) {
         val raw = db.openHelper.readableDatabase
@@ -142,6 +172,8 @@ class OldFileUpgradeInstrumentedTest {
             buildList { while (c.moveToNext()) add(c.getString(0)) }
         }
         assertTrue("the shared-box tables from v6 are missing: $tables", tables.contains("box") && tables.contains("shared_op"))
+        assertTrue("the box_sent_day table from v7 is missing: $tables", tables.contains("box_sent_day"))
+        assertTrue("the v8 created_here column is missing", columns(raw, "box").contains("created_here"))
         assertTrue("the v4 purpose column is missing", columns(raw, "ledger_entry").contains("purpose"))
         assertTrue("the v5 audit reason column is missing", columns(raw, "audit_log").contains("reason"))
         assertTrue("integrity check failed", LedgerRepository(db).verifyAll().isEmpty())

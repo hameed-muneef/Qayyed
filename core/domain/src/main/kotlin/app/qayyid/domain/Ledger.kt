@@ -21,6 +21,15 @@ data class Entry(
     val entryDate: String,
     val reversesId: String? = null,
     val correctionOfId: String? = null,
+    /**
+     * When the row was written (epoch millis) and the reference the reader sees ("D-000016"). They are here so a reader
+     * of in-memory rows can put one day's entries in the book's own order ([BookOrder]) instead of the order they arrived
+     * in: a statement's running balance is printed line by line and a different sequence prints a different balance per
+     * line. A row that carries neither (built by hand, or read from a source that had no such fields) falls back to the
+     * date and the id.
+     */
+    val createdAt: Long = 0L,
+    val reference: String = "",
 )
 
 class Allocation(val id: String, val paymentId: String, val debtId: String, val amount: Minor, var voided: Boolean = false)

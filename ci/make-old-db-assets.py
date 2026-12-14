@@ -7,9 +7,11 @@ set to N. Nothing here comes from the current code, which is the point: the test
 old install, not one this code produced.
 
 The rows are fixed and small: one shop, one currency, one customer, one debt, one payment on it, and (from v2) one
-hand-placed allocation. Run from the repository root:
+hand-placed allocation. v7 also carries a shared box and one day already handed to it, because the 7 -> 8 step adds a
+column to that box and must not lose either. Run from the repository root, all versions or only the ones named:
 
     python3 ci/make-old-db-assets.py
+    python3 ci/make-old-db-assets.py 7
 """
 import json
 import os
@@ -48,6 +50,20 @@ SEEDS = {
         "INSERT INTO ledger_entry(id, reference, type, party_id, side, currency, amount_minor, effect_minor, entry_date, due_date, description, created_at, reverses_entry_id, correction_of_id, actor) VALUES('y1', 'P-1', 'PAYMENT', 'p1', 'RECEIVABLE', 'YER', 2000000, -2000000, '2026-11-28', NULL, NULL, %d, NULL, NULL, 'merchant')" % T,
         "INSERT INTO payment_allocation(id, payment_entry_id, debt_entry_id, amount_minor, created_at, voided_at, origin) VALUES('a1', 'y1', 'd1', 2000000, %d, NULL, 'manual')" % T,
         "INSERT INTO audit_log(at, actor, action, entity_type, entity_id, before_json, after_json, prev_hash, hash) VALUES(%d, 'merchant', 'party.create', 'party', 'p1', NULL, NULL, x'00', x'01')" % T,
+    ],
+    # The release build before this one: a book with a shared box, a day it already handed to that box, and the ledger rows.
+    # The 7 -> 8 step adds box.created_here and nothing else, so this file is what proves the book still opens and still holds
+    # its box, its handed-off day and its money.
+    7: [
+        "INSERT INTO business(id, name, country, created_at, default_currency, fx_base) VALUES(1, 'Shop', 'YE', %d, '', '')" % T,
+        "INSERT INTO currency(code, minor_exponent, display_decimals, enabled) VALUES('YER', 0, 0, 1)",
+        "INSERT INTO party(id, name, phone, is_customer, is_supplier, created_at, archived_at) VALUES('p1', 'Salem', NULL, 1, 0, %d, NULL)" % T,
+        "INSERT INTO ledger_entry(id, reference, type, party_id, side, currency, amount_minor, effect_minor, entry_date, due_date, description, created_at, reverses_entry_id, correction_of_id, actor, purpose) VALUES('d1', 'D-1', 'DEBT', 'p1', 'RECEIVABLE', 'YER', 8000000, 8000000, '2026-11-25', NULL, NULL, %d, NULL, NULL, 'merchant', '')" % T,
+        "INSERT INTO ledger_entry(id, reference, type, party_id, side, currency, amount_minor, effect_minor, entry_date, due_date, description, created_at, reverses_entry_id, correction_of_id, actor, purpose) VALUES('y1', 'P-1', 'PAYMENT', 'p1', 'RECEIVABLE', 'YER', 2000000, -2000000, '2026-11-28', NULL, NULL, %d, NULL, NULL, 'merchant', '')" % T,
+        "INSERT INTO payment_allocation(id, payment_entry_id, debt_entry_id, amount_minor, created_at, voided_at, origin) VALUES('a1', 'y1', 'd1', 2000000, %d, NULL, 'manual')" % T,
+        "INSERT INTO audit_log(at, actor, action, entity_type, entity_id, before_json, after_json, reason, prev_hash, hash) VALUES(%d, 'merchant', 'party.create', 'party', 'p1', NULL, NULL, NULL, x'00', x'01')" % T,
+        "INSERT INTO box(id, name, created_at) VALUES('b1', 'Box', %d)" % T,
+        "INSERT INTO box_sent_day(box_id, day) VALUES('b1', '2026-11-29')",
     ],
 }
 
@@ -100,5 +116,7 @@ def build(version: int) -> None:
 
 
 if __name__ == "__main__":
-    for v in sorted(SEEDS):
+    import sys
+    wanted = [int(a) for a in sys.argv[1:]] or sorted(SEEDS)
+    for v in wanted:
         build(v)
