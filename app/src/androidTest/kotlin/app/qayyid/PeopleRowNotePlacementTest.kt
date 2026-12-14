@@ -14,6 +14,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.onAllNodes
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -65,10 +68,34 @@ class PeopleRowNotePlacementTest {
         return Snapshot(null, listOf("YER", "USD"), listOf(party), listOf(entry))
     }
 
+    /** Two people, so a case can prove the second row is still reachable once rows take their own height. */
+    private fun snapTwo(): Snapshot {
+        val a = PartyEntity("p", name, null, true, true, null, 1L)
+        val b = PartyEntity("q", "سالم", null, true, true, null, 2L)
+        val e1 = LedgerEntryEntity(
+            "d1", "R-d1", "DEBT", "p", Side.PAYABLE.name, "USD", 5_000L, 5_000L, "2026-12-01", null, null, 1L, null, null, "t",
+        )
+        val e2 = LedgerEntryEntity(
+            "d2", "R-d2", "DEBT", "q", Side.RECEIVABLE.name, "YER", 7_000L, 7_000L, "2026-12-02", null, null, 2L, null, null, "t",
+        )
+        return Snapshot(null, listOf("YER", "USD"), listOf(a, b), listOf(e1, e2))
+    }
+
     /** USD has no rate typed, so its row is the one the note speaks about. */
     private fun show(fontScale: Float) {
         OneCurrencyView.base = "YER"
         val snapshot = snap()
+        rule.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
+                QayyidTheme { Box(Modifier.fillMaxSize()) { PeopleScreen(snapshot, {}, { _, _ -> }) } }
+            }
+        }
+    }
+
+    private fun showTwo(fontScale: Float) {
+        OneCurrencyView.base = "YER"
+        val snapshot = snapTwo()
         rule.setContent {
             val d = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
@@ -164,6 +191,29 @@ class PeopleRowNotePlacementTest {
         }
         walk(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
         assertTrue("text laid out to nothing at 2.0: " + collapsed.joinToString(" | "), collapsed.isEmpty())
+    }
+
+    /**
+     * The rest of the list is still reachable at large text. The large-text path gives every row its own height, so rows can push the list past
+     * the screen - which is fine only if the merchant can still scroll to the others.
+     */
+    @Test fun theSecondRowIsReachableByScrollingAtLargeType() {
+        showTwo(2.0f)
+        val list = rule.onNodeWithTag("people_list_column").fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("people_list_column").performScrollToNode(hasTestTag("person_row_سالم"))
+        val second = rule.onNodeWithTag("person_row_سالم").fetchSemanticsNode().boundsInRoot
+        val visible = minOf(second.bottom, list.bottom) - maxOf(second.top, list.top)
+        assertTrue("the second row is not reachable: it shows " + visible + "px inside the list " + list + " (row " + second + ")", visible > 0f)
+    }
+
+    /**
+     * The large-text path is scoped to large text. At ordinary type the LazyColumn is what draws the list, and the scrolling Column does not
+     * exist at all - a property of the screen rather than a comment about it.
+     */
+    @Test fun ordinaryTypeStillUsesTheLazyList() {
+        show(1.0f)
+        assertTrue("the lazy list is not what draws the people list at ordinary type", rule.onAllNodes(hasTestTag("people_list")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("the large-text column was used at ordinary type", rule.onAllNodes(hasTestTag("people_list_column")).fetchSemanticsNodes().isEmpty())
     }
 
     /** What the text actually laid out as: the only thing that tells a whole sentence from a clipped one. */

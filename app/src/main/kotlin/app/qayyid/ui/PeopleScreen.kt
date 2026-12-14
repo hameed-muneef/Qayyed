@@ -7,15 +7,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
@@ -184,6 +188,29 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
                 }
             }
         }
+        // At the largest system text the list is a scrolling Column, not a LazyColumn: a lazy list measures each item with the space left in its
+        // viewport, and at 2.0 that capped a person row at 49px and measured the excluded-currency note inside it to 0x0 - so the total above
+        // said nothing about the currency it left out (run 49419067981). A scrolling Column gives every row its own height; a shop's people
+        // list is short, so nothing here needs the recycling. At ordinary text the LazyColumn is untouched.
+        if (peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("people_list_column")) {
+                if (snap.activeCurrencies().isNotEmpty()) Box(Modifier.padding(20.dp, 4.dp, 20.dp, 0.dp)) {
+                    OneCurrencyChip(snap.activeCurrencies(), "one_currency_people", bare = true, compact = true)
+                }
+                if (shown.isEmpty()) Box(Modifier.padding(20.dp, 4.dp)) {
+                    Card {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Text(S.noMatchingParties, color = t.textSecondary, fontSize = 14.sp)
+                            if (filter != "all" || query.isNotBlank()) SoftButton(S.periodShowAll, "reset_people_filter") { filter = "all"; query = "" }
+                        }
+                    }
+                }
+                shown.forEach { p ->
+                    Box(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) { PersonRow(p, snap, t, onParty) }
+                }
+                Spacer(Modifier.height(76.dp))
+            }
+        } else {
         LazyColumn(Modifier.weight(1f).testTag("people_list"), contentPadding = androidx.compose.foundation.layout.PaddingValues(20.dp, 4.dp, 20.dp, 76.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (snap.activeCurrencies().isNotEmpty()) item(key = "one_currency_line") {
                 OneCurrencyChip(snap.activeCurrencies(), "one_currency_people", bare = true, compact = true)
@@ -196,81 +223,100 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
                     }
                 }
             }
-            items(shown, key = { it.id }) { p ->
-                // Which way this person stands, for the profile's own words. A person with nothing open opens on the receivable side,
-                // where the profile shows both sides anyway.
-                val openRec = snap.balances(p.id, Side.RECEIVABLE).any { it.second != 0L }
-                val rowSide = if (openRec) Side.RECEIVABLE else Side.PAYABLE
-                // At large text the excluded-currency note moves under the row, at full width, instead of sharing the 128.dp amount column:
-                // every word is kept, it wraps in the space that exists, and the row grows taller only when it has to. The threshold is the
-                // one the Home cards already stack at (Screens.kt:477); at ordinary type nothing about this row changes.
-                val largeText = peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)
-                // wrapContentHeight(unbounded = true): the row measures its own content instead of taking what is left of the list's
-                // viewport. Without it, at twice the type the row was capped at the 49px left below the search field and the excluded-currency
-                // note - its last child - was measured to 0x0 and never drawn, so the total above it said nothing about the currency it left
-                // out (run 49416667217: note id 210 at Rect(0,0,0,0), row id 202 at 49px, list 117px). A row taller than the viewport is
-                // the list's business: it scrolls.
-                Column(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).softCard(t, 20).clickable { onParty(p.id, rowSide) }
-                    .padding(horizontal = 16.dp, vertical = 12.dp).testTag("person_row_" + p.name)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconBadge(p.name.take(1), t.lavTint, t.lav, 44)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
-                        }
-                        Column(Modifier.widthIn(max = 128.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            val oneBase = OneCurrencyView.base
-                            if (!owes(p.id) && !owed(p.id)) {
-                                Text(P.settledAccount, color = t.textSecondary, fontSize = 13.sp)
-                            } else if (oneBase != null) {
-                                for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
-                                    val total = totalInBase(balancesOf(p.id, sd), oneBase)
-                                    // A figure that could not be represented is not drawn at all: a wrapped-around negative estimate is worse
-                                    // than no estimate, and the rows it left out are named under it.
-                                    if (total.sumMinor != 0L) FitAmountText(rowWithWord(balanceWords(sd, total.sumMinor, true), formatMoney(app.qayyid.export.Unsigned.magnitude(total.sumMinor), oneBase)),
-                                        if (sd == Side.RECEIVABLE) t.teal else t.rust, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                    // The excluded currency is NAMED, and the reason is said: the short «بدون سعر صرف» beside a number read as a
-                                    // note about the rate rather than as "this total is short by that currency's amount". A currency with no rate
-                                    // and one too large to represent are different facts and get different lines. At large text both lines move
-                                    // under the row instead (below), so nothing is clipped and no half of the sentence is dropped.
-                                    if (!largeText) {
-                                        missingNote(total.missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2) }
-                                        tooLargeNote(total.unrepresentable)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2) }
-                                    }
-                                }
-                            } else {
-                                // One line per side per currency, never one side's credit netted against the other's debt.
-                                for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
-                                    for ((c, v) in balancesOf(p.id, sd)) {
-                                        FitAmountText(rowWithWord(balanceWords(sd, v, true), formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)),
-                                            if (sd == Side.RECEIVABLE) t.teal else t.rust, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
-                                    }
-                                }
-                            }
-                        }
-                        Text("‹", color = t.textSecondary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    }
-                    // Large text only: the same two notes, full width, wrapped as far as they need. Nothing is recomputed differently - the
-                    // totals come from the same call the amounts above use.
-                    if (largeText) {
-                        val wideBase = OneCurrencyView.base
-                        if (wideBase != null && (owes(p.id) || owed(p.id))) {
-                            for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
-                                val total = totalInBase(balancesOf(p.id, sd), wideBase)
-                                missingNote(total.missing)?.let {
-                                    Text(it, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
-                                }
-                                tooLargeNote(total.unrepresentable)?.let {
-                                    Text(it, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            items(shown, key = { it.id }) { p -> PersonRow(p, snap, t, onParty) }
+        }
         }
         Box(Modifier.fillMaxWidth().padding(20.dp, 4.dp, 20.dp, 84.dp)) { // 84dp bottom: clears the floating "new transaction" button
             BigButton(P.newPerson, "add_party", Modifier.fillMaxWidth()) { onAdd() }
         }
     }
+}
+
+/**
+ * One person's row: the name, the amount column, and - at the largest system text - the sentence naming a currency the total leaves out.
+ *
+ * Extracted so the LazyColumn (ordinary text) and the scrolling Column (large text) draw the SAME row rather than two copies that drift. The
+ * large-text path exists because a LazyColumn measures each item with the space left in its viewport: at 2.0 that capped this row at 49px and
+ * its last child, the excluded-currency note, was measured to 0x0 and never drawn (run 49419067981).
+ */
+@Composable
+private fun PersonRow(
+    p: PartyEntity,
+    snap: Snapshot,
+    t: Tokens,
+    onParty: (partyId: String, side: Side) -> Unit,
+) {
+    fun balancesOf(id: String, sd: Side) = snap.balances(id, sd).filter { it.second != 0L }
+    fun owes(id: String) = snap.balances(id, Side.RECEIVABLE).any { it.second != 0L }
+    fun owed(id: String) = snap.balances(id, Side.PAYABLE).any { it.second != 0L }
+// Which way this person stands, for the profile's own words. A person with nothing open opens on the receivable side,
+// where the profile shows both sides anyway.
+val openRec = snap.balances(p.id, Side.RECEIVABLE).any { it.second != 0L }
+val rowSide = if (openRec) Side.RECEIVABLE else Side.PAYABLE
+// At large text the excluded-currency note moves under the row, at full width, instead of sharing the 128.dp amount column:
+// every word is kept, it wraps in the space that exists, and the row grows taller only when it has to. The threshold is the
+// one the Home cards already stack at (Screens.kt:477); at ordinary type nothing about this row changes.
+val largeText = peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)
+// wrapContentHeight(unbounded = true): the row measures its own content instead of taking what is left of the list's
+// viewport. Without it, at twice the type the row was capped at the 49px left below the search field and the excluded-currency
+// note - its last child - was measured to 0x0 and never drawn, so the total above it said nothing about the currency it left
+// out (run 49416667217: note id 210 at Rect(0,0,0,0), row id 202 at 49px, list 117px). A row taller than the viewport is
+// the list's business: it scrolls.
+Column(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).softCard(t, 20).clickable { onParty(p.id, rowSide) }
+    .padding(horizontal = 16.dp, vertical = 12.dp).testTag("person_row_" + p.name)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconBadge(p.name.take(1), t.lavTint, t.lav, 44)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(p.name, color = t.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            p.phone?.let { Text(isolate(it), color = t.textSecondary, fontSize = 12.sp) }
+        }
+        Column(Modifier.widthIn(max = 128.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val oneBase = OneCurrencyView.base
+            if (!owes(p.id) && !owed(p.id)) {
+                Text(P.settledAccount, color = t.textSecondary, fontSize = 13.sp)
+            } else if (oneBase != null) {
+                for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
+                    val total = totalInBase(balancesOf(p.id, sd), oneBase)
+                    // A figure that could not be represented is not drawn at all: a wrapped-around negative estimate is worse
+                    // than no estimate, and the rows it left out are named under it.
+                    if (total.sumMinor != 0L) FitAmountText(rowWithWord(balanceWords(sd, total.sumMinor, true), formatMoney(app.qayyid.export.Unsigned.magnitude(total.sumMinor), oneBase)),
+                        if (sd == Side.RECEIVABLE) t.teal else t.rust, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                    // The excluded currency is NAMED, and the reason is said: the short «بدون سعر صرف» beside a number read as a
+                    // note about the rate rather than as "this total is short by that currency's amount". A currency with no rate
+                    // and one too large to represent are different facts and get different lines. At large text both lines move
+                    // under the row instead (below), so nothing is clipped and no half of the sentence is dropped.
+                    if (!largeText) {
+                        missingNote(total.missing)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2) }
+                        tooLargeNote(total.unrepresentable)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp, maxLines = 2) }
+                    }
+                }
+            } else {
+                // One line per side per currency, never one side's credit netted against the other's debt.
+                for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
+                    for ((c, v) in balancesOf(p.id, sd)) {
+                        FitAmountText(rowWithWord(balanceWords(sd, v, true), formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(v), c)),
+                            if (sd == Side.RECEIVABLE) t.teal else t.rust, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+        }
+        Text("‹", color = t.textSecondary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+    // Large text only: the same two notes, full width, wrapped as far as they need. Nothing is recomputed differently - the
+    // totals come from the same call the amounts above use.
+    if (largeText) {
+        val wideBase = OneCurrencyView.base
+        if (wideBase != null && (owes(p.id) || owed(p.id))) {
+            for (sd in listOf(Side.RECEIVABLE, Side.PAYABLE)) {
+                val total = totalInBase(balancesOf(p.id, sd), wideBase)
+                missingNote(total.missing)?.let {
+                    Text(it, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+                }
+                tooLargeNote(total.unrepresentable)?.let {
+                    Text(it, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
+                }
+            }
+        }
+    }
+}
 }
