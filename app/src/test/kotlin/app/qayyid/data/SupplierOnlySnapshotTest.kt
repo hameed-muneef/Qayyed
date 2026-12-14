@@ -92,7 +92,10 @@ class SupplierOnlySnapshotTest {
             listOf(party("s1", supplier = true)),
             listOf(entry("e1", "s1", "DEBT", Side.PAYABLE, 100, 100, "YER"), entry("e2", "s1", "DEBT", Side.PAYABLE, 7, 7, "SAR")),
         )
-        assertEquals(listOf("YER" to 100L, "SAR" to 7L), s.totals(Side.PAYABLE))
+        // The order is the app's one currency order, which the owner set on 14 Dec 2026: SAR, YER, USD, EUR, then the most-used,
+        // then the rest by code. The two figures are the same as before and still separate per currency - only their order follows
+        // the new head, which is the point of the change. activeCurrencies() below stays the raw list, untouched.
+        assertEquals(listOf("SAR" to 7L, "YER" to 100L), s.totals(Side.PAYABLE))
         assertEquals(listOf("YER", "SAR"), s.activeCurrencies())
     }
 
