@@ -53,9 +53,10 @@ class CashbookCodecCauseTest {
             u
         }
         assertNotNull("the loader refuses a file it cannot read", unreadable)
-        val format = unreadable!!.cause
-        assertTrue("the loader's cause is the codec's refusal", format is CashbookCodec.FormatException)
-        assertEquals("whose reason is the unchanged sentence", "not valid JSON", format.message)
+        // Typed once, so the three assertions below read the same object: `is` inside assertTrue does not smart-cast for the next lines.
+        val format = unreadable!!.cause as? CashbookCodec.FormatException
+        assertNotNull("the loader's cause is the codec's refusal", format)
+        assertEquals("whose reason is the unchanged sentence", "not valid JSON", format!!.message)
         assertNotNull("and which now carries the parser's own failure", format.cause)
     }
 }
