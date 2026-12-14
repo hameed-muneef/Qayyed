@@ -614,8 +614,10 @@ object S {
      */
     const val archiveCurrencyHidden = "عملة غير معروضة في القوائم"
     const val archiveListSeparator = "، و"
-    fun archiveOwes(amount: String, currency: String) = "عليه " + amount + " " + currencyShort(currency)
-    fun archiveOwed(amount: String, currency: String) = "له " + amount + " " + currencyShort(currency)
+    // In the merchant's own terms, not the code's: he does not think in open and credit, he thinks in what the customer owes him and what he
+    // owes the customer. Composed by the agent, for Hameed to reword.
+    fun archiveOwes(amount: String, currency: String) = "لا يزال عليه لك " + amount + " " + currencyShort(currency)
+    fun archiveOwed(amount: String, currency: String) = "لا يزال له عليك " + amount + " " + currencyShort(currency)
     fun archiveRefused(detail: String) = "لا يمكن حذف الاسم: " + detail + ". سدِّد أولًا ثم احذفه."
     const val errPartyHasBalance = "لا يمكن حذف الاسم وعليه رصيد في عملة واحدة على الأقل. سدِّد الرصيد أولًا ثم احذفه."
     /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */

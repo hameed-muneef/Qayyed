@@ -12,7 +12,8 @@ import app.qayyid.domain.Side
  * and the credit side are zero, per party, per side, per currency), but the sentence the app shows for it is one generic line that does not say
  * which side is still open. This composes that detail, tested, so the day a control exists the message is not written in a hurry.
  *
- * Rules it follows: name the side that is open (he owes the shop, or the shop owes him), the amount and the currency; say both when both sides
+ * Rules it follows: name the side that is open in the merchant's own words (what the customer still owes him, what he still owes the
+ * customer), the amount and the currency; say both when both sides
  * are open rather than picking one; and name a currency the merchant has hidden from his lists rather than going quiet about it, because money
  * he cannot see is exactly the money that must not be skipped.
  *
