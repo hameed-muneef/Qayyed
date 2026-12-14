@@ -2845,7 +2845,10 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
             settle()
-            clickTab(3); settle()
+            // The one people list is the third view inside «ديون» in a personal book, not a bar destination: the bar is the business
+            // bar's five slots, so tab_3 is «بحث» now. The add button is reached through the tab and its segment.
+            clickTab(1); settle()
+            click("debts_view_people"); settle()
             rule.expectTagShown("add_party", Step.name)
             click("add_party"); waitTag("party_name"); settle()
 
