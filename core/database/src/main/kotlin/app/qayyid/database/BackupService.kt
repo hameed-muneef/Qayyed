@@ -237,6 +237,10 @@ class BackupService(private val db: QayyidDatabase) {
                             "ledger_entry" -> {
                                 val e = Rows.entry(row)
                                 if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail("entry date is not a valid date")
+                                // The second invariant, and the one this check did not have: a due date may not fall before the debt's own
+                                // date (domain EntryDates, the same rule recordDebt and editEntryDate apply). A file that breaks it would put a
+                                // row in the book that the app refuses to create, and every age figure would be built on it.
+                                if (!app.qayyid.domain.EntryDates.dueIsAllowed(e.entryDate, e.dueDate)) fail("a due date falls before its entry's date")
                                 d.insertEntry(e)
                             }
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))

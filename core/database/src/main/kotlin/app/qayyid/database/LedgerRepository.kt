@@ -410,8 +410,8 @@ class LedgerRepository(
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
         // A due date cannot fall before the debt was written: a mistyped year would make the debt late the instant it is saved.
-        // Refused here as well as bounded in the picker, so no other caller can put that row in the book.
-        if (due != null && due < date) return@tx err(LedgerError.InvalidDate)
+        // The rule itself is domain EntryDates, because the date edit and the restore reach the same rule and each used to be on its own.
+        if (!app.qayyid.domain.EntryDates.dueIsAllowed(date, due)) return@tx err(LedgerError.InvalidDate)
         // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
         if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
@@ -1348,6 +1348,9 @@ class LedgerRepository(
     fun editEntryDate(entryId: String, newDate: String): Result<Unit> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(newDate)) return@tx err(LedgerError.InvalidDate)
+        // The same rule recordDebt applies (domain EntryDates): a debt's date may not move past its own due date. Without this,
+        // editing a date reached a state the app refuses to create, and every age figure was built on a due date before the debt.
+        if (!app.qayyid.domain.EntryDates.dueIsAllowed(newDate, o.dueDate)) return@tx err(LedgerError.InvalidDate)
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)
