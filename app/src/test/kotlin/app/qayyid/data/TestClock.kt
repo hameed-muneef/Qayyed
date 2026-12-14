@@ -13,4 +13,14 @@ object TestClock {
         java.time.LocalDate.of(2030, 1, 1).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     fun at(offset: Long = 0L): Long = BASE + offset
+
+    /**
+     * An absolute instant: the day a suite's own rows are dated, at [hour] o'clock local.
+     *
+     * A suite that hands the repository its own timestamps - statement periods, export windows, DAO writes - lives on one timeline,
+     * and this is its start. What "today" means inside the repository is then the same day the suite's dates name, so the wallet and
+     * the statement read the same clock the rows were written on. [at] stays for the suites that only pass small offsets.
+     */
+    fun day(iso: String, hour: Int = 9): Long =
+        java.time.LocalDate.parse(iso).atTime(hour, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 }
