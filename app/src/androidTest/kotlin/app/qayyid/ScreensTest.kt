@@ -5241,10 +5241,21 @@ class ScreensTest {
         fun searchFieldShown(): Boolean = runCatching {
             rule.onAllNodesWithTag("cashbook_search").fetchSemanticsNodes().any { it.boundsInWindow.width > 0f && it.boundsInWindow.height > 0f }
         }.getOrDefault(false)
+        // A theme change recreates the activity, and closing and relaunching straight after it can leave the new launch waiting on the
+        // one that is still finishing: a run sat 28 seconds after the theme step's Back and then timed out waiting for the lock screen
+        // (run 49198233388, cashbookEntriesAndTiles), while the same case passed on either side of it. The relaunch gets a window that
+        // tolerates the splash and the old activity going away, and it accepts any of the three screens a launch can land on.
+        fun launched(): ActivityScenario<MainActivity> {
+            settle(); Thread.sleep(500)
+            val s = ActivityScenario.launch(MainActivity::class.java)
+            rule.waitUntil(60_000) { tagPresent("pin_title") || tagPresent("card_receivable") || tagPresent("add_first") }
+            return s
+        }
         fun look(label: String) {
-            val sc = ActivityScenario.launch(MainActivity::class.java)
+            val sc = launched()
             try {
-                waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); settle()
+                if (tagPresent("pin_title")) pad("1234")
+                waitTag("card_receivable", 60_000); settle()
                 for (tag in listOf("card_net", "card_receivable", "card_payable")) {
                     reveal(tag); settle(); shot("cardlook_${label}_tile_$tag")
                     openPage(tag, label); shot("cardlook_${label}_page_$tag"); closePage(label, tag)
@@ -5296,8 +5307,11 @@ class ScreensTest {
             } finally { sc.close() }
         }
         fun theme(t: String) {
-            val sc = ActivityScenario.launch(MainActivity::class.java)
-            try { waitTag("pin_title"); pad("1234"); waitTag("card_receivable"); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back") } finally { sc.close() }
+            val sc = launched()
+            try {
+                if (tagPresent("pin_title")) pad("1234")
+                waitTag("card_receivable", 60_000); click("tab_4"); click("menu_settings"); waitTag(t); click(t); click("back")
+            } finally { sc.close() }
         }
         try {
             look("light")
