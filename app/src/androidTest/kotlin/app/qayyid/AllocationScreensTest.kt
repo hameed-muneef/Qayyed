@@ -122,7 +122,10 @@ class AllocationScreensTest {
         // Reachable is the requirement, not visible without moving: at 2.0 the summary block fills the top of the one scroll region, so
         // the merchant scrolls a little and the first row is there. Before this the list had no height at all and no scroll could reach
         // a row (run 49261947293: the row's clipped bounds were Rect(0,0,0,0) with nothing to scroll).
-        rule.preciseScrollTo("alloc_debt_d1", "allocation"); rule.waitForIdle()
+        // The region is a plain scrollable Column, not a lazy list, so the scroll that reaches the row is performScrollToNode on it -
+        // preciseScrollTo only moves lazy lists and reported "0 lazy list(s), so nothing precise to move" (run 49271032670).
+        rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d1"))
+        rule.waitForIdle()
         rule.expectTagShown("alloc_debt_d1", "allocation")
         // On screen means inside the viewport, not merely composed: a row laid out below the fold is not reachable at 2.0 either.
         val listTop = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot.top
