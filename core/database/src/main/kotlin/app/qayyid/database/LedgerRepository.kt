@@ -226,25 +226,20 @@ class LedgerRepository(
     }
 
     /**
-     * Changes the display currency and rewrites every stored rate against the new one, using the rule already agreed
-     * (BaseCurrency.ratesAfterBaseChange): rates that cannot be derived are dropped rather than guessed, and a dropped
-     * rate shows as missing instead of as a wrong number.
+     * Changes the display currency. The change is recorded, and the saved rate table - which nothing in the app reads any more - is
+     * cleared rather than rewritten against the new base.
      */
     fun setFxBase(newBase: String, countryCurrency: String): Result<Unit> = tx {
         val nb = newBase.trim().uppercase()
         if (nb.isEmpty()) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
-        val oldBase = b.fxBase.ifEmpty { countryCurrency }.ifEmpty { nb }
-        val before = dao.allFxRates().associate { it.code to it.scaledRate }
-        val dates = dao.allFxRates().associate { it.code to it.rateDate }
-        val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(oldBase, nb, before)
-        val today = java.time.LocalDate.now().toString()
+        // Nothing is written back. The saved rate table has no reader: equivalents come from the rates the merchant typed in the
+        // one-currency view for that session (SessionRates), and the rates screen only picks the display currency. It used to be
+        // rewritten here with rates derived from the old base, which meant the screen said "nothing changes" while a table the app
+        // never reads was being rewritten - a contradiction a merchant cannot check and has no reason to trust. What is left of the
+        // table is cleared: a rate filed under the old base is wrong for the new one, and a backup that carries rates without a
+        // display currency is refused by this app's own restore.
         dao.clearFxRates()
-        for ((c, r) in after) {
-            // A derived rate is as old as the older of its two sources, never newer than the older one.
-            val d = listOfNotNull(dates[c], dates[nb]).minOrNull() ?: today
-            dao.putFxRate(FxRateEntity(c, r, d))
-        }
         dao.setFxBase(nb)
         audit("fx.base", "business", "1", json("fx_base" to b.fxBase.ifEmpty { null }), json("fx_base" to nb))
         Result.Ok(Unit)
