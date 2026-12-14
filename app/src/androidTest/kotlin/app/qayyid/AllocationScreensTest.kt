@@ -219,8 +219,12 @@ class AllocationScreensTest {
         // 1. Both figures whole, and nothing painted over anything. "Whole" is the layout's own answer: no line ellipsised and nothing cut
         // sideways. Not hasVisualOverflow, which also fires on the leading above the glyphs when includeFontPadding is off - a Text whose box
         // is the font's own height reports it while every glyph is drawn, and the 2.0 picture shows exactly that.
+        // "Whole" is the ellipsis, and nothing else. Both overflow flags misreport in this configuration: hasVisualOverflow fires on the leading
+        // above the glyphs when includeFontPadding is off, and didOverflowWidth fires on any wrapped text because it compares the drawn width
+        // with the layout's constraint width - the fraction was reported cut sideways at 127x45 on one line with every glyph drawn (run
+        // 49414296784). An ellipsised line is the shape the real defect took («0 / 400» with the decimals gone), and it is the only one of
+        // the three that cannot fire on a text that is drawn whole.
         fun wholeWhat(what: String, layout: TextLayoutResult) {
-            check(!layout.didOverflowWidth) { at + ": " + what + " is cut sideways: " + layout }
             val ellipsised = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
             check(ellipsised.isEmpty()) { at + ": " + what + " is ellipsised on line(s) " + ellipsised + ": " + layout }
         }
