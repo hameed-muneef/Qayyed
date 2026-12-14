@@ -104,6 +104,9 @@ fun PaymentAllocationScreen(
         else -> null
     }
 
+    // One fraction, never two numbers: the value keeps one line at every text size.
+    val distributedText = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
+
     Column(Modifier.fillMaxSize().background(t.bg)) {
         // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
         // settings shortcut (run 49336364058: it wrapped and ellipsised to «توزيع الدفعة…»).
@@ -118,20 +121,11 @@ fun PaymentAllocationScreen(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("alloc_list")) {
         Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
             Text("${view.payment.reference} · ${view.payment.entryDate}", color = t.textSecondary, fontSize = 12.sp)
-            // One fraction, never two numbers: the value keeps one line at every text size. At the largest size the label moves above
-            // it, because the two cannot share a 320dp row at twice the type without the value breaking after the slash.
-            val distributedText = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
-            if (bigFont) {
-                Column(Modifier.fillMaxWidth()) {
-                    Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
-                    Text(
-                        distributedText,
-                        color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1, softWrap = false,
-                        modifier = Modifier.testTag("alloc_distributed_value"),
-                    )
-                }
-            } else {
+            // At the largest text size the fraction is drawn in the pinned summary above the pad, with the remaining figure, and the
+            // label moves above it because the two cannot share a 320dp row at twice the type. Inside the scroll block it hung past
+            // the viewport's bottom edge and the pinned line was painted over its lower half, so at 2.0 a merchant read a label with
+            // no number under it - the one figure that row exists to show (run 49357259410, the 2.0 picture).
+            if (!bigFont) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
                     Text(
@@ -141,10 +135,10 @@ fun PaymentAllocationScreen(
                         modifier = Modifier.testTag("alloc_distributed_value"),
                     )
                 }
+                // At the largest text size this line is drawn in the pinned area above the pad instead: here it fell past the viewport's
+                // bottom edge and the pad cut «400 ر.ي» in half, which is the one figure the merchant is deciding against.
+                RemainingLine(remaining, remainingLabel, view.payment.currency)
             }
-            // At the largest text size this line is drawn in the pinned area above the pad instead: here it fell past the viewport's
-            // bottom edge and the pad cut «400 ر.ي» in half, which is the one figure the merchant is deciding against.
-            if (!bigFont) RemainingLine(remaining, remainingLabel, view.payment.currency)
             if (reason != null) {
                 Text(reason, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("alloc_reason"))
             } else if (remaining > 0 && !view.reversed) {
@@ -196,10 +190,20 @@ fun PaymentAllocationScreen(
         }
         }
 
-        if (bigFont) RemainingLine(
-            remaining, remainingLabel, view.payment.currency,
-            Modifier.background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+        if (bigFont) {
+            // Both payment-level figures, pinned: the fraction the merchant is dividing and what is left of it. Neither can be cut by
+            // the viewport or covered by the line below it, because neither is inside the scroll region.
+            Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+                Text(
+                    distributedText,
+                    color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1, softWrap = false,
+                    modifier = Modifier.testTag("alloc_distributed_value"),
+                )
+                RemainingLine(remaining, remainingLabel, view.payment.currency)
+            }
+        }
         errorText?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_error")) }
 
         // Pad and actions pinned at the bottom, thumb reach, always visible while typing.

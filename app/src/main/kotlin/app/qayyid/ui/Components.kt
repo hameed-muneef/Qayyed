@@ -209,7 +209,9 @@ fun TopBar(
                     fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    // Tagged so a screen can assert that the title is not ellipsised at the largest system text: a bar that cut a word
+                    // still reports a title node that is "shown", which is what the 2.0 allocation picture got past (run 49336364058).
+                    modifier = Modifier.weight(1f).testTag("topbar_title"),
                 )
                 if (!bigFontBar) {
                     Row(

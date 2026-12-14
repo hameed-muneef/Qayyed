@@ -9,7 +9,15 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -140,17 +148,53 @@ class AllocationScreensTest {
         rule.expectEnabled("alloc_save", "allocation")
     }
 
+    /**
+     * At the largest text both payment-level figures are readable, and nothing is painted over anything.
+     *
+     * This case used to assert only that the nodes were shown, and on run 49357259410's 2.0 picture the distributed value was drawn with
+     * the line below painted over its lower half: the merchant read a label with no number under it while this case passed. Presence is
+     * not visibility, so it now checks the geometry that picture got wrong - the value's bottom edge above the line below it, and its own
+     * height at least what its text needs at this scale - and the text layout itself, which is what says "whole, one line, not ellipsised".
+     */
     @Test fun fixedTotalAndButtonsSurviveFontScale2() {
         show(view(12), fontScale = 2.0f)
         rule.expectTagShown("alloc_fixed_total", "allocation")
         rule.expectTagShown("alloc_distributed_value", "allocation")
         rule.expectTagShown("alloc_save", "allocation")
         rule.expectTagShown("alloc_full", "allocation")
-        // The three things the 2.0 screenshot showed clipped (run 49336364058), asserted here so a later layout change cannot bring
-        // them back unseen: the remaining figure - drawn above the pad at this size, so it is whole while the merchant types - and
-        // the title, which the bar gives the full width when the screen asks for it.
         rule.expectTagShown("alloc_remaining_value", "allocation")
         rule.expectTextShown("Allocate payment", "allocation")
+
+        val value = rule.onNodeWithTag("alloc_distributed_value")
+        val valueBounds = value.fetchSemanticsNode().boundsInRoot
+        val remainingTop = rule.onNodeWithTag("alloc_remaining_value").fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue(
+            "the distributed value's bottom edge (" + valueBounds.bottom + ") is not above the remaining line's top (" + remainingTop +
+                "): the line below is painted over it",
+            valueBounds.bottom <= remainingTop,
+        )
+        val needPx = with(rule.density) { 20.sp.toPx() }
+        assertTrue(
+            "the distributed value is " + valueBounds.height + "px tall, less than the " + needPx + "px its 20.sp text needs at this scale",
+            valueBounds.height >= needPx,
+        )
+        val valueLayout = value.textLayout()
+        assertFalse("the distributed value ellipsised at 2.0", valueLayout.hasVisualOverflow)
+        assertEquals("the distributed value broke into more than one line at 2.0", 1, valueLayout.lineCount)
+
+        // The same room check for the title: a wrapped title that ellipsised still reports a shown node.
+        assertFalse(
+            "the title ellipsised at 2.0",
+            rule.onNodeWithTag("topbar_title").textLayout().hasVisualOverflow,
+        )
+    }
+
+    /** What the text actually laid out as: the only thing that tells a whole number from a clipped one. */
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results.first()
     }
 
     /**
