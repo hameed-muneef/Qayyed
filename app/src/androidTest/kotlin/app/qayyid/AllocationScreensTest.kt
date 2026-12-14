@@ -14,6 +14,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -189,6 +190,44 @@ class AllocationScreensTest {
             "the title ellipsised at 2.0",
             rule.onNodeWithTag("topbar_title").textLayout().hasVisualOverflow,
         )
+
+        // And the screen still has something to allocate against: the first debt row is VISIBLE, not merely present. This is the assertion
+        // the last two failures would have caught before a picture was taken - the summary can be perfect while the list has collapsed,
+        // which is the state this whole item started from (run 49245278888: the total and the pad with no debt on the screen at all).
+        val list = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot
+        val firstRow = rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot
+        val visibleRowPx = minOf(firstRow.bottom, list.bottom) - maxOf(firstRow.top, list.top)
+        val needRowPx = with(rule.density) { 24.dp.toPx() }
+        assertTrue(
+            "no debt row is usable at 2.0: the first row shows " + visibleRowPx + "px inside the list, less than the " + needRowPx +
+                "px that makes a row something a merchant can tap (list=" + list + ", row=" + firstRow + ")",
+            visibleRowPx >= needRowPx,
+        )
+
+        // The pad and both buttons, fully visible: their bounds inside the screen, not the word "shown".
+        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        fun assertFullyVisible(tag: String, what: String) {
+            val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                what + " is not fully visible at 2.0: its bounds " + b + " are not inside the screen " + root,
+                b.top >= root.top - 1f && b.bottom <= root.bottom + 1f && b.left >= root.left - 1f && b.right <= root.right + 1f,
+            )
+        }
+        for (k in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) assertFullyVisible("key_" + k, "the pad's key " + k)
+        assertFullyVisible("key_dot", "the pad's decimal key")
+        assertFullyVisible("key_back", "the pad's backspace key")
+        assertFullyVisible("alloc_save", "the save button")
+        assertFullyVisible("alloc_full", "the full-amount button")
+
+        // Nothing shrunk to fit: each text is at least as tall as the size it declares, at this font scale. A layout that shrinks type to
+        // make room fails here, which is the only way "nothing is shrunk" becomes a property instead of a claim.
+        fun assertNotShrunk(tag: String, what: String, sizeSp: androidx.compose.ui.unit.TextUnit) {
+            val need = with(rule.density) { sizeSp.toPx() }
+            val got = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
+            assertTrue(what + " is " + got + "px tall, less than the " + need + "px its text needs at this scale", got >= need)
+        }
+        assertNotShrunk("topbar_title", "the title", 17.sp)
+        assertNotShrunk("alloc_remaining_value", "the remaining figure", 14.sp)
     }
 
     /** What the text actually laid out as: the only thing that tells a whole number from a clipped one. */
