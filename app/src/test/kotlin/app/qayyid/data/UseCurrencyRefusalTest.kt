@@ -48,7 +48,10 @@ class UseCurrencyRefusalTest {
     private fun assertStopped(r: Result<*>) {
         assertEquals(LedgerError.Storage, (r as Result.Err).error)
         assertEquals("the refusal was reported once", 1, seen.size)
-        assertEquals("nothing was written on top of it", 0, db.ledgerDao().allEntries().size)
+        // Same assertion, but it says WHAT it found when it fails: a row here would mean a refused write landed, and the next reader needs its
+        // id, type, currency and date to tell that from a case counting a row it made itself.
+        val rows = db.ledgerDao().allEntries()
+        assertEquals("nothing was written on top of it; found " + rows.joinToString(" | ") { it.id + " " + it.type + " " + it.currency + " " + it.entryDate + " effect=" + it.effectMinor }, 0, rows.size)
     }
 
     @Test fun aRefusedCurrencyStopsAnAddedDebt() = assertStopped(store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01"))

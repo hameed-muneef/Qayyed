@@ -302,7 +302,13 @@ class QayyidApp : Application() {
                 // line names the book by where it lives and nothing is filed under the other book. Without the guard a launch would fill
                 // the ten lines with one failure repeated.
                 if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
-                    prefsOf(m).recordStartupFailure(WriteFailure.startupLine("mode " + m.key + " restore completion FAILED; the book was not opened this launch, nothing was changed, and the next launch retries it", e))
+                    val line = WriteFailure.startupLine("mode " + m.key + " restore completion FAILED; the book was not opened this launch, nothing was changed, and the next launch retries it", e)
+                    prefsOf(m).recordStartupFailure(line)
+                    // And once in the book the launch actually lands on, because that is the ring the merchant will be looking at. The failing
+                    // mode keeps its own line - the fact belongs to that book - but a line only in a book nobody can open this launch is a line
+                    // nobody reads: the merchant sees the other book's log, finds nothing, and is told nothing about the book that failed. The
+                    // launch falls back to the business book, so that is the second ring. Bounded the same way: once per mode per process.
+                    if (m != Mode.BUSINESS) runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure(line) }
                 }
                 // Wrapped, not rethrown raw: this is the FIRST failure and the only one the launch ever sees, so the mode has to travel with it
                 // (MainActivity falls back to app.mode(), which has already fallen back to business, and would name the wrong book).
