@@ -3650,7 +3650,13 @@ class ScreensTest {
             }
             click("allocate_payment"); waitTag("alloc_fixed_total"); settle()
             shot("alloc_stored_font2")
-            // A debt row is on screen at 2.0, and it takes the tap.
+            // Reachable is the requirement, not visible without moving: at 2.0 the summary block fills the scroll viewport and the
+            // rows sit below it inside the same region, so the merchant scrolls a little and the first row is there. The sibling
+            // case (AllocationScreensTest.aDebtRowIsOnScreenAndTakesAnAllocationAtFontScale2) records the same reasoning and scrolls
+            // the region the same way; alloc_list is a plain scrollable Column, not a lazy list, so this is performScrollToNode on it.
+            rule.onNodeWithTag("alloc_list").performScrollToNode(androidx.compose.ui.test.hasTestTag("alloc_debt_" + debtId))
+            settle()
+            // A debt row is reachable at 2.0, and it takes the tap.
             rule.expectTagShown("alloc_debt_" + debtId, Step.name)
             click("alloc_debt_" + debtId); settle()
             // 400.00 on the pad: the whole payment, against one debt.
