@@ -219,12 +219,17 @@ class AllocationScreensTest {
         // 1. Both figures whole, and nothing painted over anything. "Whole" is the layout's own answer: no line ellipsised and nothing cut
         // sideways. Not hasVisualOverflow, which also fires on the leading above the glyphs when includeFontPadding is off - a Text whose box
         // is the font's own height reports it while every glyph is drawn, and the 2.0 picture shows exactly that.
-        // "Whole" is the ellipsis, and nothing else. Both overflow flags misreport in this configuration: hasVisualOverflow fires on the leading
-        // above the glyphs when includeFontPadding is off, and didOverflowWidth fires on any wrapped text because it compares the drawn width
-        // with the layout's constraint width - the fraction was reported cut sideways at 127x45 on one line with every glyph drawn (run
-        // 49414296784). An ellipsised line is the shape the real defect took («0 / 400» with the decimals gone), and it is the only one of
-        // the three that cannot fire on a text that is drawn whole.
+        // "Whole" is three properties of the layout, not one: nothing dropped for maxLines, nothing cut vertically, no line ellipsised. Those
+        // are the ways a figure can lose characters - the «0 / 400» case was the third, a maxLines with clip overflow is the first, and a
+        // parent that cuts it is the second.
+        //
+        // didOverflowWidth is deliberately NOT asserted: in this Compose version it is `size.width < multiParagraph.width`, and for any
+        // wrapped text the paragraph is laid out to the constraint width, so it is true for text that is drawn whole. The run's own numbers
+        // say so - the fraction at 127x45, one line, every glyph drawn, flag true (run 49414296784). didOverflowHeight has no such problem
+        // and is asserted.
         fun wholeWhat(what: String, layout: TextLayoutResult) {
+            check(!layout.didExceedMaxLines) { at + ": " + what + " dropped characters to its maxLines: " + layout }
+            check(!layout.didOverflowHeight) { at + ": " + what + " is cut vertically: " + layout }
             val ellipsised = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
             check(ellipsised.isEmpty()) { at + ": " + what + " is ellipsised on line(s) " + ellipsised + ": " + layout }
         }
