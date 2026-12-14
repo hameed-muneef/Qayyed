@@ -1315,7 +1315,8 @@ fun CashbookScreen(
     else cashPeriodLabel(exportPeriod)
     // The file's own filter: its period and nothing of the screen's search, kind, category, source, status or currency filter.
     // A file labelled for a period that silently left movements out - because a search was still in the filter bar - was the
-    // defect (Fateh, 13 Dec 2026). What the sheet shows in its preview is now exactly what the file carries.
+    // defect (Fateh, 13 Dec 2026). The sheet's preview reads the STORED rows with this same period, which is what the file carries; it
+    // does not read the screen's lists, so the one-currency view cannot change what the preview says the file holds (see exportPreviewSections).
     val exportFilter = remember(exportFromIso, exportToIso) { CashbookFilter(fromIso = exportFromIso, toIso = exportToIso) }
     // The card's three figures. In the one-currency view each currency's own totals are converted ONCE and then added, so the card's total
     // is a conversion of the sums (Hameed, 14 Dec 2026, «تمام مع الاجمالي»). The rows above it keep their own per-row conversion for
@@ -2044,8 +2045,11 @@ fun CashbookScreen(
         SquareTileItem("cash_export", openExport) { mod ->
             val isAllExport = activeExportCur == "ALL" && curs.size > 1
             val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
-            val exportSections = remember(allItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter) {
-                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, exportFromIso, exportToIso, exportFilter) }
+            // The stored rows, not the screen's lists: the file is built from ledger and cash and carries each row's own currency and amount, so
+            // the preview has to read the same rows. It read the converted rows before, and in the one-currency view that made the count and the
+            // three figures disagree with the file - and made the «الكل» chips show a currency as contributing nothing while the file carried it.
+            val exportSections = remember(rawItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter) {
+                exportPreviewSections(rawItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter)
             }
             val exportTotalCount = exportSections.sumOf { it.second.items.size }
             val periodChoices = listOf(

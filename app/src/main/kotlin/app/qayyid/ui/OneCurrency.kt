@@ -25,6 +25,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
+import app.qayyid.data.CashItem
+import app.qayyid.data.CashbookAggregator
+import app.qayyid.data.CashbookFilter
 import app.qayyid.data.CashSummary
 import app.qayyid.data.SessionRates
 import app.qayyid.domain.FxEstimate
@@ -134,6 +137,25 @@ data class CashTotalsInBase(
  * A currency with no rate, or one whose conversion cannot be added without leaving a Long, is left out of the figures and named in
  * [CashTotalsInBase.missing] or [CashTotalsInBase.unrepresentable] - never counted as zero, and never reported as the other reason.
  */
+/**
+ * The export sheet's preview: one summary per currency the file will carry, from the STORED rows and the file's own period.
+ *
+ * The file is built from the ledger and the cash rows, and every format keeps each row's own currency and amount; nothing in it is converted.
+ * So the preview has to read those same rows. It read the converted rows before, which in the one-currency view made the transaction count and
+ * the income/expense/net figures describe a different set of rows from the file - and made the «الكل» chips show a currency as contributing
+ * nothing while the file carried every one of its rows.
+ *
+ * This is deliberately not the card above it: the card totals in the display currency (see [cashTotalsInBase]), the preview describes the file.
+ */
+fun exportPreviewSections(
+    rows: List<CashItem>,
+    currencies: List<String>,
+    fromIso: String?,
+    toIso: String?,
+    filter: CashbookFilter,
+): List<Pair<String, CashSummary>> =
+    currencies.map { curCode -> curCode to CashbookAggregator.summarize(rows, curCode, fromIso, toIso, filter) }
+
 fun cashTotalsInBase(perCurrency: List<Pair<String, CashSummary>>, base: String): CashTotalsInBase {
     val income = totalInBase(perCurrency.map { it.first to it.second.incomeMinor }, base)
     val expense = totalInBase(perCurrency.map { it.first to it.second.expenseMinor }, base)
