@@ -198,7 +198,10 @@ fun PaymentAllocationScreen(
                 Text(
                     distributedText,
                     color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1, softWrap = false,
+                    // Two lines, not one: «0.00 / 400.00» at twice the type is wider than a 320dp screen, so one line clipped the
+                    // fraction's own decimals (run 49369560279: the pinned value read «0 / 400» with the rest cut off). It wraps
+                    // after the slash instead, which keeps both numbers whole. Nothing is shrunk.
+                    maxLines = 2, softWrap = true,
                     modifier = Modifier.testTag("alloc_distributed_value"),
                 )
                 RemainingLine(remaining, remainingLabel, view.payment.currency)

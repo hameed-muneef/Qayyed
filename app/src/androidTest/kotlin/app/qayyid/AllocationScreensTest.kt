@@ -15,7 +15,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import androidx.compose.runtime.CompositionLocalProvider
@@ -179,9 +178,11 @@ class AllocationScreensTest {
             "the distributed value is " + valueBounds.height + "px tall, less than the " + needPx + "px its 20.sp text needs at this scale",
             valueBounds.height >= needPx,
         )
+        // Whole, not clipped: at twice the type the fraction is wider than the screen, so it may take two lines - but no part of it
+        // may be cut, which is what run 49369560279's picture showed («0 / 400» with the decimals gone).
         val valueLayout = value.textLayout()
-        assertFalse("the distributed value ellipsised at 2.0", valueLayout.hasVisualOverflow)
-        assertEquals("the distributed value broke into more than one line at 2.0", 1, valueLayout.lineCount)
+        assertFalse("the distributed value is clipped at 2.0: " + valueLayout, valueLayout.hasVisualOverflow)
+        assertTrue("the distributed value broke into " + valueLayout.lineCount + " lines at 2.0", valueLayout.lineCount in 1..2)
 
         // The same room check for the title: a wrapped title that ellipsised still reports a shown node.
         assertFalse(
