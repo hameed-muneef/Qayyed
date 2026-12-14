@@ -231,7 +231,11 @@ class QayyidApp : Application() {
             listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
             val why = e.message ?: e.javaClass.simpleName
             app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] failed and was taken back: " + why)
-            runCatching { prefsOf(m).recordStartupFailure(app.qayyid.data.WriteFailure.startupLine("createMode " + m.key + " failed and was taken back", e)) }
+            // Filed in the book the merchant is actually in, never under the mode this failed for: that mode has no book, and a line
+            // written under its prefix is exactly what made modeSeen() read true for a book that was never made - one failed create
+            // then told the next tap the book had been here and raised the "your book disappeared" confirmation (run 49316089331).
+            // Nothing is written under a mode that has no book, so nothing can stand in for one.
+            runCatching { prefsOf(mode()).recordStartupFailure(app.qayyid.data.WriteFailure.startupLine("createMode " + m.key + " failed and was taken back", e)) }
             // The next attempt therefore starts from nothing instead of finding a book that exists and throws. A failure the open already
             // wrapped keeps its own cause; anything else is wrapped so the caller always gets the mode together with the reason.
             throw if (e is ModeOpenFailedException) e else ModeOpenFailedException(m, e)

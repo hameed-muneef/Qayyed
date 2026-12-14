@@ -511,7 +511,11 @@ fun QayyidRoot(
                         // First run has no chip to show that sentence under (the chip is off Welcome, ModeChoice and Profile), so the same
                         // line is shown as a toast there instead of vanishing.
                         if (toastOnRefusal) android.widget.Toast.makeText(app, switchRefusal, android.widget.Toast.LENGTH_LONG).show()
-                        if (e != null) app.prefsOf(target).recordStartupFailure(
+                        // A refusal for a book that EXISTS is filed in that book's own ring. A refusal for a book that was never made is
+                        // filed in the book the merchant is in, because nothing may be written under a mode that has no book: a line
+                        // there reads as "this book was here" to modeSeen, and the next tap then raises the disappeared-book confirmation
+                        // for a book that never existed (run 49316089331).
+                        if (e != null) (if (app.modeExists(target)) app.prefsOf(target) else app.prefsOf(old)).recordStartupFailure(
                             WriteFailure.startupLine("switch to " + target.key + " refused", (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e)
                         )
                     }
