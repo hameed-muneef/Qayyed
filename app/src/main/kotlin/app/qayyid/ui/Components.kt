@@ -116,10 +116,24 @@ fun TopBar(title: String, onBack: (() -> Unit)?) {
 }
 
 @Composable
-fun TopBar(title: String, onBack: (() -> Unit)?, subtitle: String?, trailing: (@Composable () -> Unit)? = null) {
+fun TopBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    subtitle: String?,
+    trailing: (@Composable () -> Unit)? = null,
+    // Only the screens whose title cannot fit at the largest system text ask for this: the bar then drops the app pill (a name, not a
+    // control) so the title gets its width and keeps its size. The settings shortcut stays at every size, and the flag is off by
+    // default so every other bar is untouched.
+    hideChromeAtLargeText: Boolean = false,
+) {
     val t = LocalTokens.current
     val onOpenSettings = LocalOnOpenSettings.current
     val showSettings = onOpenSettings != null && title != app.qayyid.S.settings
+    // At the largest system text the bar keeps only the back arrow and the title: the app pill and the settings shortcut took about
+    // a third of a 320dp bar, and a 22-character title at twice the type then wrapped and still ellipsised («توزيع الدفعة على
+    // الديون» read «توزيع الدفعة…», run 49336364058). The settings shortcut is on More either way, and the pill only names the app.
+    // Nothing is shrunk: the title keeps the size the merchant chose and gets the width instead.
+    val bigFontBar = hideChromeAtLargeText && androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
     val logoShape = RoundedCornerShape(11.dp)
     val logoBg = if (t.isDark) Color(0x26C4A5FF) else Color(0xFFF2EEFF)
     val logoBorder = if (t.isDark) Color(0x47C4A5FF) else Color(0x55FFFFFF)
@@ -197,21 +211,25 @@ fun TopBar(title: String, onBack: (() -> Unit)?, subtitle: String?, trailing: (@
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Row(
-                    Modifier.background(t.barSurface, RoundedCornerShape(10.dp))
-                        .border(1.dp, t.barBorder, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(
-                        Modifier.size(20.dp).background(logoBg, RoundedCornerShape(6.dp)).padding(2.dp),
-                        contentAlignment = Alignment.Center,
+                if (!bigFontBar) {
+                    Row(
+                        Modifier.background(t.barSurface, RoundedCornerShape(10.dp))
+                            .border(1.dp, t.barBorder, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
+                        Box(
+                            Modifier.size(20.dp).background(logoBg, RoundedCornerShape(6.dp)).padding(2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(painterResource(app.qayyid.R.drawable.logo_icon), contentDescription = app.qayyid.S.appName, modifier = Modifier.fillMaxSize())
+                        }
+                        Text(app.qayyid.S.appName, color = t.onBar, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                     }
-                    Text(app.qayyid.S.appName, color = t.onBar, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                 }
+                // The settings shortcut stays at every text size: it is the one control in the bar a merchant may need, and taking it
+                // away on a screen he reached by tapping would be a loss with nothing in its place. Only the app pill gives way.
                 if (showSettings) SettingsActionButton()
             } else {
                 Box(

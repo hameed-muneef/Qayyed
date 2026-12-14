@@ -70,6 +70,10 @@ fun PaymentAllocationScreen(
     onBack: () -> Unit,
 ) {
     val t = LocalTokens.current
+    // The largest system text: the block below is taller than the scroll viewport, so the lines that must stay readable while the
+    // merchant types are laid out differently rather than shrunk (run 49336364058: the title wrapped and ellipsised, the fraction
+    // broke over two lines, and the remaining figure was cut by the pad's top edge).
+    val bigFont = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
     // What the person has typed per debt, seeded from the stored rows ("0" debts stay blank).
     val typed = remember(view.payment.id) {
         mutableStateMapOf<String, String>().apply {
@@ -101,7 +105,9 @@ fun PaymentAllocationScreen(
     }
 
     Column(Modifier.fillMaxSize().background(t.bg)) {
-        TopBar(title = title, onBack = onBack, subtitle = partyName, trailing = null)
+        // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
+        // settings shortcut (run 49336364058: it wrapped and ellipsised to «توزيع الدفعة…»).
+        TopBar(title = title, onBack = onBack, subtitle = partyName, trailing = null, hideChromeAtLargeText = true)
 
         // The summary block and the debt rows scroll TOGETHER, and the pad and the buttons stay pinned at the bottom.
         //
@@ -112,22 +118,33 @@ fun PaymentAllocationScreen(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("alloc_list")) {
         Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
             Text("${view.payment.reference} · ${view.payment.entryDate}", color = t.textSecondary, fontSize = 12.sp)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
-                Text(
-                    "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}",
-                    color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.testTag("alloc_distributed_value"),
-                )
+            // One fraction, never two numbers: the value keeps one line at every text size. At the largest size the label moves above
+            // it, because the two cannot share a 320dp row at twice the type without the value breaking after the slash.
+            val distributedText = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
+            if (bigFont) {
+                Column(Modifier.fillMaxWidth()) {
+                    Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+                    Text(
+                        distributedText,
+                        color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.testTag("alloc_distributed_value"),
+                    )
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+                    Text(
+                        distributedText,
+                        color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1, softWrap = false,
+                        modifier = Modifier.testTag("alloc_distributed_value"),
+                    )
+                }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(remainingLabel, color = t.textSecondary, fontSize = 13.sp)
-                Text(
-                    formatMoneyEquivalent(remaining, view.payment.currency),
-                    color = if (remaining < 0) t.rust else t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.testTag("alloc_remaining_value"),
-                )
-            }
+            // At the largest text size this line is drawn in the pinned area above the pad instead: here it fell past the viewport's
+            // bottom edge and the pad cut «400 ر.ي» in half, which is the one figure the merchant is deciding against.
+            if (!bigFont) RemainingLine(remaining, remainingLabel, view.payment.currency)
             if (reason != null) {
                 Text(reason, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("alloc_reason"))
             } else if (remaining > 0 && !view.reversed) {
@@ -179,6 +196,10 @@ fun PaymentAllocationScreen(
         }
         }
 
+        if (bigFont) RemainingLine(
+            remaining, remainingLabel, view.payment.currency,
+            Modifier.background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp),
+        )
         errorText?.let { Text(it, color = t.rust, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp).testTag("alloc_error")) }
 
         // Pad and actions pinned at the bottom, thumb reach, always visible while typing.
@@ -225,4 +246,22 @@ private fun minorToTyped(minor: Long, currency: String): String {
     val scale = app.qayyid.domain.Currencies.scale(exponent)
     val whole = minor / scale; val rem = minor % scale
     return if (rem == 0L) whole.toString() else "$whole.${rem.toString().padStart(exponent, '0')}"
+}
+
+/**
+ * The «remaining» line, in the two places the screen needs it: inside the scroll block at normal text sizes, and pinned above the pad at
+ * the largest size, where the block is taller than the viewport and this figure - the one the merchant allocates against - was cut by the
+ * pad's top edge (run 49336364058, the 2.0 screenshot). One tag, drawn once: the two calls are exclusive.
+ */
+@Composable
+private fun RemainingLine(remaining: Long, label: String, currency: String, modifier: Modifier = Modifier) {
+    val t = LocalTokens.current
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = t.textSecondary, fontSize = 13.sp)
+        Text(
+            formatMoneyEquivalent(remaining, currency),
+            color = if (remaining < 0) t.rust else t.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.testTag("alloc_remaining_value"),
+        )
+    }
 }

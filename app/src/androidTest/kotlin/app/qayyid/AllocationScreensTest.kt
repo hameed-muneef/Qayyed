@@ -146,6 +146,11 @@ class AllocationScreensTest {
         rule.expectTagShown("alloc_distributed_value", "allocation")
         rule.expectTagShown("alloc_save", "allocation")
         rule.expectTagShown("alloc_full", "allocation")
+        // The three things the 2.0 screenshot showed clipped (run 49336364058), asserted here so a later layout change cannot bring
+        // them back unseen: the remaining figure - drawn above the pad at this size, so it is whole while the merchant types - and
+        // the title, which the bar gives the full width when the screen asks for it.
+        rule.expectTagShown("alloc_remaining_value", "allocation")
+        rule.expectTextShown("Allocate payment", "allocation")
     }
 
     /**
