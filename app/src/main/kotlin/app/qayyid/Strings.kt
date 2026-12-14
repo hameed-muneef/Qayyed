@@ -574,6 +574,12 @@ object S {
     fun errPartyNameTooLong(max: Int) = "تعذّر الحفظ، فالاسم يتجاوز الحد المسموح ($max حرفًا). البيانات كما هي."
     /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
     const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): reminders are on, but Android will not show them. Two sentences
+    // because the fix is in two different places - the app's own notifications, or this app's collection channel - and telling the merchant
+    // "notifications are off" when only the channel is muted sends him to the wrong switch.
+    const val reminderBlockedApp = "الإشعارات مغلقة لهذا التطبيق، فلن يظهر تذكير التحصيل. شغّلها من إعدادات إشعارات التطبيق."
+    const val reminderBlockedChannel = "إشعارات التحصيل مكتومة لهذا التطبيق، فلن يظهر التذكير. أعد تشغيلها من إعدادات إشعارات التطبيق." 
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
