@@ -204,6 +204,10 @@ class BackupService(private val db: QayyidDatabase) {
             val counts = LinkedHashMap<String, Long>()
             var manifest: Map<String, Any?>? = null
             var cashbook: Map<String, Any?>? = null
+            // The entries a reversal in this file already cancels. The app itself cannot write two reversals of one entry: the unique
+            // index on reverses_entry_id refuses the second one. So a file that carries them came from somewhere else, and without this
+            // the insert would fail on that index and the merchant would read a raw SQLite sentence. Counted here, the refusal says it.
+            val reversedInFile = HashSet<String>()
             try {
                 staging.runInTransaction {
                     while (true) {
@@ -241,6 +245,8 @@ class BackupService(private val db: QayyidDatabase) {
                                 // date (domain EntryDates, the same rule recordDebt and editEntryDate apply). A file that breaks it would put a
                                 // row in the book that the app refuses to create, and every age figure would be built on it.
                                 if (!app.qayyid.domain.EntryDates.dueIsAllowed(e.entryDate, e.dueDate)) fail("a due date falls before its entry's date")
+                                // Two reversals of one entry, named before the unique index turns it into a database sentence.
+                                e.reversesEntryId?.let { if (!reversedInFile.add(it)) fail("an entry is reversed twice in this file") }
                                 d.insertEntry(e)
                             }
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))

@@ -339,6 +339,28 @@ class BackupServiceTest {
         try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail() } catch (_: RestoreFailedException) { }
     }
 
+    /**
+     * Two reversals of one entry. The app cannot write them (the unique index on reverses_entry_id refuses the second), so a file
+     * that carries them came from something else. It is refused with a sentence that says so, and the live book is untouched: a
+     * second cancellation would make the same money read as cancelled twice, and the first one would no longer be the whole story.
+     */
+    @Test fun aFileThatReversesOneEntryTwiceIsRefusedAndNothingIsWritten() {
+        val rows = listOf(
+            bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali"),
+            entryRow("d1", "p1", "RECEIVABLE", "YER", 1_000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1_000, "d1"),
+            reversalRow("r2", "p1", "RECEIVABLE", "YER", 1_000, "d1"),
+        )
+        val dst = staging()
+        try {
+            BackupService.restoreInto(dst, crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("the file was accepted")
+        } catch (e: RestoreFailedException) {
+            assertTrue("the refusal names the double reversal: ${e.message}", (e.message ?: "").contains("reversed twice"))
+        }
+        assertEquals("the refused restore left no row behind", 0, dst.ledgerDao().allEntries().size)
+    }
+
     @Test fun backupHoldsNoReadableBusinessData() {
         val text = String(export(), Charsets.ISO_8859_1)
         assertTrue(!text.contains("YER") && !text.contains("Supplier") && !text.contains("ledger_entry"))
