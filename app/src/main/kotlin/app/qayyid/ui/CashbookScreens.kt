@@ -1529,7 +1529,7 @@ fun CashbookScreen(
                 if (showsConvertedTotalNote(oneBase)) {
                     Text(
                         S.cashConvertedTotalNote,
-                        color = c.textSecondary, fontSize = 11.sp,
+                        color = c.text2, fontSize = 11.sp,
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).testTag("cash_converted_total_note"),
                     )
                 }
