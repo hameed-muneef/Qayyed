@@ -30,7 +30,10 @@ class ModeSwitchIsolationInstrumentedTest {
     private val business = DbSlot("switch-test-business.db", "switch-test-business-key.bin", "switch-test-business-staging.db")
     private val personal = DbSlot("switch-test-personal.db", "switch-test-personal-key.bin", "switch-test-personal-staging.db")
     private val opened = mutableListOf<QayyidDatabase>()
-    private var tick = 1_000L
+    // The book's clock starts on the day its rows are dated, not at 1_000L: a clock at 1970 makes every date this test types a date
+    // in the future, which the repository refuses. It only ever moves forward from here.
+    private var tick: Long = java.time.LocalDate.parse("2026-01-06").atTime(9, 0)
+        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     private val R = Side.RECEIVABLE
 
     /** The value, or the refusal the ledger gave: a ClassCastException here hides the reason the write was refused. */
