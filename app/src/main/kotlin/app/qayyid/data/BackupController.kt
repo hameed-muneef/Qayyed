@@ -293,12 +293,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         if (!handed) {
             // Book-scoped and sanitized: the line names this mode and carries the class and the stable code, never the message. The ledger
             // restore has already committed at this point, so the fact to record is "the book came back, its cash book did not yet".
-            val task = "mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start"
-            // Two shapes of the same fact: an exception when one was thrown, and otherwise the closed-set reason the hand-over recorded. The
-            // second branch is the one that used to leave no trace at all - a rename that returned false, or a pending file that could not be
-            // read - so a restore could keep the ledger and drop the cash book without a single line saying so.
-            val line = stagedHandoff.applyFailure?.let { WriteFailure.startupLine(task, it) }
-                ?: stagedHandoff.handOverFailure?.let { WriteFailure.startupLine(task, WriteFailure.TaskFailed(it.code)) }
+            val line = stagedHandoff.applyFailure?.let {
+                WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start", it)
+            } ?: stagedHandoff.handOverFailure?.let { WriteFailure.handOverLine(mode.key, it.code) }
             if (line != null) runCatching { app.prefsOf(mode).recordStartupFailure(line) }
         }
         return handed
@@ -315,7 +312,18 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
-    fun applyPendingCashbook(): Boolean = stagedHandoff.retry { applyPending() }
+    fun applyPendingCashbook(): Boolean {
+        val applied = stagedHandoff.retry { applyPending() }
+        if (!applied) {
+            // The retry path used to fail silently: the merchant got the warning and the ring got nothing, so this was the one hand-over failure
+            // nothing could identify. Same line as the hand-over straight after a restore, from the same closed set.
+            val line = stagedHandoff.applyFailure?.let {
+                WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply at start; the cash book is kept for the next try", it)
+            } ?: stagedHandoff.handOverFailure?.let { WriteFailure.handOverLine(mode.key, it.code) }
+            if (line != null) runCatching { app.prefsOf(mode).recordStartupFailure(line) }
+        }
+        return applied
+    }
 
     private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
         { prefs.getBoolean(pk("cashbook_staged_kept"), false) }, { prefs.edit().putBoolean(pk("cashbook_staged_kept"), it).apply() },

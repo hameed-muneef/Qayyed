@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.P
+import app.qayyid.S
 import app.qayyid.export.Unsigned
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -46,5 +47,13 @@ class DebtsCreditLineTest {
     @Test fun aCurrencyWithOnlyAnOpenTotalIsUnchanged() {
         assertEquals(listOf("YER"), debtsSummaryCurrencies(totals = listOf("YER" to 10_000L), credits = emptyList()))
         assertTrue("and the summary is not empty, so the empty line stays away", debtsSummaryCurrencies(listOf("YER" to 1L), emptyList()).isNotEmpty())
+    }
+
+    @Test fun theEmptyPayableViewDoesNotSayThereAreNoSuppliers() {
+        // The view is filtered to open amounts: empty means no open payable in this direction, not that the shop has no suppliers. A shop with
+        // four settled suppliers is the case that reads wrong.
+        assertNotEquals("this is the false sentence", S.emptySuppliers, S.debtsNoOpenPayable)
+        assertTrue("it says what is actually true", S.debtsNoOpenPayable.contains("دين مفتوح"))
+        assertNotEquals("and the personal book keeps its own wording", P.emptyCreditors, S.debtsNoOpenPayable)
     }
 }

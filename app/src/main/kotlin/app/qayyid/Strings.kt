@@ -194,6 +194,13 @@ object S {
     const val newSupplier = "+ مورد جديد"
     const val emptyCustomers = "لا يوجد عملاء بعد"
     const val emptySuppliers = "لا يوجد موردون بعد"
+
+    /**
+     * The «دين علي» view when it has no open payable. Its rows are filtered to open amounts, so an empty view means there is no open payable in
+     * this direction - NOT that the shop has no suppliers, which is what «لا يوجد موردون بعد» says and is false for a shop with four settled
+     * ones. That sentence stays on the suppliers list, where it is true.
+     */
+    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي سدّدت لا تظهر هنا."
     const val name = "الاسم"
     const val phone = "رقم الهاتف (اختياري)"
     const val alsoSupplier = "هو مورد أيضًا"

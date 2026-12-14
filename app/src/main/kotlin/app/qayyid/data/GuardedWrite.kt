@@ -151,14 +151,20 @@ class StagedCashbook(
      * now and applied too, and the flags that say it is waiting stay up until that has happened.
      */
     fun retry(apply: () -> Boolean): Boolean {
+        handOverFailure = null
         val waiting = (keptGet() || handoffOpenGet()) && staged.exists()
         if (waiting && !pending.exists()) {
-            if (!staged.renameTo(pending)) return false
+            // The same fact as in handOff, and it used to return false with nothing recorded: the merchant saw the warning and the ring had no
+            // way to say which failure it was.
+            if (!staged.renameTo(pending)) { handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
         }
         if (!apply()) return false
         if (waiting && staged.exists()) {
             // The staged file was not the one applied. Its turn comes now that the earlier pending is gone.
-            if (pending.exists() || appliedGet() || !staged.renameTo(pending)) return false
+            if (pending.exists() || appliedGet() || !staged.renameTo(pending)) {
+                if (!pending.exists() && !appliedGet()) handOverFailure = HandOverFailure.STAGED_NOT_MOVED
+                return false
+            }
             appliedSet(false)
             if (!apply()) return false
         }
