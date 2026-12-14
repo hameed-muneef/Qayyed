@@ -3,6 +3,7 @@ package app.qayyid
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -79,7 +80,10 @@ class AllocationScreensTest {
         // case is a picture that passes while the list stops at the third row.
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
         rule.expectTagShown("alloc_debt_d12", "allocation")
-        rule.expectTextIs("alloc_value_d12", app.qayyid.ui.formatMoneyEquivalent(1_000_000L, "YER"), "allocation", unmerged = true)
+        // The remaining figure is drawn on the row's second line, and the row is what carries it. «alloc_value_» is the amount the
+        // merchant TYPES for that debt - empty until he does - so reading it read the wrong node: it said [0] for an untouched row and
+        // [500] for one already part-paid, and the case looked like a screen that was not seeding its debts (run 49245278888).
+        rule.onNodeWithTag("alloc_debt_d12").assertTextContains(app.qayyid.ui.formatMoneyEquivalent(1_000_000L, "YER"))
     }
 
     @Test fun screenshotSmallProfilePartlyDistributed() {
@@ -87,8 +91,8 @@ class AllocationScreensTest {
         shot("alloc_small_partly")
         // The two partly distributed rows must show what is LEFT of each debt, which is the figure the merchant reads: 1,000.00 minus
         // 500.00 on the first row and minus 300.00 on the second. A picture alone passes with both rows showing their whole amount.
-        rule.expectTextIs("alloc_value_d1", app.qayyid.ui.formatMoneyEquivalent(950_000L, "YER"), "allocation", unmerged = true)
-        rule.expectTextIs("alloc_value_d2", app.qayyid.ui.formatMoneyEquivalent(970_000L, "YER"), "allocation", unmerged = true)
+        rule.onNodeWithTag("alloc_debt_d1").assertTextContains(app.qayyid.ui.formatMoneyEquivalent(950_000L, "YER"))
+        rule.onNodeWithTag("alloc_debt_d2").assertTextContains(app.qayyid.ui.formatMoneyEquivalent(970_000L, "YER"))
     }
 
     @Test fun screenshotSmallProfileFont2() {
