@@ -516,6 +516,15 @@ class LedgerRepository(
 
     fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
     fun boxes(): List<BoxEntity> = dao.boxes()
+
+    /** The days this book already handed to [boxId]. In the book, so a restore or a second phone keeps them. */
+    fun boxSentDays(boxId: String): Set<String> = dao.boxSentDays(boxId).toSet()
+
+    /** Records a day as handed off. Idempotent: the primary key makes a repeat write nothing. */
+    fun markBoxDaySent(boxId: String, day: String) { dao.insertBoxSentDay(BoxSentDayEntity(boxId, day)) }
+
+    /** Writes a restored day. Same door as [markBoxDaySent]: one row per box and day, never two. */
+    fun restoreBoxSentDay(boxId: String, day: String) = dao.insertBoxSentDay(BoxSentDayEntity(boxId, day))
     fun box(boxId: String): BoxEntity? = dao.box(boxId)
     fun deleteBox(boxId: String) = dao.deleteBox(boxId)
 

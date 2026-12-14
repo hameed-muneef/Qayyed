@@ -270,6 +270,15 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * received it. Keyed by the box so joining another box does not inherit the old one's days.
      */
     fun boxSentDays(boxId: String): Set<String> = sp.getStringSet("box_sent_$boxId", emptySet())?.toSet() ?: emptySet()
+
+    /** Every box the settings still hold days for, from before the record moved into the book (schema 7). */
+    fun boxSentDaysByBox(): Map<String, Set<String>> =
+        sp.all.filterKeys { it.startsWith("box_sent_") }
+            .mapNotNull { (k, v) -> @Suppress("UNCHECKED_CAST") (v as? Set<String>)?.let { k.removePrefix("box_sent_") to it } }
+            .toMap()
+
+    /** Drops one box's old setting once its days are safely in the book. */
+    fun forgetBoxSentDays(boxId: String) { sp.edit().remove("box_sent_$boxId").apply() }
     fun boxDaySent(boxId: String, day: String) { sp.edit().putStringSet("box_sent_$boxId", boxSentDays(boxId) + day).apply() }
     fun boxMembersSeen(): Map<String, String> =
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()

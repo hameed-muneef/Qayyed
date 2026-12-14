@@ -459,6 +459,30 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
 
     fun ensureBox(boxId: String, name: String) = repo.ensureBox(boxId, name)
     fun boxes(): List<app.qayyid.database.BoxEntity> = repo.boxes()
+
+    /** The days this book already handed to [boxId]. Read from the book, so a restore or a second phone keeps them. */
+    fun boxSentDays(boxId: String): Set<String> = repo.boxSentDays(boxId)
+
+    fun markBoxDaySent(boxId: String, day: String) = repo.markBoxDaySent(boxId, day)
+
+    /**
+     * Moves the days this phone kept in its settings into the book, once, for every box the settings know about.
+     *
+     * The move is the whole point: dropping the keys at upgrade would re-offer days that were already handed off, which is the defect
+     * itself. A key is deleted only after its rows are written, and if the write throws, the key stays - losing the record is worse
+     * than leaving it where the next start will try again (Fateh, 14 Dec 2026).
+     */
+    fun importBoxSentDaysFromPrefs(prefs: Prefs): Int {
+        var moved = 0
+        for ((boxId, days) in prefs.boxSentDaysByBox()) {
+            val written = runCatching {
+                for (d in days) repo.markBoxDaySent(boxId, d)
+                true
+            }.getOrDefault(false)
+            if (written) { prefs.forgetBoxSentDays(boxId); moved += days.size }
+        }
+        return moved
+    }
     fun deleteBox(boxId: String) = repo.deleteBox(boxId)
 
     /**

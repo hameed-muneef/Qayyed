@@ -137,6 +137,8 @@ fun SharedBoxView(
     ready: Int,
     handedOff: Boolean,
     unsentDays: Int = 0,
+    /** False when this book holds no record of what it handed to this box, so the screen says so instead of showing a zero. */
+    historyKnown: Boolean = true,
     dayIso: String? = null,
     onPickToday: () -> Unit = {},
     onPickOtherDay: () -> Unit = {},
@@ -233,6 +235,8 @@ fun SharedBoxView(
                 )
                 if (dayIso != null) Text(S.boxExportPastNote, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_past_note"))
                 if (unsentDays > 0) Text(S.boxUnsentDays(unsentDays), color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_unsent_days"))
+                // A silent zero would claim "nothing was ever sent from here", which a phone that joined without a restore cannot know.
+                if (!historyKnown) Text(S.boxHistoryUnknown, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_history_unknown"))
                 if (handedOff) Text(S.boxExportHandedOff, color = t.textSecondary, fontSize = 12.sp, modifier = Modifier.testTag("box_export_handed_off"))
 
                 result?.let { (text, bad) ->
@@ -282,6 +286,9 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
     var handedOff by rememberSaveable { mutableStateOf(false) }
     var ready by remember { mutableStateOf(0) }
     var unsentDays by remember { mutableStateOf(0) }
+    // False when this book holds no record of what it handed to this box: a phone that joined without a restore cannot know, and the
+    // screen says so instead of showing a silent zero.
+    var historyKnown by remember { mutableStateOf(true) }
     var resultLine by rememberSaveable { mutableStateOf<String?>(null) }
     var resultBad by rememberSaveable { mutableStateOf(false) }
     var members by remember { mutableStateOf(memberRows(prefs.boxMembersSeen())) }
@@ -301,9 +308,15 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             // changesIn is work, not state: it runs before the block, and only its number is written inside it.
             val changes = if (file is SharedBoxController.DayFile.Ready) withContext(Dispatchers.IO) { ctl.changesIn(file.text) } else 0
             val id = prefs.boxId
-            val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), prefs.boxSentDays(id)) }.getOrDefault(0) } else 0
+            // The days handed off live in the book now. This phone's old settings keys are moved into it here, once: dropping them
+            // at upgrade would re-offer days that were already sent, which is the defect itself.
+            val qApp = ctx.applicationContext as QayyidApp
+            withContext(Dispatchers.IO) { runCatching { qApp.store().importBoxSentDaysFromPrefs(prefs) } }
+            val sent = withContext(Dispatchers.IO) { runCatching { ctl.sentDays() }.getOrDefault(emptySet()) }
+            val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), sent) }.getOrDefault(0) } else 0
             onMain("boxRefreshReady") {
                 unsentDays = unsent
+                historyKnown = id == null || sent.isNotEmpty()
                 ready = when (file) {
                     is SharedBoxController.DayFile.Ready -> changes
                     is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(file.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }
@@ -343,6 +356,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
         ready = ready,
         handedOff = handedOff,
         unsentDays = unsentDays,
+        historyKnown = historyKnown,
         dayIso = pickedIso,
         onPickToday = { pickedIso = null; handedOff = false },
         onPickOtherDay = { askDay = true },
@@ -406,7 +420,7 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
                                 // group. "Handed off" is claimed only when WhatsApp actually opened, and a phone without it says so.
                                 val sent = send.mapCatching { intent -> ctl.startSend(intent) }
                                 handedOff = sent.isSuccess
-                                if (sent.isSuccess) prefs.boxId?.let { prefs.boxDaySent(it, built.second.toString()) }
+                                if (sent.isSuccess) ctl.markDaySent(built.second)
                                 if (sent.isFailure) {
                                     val why = if (sent.exceptionOrNull() is android.content.ActivityNotFoundException) S.noWhatsapp else S.whatsappShareFailed
                                     resultLine = why; resultBad = true

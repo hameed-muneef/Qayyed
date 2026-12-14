@@ -9,13 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * The Room schema version. The @Database annotation and the backup header both read this one constant, so the file can
  * no longer say a version the database is not. Raise it here with the migration and the new schemas/N.json.
  */
-const val DB_SCHEMA_VERSION = 6
+const val DB_SCHEMA_VERSION = 7
 
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
-        BoxEntity::class, SharedOpEntity::class,
+        BoxEntity::class, SharedOpEntity::class, BoxSentDayEntity::class,
     ],
     version = DB_SCHEMA_VERSION,
     exportSchema = true,
@@ -78,6 +78,19 @@ abstract class QayyidDatabase : RoomDatabase() {
          * tables and nothing else: no existing table is altered, so every row a merchant already has reads exactly as
          * before and no book is in a box until the merchant makes one.
          */
+        /**
+         * 6 -> 7 adds box_sent_day: the days this book already handed to a box, which used to live in this phone's settings.
+         *
+         * New table and nothing else: no existing table is altered, so every row a merchant already has reads exactly as before, and a
+         * book that never joined a box simply has an empty table. The old settings keys are moved into it by the app at startup, because
+         * a migration cannot read SharedPreferences (the same reason the fx rates are moved there, see MIGRATION_2_3).
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `box_sent_day` (`box_id` TEXT NOT NULL, `day` TEXT NOT NULL, PRIMARY KEY(`box_id`, `day`))")
+            }
+        }
+
         val MIGRATION_5_6: Migration = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `box` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")

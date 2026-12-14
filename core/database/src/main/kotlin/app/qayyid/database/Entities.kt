@@ -157,6 +157,19 @@ data class BoxEntity(
  * and when it was last changed. Kept beside the entry rather than inside it so the ledger's own table (and every reader
  * of it) stays exactly as it was. A row here is metadata only: it never decides a balance.
  */
+/**
+ * One day this phone handed to WhatsApp for a box.
+ *
+ * It lives in the book, not in this phone's settings, because it is a fact about the book: a phone that restores a backup, or a fresh
+ * phone that joins the same box, must not be offered days that were already handed off. There is deliberately NO foreign key to `box`:
+ * leaving a box deletes the box row, and a cascade would wipe exactly the history this table exists to keep (Fateh, 14 Dec 2026).
+ */
+@Entity(tableName = "box_sent_day", primaryKeys = ["box_id", "day"])
+data class BoxSentDayEntity(
+    @ColumnInfo(name = "box_id") val boxId: String,
+    @ColumnInfo(name = "day") val day: String,
+)
+
 @Entity(tableName = "shared_op", indices = [Index(value = ["box_id", "updated_at"])])
 data class SharedOpEntity(
     @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,

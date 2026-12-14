@@ -149,6 +149,12 @@ class SharedBoxController(
      * at a time, so a day nobody sent is otherwise invisible: the other phone simply never gets it. A day is counted once it has
      * changes ([exportDay] non-null) and is not in [sent].
      */
+    /** The days this book already handed off for the box it is in. Empty when the book is in no box. */
+    fun sentDays(): Set<String> = id.boxId?.let { store.boxSentDays(it) } ?: emptySet()
+
+    /** Records a day as handed off, in the book. Called only after WhatsApp actually opened. */
+    fun markDaySent(day: LocalDate) { id.boxId?.let { store.markBoxDaySent(it, day.toString()) } }
+
     fun unsentDays(today: LocalDate, sent: Set<String>, lookback: Int = UNSENT_LOOKBACK): Int =
         (1..lookback).count { back -> val d = today.minusDays(back.toLong()); d.toString() !in sent && exportDay(d) != null }
 
