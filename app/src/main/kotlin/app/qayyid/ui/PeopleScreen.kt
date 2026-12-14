@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.qayyid.P
 import app.qayyid.S
 import app.qayyid.data.Snapshot
+import app.qayyid.database.PartyEntity
 import app.qayyid.domain.Side
 
 /**
