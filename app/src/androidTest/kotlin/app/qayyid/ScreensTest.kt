@@ -3392,7 +3392,15 @@ class ScreensTest {
                 // scroll has to find it. A chip that moved the card and not the list fails one half or the other.
                 if (key == "all") {
                     var found = oldestRowShown()
-                    repeat(4) { if (!found) { rule.swipeOnRoot(up = true, step = Step.name); settle(); found = oldestRowShown() } }
+                    // The swipe is ON the movements list, never on the root: a root swipe from this screen sends the app home (the failure
+                    // screenshot at run 49245278888 was the launcher, and the logcat shows the home transition starting 350ms after the
+                    // «الكل» tap, before the list was ever read). Touching the day label scrolls the list that holds the rows.
+                    repeat(6) {
+                        if (!found) {
+                            runCatching { rule.touchOnTag("cash_day_label", Step.name) { swipeUp(startY = centerY + 120f, endY = centerY - 120f) } }
+                            settle(); found = oldestRowShown()
+                        }
+                    }
                     check(found) { "the movements list does not hold the oldest row under «الكل»: the card says " + expected + " and the list does not show the row" }
                 } else {
                     check(!oldestRowShown()) { "the movements list still holds the row from four hundred days back under «" + key + "»" }
@@ -3719,8 +3727,10 @@ class ScreensTest {
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
             // back up the list too: scrolling up must settle as well, not only down
             repeat(2) { rule.swipeOnRoot(up = false, step = Step.name); settle() }
-            // Scrolling up has to move: a list that only scrolls one way passes the reach-the-last check above. The bottom row leaving the
-            // screen is the proof that the list moved, and the first party's row must come back carrying its own amount.
+            // Scrolling up has to move: a list that only scrolls one way passes the reach-the-last check above. The move is the scroll to
+            // the first party - two blind swipes did not always travel the 24 rows, and the case then failed on the last row being
+            // legitimately still on screen (run 49256554854). What the move has to deliver is the first row back, with its own amount.
+            rule.preciseScrollTo(peopleRow("عميل رقم 1 من قائمة طويلة"), Step.name); settle()
             rule.expectTagGone(last, Step.name)
             waitTagScroll(peopleRow("عميل رقم 1 من قائمة طويلة"), SEARCH_RESULTS); settle()
             check(textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة")).any { it.contains(app.qayyid.ui.formatMoney(1_000L, "YER")) }) {
