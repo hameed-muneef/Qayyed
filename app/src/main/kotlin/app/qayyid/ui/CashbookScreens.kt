@@ -1317,8 +1317,17 @@ fun CashbookScreen(
     // A file labelled for a period that silently left movements out - because a search was still in the filter bar - was the
     // defect (Fateh, 13 Dec 2026). What the sheet shows in its preview is now exactly what the file carries.
     val exportFilter = remember(exportFromIso, exportToIso) { CashbookFilter(fromIso = exportFromIso, toIso = exportToIso) }
-    val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter) {
-        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+    // The card's three figures. In the one-currency view each currency's own totals are converted ONCE and then added, so the card's total
+    // is a conversion of the sums (Hameed, 14 Dec 2026, «تمام مع الاجمالي»). The rows above it keep their own per-row conversion for
+    // drawing, so the card and the rows can disagree by rounding: see cashTotalsInBase for the size of that gap, which grows with the
+    // number of rows in a currency rather than being one minor unit per currency. The lists, counts and breakdowns still read the rows.
+    val summary = remember(allItems, rawItems, activeCur, oneBase, fromIso, toIso, activeFilter) {
+        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+        if (oneBase == null) perRow else {
+            val perCurrency = curs.map { c -> c to CashbookAggregator.summarize(rawItems, c, fromIso, toIso, activeFilter) }
+            val totals = cashTotalsInBase(perCurrency, oneBase)
+            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+        }
     }
     val allCurSummaries = remember(allItems, curs, fromIso, toIso, activeFilter) {
         curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }

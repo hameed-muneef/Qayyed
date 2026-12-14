@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.S
+import app.qayyid.data.CashSummary
 import app.qayyid.data.SessionRates
 import app.qayyid.domain.FxEstimate
 
@@ -104,6 +105,45 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): BaseTotal {
         }
     }
     return BaseTotal(sum, missing.toList(), unrepresentable.toList())
+}
+
+/**
+ * A cashbook card's three figures when the one-currency view is on: each currency's own totals converted once, then added.
+ *
+ * This is the owner's decision (Hameed, 14 Dec 2026, «تمام مع الاجمالي»): the total is the converted total. The rows above the card
+ * keep their own per-row conversion for drawing, so the card and the rows can disagree. The gap is NOT one minor unit per currency:
+ * converting each row and then adding rounds every row, converting the sum rounds once, and the conversion rounds half up
+ * (FxEstimate.convert), so the gap reaches about half a minor unit for each row in the currency. Seven one-cent rows at a rate of
+ * 0.333333 each convert to 0 and add to 0, while their seven-cent sum converts to 2 - a gap of two. Both figures are honest; the card
+ * is the one that matches the totals drawn elsewhere, and the rows are the amounts the person entered, each converted as itself.
+ */
+data class CashTotalsInBase(
+    val incomeMinor: Long,
+    val expenseMinor: Long,
+    val netMinor: Long,
+    val missing: List<String>,
+    val unrepresentable: List<String>,
+) {
+    /** True when every currency went into the three figures: only then does the card stand for the whole. */
+    val complete: Boolean get() = missing.isEmpty() && unrepresentable.isEmpty()
+}
+
+/**
+ * The card's three figures in [base] from one [CashSummary] per currency, each converted once and then added.
+ *
+ * A currency with no rate, or one whose conversion cannot be added without leaving a Long, is left out of the figures and named in
+ * [CashTotalsInBase.missing] or [CashTotalsInBase.unrepresentable] - never counted as zero, and never reported as the other reason.
+ */
+fun cashTotalsInBase(perCurrency: List<Pair<String, CashSummary>>, base: String): CashTotalsInBase {
+    val income = totalInBase(perCurrency.map { it.first to it.second.incomeMinor }, base)
+    val expense = totalInBase(perCurrency.map { it.first to it.second.expenseMinor }, base)
+    return CashTotalsInBase(
+        incomeMinor = income.sumMinor,
+        expenseMinor = expense.sumMinor,
+        netMinor = income.sumMinor - expense.sumMinor,
+        missing = (income.missing + expense.missing).distinct(),
+        unrepresentable = (income.unrepresentable + expense.unrepresentable).distinct(),
+    )
 }
 
 /**
