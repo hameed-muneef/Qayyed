@@ -158,12 +158,12 @@ class PeopleRowNotePlacementTest {
                 val chain = generateSequence(n) { it.parent }.map { p ->
                     "id=" + p.id + " tag=" + p.config.getOrNull(SemanticsProperties.TestTag) + " bounds=" + p.boundsInRoot
                 }.toList()
-                collapsed += "id=" + n.id + " text=" + text + " bounds=" + b + "\n  chain: " + chain.joinToString(" <- ")
+                collapsed += "id=" + n.id + " text=" + text + " bounds=" + b + " chain: " + chain.joinToString(" <- ")
             }
             n.children.forEach { walk(it) }
         }
         walk(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
-        assertTrue("text laid out to nothing at 2.0:\n" + collapsed.joinToString("\n"), collapsed.isEmpty())
+        assertTrue("text laid out to nothing at 2.0: " + collapsed.joinToString(" | "), collapsed.isEmpty())
     }
 
     /** What the text actually laid out as: the only thing that tells a whole sentence from a clipped one. */

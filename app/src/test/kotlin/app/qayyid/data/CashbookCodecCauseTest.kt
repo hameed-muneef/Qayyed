@@ -44,8 +44,10 @@ class CashbookCodecCauseTest {
         val d = tmp.newFolder()
         val w = FakeWrapper()
         val store = CashbookStore(CashbookFiles(d, w, base = "cashbook", mode = Mode.BUSINESS), w)
-        // A file this phone's key opens, holding something that is not a cashbook at all.
-        File(d, "cashbook.enc").writeBytes(w.wrap("not a cashbook".toByteArray()))
+        // A file this phone's key opens and this app's magic accepts, holding something that is not JSON at all: sealed, so unseal
+        // succeeds and the parser is what refuses it. Written with wrap() alone, the file failed at the magic check and never reached the
+        // parser, so there was no parser failure to carry (run 49415538243).
+        File(d, "cashbook.enc").writeBytes(CashbookCodec.seal("not a cashbook", w))
         val unreadable = try {
             store.snapshot()
             null
@@ -59,10 +61,10 @@ class CashbookCodecCauseTest {
         // The claim is that the wrapper does not rewrite the parser's reason, so the reason is compared with the one the codec itself gives
         // for the same bytes rather than with a sentence typed here. Typed here, "not valid JSON" was simply the wrong sentence: these bytes
         // are not JSON and the codec says the more specific thing - "not a cashbook file" (run 49409846667).
-        // The codec call the loader itself makes, on the same bytes: unseal is what refuses this file ("not a cashbook file" - it does not
-        // carry the magic prefix), and comparing against parse() was comparing against a different refusal entirely (run 49414273868).
+        // The codec call the loader itself makes on the same bytes, all the way to the parser, so the comparison is between two runs of the
+        // same code and not between two different refusals.
         val codecReason = try {
-            CashbookCodec.unseal(File(d, "cashbook.enc").readBytes(), w)
+            CashbookCodec.parse(CashbookCodec.unseal(File(d, "cashbook.enc").readBytes(), w))
             null
         } catch (f: CashbookCodec.FormatException) {
             f.message
