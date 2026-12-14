@@ -248,11 +248,11 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * Which tabs a mode has is still this one function, so a future difference has one place to live.
  */
 fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
-    // The personal bar in the owner's words: الرئيسية، الديون، الصندوق، المزيد - four tabs, and «الأشخاص» is NOT one of them. It is the
-    // third view inside «الديون» (see DebtsScreen), which is what he agreed and what he asked for again on 14 Dec 2026 («الاشخاص لسه
-    // موجود، اتفقنا يكون بحث»). Both directions live inside «الديون» too, and the cashbook is reachable from the bar rather than only
-    // from «المزيد». The business bar is untouched: الرئيسية · الديون · الصندوق · بحث · المزيد.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.MORE)
+    // The personal bar in the owner's words (14 Dec 2026, «في الشخصي كمان اتفقنا يكون بحث»): الرئيسية · الديون · الصندوق · بحث · المزيد.
+    // It carries the same five destinations as the business bar, and the difference between the books is what the slots CONTAIN, not
+    // how many there are: «الديون» holds both directions and the one people list inside it, so «الأشخاص» is not a destination in either
+    // book. The cashbook stays on the personal bar whether or not the merchant has it switched on, as it always has been there.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
 else
     // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
     // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
