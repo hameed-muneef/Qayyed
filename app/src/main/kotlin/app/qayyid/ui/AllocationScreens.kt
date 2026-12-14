@@ -127,6 +127,11 @@ fun PaymentAllocationScreen(
             color = t.textSecondary, fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("alloc_entry_line"),
         )
+        // Which comes first in the region depends on the text size, and the reason is what the merchant can act on: at the largest
+        // text the note is two lines and, drawn above the rows, it pushed them out of the viewport entirely (run 49397162491, the 2.0
+        // picture). The rows are what he acts on and the note is reference he can scroll to, so at that size the rows come first and
+        // the note after them. Below it the summary carries the figures and stays where it was, above the rows.
+        val summaryBlock: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
             // At the largest text size the fraction is drawn in the pinned summary above the pad, with the remaining figure, and the
             // label moves above it because the two cannot share a 320dp row at twice the type. Inside the scroll block it hung past
@@ -156,7 +161,9 @@ fun PaymentAllocationScreen(
                 Text(S.cancelled, color = t.rust, fontSize = 13.sp, modifier = Modifier.testTag("alloc_reversed_note"))
             }
         }
+        }
 
+        val rowsBlock: @Composable () -> Unit = {
         // The rows are a plain column inside the one scroll region, not a lazy list: a lazy list here sits in a page whose height the
         // keyboard shrinks (the shared container applies imePadding), and with items in it that is the shape that left Compose with a
         // pending measure nothing cleared on the new-transaction screen. A payment has few debts, so nothing needs the recycling.
@@ -198,6 +205,10 @@ fun PaymentAllocationScreen(
                 }
             }
         }
+
+        }
+
+        if (bigFont) { rowsBlock(); summaryBlock() } else { summaryBlock(); rowsBlock() }
         }
 
         if (bigFont) {
