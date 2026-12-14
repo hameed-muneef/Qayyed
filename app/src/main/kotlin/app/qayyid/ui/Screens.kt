@@ -3202,6 +3202,27 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
 @Composable
+/**
+ * The label a credit line carries, in the book being read.
+ *
+ * The personal book names the two sides by the debt, so a credit is «لهم دين». The work book has the owner's own phrase for a credit under a
+ * debt header, «رصيد زائد» (core:export Unsigned.ROW_EXCESS, his words of 10 Dec); using the personal label there made a supplier the shop had
+ * overpaid read as another sum owed.
+ */
+internal fun debtsCreditLabel(personal: Boolean): String =
+    if (personal) P.creditors else app.qayyid.export.Unsigned.ROW_EXCESS
+
+/**
+ * Every currency the debts summary has something to say about: those with an open total and those with only a credit.
+ *
+ * The loop used to run over the open totals alone, so a currency where the shop held a credit and owed nothing never appeared. Open totals keep
+ * their place first, then the credit-only currencies, so a currency with a debt does not move.
+ */
+internal fun debtsSummaryCurrencies(
+    totals: List<Pair<String, Long>>,
+    credits: List<Pair<String, Long>>,
+): List<String> = (totals.map { it.first } + credits.filter { it.second != 0L }.map { it.first }).distinct()
+
 fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
@@ -3238,23 +3259,33 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
             )
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((c, v) in totals) {
-                Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
-                    // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
-                    Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
-                        color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("debts_total_value_" + c))
+            // Every currency with either an open total or a credit, not only the ones with an open total: a currency where the shop holds
+            // only a credit never reached this summary, so the merchant was told nothing about money sitting with a supplier.
+            for (c in debtsSummaryCurrencies(totals, credits)) {
+                val v = totals.firstOrNull { it.first == c }?.second
+                if (v != null && v != 0L) {
+                    Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                        // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
+                        Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                            color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("debts_total_value_" + c))
+                    }
                 }
                 credits.firstOrNull { it.first == c }?.let { (_, credit) ->
-                    Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(P.creditors, color = t.textSecondary, fontSize = 11.sp)
-                        Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
-                            modifier = Modifier.testTag("debts_credit_value_" + c))
+                    if (credit != 0L) {
+                        Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                            // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
+                            // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
+                            // already paid.
+                            Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
+                            Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                                modifier = Modifier.testTag("debts_credit_value_" + c))
+                        }
                     }
                 }
             }
-            if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+            if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
         }
         // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
         // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
