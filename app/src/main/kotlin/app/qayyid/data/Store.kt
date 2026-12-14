@@ -120,8 +120,13 @@ class Snapshot(
      * 2026. The ledger keeps both rows, so this is the rule that reads them: an ordinary row counts unless something reversed it, and a
      * reversal row always counts.
      */
-    fun lastMovementDate(partyId: String): String? =
-        MovementDates.lastMovement(entries, reversedIds, partyId)
+    /**
+     * The newest live movement for one person, optionally narrowed to one account: [currency] and [side] scope it to the row the caller is
+     * drawing. A collection row is one customer in one currency, so an activity in another currency must not move it - the list sorts and
+     * filters on this date, and a payment in a currency the row does not show used to push the row up the list.
+     */
+    fun lastMovementDate(partyId: String, currency: String? = null, side: Side? = null): String? =
+        MovementDates.lastMovement(entries, reversedIds, partyId, currency, side)
 
     private val reversalDates: Map<String, String> by lazy { entries.filter { it.reversesEntryId != null }.associate { it.reversesEntryId!! to it.entryDate } }
     /** Entries whose cancellation is dated on or before [through]: a cancellation made later was not in the book yet that day. */
@@ -395,7 +400,7 @@ class Snapshot(
                 heldMinor = held,
                 oldestDays = oldestDays,
                 lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
-                lastActivityDate = lastMovementDate(p.id).orEmpty(),
+                lastActivityDate = lastMovementDate(p.id, c, Side.RECEIVABLE).orEmpty(),
                 txCount = es.size,
                 openDebts = openWithDates,
             )
@@ -642,8 +647,15 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
  * «آخر سداد» is the newest effective date of an unreversed payment: a payment that was reversed is not a payment that happened.
  */
 object MovementDates {
-    fun lastMovement(entries: List<LedgerEntryEntity>, reversedIds: Set<String>, partyId: String): String? =
+    /**
+     * [currency] and [side] narrow the question to one account when the caller is drawing one account's row; left null they keep the
+     * whole-person answer the person list and the scenario suite ask for.
+     */
+    fun lastMovement(entries: List<LedgerEntryEntity>, reversedIds: Set<String>, partyId: String,
+                     currency: String? = null, side: Side? = null): String? =
         entries.filter { it.partyId == partyId }
+            .filter { currency == null || it.currency == currency }
+            .filter { side == null || it.side == side.name }
             .filter { e -> if (e.type == "REVERSAL") true else e.id !in reversedIds }
             .maxOfOrNull { it.entryDate }
 
