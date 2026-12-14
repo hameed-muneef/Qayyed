@@ -3130,8 +3130,13 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
     val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
     // Both figures are built from the live parties of the side: an archived party is out of every other list and every other
     // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
+    // The same function the rows below are built from, so the figure above them is their sum and cannot drift from it.
     val totals = remember(snap, side) {
-        DebtsTabRows.totals(snap.parties, side, snap.currencies) { id, s -> snap.entriesOf(id, s).map { it.currency to it.effectMinor } }
+        DebtsTabRows.totals(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
+    }
+    // A credit is real money owed the other way: it gets its own line under the total, never folded into it.
+    val credits = remember(snap, side) {
+        DebtsTabRows.credits(snap.parties, side, snap.currencies) { id, s, c -> snap.balance(id, s, c) }
     }
     val rows = remember(snap, side) {
         DebtsTabRows.rows(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
@@ -3156,9 +3161,17 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
             for ((c, v) in totals) {
                 Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                    // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
                     Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
                         color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.testTag("debts_total_value_" + c))
+                }
+                credits.firstOrNull { it.first == c }?.let { (_, credit) ->
+                    Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(P.creditors, color = t.textSecondary, fontSize = 11.sp)
+                        Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                            modifier = Modifier.testTag("debts_credit_value_" + c))
+                    }
                 }
             }
             if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
