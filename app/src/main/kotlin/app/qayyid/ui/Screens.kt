@@ -467,7 +467,7 @@ fun HomeScreen(
         val backupWarnings = backupWarningLines(prefs)
         val rawCurs = snap.activeCurrencies()
         val baseCur = baseCurrency(snap)
-        val curs = currencyOrder(baseCur, rawCurs)
+        val curs = currencyOrder(rawCurs, snap.currencyUsage)
         // With a very large phone font two cards side by side would clip the amounts: stack them instead.
         val stack = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
         // The receivables card shows what customers still owe, not the net: a customer's unspent credit must not pull
@@ -520,7 +520,7 @@ fun HomeScreen(
                     // Every currency with a balance on its own line, display currency first. The list is already per
                     // currency (Store.totals never adds across currencies), so nothing is converted and no rate is needed.
                     // Four at most; the card holds every one of them when it is open.
-                    val netAll = currencyOrder(c0, net.filter { it.second != 0L }.map { it.first })
+                    val netAll = currencyOrder(net.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
                         .mapNotNull { c -> net.firstOrNull { it.first == c } }
                     // Four lines, or two when the phone's font is very large so the card keeps its shape without shrinking the
                     // type. The rest are in the card when it is open, and the marker says how many.
@@ -633,7 +633,7 @@ modifier = mod.testTag("card_net"),
                 val recOne = oneBase?.let { totalInBase(rec, it) }
                 // One line per currency that has a balance, the display currency first: no conversion, no rate. Four at
                 // most, and the card holds all of them when it is open.
-                val recAll = currencyOrder(recCur, rec.filter { it.second != 0L }.map { it.first })
+                val recAll = currencyOrder(rec.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
                     .mapNotNull { c -> rec.firstOrNull { it.first == c } }
                 val recCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
                 val recShown = recAll.take(recCap)
@@ -693,7 +693,7 @@ modifier = mod.testTag("card_receivable"),
                 // One-currency view: what every supplier is still owed, added up in the chosen currency, on the same open-bills rule.
                 val payOne = oneBase?.let { totalInBase(payOpen, it) }
                 // Same rule as the other two cards: one line per currency with a balance, display currency first.
-                val payAll = currencyOrder(payCur, payOpen.filter { it.second != 0L }.map { it.first })
+                val payAll = currencyOrder(payOpen.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
                     .mapNotNull { c -> payOpen.firstOrNull { it.first == c } }
                 val payCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
                 val payShown = payAll.take(payCap)
@@ -739,7 +739,7 @@ modifier = mod.testTag("card_payable"),
                 // Every currency that collected something this month, on its own line, display currency first - the same shape
                 // as the net card above. One currency's collections used to be printed as the month's, so 200,000 collected in
                 // USD read as 0 in YER with nothing on the face of the card saying another currency existed.
-                val collAll = currencyOrder(c0, coll.filter { it.second != 0L }.map { it.first })
+                val collAll = currencyOrder(coll.filter { it.second != 0L }.map { it.first }, snap.currencyUsage)
                     .mapNotNull { c -> coll.firstOrNull { it.first == c } }
                 val collCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
                 val collShown = collAll.take(collCap)
@@ -806,7 +806,7 @@ modifier = mod.testTag("card_payable"),
                     }
                     val monthEntries = monthPerCur.sumOf { it.second.items.size }
                     val cashCap = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f) 2 else 4
-                    val cashAll = if (oneBase != null) emptyList() else currencyOrder(c0, monthPerCur.filter { it.second.netMinor != 0L }.map { it.first })
+                    val cashAll = if (oneBase != null) emptyList() else currencyOrder(monthPerCur.filter { it.second.netMinor != 0L }.map { it.first }, snap.currencyUsage)
                         .mapNotNull { code -> monthPerCur.firstOrNull { it.first == code } }
                     val cashShown = cashAll.take(cashCap)
                     val cashLines = if (cashUnreadable || oneBase != null || cashShown.isEmpty()) null else cashShown.map { (code, s) ->
@@ -1446,7 +1446,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
     // whole balance converted into that currency; with it off, the list is grouped by currency in the app's own order and ordered
     // by size inside each group. The rank is (group, amount), and an unknown sorts last.
     val rankBase = OneCurrencyView.base
-    val groupOrder = remember(snap) { currencyOrder(snap.displayBase, snap.currencies) }
+    val groupOrder = remember(snap) { snap.orderedCurrencies() }
     val partyMeta = remember(snap, side, todayD, rankBase, groupOrder) {
         all.associate { p ->
             val bals = snap.balances(p.id, side)
@@ -2800,7 +2800,7 @@ fun AddEntryScreen(
                 // no purchase wording: every currency is offered on every book, with or without a token (owner, 11 Dec 2026).
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
-                    items(currencyOrder(snap.displayBase, (snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct())) { c ->
+                    items(currencyOrder((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct(), snap.currencyUsage)) { c ->
                         FilterChip(currency == c, { currency = c },
                             label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
                     }

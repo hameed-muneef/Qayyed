@@ -60,8 +60,8 @@ fun baseCurrency(snap: Snapshot): String = snap.displayBase
  * the shop has not enabled is never put in front, because only [active] is ordered here. The tiebreak among the rest is
  * the ISO code rather than the order the shop enabled them, so two phones holding the same currencies list them the same.
  */
-fun currencyOrder(base: String, active: List<String>): List<String> =
-    app.qayyid.domain.CurrencyOrder.of(base, active)
+fun currencyOrder(codes: List<String>, usage: Map<String, Long> = emptyMap()): List<String> =
+    app.qayyid.domain.CurrencyOrder.of(codes, usage)
 
 /**
  * The palette entry for row [i]. The colour lists are three long and the rows are however many currencies the book holds,
@@ -91,7 +91,7 @@ fun EstimateCard(
     val p = FxEstimate.total(base, pay, rates)
     val missing = if (sessionBase != null) (r.missing + p.missing).distinct() else emptyList()
     // The same order every other currency list uses: the display currency, then SAR, USD, EUR, then the rest by code.
-    val perCurrency = app.qayyid.domain.CurrencyOrder.of(base, (rec.map { it.first } + pay.map { it.first }).distinct())
+    val perCurrency = app.qayyid.domain.CurrencyOrder.of((rec.map { it.first } + pay.map { it.first }).distinct())
         .map { c -> c to (rec.filter { it.first == c }.sumOf { it.second } - pay.filter { it.first == c }.sumOf { it.second }) }
     val rowBgs = if (t.isDark) {
         listOf(
