@@ -1005,10 +1005,10 @@ object S {
      * Said when this book has no record at all of what it handed to this box.
      *
      * A phone that joined without a restore cannot know what another phone sent, and a screen that shows no unsent days there is
-     * implying "none", which is a claim nobody can make. THIS LINE IS THE AGENT'S WORDING, NOT THE OWNER'S: it needs his word
-     * before it ships to anyone (the same rule as «لا يوجد أشخاص بعد»).
+     * implying "none", which is a claim nobody can make. THE OWNER'S OWN SENTENCE, not the agent's: he shortened the agent's longer
+     * draft himself on 14 Dec 2026 and gave it back word for word. Nothing follows it.
      */
-    const val boxHistoryUnknown = "لا يوجد سجل لما أُرسل سابقًا في هذا الصندوق. الأيام التي أرسلها هاتف آخر غير معروفة هنا."
+    const val boxHistoryUnknown = "السجل السابق غير معروف هنا."
     /** H1, composed by the agent, for Hameed to reword: two people of one name after a sync are named, never merged. */
     fun boxSameNames(names: List<String>) = "في دفترك أكثر من شخص بالاسم نفسه: " + names.joinToString("، ") + ". قد يكون كلٌّ منهما أُضيف من هاتف مختلف. راجعهما ولا يُدمجان تلقائيًا."
     fun boxImportKeptMore(n: Int) = "وغيرها: " + moves(n)
