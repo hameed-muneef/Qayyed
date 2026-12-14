@@ -58,7 +58,8 @@ class FxEstimateTest {
         assertFailsWith<ArithmeticException> { FxEstimate.convertSameExponent(cap, FxEstimate.MAX_RATE_SCALED) }
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to cap), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
         assertEquals(100L, r.totalMinor)
-        assertEquals(listOf("USD"), r.missing)
+        assertEquals(emptyList<String>(), r.missing, "too large is not a missing rate")
+        assertEquals(listOf("USD"), r.unrepresentable)
     }
 
     @Test fun aGroupingSeparatorInARateIsRefusedNotTranslated() {

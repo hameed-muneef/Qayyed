@@ -90,6 +90,9 @@ fun EstimateCard(
     val r = FxEstimate.total(base, rec, rates)
     val p = FxEstimate.total(base, pay, rates)
     val missing = if (sessionBase != null) (r.missing + p.missing).distinct() else emptyList()
+    // Too large to represent is a different fact from no rate typed, and it gets its own line: telling the merchant a currency is
+    // "without a rate" when the rate exists and the amount does not fit sends him to type a rate that changes nothing.
+    val tooLarge = if (sessionBase != null) (r.unrepresentable + p.unrepresentable).distinct() else emptyList()
     // The same order every other currency list uses: the display currency, then SAR, USD, EUR, then the rest by code.
     val perCurrency = app.qayyid.domain.CurrencyOrder.of((rec.map { it.first } + pay.map { it.first }).distinct())
         .map { c -> c to (rec.filter { it.first == c }.sumOf { it.second } - pay.filter { it.first == c }.sumOf { it.second }) }
@@ -149,7 +152,10 @@ fun EstimateCard(
         summaryColor = if (netEst < 0L) Color(0xFFF3B3AD) else Color(0xFFD4C4FF),
         // The converted figure leaves out every currency with no typed rate, and that warning used to live only inside the
         // open card: the collapsed number was a net that quietly excluded money. The same sentence, on the collapsed card.
-        summaryNote = if (missing.isNotEmpty()) S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate else null,
+        summaryNote = notesText(
+            if (missing.isNotEmpty()) S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate else null,
+            tooLargeNote(tooLarge),
+        ),
         heroGradient = amethystGrad,
         borderColor = Color(0x42D4C4FF),
         expanded = isExpanded,
@@ -191,19 +197,27 @@ modifier = modifier.testTag("card_estimate"),
                 }
             }
         }
-        if (missing.isNotEmpty()) {
+        if (missing.isNotEmpty() || tooLarge.isNotEmpty()) {
             val warnBg = if (t.isDark) Color(0xFFF2C66D).copy(alpha = 0.10f) else Color(0xFFFFF9EB)
             val warnBorder = if (t.isDark) Color(0xFFF2C66D).copy(alpha = 0.24f) else Color(0xFFD4951F).copy(alpha = 0.24f)
             val warnText = if (t.isDark) Color(0xFFFCD34D) else Color(0xFF9A690D)
-            Text(
+            val warnModifier = Modifier.fillMaxWidth()
+                .background(warnBg, RoundedCornerShape(11.dp))
+                .border(1.dp, warnBorder, RoundedCornerShape(11.dp))
+                .padding(horizontal = 11.dp, vertical = 8.dp)
+            if (missing.isNotEmpty()) Text(
                 S.estMissing + " " + missing.joinToString("، ") { S.currencyName(it) } + " · " + S.estSetRate,
                 color = warnText,
                 fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth()
-                    .background(warnBg, RoundedCornerShape(11.dp))
-                    .border(1.dp, warnBorder, RoundedCornerShape(11.dp))
-                    .padding(horizontal = 11.dp, vertical = 8.dp)
-                    .testTag("est_missing")
+                modifier = warnModifier.testTag("est_missing")
+            )
+            // The other reason a currency is not in the figure: the rate exists and the amount does not fit. Named with the same
+            // "too large" wording the one-currency view uses, so the same money reads the same way on both screens.
+            if (tooLarge.isNotEmpty()) Text(
+                tooLargeNote(tooLarge)!!,
+                color = warnText,
+                fontSize = 11.sp,
+                modifier = warnModifier.testTag("est_too_large")
             )
         }
     }

@@ -1259,7 +1259,7 @@ fun AgingCard(
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(c.name, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(S.daysAgo(c.maxDays), color = t.textSecondary, fontSize = 10.sp)
+                                            ageBadgeText(c.maxDays)?.let { Text(it, color = t.textSecondary, fontSize = 10.sp) }
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         FitAmountText(formatMinor(c.amountMinor, currency), accentTexts[i], 12f, FontWeight.Bold)
@@ -3320,7 +3320,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(r.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(S.daysAgo(r.oldestDays), color = t.textSecondary, fontSize = 11.sp)
+                                        ageBadgeText(r.oldestDays)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp) }
                                         reps[r.partyId + "|" + r.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_remind_" + r.name + "_" + r.currency, Modifier.padding(top = 3.dp)) }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
@@ -3376,7 +3376,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                             IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
                             Column(Modifier.weight(1f)) {
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                ageBadgeText(it0.oldestDays)?.let { age -> Text(age, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}")) }
                                 // The last-payment column of the summary: the date of the newest payment that still stands,
                                 // read off the same age the engine already computed so the two can never disagree.
                                 it0.lastPaymentDays?.let { d ->
