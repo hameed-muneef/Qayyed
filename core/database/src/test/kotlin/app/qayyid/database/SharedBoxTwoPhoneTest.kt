@@ -90,7 +90,11 @@ class SharedBoxTwoPhoneTest {
         dbB.close()
     }
 
-    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+    /** The value, or the refusal the ledger gave: a ClassCastException here hides the reason the write was refused. */
+    private fun <T> Result<T>.ok(): T = when (this) {
+        is Result.Ok -> value
+        is Result.Err -> throw AssertionError("refused with $error")
+    }
     private fun daoA() = dbA.ledgerDao()
     private fun daoB() = dbB.ledgerDao()
 

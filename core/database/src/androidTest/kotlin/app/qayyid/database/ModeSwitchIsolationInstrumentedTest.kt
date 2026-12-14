@@ -33,7 +33,11 @@ class ModeSwitchIsolationInstrumentedTest {
     private var tick = 1_000L
     private val R = Side.RECEIVABLE
 
-    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+    /** The value, or the refusal the ledger gave: a ClassCastException here hides the reason the write was refused. */
+    private fun <T> Result<T>.ok(): T = when (this) {
+        is Result.Ok -> value
+        is Result.Err -> throw AssertionError("refused with $error")
+    }
 
     /** The book as opening it in that mode leaves it: that book's own key file, that book's own file, that book's own tag. */
     private fun open(slot: DbSlot, tag: String): Pair<QayyidDatabase, LedgerRepository> {
