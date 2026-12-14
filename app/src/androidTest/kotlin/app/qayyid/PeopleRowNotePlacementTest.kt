@@ -132,9 +132,12 @@ class PeopleRowNotePlacementTest {
         dumpTree("people_row_tree_font1", row, noteNode)
         assertTrue("the note is drawn at all", noteNode.width > 0f)
         assertTrue("it stays inside the row", noteNode.right <= row.right + 1f)
+        // Beside the amount, not spanning the row - stated by width rather than by side, because the screen is RTL: at font 1.0 the note
+        // sits in the LEFT half (bounds 56..184 inside a row 20..300), and a "left > centre" test written for an LTR layout calls that a
+        // failure. What the placement means is that the note gets the amount column's width, not the row's.
         assertTrue(
-            "and it shares the amount column rather than spanning the row",
-            noteNode.left > row.left + row.width / 2f,
+            "and it shares the amount column rather than spanning the row (note " + noteNode.width + "px wide, row " + row.width + "px)",
+            noteNode.width < row.width / 2f,
         )
     }
 }
