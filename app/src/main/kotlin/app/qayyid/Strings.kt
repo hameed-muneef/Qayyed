@@ -658,7 +658,7 @@ object S {
 
     // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): the book refused the entry after every check passed. It is not the
     // phone, so it does not tell him to free space or restart; it says the entry itself was refused.
-    const val errRefusedByBook = "لم يُحفظ شيء: رفض الدفتر هذه الحركة. راجع البيانات ثم أعد المحاولة." 
+    const val errRefusedByBook = "لم يُحفظ شيء: رفض الدفتر هذه الحركة. راجع البيانات ثم أعد المحاولة."
 
     /**
      * The merchant's line for a refused ledger write: the one place [LedgerError] becomes words, so the same refusal reads the

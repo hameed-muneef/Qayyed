@@ -28,7 +28,11 @@ object CashbookCodec {
     const val SCALE_FORMAT = 2L
     private val MAGIC = byteArrayOf('Q'.code.toByte(), 'C'.code.toByte(), 'B'.code.toByte(), 1)
 
-    class FormatException(msg: String) : Exception(msg)
+    /**
+     * A file this codec cannot read. [msg] is the outward reason and is unchanged by design: it is what the merchant's screen already says.
+     * [cause] is the parser's own failure, kept so the diagnostics can say what actually went wrong instead of only that it did.
+     */
+    class FormatException(msg: String, cause: Throwable? = null) : Exception(msg, cause)
 
     fun toMap(s: CashbookSnapshot): Map<String, Any?> {
         val format = when {
@@ -92,7 +96,9 @@ object CashbookCodec {
 
     fun json(s: CashbookSnapshot): String = MiniJson.write(toMap(s))
 
-    fun parse(text: String): Map<String, Any?> = try { MiniJson.parseObject(text) } catch (e: Exception) { throw FormatException("not valid JSON") }
+    // The parser's exception is kept as the cause. The outward reason stays "not valid JSON" - the same sentence the merchant already reads -
+    // so this is a diagnostic fix and not a copy change: nothing on any screen moves.
+    fun parse(text: String): Map<String, Any?> = try { MiniJson.parseObject(text) } catch (e: Exception) { throw FormatException("not valid JSON", e) }
 
     private fun fail(msg: String): Nothing = throw FormatException(msg)
 
