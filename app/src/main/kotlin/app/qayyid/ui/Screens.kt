@@ -96,6 +96,16 @@ import app.qayyid.domain.Side
  * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
  */
 @Composable
+/**
+ * Whether a collection row's age is unknown rather than zero.
+ *
+ * The row draws the age badge only when every open debt on it carries a date that can be read. One unreadable date makes the whole age unknown:
+ * an age computed from the readable rows alone would be too young, and an age computed from an invented date would be a claim about the row that
+ * nothing supports. The sentence says which field to correct instead.
+ */
+internal fun collectionAgeIsUnknown(openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt>): Boolean =
+    openDebts.any { !app.qayyid.domain.IsoDate.isValid(it.date) }
+
 fun isPersonalBook(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // remember(ctx): mode() reads prefs and stats two files, and a screen that asks this would otherwise do that on every
@@ -3419,7 +3429,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 // A row whose only date cannot be read has no age: it says so where the age would be, instead of drawing an age
                                 // computed from an invented date, and instead of leaving a blank the merchant cannot act on.
-                                if (it0.openDebts.any { od -> !app.qayyid.domain.IsoDate.isValid(od.date) }) {
+                                if (collectionAgeIsUnknown(it0.openDebts)) {
                                     Text(S.agingUnknownDate, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.background(t.surface, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
                                 } else {
                                     ageBadgeText(it0.oldestDays)?.let { age -> Text(age, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}")) }

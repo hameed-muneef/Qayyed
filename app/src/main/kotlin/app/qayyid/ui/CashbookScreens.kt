@@ -1526,7 +1526,7 @@ fun CashbookScreen(
                 // The card's figure is the conversion of the sums, while the rows below are each converted on their own, so adding them by hand
                 // can give a slightly different number. Said once, here, so the merchant is not left to discover it by arithmetic - and said
                 // without implying the figure is wrong, because the converted total is the figure the owner chose («تمام مع الاجمالي»).
-                if (oneBase != null) {
+                if (showsConvertedTotalNote(oneBase)) {
                     Text(
                         S.cashConvertedTotalNote,
                         color = c.textSecondary, fontSize = 11.sp,
@@ -3045,3 +3045,11 @@ fun CashbookUnreadableScreen(hasBackupCopy: Boolean, afterRestore: Boolean, onRe
         }
     }
 }
+
+/**
+ * Whether the card carries the converted-total line.
+ *
+ * Only while the one-currency view is on: a figure in its own currency is not a conversion, and a note claiming one would be a false statement
+ * about the number above it - worse than no note at all.
+ */
+internal fun showsConvertedTotalNote(oneBase: String?): Boolean = oneBase != null
