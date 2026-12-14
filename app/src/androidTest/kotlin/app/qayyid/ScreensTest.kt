@@ -3619,6 +3619,12 @@ class ScreensTest {
             waitTagScroll(peopleRow("عميل التخصيص"), SEARCH_RESULTS)
             click(peopleRow("عميل التخصيص")); waitTag("profile_balance"); settle()
             click("prof_log"); settle()
+            // The log opens as a sheet of entries, and «تخصيص» is not in that list: it sits on the payment's own details screen
+            // (Screens.kt:2994, EntryDetailsScreen). The row is addressed by the reference the book itself gave this payment, read
+            // off the snapshot rather than guessed (run 49326686817 waited 30 s for allocate_payment in the log sheet, whose tree
+            // at that moment held entry_P-000005 and no allocate button at all).
+            val payRef = st.snapshot().entry(payId)!!.reference
+            click("entry_" + payRef); settle()
             // The scroll goes through the screen's own scrollable, found by its scroll action: preciseScrollTo only moves LAZY lists, and
             // this screen is a plain Column with verticalScroll, so it scrolled nothing and the button was never composed at 2.0 (run
             // 49278980334: the click then waited 28 s for a tag that could not exist). Never swipe the root here.
