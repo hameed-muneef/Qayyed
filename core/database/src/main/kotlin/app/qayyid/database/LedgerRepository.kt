@@ -514,8 +514,25 @@ class LedgerRepository(
         val ok: Boolean get() = counts != null
     }
 
-    fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
+    fun ensureBox(boxId: String, name: String, createdHere: Boolean = false) {
+        // An existing row keeps its own answer: leaving and rejoining a box this book created must not turn a known history into an
+        // unknown one, which is what a plain REPLACE with the default would do.
+        val known = dao.box(boxId)?.createdHere ?: createdHere
+        dao.insertBox(BoxEntity(boxId, name, clock(), known))
+    }
+
+    /** True when this book made the box rather than joining one by code. */
+    fun boxCreatedHere(boxId: String): Boolean = dao.box(boxId)?.createdHere == true
     fun boxes(): List<BoxEntity> = dao.boxes()
+
+    /** The days this book already handed to [boxId]. In the book, so a restore or a second phone keeps them. */
+    fun boxSentDays(boxId: String): Set<String> = dao.boxSentDays(boxId).toSet()
+
+    /** Records a day as handed off. Idempotent: the primary key makes a repeat write nothing. */
+    fun markBoxDaySent(boxId: String, day: String) { dao.insertBoxSentDay(BoxSentDayEntity(boxId, day)) }
+
+    /** Writes a restored day. Same door as [markBoxDaySent]: one row per box and day, never two. */
+    fun restoreBoxSentDay(boxId: String, day: String) = dao.insertBoxSentDay(BoxSentDayEntity(boxId, day))
     fun box(boxId: String): BoxEntity? = dao.box(boxId)
     fun deleteBox(boxId: String) = dao.deleteBox(boxId)
 

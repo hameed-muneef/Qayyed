@@ -2876,6 +2876,44 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }    }
 
     /**
+     * The line «السجل السابق غير معروف هنا.» belongs to a box JOINED by code, not to one this book made.
+     *
+     * The screen read "no days sent yet" as "history unknown", so a box the person created himself - whose empty history is
+     * known - carried the warning too (Fateh, 14 Dec 2026). Both boxes are read on the same screen in the same run, so the
+     * difference is the box and not the route, the day or the run.
+     */
+    @Test fun theHistoryUnknownLineBelongsToAJoinedBoxNotAMadeOne() = runPart("box_history_line") {
+        val qApp = seedShop()
+        val sc = unlocked()
+        try {
+            val st = qApp.store()
+            // The made box: the same row the app's create path writes (createdHere = true; the controller case holds that path).
+            st.ensureBox("MADE2345", "صندوقي", createdHere = true)
+            qApp.prefs.boxId = "MADE2345"
+            qApp.prefs.boxName = "صندوقي"
+            clickTab(4); settle()
+            click("menu_settings"); settle()
+            runCatching { rule.preciseScrollTo("settings_box", Step.name) }
+            click("settings_box"); waitTag("box_members_note"); settle()
+            shot("box_line_made_here")
+            val made = runCatching {
+                rule.onAllNodesWithTag("box_history_unknown", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+            }.getOrDefault(false)
+            check(!made) { "a box this book made says its own history is unknown" }
+
+            // The joined box: the row a join by code writes, with no restore behind it and no day handed off.
+            pressBack(); settle()
+            st.ensureBox("JOIN2345", "صندوق سالم")
+            qApp.prefs.boxId = "JOIN2345"
+            qApp.prefs.boxName = "صندوق سالم"
+            click("settings_box"); waitTag("box_members_note"); settle()
+            shot("box_line_joined")
+            waitTag("box_history_unknown")
+            val joined = textsUnder("box_history_unknown").joinToString(" ")
+            check(joined.contains(S.boxHistoryUnknown)) { "the joined box does not say the history is unknown: " + joined }
+        } finally { runCatching { sc.close() } }    }
+
+    /**
      * A picture of every screen, in the order a person meets them, one image per step.
      *
      * Hameed asked for this on 12 Dec 2026: «جيب لي صور من كل الشاشات step by step». It is a walkthrough, not a test of behaviour:

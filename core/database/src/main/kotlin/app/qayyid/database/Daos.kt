@@ -119,6 +119,11 @@ interface LedgerDao {
     @Query("SELECT * FROM box WHERE id = :id") fun box(id: String): BoxEntity?
     @Query("DELETE FROM box WHERE id = :id") fun deleteBox(id: String)
     @Insert(onConflict = OnConflictStrategy.REPLACE) fun insertSharedOp(op: SharedOpEntity)
+
+    @Query("SELECT day FROM box_sent_day WHERE box_id = :boxId") fun boxSentDays(boxId: String): List<String>
+    /** Idempotent by primary key: handing the same day off twice writes one row. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun insertBoxSentDay(day: BoxSentDayEntity)
+    @Query("SELECT COUNT(*) FROM box_sent_day") fun boxSentDayCount(): Int
     @Query("SELECT * FROM shared_op ORDER BY updated_at, entry_id") fun allSharedOps(): List<SharedOpEntity>
     @Query("SELECT COUNT(*) FROM box") fun boxCount(): Int
     @Query("SELECT COUNT(*) FROM shared_op") fun sharedOpCount(): Int

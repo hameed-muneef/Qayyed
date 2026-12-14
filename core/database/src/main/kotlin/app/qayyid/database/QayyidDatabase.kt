@@ -9,13 +9,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * The Room schema version. The @Database annotation and the backup header both read this one constant, so the file can
  * no longer say a version the database is not. Raise it here with the migration and the new schemas/N.json.
  */
-const val DB_SCHEMA_VERSION = 6
+const val DB_SCHEMA_VERSION = 8
 
 @Database(
     entities = [
         BusinessEntity::class, CurrencyEntity::class, PartyEntity::class, LedgerEntryEntity::class,
         AllocationEntity::class, ReferenceCounterEntity::class, AuditEntity::class, FxRateEntity::class,
-        BoxEntity::class, SharedOpEntity::class,
+        BoxEntity::class, SharedOpEntity::class, BoxSentDayEntity::class,
     ],
     version = DB_SCHEMA_VERSION,
     exportSchema = true,
@@ -78,6 +78,32 @@ abstract class QayyidDatabase : RoomDatabase() {
          * tables and nothing else: no existing table is altered, so every row a merchant already has reads exactly as
          * before and no book is in a box until the merchant makes one.
          */
+        /**
+         * 6 -> 7 adds box_sent_day: the days this book already handed to a box, which used to live in this phone's settings.
+         *
+         * New table and nothing else: no existing table is altered, so every row a merchant already has reads exactly as before, and a
+         * book that never joined a box simply has an empty table. The old settings keys are moved into it by the app at startup, because
+         * a migration cannot read SharedPreferences (the same reason the fx rates are moved there, see MIGRATION_2_3).
+         */
+        /**
+         * 7 -> 8 adds box.created_here: whether THIS book made the box, or joined one by code.
+         *
+         * It exists so the screen can tell a box whose history is known from one that was joined without a restore, and the line that
+         * says the prior history is unknown stops appearing on a box the person made himself (Fateh, 14 Dec 2026). Additive with a
+         * default: a box a book already holds reads as joined, which is the answer that shows the line, never the one that hides it.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE box ADD COLUMN created_here INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `box_sent_day` (`box_id` TEXT NOT NULL, `day` TEXT NOT NULL, PRIMARY KEY(`box_id`, `day`))")
+            }
+        }
+
         val MIGRATION_5_6: Migration = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `box` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `created_at` INTEGER NOT NULL, PRIMARY KEY(`id`))")
@@ -177,6 +203,18 @@ abstract class QayyidDatabase : RoomDatabase() {
                    (SELECT COALESCE(SUM(amount_minor),0) FROM payment_allocation WHERE debt_entry_id=NEW.debt_entry_id AND voided_at IS NULL)
                    + NEW.amount_minor > (SELECT amount_minor FROM ledger_entry WHERE id=NEW.debt_entry_id);
                END""",
+        )
+
+        /**
+         * Every migration this database has, oldest first, as one list.
+         *
+         * A version bump is one entry here, and nothing else. The app's four builders and the migration tests' builders
+         * all add this array, so a new step cannot reach the app and miss a test. The miss this list exists to prevent:
+         * 6 -> 7 was added to the app's builders by hand and not to the six tests that open an old book, and all six
+         * went red on a run whose unit tests had otherwise passed.
+         */
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
         )
 
         /**

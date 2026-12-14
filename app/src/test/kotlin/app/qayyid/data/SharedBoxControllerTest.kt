@@ -238,6 +238,38 @@ class SharedBoxFailureTest {
         db.close()
     }
 
+    /**
+     * The day the screen hands off is recorded in the book, not only in the DAO.
+     *
+     * SharedBoxScreen writes this after WhatsApp actually opened (SharedBoxScreen.kt, the send path); this is the same call on the
+     * same controller, so a change that stops the bookkeeping - or writes it before the send - shows up here rather than only in a
+     * device walk nobody repeats.
+     */
+    @Test fun aDayHandedOffIsRecordedInTheBook() {
+        val (db, c, _) = make()
+        c.createBox("دفتر")
+        assertTrue("a fresh box has no days yet", c.sentDays().isEmpty())
+        val day = LocalDate.now()
+        c.markDaySent(day)
+        assertTrue("the day the screen handed off is not in the book", c.sentDays().contains(day.toString()))
+        c.markDaySent(day)
+        assertEquals("the same day twice is one day", 1, c.sentDays().size)
+        db.close()
+    }
+
+    /** A box made here is remembered as made here; a box joined by code is not, which is the whole reason the line can differ. */
+    @Test fun aBoxMadeHereIsNotABoxJoinedByCode() {
+        val (dbA2, made, madeId) = make()
+        made.createBox("دفتر")
+        assertEquals("a box made here is not recorded as made here", true, dbA2.ledgerDao().box(madeId.boxId!!)?.createdHere)
+        dbA2.close()
+
+        val (dbB2, joined, joinedId) = make()
+        joined.joinBox("ABCDEFGH")
+        assertEquals("a box joined by code claims to have been made here", false, dbB2.ledgerDao().box(joinedId.boxId!!)?.createdHere)
+        dbB2.close()
+    }
+
     @Test fun createJoinAndLeaveReturnTheFailureAndLeaveTheBoxStateAlone() {
         val (db, c, id) = make()
         db.openHelper.writableDatabase.execSQL("ALTER TABLE box RENAME TO box_gone")

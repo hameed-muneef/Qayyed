@@ -36,7 +36,10 @@ class OldFileUpgradeInstrumentedTest {
     private val key = "qayyid-upgrade-test-passphrase-01"
 
     /** The version the app's own @Database declares. A bump that forgets an upgrade test fails here first. */
-    private val currentVersion = 6
+    // The version an old file is expected to open at is the CURRENT one, read from the constant the database itself declares.
+    // It was the literal 6, so the case failed on every version bump with "expected:<6> but was:<7>" and then "<8>" - a stale
+    // expectation, not a broken upgrade (run 49242140889).
+    private val currentVersion = DB_SCHEMA_VERSION
 
     @After fun deleteUpgradedFiles() {
         for (v in 1..3) ctx.deleteDatabase(dbName(v))

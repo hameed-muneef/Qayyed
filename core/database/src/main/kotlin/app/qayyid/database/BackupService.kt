@@ -77,10 +77,12 @@ class BackupService(private val db: QayyidDatabase) {
         lateinit var ent: List<LedgerEntryEntity>; lateinit var alo: List<AllocationEntity>
         lateinit var cnt: List<ReferenceCounterEntity>; lateinit var aud: List<AuditEntity>; lateinit var fx: List<FxRateEntity>
         lateinit var boxes: List<BoxEntity>; lateinit var ops: List<SharedOpEntity>
+        val sentDays = LinkedHashMap<String, List<String>>()
         db.runInTransaction { // one consistent snapshot
             biz = dao.allBusiness(); cur = dao.allCurrencies(); par = dao.allParties(); ent = dao.allEntries()
             alo = dao.allAllocations(); cnt = dao.allCounters(); aud = dao.auditAll(); fx = dao.allFxRates()
             boxes = dao.boxes(); ops = dao.allSharedOps()
+            for (b in boxes) sentDays[b.id] = dao.boxSentDays(b.id).sorted()
         }
         // The container version is read from the rows actually going into the file, never supplied by the caller. A caller
         // that forgot to say "this book holds a three-decimal currency" used to produce a file at container 5 or 6 whose
@@ -121,7 +123,9 @@ class BackupService(private val db: QayyidDatabase) {
         if (containerVersion >= 4) fx.forEach { line("fx_rate", Rows.toMap(it)) }
         // The shared box rows (box, shared_op) are written from format 5 on. A book with no box writes none.
         val withBox = containerVersion >= Qyb.BOX_FROM_VERSION
-        if (withBox) boxes.forEach { line("box", Rows.toMap(it)) }
+        // The days already handed off travel on the box record itself, as an optional field: an older reader ignores it, and no new
+        // record type is introduced (restoreInto refuses a type it does not know).
+        if (withBox) boxes.forEach { line("box", Rows.boxWithDays(it, sentDays[it.id] ?: emptyList())) }
         if (withBox) ops.forEach { line("shared_op", Rows.toMap(it)) }
         extras.forEach { line(it.type, it.row) }
         val counts = linkedMapOf<String, Long>("business" to biz.size.toLong(), "currency" to cur.size.toLong(),
@@ -242,7 +246,12 @@ class BackupService(private val db: QayyidDatabase) {
                             // still read, counted and digested (the file is verified as it was written), and only the insert is
                             // skipped. This names the record it drops and touches no other table.
                             "fx_rate" -> Unit
-                            "box" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file"); d.insertBox(Rows.box(row)) }
+                            "box" -> {
+                                if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file")
+                                val b = Rows.box(row)
+                                d.insertBox(b)
+                                Rows.boxDays(row).forEach { day -> d.insertBoxSentDay(BoxSentDayEntity(b.id, day)) }
+                            }
                             "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
                             CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
                             else -> fail("unknown record type $t")
@@ -436,8 +445,29 @@ internal object Rows {
         if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
         return FxRateEntity(code, scaled, date)
     }
-    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt)
-    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"))
+    // created_here travels on the same record as the days, for the same reason: an older reader ignores a key it does not know, and an
+    // older file simply has none, which reads as "joined" - the answer that shows the warning, never the one that hides it.
+    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt,
+        "created_here" to if (e.createdHere) "1" else "0")
+    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"),
+        (sn(m, "created_here") ?: "0").let { it == "1" || it.equals("true", ignoreCase = true) })
+
+    /**
+     * The box record, with the days this book already handed off carried as an optional field on the SAME record.
+     *
+     * Not a record type of its own: restoreInto refuses a record type it does not know, so a new type would need a container version
+     * bump and an older app could not read a newer book at all. An extra field on a known record is ignored by an older reader, which
+     * restores the book with no history - exactly what it had before this existed (Fateh, 14 Dec 2026).
+     */
+    fun boxWithDays(e: BoxEntity, days: List<String>) =
+        toMap(e).apply { if (days.isNotEmpty()) put("days", days.joinToString(",")) }
+
+    /**
+     * The days a restored box record carried, if any. An older file has no such field at all, and a missing key must read as "none"
+     * rather than fail the whole restore - the seeded test caught exactly that (14 Dec 2026).
+     */
+    fun boxDays(m: Map<String, Any?>): List<String> =
+        (sn(m, "days") ?: "").split(",").map { it.trim() }.filter { it.isNotEmpty() }
     fun toMap(e: SharedOpEntity) = linkedMapOf<String, Any?>("entry_id" to e.entryId, "box_id" to e.boxId,
         "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
         "actor" to e.actor)
