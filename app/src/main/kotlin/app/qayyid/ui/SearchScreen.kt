@@ -262,7 +262,7 @@ private data class SearchRow(
  * open amount can hide behind a switched-off currency: a currency that holds ledger rows cannot be disabled
  * (LedgerRepository.disableCurrency refuses with CurrencyInUse).
  */
-private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchRow> {
+internal fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchRow> {
     // Both directions, always. The role filter is above this: it chose the parties, not the amounts.
     val sides = listOf(Side.RECEIVABLE, Side.PAYABLE)
     // Who has a history at all, so a settled party can say «مسدّد» instead of looking like a party with nothing on it. History
@@ -281,7 +281,8 @@ private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchR
         .map { p ->
             val lines = ArrayList<OpenLine>(4)
             for (side in sides) {
-                for (currency in snap.currencies) {
+                // The app's one currency order (currencyOrder), not the stored order: this screen reads money like every other.
+                for (currency in currencyOrder(snap.currencies, snap.currencyUsage)) {
                     val open = snap.openDebts(p.id, side, currency).sumOf { it.second }
                     if (open > 0L) lines += OpenLine(currency, side, open)
                 }
@@ -293,15 +294,18 @@ private fun searchRows(snap: Snapshot, query: String, role: Side?): List<SearchR
 }
 
 /** The amount lines under the count: one per currency and direction, added only across the parties already displayed. */
-private fun openTotals(rows: List<SearchRow>): List<OpenLine> {
+internal fun openTotals(rows: List<SearchRow>): List<OpenLine> {
     val sums = LinkedHashMap<Pair<String, Side>, Long>()
     for (row in rows) for (line in row.lines) {
         val key = line.currency to line.side
         sums[key] = (sums[key] ?: 0L) + line.minor
     }
+    // Sorted by the app's currency order, not by the currency code: the totals under the count are read in the same order as every other
+    // money list, and ISO order put EUR above SAR.
+    val order = currencyOrder(sums.keys.map { it.first }.distinct())
     return sums.map { (key, value) -> OpenLine(key.first, key.second, value) }
         .filter { it.minor > 0L }
-        .sortedWith(compareBy<OpenLine> { it.currency }.thenBy { it.side })
+        .sortedWith(compareBy<OpenLine> { order.indexOf(it.currency) }.thenBy { it.side })
 }
 
 /**

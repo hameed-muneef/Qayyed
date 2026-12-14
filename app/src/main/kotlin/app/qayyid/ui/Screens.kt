@@ -3146,14 +3146,14 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
     // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
     // The same function the rows below are built from, so the figure above them is their sum and cannot drift from it.
     val totals = remember(snap, side) {
-        DebtsTabRows.totals(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
+        DebtsTabRows.totals(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.openDebts(id, s, c) }
     }
     // A credit is real money owed the other way: it gets its own line under the total, never folded into it.
     val credits = remember(snap, side) {
-        DebtsTabRows.credits(snap.parties, side, snap.currencies) { id, s, c -> snap.balance(id, s, c) }
+        DebtsTabRows.credits(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.balance(id, s, c) }
     }
     val rows = remember(snap, side) {
-        DebtsTabRows.rows(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
+        DebtsTabRows.rows(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.openDebts(id, s, c) }
     }
     Column(Modifier.fillMaxSize()) {
         // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
