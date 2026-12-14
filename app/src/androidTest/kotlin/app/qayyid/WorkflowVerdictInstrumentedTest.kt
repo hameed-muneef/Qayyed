@@ -90,7 +90,7 @@ class WorkflowVerdictInstrumentedTest {
 
         // The ledger's answer and the cashbox's answer, asserted apart: the debt is settled, and the cash that came in is exactly 1,000.
         assertEquals("the debt is settled", 0L, bRepo.balance(ali, R, "YER"))
-        assertEquals("three payments on the ledger, not one netted figure", paid, snapshot(bDb).flow("PAYMENT", R, "YER"))
+        assertEquals("three payments on the ledger, not one netted figure", paid, snapshot(bDb).flow("PAYMENT", R, "YER", "2026-01-01"))
         assertEquals("and the cashbox counted exactly the 1,000 that came in", 100_000L, cashIn(bDb, Mode.BUSINESS))
 
         // The phone is closed and opened again: both figures are read from the reopened book.
@@ -104,7 +104,7 @@ class WorkflowVerdictInstrumentedTest {
         val (pDb, pRepo) = open(personal, "personal")
         pRepo.setupBusiness("بيت", "YE", listOf("YER")).ok()
         assertNull("the shop's customer is not in the personal book", pDb.ledgerDao().party(ali))
-        assertEquals("and no shop payment is in it", 0L, snapshot(pDb).flow("PAYMENT", R, "YER"))
+        assertEquals("and no shop payment is in it", 0L, snapshot(pDb).flow("PAYMENT", R, "YER", "2026-01-01"))
         assertEquals("so its cashbox has nothing in it", 0L, cashIn(pDb, Mode.PERSONAL))
 
         // Back to the shop: the day is where he left it.
