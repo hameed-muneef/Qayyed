@@ -159,7 +159,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         var scratch: app.qayyid.database.QayyidDatabase? = null
         try {
             scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
-            val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode)
+            val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode, bookTag = mode.key)
             summary.cashbook?.let { rec ->
                 try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
             }
@@ -206,7 +206,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
             // The shared-box identity is the install's, not a mode's: it stays global (the same phone writes the same device id in either mode).
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
-            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.backup)
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.backup, bookTag = mode.key)
             // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
             // let go (a wrong password or a damaged file loses nothing).
             if (discardWaiting) stagedHandoff.discardWaiting()

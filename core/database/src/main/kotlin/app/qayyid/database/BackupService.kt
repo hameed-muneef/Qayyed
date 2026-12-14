@@ -181,7 +181,14 @@ class BackupService(private val db: QayyidDatabase) {
          * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
          * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: BackupMode): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: BackupMode,
+                        /**
+                         * The book this restore is for, so a refusal the staging repository meets is filed under it (StorageRefusals) instead
+                         * of going to whichever book opened last. A validation-only run into a scratch database passes the book it is checking
+                         * for, which is still the book whose merchant would have read the line.
+                         */
+                        bookTag: String = "",
+        ): RestoreSummary {
             val info = peek(file)
             if (info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
             val d = staging.ledgerDao()
@@ -355,7 +362,7 @@ class BackupService(private val db: QayyidDatabase) {
                 }
                 for ((kind, top) in highest) if ((counters[kind] ?: 1L) <= top) fail("a reference counter is behind existing references")
 
-                val repo = LedgerRepository(staging)
+                val repo = LedgerRepository(staging, bookTag = bookTag)
                 if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")
                 @Suppress("UNCHECKED_CAST") val balances = m["balances"] as List<Map<String, Any?>>
                 for (b in balances) {
