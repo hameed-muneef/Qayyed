@@ -290,6 +290,14 @@ class BackupService(private val db: QayyidDatabase) {
                 throw e
             } catch (e: CorruptBackupException) {
                 throw e
+            // The two named refusals are rethrown like the two above. They are not RestoreFailedException on purpose - each carries a fact the
+            // screen says in its own words - so the catch-all below was converting them into "the copy did not pass the check", which is
+            // exactly the generic sentence they exist to replace. The order of the restore's checks is unchanged: the row rules run inside the
+            // transaction, the counts and the digest after the loop, and this catch-all last.
+            } catch (e: RestoreDoubleReversalException) {
+                throw e
+            } catch (e: RestoreReversalNeedsVoidException) {
+                throw e
             } catch (e: Exception) {
                 // A duplicate key or another constraint means the file does not fit this schema.
                 // Report it the same way as any other bad backup instead of letting a raw SQLite error out.
