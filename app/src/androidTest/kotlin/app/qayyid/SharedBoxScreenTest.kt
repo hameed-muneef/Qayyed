@@ -66,9 +66,11 @@ class SharedBoxScreenTest {
         rule.expectTagShown("box_code", "box")
         rule.expectTagShown("box_join", "box")
         rule.expectTextShown(S.boxOffNote, "box")
-        // Both ways in, as words a person can read and pick: two tags would pass on a screen that drew two empty boxes.
-        rule.expectTextShown(S.boxCreate, "box")
-        rule.expectTextShown(S.boxJoin, "box")
+        // Both ways in, as words a person can read and pick: two tags would pass on a screen that drew two empty boxes. The words are
+        // read on the button that carries the action, because «إنشاء صندوق» also titles the section above it and a text-on-screen
+        // assertion finds both (run 49237593832).
+        rule.expectTextContains("box_create", S.boxCreate, "box")
+        rule.expectTextContains("box_join", S.boxJoin, "box")
     }
 
     @Test fun aCodeThatWasRefusedSaysSoOnTheScreen() {

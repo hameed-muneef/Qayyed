@@ -3093,11 +3093,15 @@ class ScreensTest {
             check(f.exists()) { "no backup file was written to " + f.absolutePath }
             val bytes = f.readBytes()
             check(bytes.size > 4_096) { "the backup file is " + bytes.size + " bytes, which is too small to hold the seeded book" }
-            // The container's own header: QYDB, then a big-endian header length, then the header (Qyb.kt:151).
-            check(String(bytes, 0, 4, Charsets.US_ASCII) == "QYDB") { "the file does not start with the container's magic: " + String(bytes, 0, 4, Charsets.US_ASCII) }
-            val headerLen = java.nio.ByteBuffer.wrap(bytes, 4, 4).int
-            check(headerLen in 1..4_096) { "the container declares a header of " + headerLen + " bytes" }
-            check(bytes.size > 8 + headerLen) { "the file is shorter than its own header: " + bytes.size + " bytes for a header of " + headerLen }
+            // The container's own header: the magic is EIGHT bytes, "QYDBKUP" and a 1, then a big-endian header length, then the
+            // header (Qyb.kt:102 for the magic, Qyb.kt:151 for the order it is written in). Reading the length at offset 4 lands
+            // inside the magic: it read the "KUP\u0001" half as 1263882241, which is what made this look like a 1.2 GB header.
+            check(String(bytes, 0, 7, Charsets.US_ASCII) == "QYDBKUP" && bytes[7] == 1.toByte()) {
+                "the file does not start with the container's eight-byte magic: " + bytes.take(8)
+            }
+            val headerLen = java.nio.ByteBuffer.wrap(bytes, 8, 4).int
+            check(headerLen in 1..(1 shl 20)) { "the container declares a header of " + headerLen + " bytes" }
+            check(bytes.size > 12 + headerLen) { "the file is shorter than its own header: " + bytes.size + " bytes for a header of " + headerLen }
             // Encrypted, not a copy of the database: a plaintext SQLite file starts with this instead.
             check(!String(bytes, 0, 15, Charsets.US_ASCII).startsWith("SQLite format 3")) { "the backup holds a plaintext database" }
             // The counts are the book's own, so a file that was written with the wrong rows cannot pass.
