@@ -86,12 +86,23 @@ class Snapshot(
      * used to come out in ISO order, so AED could sit above the display currency while the cards above them led with it.
      */
     fun balances(partyId: String, side: Side): List<Pair<String, Long>> =
-        app.qayyid.domain.CurrencyOrder.of(displayBase, currencies.filter { sums.containsKey(Triple(partyId, side.name, it)) })
+        app.qayyid.domain.CurrencyOrder.of(currencies.filter { sums.containsKey(Triple(partyId, side.name, it)) }, currencyUsage)
             .map { it to balance(partyId, side, it) }
 
     /** Total per currency for a side. Never summed across currencies. */
+    /**
+     * Records per currency: the count the currencies screen shows and the one the ordering reads for its most-used slot. Every
+     * ledger row counts, a reversal and the row it reverses included - they are records the person made, and the currencies screen
+     * already refuses to switch off a currency that holds them.
+     */
+    val currencyUsage: Map<String, Long> by lazy { entries.groupingBy { it.currency }.eachCount().mapValues { it.value.toLong() } }
+
+    /** [codes] in the app's one order, with this book's own counts behind the most-used slot. */
+    fun orderedCurrencies(codes: List<String> = currencies): List<String> =
+        app.qayyid.domain.CurrencyOrder.of(codes, currencyUsage)
+
     fun totals(side: Side): List<Pair<String, Long>> =
-        currencies.map { c -> c to entries.filter { it.side == side.name && it.currency == c }.sumOf { it.effectMinor } }
+        orderedCurrencies().map { c -> c to entries.filter { it.side == side.name && it.currency == c }.sumOf { it.effectMinor } }
             .filter { (c, v) -> v != 0L || entries.any { it.side == side.name && it.currency == c } }
 
     fun partiesOf(side: Side): List<PartyEntity> =

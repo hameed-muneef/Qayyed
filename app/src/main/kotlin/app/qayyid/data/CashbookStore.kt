@@ -202,7 +202,10 @@ object CashbookAggregator {
         for (c in ledger.currencies) set += c
         if (app.qayyid.domain.CurrencyPolicy.allowed(app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN, ledger.countryCurrencyCode,
                 ledger.inUseCurrencies.toSet(), Entitlement.pro)) set += app.qayyid.domain.CurrencyPolicy.FREE_FOREIGN
-        return app.qayyid.domain.CurrencyOrder.of(ledger.displayBase, set.toList())
+        // The most-used slot reads the two books together, the same way the currencies screen counts them.
+        val usage = HashMap<String, Long>(ledger.currencyUsage)
+        for (e in cash.entries) usage[e.currency] = (usage[e.currency] ?: 0L) + 1L
+        return app.qayyid.domain.CurrencyOrder.of(set.toList(), usage)
     }
 
     fun summarize(

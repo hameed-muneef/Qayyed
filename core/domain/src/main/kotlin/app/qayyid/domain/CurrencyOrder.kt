@@ -14,13 +14,31 @@ package app.qayyid.domain
  * the same way.
  */
 object CurrencyOrder {
-    /** The three the owner named, in his order. */
-    private val named = listOf("SAR", "USD", "EUR")
+    /**
+     * The four the owner named, in his order. 14 Dec 2026: «ترتيب ظهور العملات، المفروض اول 5 هم السعودية واليمن والدولار واليورو».
+     * The country currency no longer jumps to the front: the head is fixed, so two books holding the same currencies list them the
+     * same way whatever country they are set to.
+     */
+    private val head = listOf("SAR", "YER", "USD", "EUR")
 
-    fun of(display: String, codes: List<String>): List<String> {
-        val head = if (display.isNotBlank() && display in codes) listOf(display) else emptyList()
-        val rest = codes.filter { it != display }
-            .sortedWith(compareBy({ named.indexOf(it).let { i -> if (i < 0) named.size else i } }, { it }))
-        return head + rest
+    /**
+     * [codes] in the app's one order: the four named codes, then the book's most-used currency, then the rest by ISO code.
+     *
+     * [usage] is a record count per currency - the same count the currencies screen shows, ledger rows plus cashbook rows. The
+     * most-used slot is empty when nothing has a count, and the list then reads exactly as the remainder always has: stable and
+     * alphabetical. The tie-break is the ISO code and never the amount: amounts in different currencies and different minor-unit
+     * scales are not comparable without a rate, so a movement-based tie-break would be arbitrary.
+     *
+     * The remainder is left as it was - by code - because the owner named the fifth slot and nothing else about the rest.
+     */
+    fun of(codes: List<String>, usage: Map<String, Long> = emptyMap()): List<String> {
+        val list = codes.distinct()
+        val inHead = head.filter { it in list }
+        val rest = list.filter { it !in inHead }
+        val mostUsed = rest.filter { (usage[it] ?: 0L) > 0L }
+            .sortedWith(compareByDescending<String> { usage[it] ?: 0L }.thenBy { it })
+            .firstOrNull()
+        val tail = rest.filter { it != mostUsed }.sorted()
+        return inHead + listOfNotNull(mostUsed) + tail
     }
 }
