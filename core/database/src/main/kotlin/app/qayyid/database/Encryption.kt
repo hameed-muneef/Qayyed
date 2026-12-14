@@ -211,6 +211,17 @@ object QayyidDatabaseFactory {
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java).allowMainThreadQueries()
             .addMigrations(*QayyidDatabase.ALL_MIGRATIONS).build()
 
+    /**
+     * Plain FILE-backed database for JVM tests only, at [file]. Same triggers and migrations as the app's database, so a test can close it,
+     * reopen the same bytes and read what a restart really leaves behind. Never use in the app: this one is not encrypted.
+     */
+    fun fileForTests(context: Context, file: File): QayyidDatabase =
+        Room.databaseBuilder(context, QayyidDatabase::class.java, file.absolutePath)
+            .allowMainThreadQueries()
+            .addCallback(triggerCallback)
+            .addMigrations(*QayyidDatabase.ALL_MIGRATIONS)
+            .build()
+
     /** Plain in-memory database for JVM tests only. Never use in the app. */
     fun inMemoryForTests(context: Context): QayyidDatabase =
         Room.inMemoryDatabaseBuilder(context, QayyidDatabase::class.java)
