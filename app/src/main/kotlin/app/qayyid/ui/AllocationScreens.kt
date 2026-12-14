@@ -105,7 +105,10 @@ fun PaymentAllocationScreen(
     }
 
     // One fraction, never two numbers: one string, and at the largest text it may wrap after the slash rather than lose a digit.
-    val distributedText = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
+    // The zero-width space after the slash is the break opportunity: at twice the type the fraction is wider than a 320dp screen, and
+    // without it the paragraph had nowhere to break and was drawn on one line and clipped (runs 49369560279 and 49406908826). It draws
+    // nothing and reads the same to a screen reader.
+    val distributedText = "${formatMinor(distributed, view.payment.currency)} /\u200B${formatMinor(view.payment.amountMinor, view.payment.currency)}"
 
     Column(Modifier.fillMaxSize().background(t.bg).testTag("alloc_root")) {
         // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
@@ -215,19 +218,16 @@ fun PaymentAllocationScreen(
             // Both payment-level figures, pinned: the fraction the merchant is dividing and what is left of it. Neither can be cut by
             // the viewport or covered by the line below it, because neither is inside the scroll region.
             Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                // One row, not two: the label takes whatever width the fraction does not need, and the fraction is measured first, so it
-                // is never squeezed by the label beside it. Where both fit on one line they do (360dp at 2.0); on a 320dp screen the label
-                // wraps to a second line instead of the fraction losing a digit, which is the cut runs 49369560279 and 49388308560 both
-                // hit. Nothing is shrunk and nothing is dropped.
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        distributedText,
-                        color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                        maxLines = 2, softWrap = true,
-                        modifier = Modifier.testTag("alloc_distributed_value"),
-                    )
-                }
+                // The label above the fraction, not beside it: side by side the fraction was squeezed and the layout reported it cut
+                // sideways at both 320dp and 360dp (run 49406908826). Above it, the fraction has the whole width and the break opportunity
+                // in distributedText is what lets it wrap instead of losing a digit.
+                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
+                Text(
+                    distributedText,
+                    color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                    maxLines = 2, softWrap = true,
+                    modifier = Modifier.testTag("alloc_distributed_value"),
+                )
                 RemainingLine(remaining, remainingLabel, view.payment.currency)
             }
         }
