@@ -33,13 +33,14 @@ class FxImportRetryTest {
         prefs.setFx("SAR", 1_000_000L, "2026-01-01", "YER")
     }
 
-    @After fun tearDown() { StorageRefusals.forget(""); db.close() }
+    @After fun tearDown() { StorageRefusals.forget(Mode.BUSINESS.key); db.close() }
 
     @Test fun aRefusedImportLeavesTheFlagUnsetAndTheNextStartImports() {
         val trigger = "CREATE TRIGGER refuse_fx BEFORE INSERT ON fx_rate BEGIN SELECT RAISE(ABORT, 'refused'); END"
         db.openHelper.writableDatabase.execSQL(trigger)
         val seen = mutableListOf<Throwable>()
-        StorageRefusals.listen("") { seen.add(it) }
+        // The refusal is attributed to the book that made it, so the case listens on that book's own tag.
+        StorageRefusals.listen(Mode.BUSINESS.key) { seen.add(it) }
         val threw = try { store.importFxFromPrefs(prefs); false } catch (_: Exception) { true }
         assertTrue("the refusal is not turned into a normal answer", threw)
         assertFalse("the flag is not written, so the migration is not over", prefs.fxImported)

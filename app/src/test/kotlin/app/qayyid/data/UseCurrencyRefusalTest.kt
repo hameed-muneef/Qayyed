@@ -38,10 +38,12 @@ class UseCurrencyRefusalTest {
         cust = (store.addParty("Ali", null, true, false) as Result.Ok).value
         // USD is not enabled yet, so using it is a write; the database refuses that write.
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_currency BEFORE INSERT ON currency BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        StorageRefusals.listen("") { seen.add(it) }
+        // The refusal is attributed to the book that made it, so the case listens on that book's own tag: Store files under
+        // its mode key, and a listener for any other name would never be handed the line.
+        StorageRefusals.listen(Mode.BUSINESS.key) { seen.add(it) }
     }
 
-    @After fun tearDown() { StorageRefusals.forget(""); db.close() }
+    @After fun tearDown() { StorageRefusals.forget(Mode.BUSINESS.key); db.close() }
 
     private fun assertStopped(r: Result<*>) {
         assertEquals(LedgerError.Storage, (r as Result.Err).error)
