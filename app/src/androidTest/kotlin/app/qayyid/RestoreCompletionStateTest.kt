@@ -52,7 +52,13 @@ class RestoreCompletionStateTest {
     }
 
     @Test fun whatIsSavedCarriesNoSecret() {
-        val saved = with(SaverScope { true }) { RestoreProgress.Saver.save(RestoreProgress(RStep.DONE, false)) }
+        // SaverScope as an object, not a lambda: `SaverScope { true }` is a SAM conversion the compiler does not accept here
+        // (run 49366909775: "Cannot infer type for this parameter" on the lambda, and then `save` unresolved because the receiver's
+        // type was never inferred). The interface has one method, so the object is the same thing written plainly.
+        val scope = object : SaverScope {
+            override fun canBeSaved(value: Any): Boolean = true
+        }
+        val saved: Any? = with(scope) { RestoreProgress.Saver.save(RestoreProgress(RStep.DONE, false)) }
         assertEquals("the step's name and the cash-book answer, nothing else", listOf<Any>("DONE", false), saved)
         assertFalse(
             "no string but the step's name may be saved",
