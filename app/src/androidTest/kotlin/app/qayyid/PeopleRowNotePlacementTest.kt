@@ -154,7 +154,11 @@ class PeopleRowNotePlacementTest {
             val text = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("|")?.trim()
             val b = n.boundsInRoot
             if (!text.isNullOrEmpty() && (b.width <= 0f || b.height <= 0f)) {
-                collapsed += "id=" + n.id + " text=" + text + " bounds=" + b
+                // The chain as well as the node: which container measured it to nothing is the question, and a bare id does not answer it.
+                val chain = generateSequence(n) { it.parent }.map { p ->
+                    "id=" + p.id + " tag=" + p.config.getOrNull(SemanticsProperties.TestTag) + " bounds=" + p.boundsInRoot
+                }.toList()
+                collapsed += "id=" + n.id + " text=" + text + " bounds=" + b + "\n  chain: " + chain.joinToString(" <- ")
             }
             n.children.forEach { walk(it) }
         }
