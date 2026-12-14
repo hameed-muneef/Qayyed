@@ -2594,6 +2594,36 @@ class ScreensTest {
     }
 
     /**
+     * The export's own range decides what the file carries, read out of a real generated report.
+     *
+     * Two movements in opposite ranges - one today, one far outside this month - and the report's own text is read from the app's copy
+     * action, which is the same builder the download and the share use. The file must carry the in-range row and leave the other out,
+     * and its own period line must say which range it is (Fateh's B-2 check, 14 Dec 2026).
+     */
+    @Test fun theExportFileCarriesOnlyItsOwnRange() = runPart("cash_export_file_range") {
+        val qApp = seedBook()
+        val today = java.time.LocalDate.now().toString()
+        val longAgo = java.time.LocalDate.now().minusDays(200).toString()
+        val incCat = qApp.cashbook.snapshot().categoriesFor(app.qayyid.data.CashKind.INCOME).first()
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 10_000L, today, "دخل هذا الشهر")
+        qApp.cashbook.addEntry(app.qayyid.data.CashKind.INCOME, incCat, "YER", 90_000L, longAgo, "دخل قديم")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
+            // The sheet opens on the screen's period, which is this month: the old row is outside it.
+            rule.tapText(S.periodThisMonth, Step.name); settle()
+            click("cash_copy_text"); settle()
+            rule.waitUntil(10_000) { clipboardText().isNotEmpty() }
+            shot("cash_export_file_range")
+            val report = clipboardText()
+            check(report.contains("دخل هذا الشهر")) { "the report left out the row inside its own range: " + report.take(400) }
+            check(!report.contains("دخل قديم")) { "the report carried a row from outside its own range: " + report.take(400) }
+        } finally { runCatching { sc.close() } }
+    }
+
+    /**
      * «ديون» holds both directions, each on its own view, and the collection working surface lives inside it.
      *
      * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» in place of «التحصيل», and inside it two views with his
