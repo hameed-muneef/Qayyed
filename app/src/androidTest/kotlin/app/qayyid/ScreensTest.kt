@@ -2583,9 +2583,12 @@ class ScreensTest {
             waitTag("cash_period_row"); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             shot("cash_export_scope")
-            val preview = textsUnder("cashbook_toggle_export").joinToString(" ")
-            check(preview.contains(S.entriesCount(2))) {
-                "the export sheet counts the screen's filtered movements instead of its own period's: " + preview
+            // The count is read off the whole tree, not off the tile's own tag: the tile's tag wraps the header, and the preview line
+            // lives inside the sheet the header opens (this assertion found that out on run 49198233388 by reading the header alone).
+            val previewShown = rule.onAllNodes(androidx.compose.ui.test.hasText(S.entriesCount(2)), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+            check(previewShown) {
+                "the export sheet does not count both movements of its own period while the screen is filtered: expected " + S.entriesCount(2)
             }
         } finally { runCatching { sc.close() } }
     }
