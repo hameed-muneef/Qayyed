@@ -25,7 +25,7 @@ class StorageRefusalTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
+        repo = LedgerRepository(db, clock = { TestClock.at(++tick) }, newId = { "id-${++idSeq}" })
         repo.setupBusiness("Shop", "YE", listOf("YER"))
     }
 

@@ -77,8 +77,8 @@ class SharedBoxTwoPhoneTest {
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
         startDay(1)
-        a = LedgerRepository(dbA, clock = { aNow }, newId = { "a-${++aSeq}" })
-        b = LedgerRepository(dbB, clock = { bNow }, newId = { "b-${++bSeq}" })
+        a = LedgerRepository(dbA, clock = { TestClock.at(aNow) }, newId = { "a-${++aSeq}" })
+        b = LedgerRepository(dbB, clock = { TestClock.at(bNow) }, newId = { "b-${++bSeq}" })
         for (r in listOf(a, b)) {
             r.setupBusiness("Shop", "YE", listOf("YER"))
             r.ensureBox(box, "دفتر المحل")

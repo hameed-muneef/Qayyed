@@ -48,7 +48,7 @@ class WorkflowVerdictInstrumentedTest {
     private fun open(slot: DbSlot, tag: String): Pair<QayyidDatabase, LedgerRepository> {
         val key = DatabaseKeyStore(ctx, dbName = slot.db, keyFileName = slot.keyFile).getOrCreate()
         val db = QayyidDatabaseFactory.openEncrypted(ctx, slot.db, key).also { opened += it }
-        return db to LedgerRepository(db, clock = { ++tick }, bookTag = tag)
+        return db to LedgerRepository(db, clock = { TestClock.at(++tick) }, bookTag = tag)
     }
 
     private fun close() { opened.forEach { it.close() }; opened.clear() }

@@ -31,8 +31,8 @@ class ImportRefusalReportTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        a = LedgerRepository(dbA, clock = { now }, newId = { "a-${++idSeq}" })
-        b = LedgerRepository(dbB, clock = { now }, newId = { "b-${++idSeq}" })
+        a = LedgerRepository(dbA, clock = { TestClock.at(now) }, newId = { "a-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { TestClock.at(now) }, newId = { "b-${++idSeq}" })
         for (r in listOf(a, b)) { r.setupBusiness("Shop", "YE", listOf("YER")); r.ensureBox(box, "دفتر المحل") }
         now += 1000
         StorageRefusals.listen("") { seen.add(it) }
@@ -78,7 +78,7 @@ class ImportRefusalReportTest {
         val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
         a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
         val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
-        val bugged = LedgerRepository(dbB, clock = { throw IllegalStateException("a bug, not the database") }, newId = { "b-${++idSeq}" })
+        val bugged = LedgerRepository(dbB, clock = { TestClock.at(throw IllegalStateException("a bug, not the database")) }, newId = { "b-${++idSeq}" })
         val o = bugged.importBox(file, box, "dev-b", "هاتف ب", now)
         assertEquals(LedgerRepository.Refusal.UNEXPECTED, o.refusal)
         assertEquals("the cause was reported once", 1, seen.size)
@@ -90,7 +90,7 @@ class ImportRefusalReportTest {
         val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000
         a.recordDebt(cust, Side.RECEIVABLE, "YER", Minor(1_000), "2026-12-01"); now += 1000
         val file = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-01", "2026-12-01", 0L, Long.MAX_VALUE)
-        val cancelled = LedgerRepository(dbB, clock = { throw java.util.concurrent.CancellationException("cancelled") }, newId = { "b-${++idSeq}" })
+        val cancelled = LedgerRepository(dbB, clock = { TestClock.at(throw java.util.concurrent.CancellationException("cancelled")) }, newId = { "b-${++idSeq}" })
         try { cancelled.importBox(file, box, "dev-b", "هاتف ب", now); org.junit.Assert.fail("a cancellation was turned into an outcome") }
         catch (e: kotlin.coroutines.cancellation.CancellationException) { /* goes on up */ }
         assertEquals("nothing was imported", 0, dbB.ledgerDao().allEntries().size)

@@ -34,7 +34,7 @@ class BoxSentDayTest {
 
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ctx); dbs += db
-        repo = LedgerRepository(db, clock = { 1_000L })
+        repo = LedgerRepository(db, clock = { TestClock.at(1_000L) })
         repo.setupBusiness("متجر", "YE", listOf("YER"))
     }
 
@@ -68,7 +68,7 @@ class BoxSentDayTest {
         BackupService(db).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
         BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
-        assertEquals(setOf("2026-12-09", "2026-12-10"), LedgerRepository(dst, clock = { 1_000L }).boxSentDays("BOX23456"))
+        assertEquals(setOf("2026-12-09", "2026-12-10"), LedgerRepository(dst, clock = { TestClock.at(1_000L) }).boxSentDays("BOX23456"))
     }
 
     @Test fun theBoxRecordCarriesTheDaysAsAnOptionalField() {
@@ -105,7 +105,7 @@ class BoxSentDayTest {
         BackupService(db).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
         val dst = staging()
         BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
-        assertTrue("a restored box made here came back as joined", LedgerRepository(dst, clock = { 1_000L }).boxCreatedHere("BOX23456"))
+        assertTrue("a restored box made here came back as joined", LedgerRepository(dst, clock = { TestClock.at(1_000L) }).boxCreatedHere("BOX23456"))
     }
 
     /** An older file has no such key: the box reads as joined, which shows the line rather than hiding it. */

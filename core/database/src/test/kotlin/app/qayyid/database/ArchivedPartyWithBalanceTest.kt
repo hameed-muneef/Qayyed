@@ -36,8 +36,8 @@ class ArchivedPartyWithBalanceTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        a = LedgerRepository(dbA, clock = { now }, newId = { "id-${++idSeq}" })
-        b = LedgerRepository(dbB, clock = { now }, newId = { "id-${++idSeq}" })
+        a = LedgerRepository(dbA, clock = { TestClock.at(now) }, newId = { "id-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { TestClock.at(now) }, newId = { "id-${++idSeq}" })
         for (r in listOf(a, b)) { r.setupBusiness("Shop", "YE", listOf("YER")); r.ensureBox(box, "دفتر المحل") }
         now += 1000
     }

@@ -27,7 +27,7 @@ class ShopNameTest {
 
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
-        repo = LedgerRepository(db, clock = { ++t })
+        repo = LedgerRepository(db, clock = { TestClock.at(++t) })
     }
     @After fun tearDown() = db.close()
 

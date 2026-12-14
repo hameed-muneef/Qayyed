@@ -42,7 +42,7 @@ class SameDayCoverageTest {
     @Test fun theEarlierWrittenSameDayDebtIsCoveredFirstEvenWhenItsIdSortsLast() {
         val ids = ArrayDeque(listOf("z-written-first", "a-written-second", "p-1"))
         var tick = 1_000L
-        val repo = LedgerRepository(db, clock = { tick }, newId = { ids.removeFirst() })
+        val repo = LedgerRepository(db, clock = { TestClock.at(tick) }, newId = { ids.removeFirst() })
         val c = customer()
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(100), day)
         tick = 2_000L
@@ -54,7 +54,7 @@ class SameDayCoverageTest {
 
     @Test fun withTheSameWrittenTimeTheReferenceDecides() {
         val ids = ArrayDeque(listOf("z-written-first", "a-written-second", "p-1"))
-        val repo = LedgerRepository(db, clock = { 1_000L }, newId = { ids.removeFirst() })
+        val repo = LedgerRepository(db, clock = { TestClock.at(1_000L) }, newId = { ids.removeFirst() })
         val c = customer()
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(100), day)
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(200), day)
@@ -65,7 +65,7 @@ class SameDayCoverageTest {
     @Test fun aStoredPlacementIsTheMerchantsInstructionAndDoesNotMove() {
         val ids = ArrayDeque(listOf("z-written-first", "a-written-second", "p-1", "p-2", "p-3"))
         var tick = 1_000L
-        val repo = LedgerRepository(db, clock = { tick }, newId = { ids.removeFirst() })
+        val repo = LedgerRepository(db, clock = { TestClock.at(tick) }, newId = { ids.removeFirst() })
         val c = customer()
         repo.recordDebt(c, Side.RECEIVABLE, "YER", Minor(100), day)
         tick = 2_000L

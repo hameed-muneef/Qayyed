@@ -31,7 +31,7 @@ class RestoreArchivedWithBalanceTest {
 
     private fun source(): Pair<QayyidDatabase, LedgerRepository> {
         val src = QayyidDatabaseFactory.inMemoryForTests(ctx).also { dbs += it }
-        val repo = LedgerRepository(src, clock = { ++tick })
+        val repo = LedgerRepository(src, clock = { TestClock.at(++tick) })
         repo.setupBusiness("متجر", "YE", listOf("YER", "SAR"))
         return src to repo
     }

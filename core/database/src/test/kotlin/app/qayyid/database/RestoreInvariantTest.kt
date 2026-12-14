@@ -44,7 +44,7 @@ class RestoreInvariantTest {
 
     @Before fun setUp() {
         src = QayyidDatabaseFactory.inMemoryForTests(ctx); dbs += src
-        repo = LedgerRepository(src, clock = { ++tick })
+        repo = LedgerRepository(src, clock = { TestClock.at(++tick) })
         repo.setupBusiness("Shop", "YE", listOf("YER", "SAR"))
     }
 

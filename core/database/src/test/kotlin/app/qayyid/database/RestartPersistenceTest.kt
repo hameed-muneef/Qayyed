@@ -46,7 +46,7 @@ class RestartPersistenceTest {
         db?.close()
         val opened = QayyidDatabaseFactory.fileForTests(ctx, file)
         db = opened
-        return LedgerRepository(opened, clock = { ++tick }, bookTag = "business")
+        return LedgerRepository(opened, clock = { TestClock.at(++tick) }, bookTag = "business")
     }
 
     @After fun tearDown() { db?.close() }

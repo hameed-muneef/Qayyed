@@ -37,7 +37,7 @@ class PartyArchiveOpenVersusNetTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { now }, newId = { "id-${++idSeq}" })
+        repo = LedgerRepository(db, clock = { TestClock.at(now) }, newId = { "id-${++idSeq}" })
         repo.setupBusiness("Shop", "YE", listOf("YER"))
         now += 1000
     }

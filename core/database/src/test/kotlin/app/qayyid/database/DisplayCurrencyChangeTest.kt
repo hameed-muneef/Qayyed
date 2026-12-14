@@ -30,7 +30,7 @@ class DisplayCurrencyChangeTest {
 
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { ++tick })
+        repo = LedgerRepository(db, clock = { TestClock.at(++tick) })
         repo.setupBusiness("متجر", "YE", listOf("YER", "USD")).ok()
     }
 

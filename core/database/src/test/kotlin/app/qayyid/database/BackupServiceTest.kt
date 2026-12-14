@@ -42,7 +42,7 @@ class BackupServiceTest {
 
     @Before fun setUp() {
         src = QayyidDatabaseFactory.inMemoryForTests(ctx); dbs += src
-        repo = LedgerRepository(src, clock = { ++tick })
+        repo = LedgerRepository(src, clock = { TestClock.at(++tick) })
         repo.setupBusiness("متجر \"الأمل\"", "YE", listOf("YER", "SAR"))
         val ali = repo.addParty("علي", "777", true, false).ok()
         val sup = repo.addParty("Supplier", null, false, true).ok()
@@ -286,7 +286,7 @@ class BackupServiceTest {
      */
     @Test fun aLegacyRateAboveTheCeilingDoesNotPoisonTheBackup() {
         val fresh = QayyidDatabaseFactory.inMemoryForTests(ctx).also { dbs += it }
-        val r = LedgerRepository(fresh, clock = { ++tick })
+        val r = LedgerRepository(fresh, clock = { TestClock.at(++tick) })
         r.setupBusiness("متجر", "YE", listOf("YER", "USD", "SAR"))
         val tooBig = app.qayyid.domain.FxEstimate.MAX_RATE_SCALED + 1L
         assertTrue(r.importFxIfEmpty(mapOf("USD" to tooBig, "SAR" to 500_000L), emptyMap(), "YER"))
@@ -594,7 +594,7 @@ class BackupServiceTest {
         assertEquals("the restored row lost its own last-change time", nov, restored.updatedAt)
         assertEquals("dev-new", restored.deviceId)
 
-        val dstRepo = LedgerRepository(dst, clock = { todayNoon })
+        val dstRepo = LedgerRepository(dst, clock = { TestClock.at(todayNoon) })
         val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
         val todayFile = dstRepo.buildBoxFile("box-1", "dev-new", "هاتف جديد", todayNoon, today.toString(), today.toString(), start, end)
