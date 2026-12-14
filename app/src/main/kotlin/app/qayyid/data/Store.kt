@@ -510,8 +510,21 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
      * Records a cashbook action in the book's audit log. The cashbook is a separate file that hard-deletes, so this is how a
      * manual add or delete appears in the same log as the ledger's own actions instead of leaving no trace at all.
      */
-    fun auditCashbook(action: String, entryId: String, before: String?, after: String?) =
-        repo.auditExternal(action, "cashbook_entry", entryId, before, after)
+    fun auditCashbook(action: String, entryId: String, before: String?, after: String?) {
+        // The movement and this row are two writes to two stores - the cashbook file and the book's database - so they cannot share one
+        // transaction. A transient failure (a busy database, a disk that frees up) is therefore retried once before it is reported: the
+        // row is the only trace a manual cash movement leaves, and one lost to a momentary lock is a movement the log cannot explain.
+        try {
+            repo.auditExternal(action, "cashbook_entry", entryId, before, after)
+        } catch (first: Exception) {
+            try {
+                repo.auditExternal(action, "cashbook_entry", entryId, before, after)
+            } catch (second: Exception) {
+                second.addSuppressed(first)
+                throw second
+            }
+        }
+    }
 
     /** The newest [limit] audit rows, newest first. Read-only: the log is written by the repository, never here. */
     fun auditLog(limit: Int = 200): List<AuditRow> = dao.auditRecent(limit).map { a ->
