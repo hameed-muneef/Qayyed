@@ -2510,10 +2510,14 @@ class ScreensTest {
             fun numbers() = Regex("[0-9][0-9,]*").findAll(textsUnder("cash_period_summary").joinToString(" ")).map { it.value }.toSet()
             val onYear = numbers()
             check(onYear.contains("1,000")) { "the year chip does not show this year's 1,000 before anything is cleared: " + textsUnder("cash_period_summary") }
-            // A filter, so the clear chip is offered; then clear it, and the year must still be the period. The status chip is the one
-            // this screen draws (there is no kind chip here), and every seeded row is active, so its figures do not move.
-            rule.tapText(S.cashFilterStatus + ": " + S.periodAll, Step.name); settle()
+            // The clear chip lives on the LEDGER PAGE with the filter row, not on the cashbook screen: the search field there is what
+            // raises it. Typing in it is a filter, and clearing that filter must leave the year where it is.
+            waitTagScroll("cash_card_ledger"); settle()
+            click("cash_card_ledger"); waitTag("cashbook_search"); settle()
+            type("cashbook_search", "بداية"); settle()
             rule.tapText(S.cashFilterClear, Step.name); settle()
+            pressBack(); settle()
+            waitTag("cash_period_row"); settle()
             shot("cash_clear_keeps_period")
             val summary = numbers()
             check(!summary.contains("1,700")) { "clearing the filters moved the period to the whole book: " + textsUnder("cash_period_summary") }
@@ -2568,10 +2572,15 @@ class ScreensTest {
             click("tab_4"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
             waitTag("cash_period_row"); settle()
             click("cash_period_all"); settle()
-            // Two taps on the status chip take it from «الكل» to «نشطة» to «ملغاة», which hides both movements from the screen while the
-            // export's own scope still holds them.
-            rule.tapText(S.cashFilterStatus + ": " + S.periodAll, Step.name); settle()
-            rule.tapText(S.cashFilterStatus + ": " + S.cashStatusActive, Step.name); settle()
+            // The screen's own filter is the ledger page's search: a word only one movement carries hides the other from the screen,
+            // while the export's own scope must still count both.
+            waitTagScroll("cash_card_ledger"); settle()
+            click("cash_card_ledger"); waitTag("cashbook_search"); settle()
+            type("cashbook_search", "دخل"); settle()
+            val onScreen = textsUnder("cashbook_search").joinToString(" ")
+            check(!onScreen.contains("مصروف")) { "the ledger page does not show the search in effect, so this case proves nothing: " + onScreen }
+            pressBack(); settle()
+            waitTag("cash_period_row"); settle()
             reveal("cashbook_toggle_export"); click("cashbook_toggle_export"); settle()
             shot("cash_export_scope")
             val preview = textsUnder("cashbook_toggle_export").joinToString(" ")
