@@ -163,6 +163,11 @@ object S {
     // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): money whose stored date cannot be read. It is not young and not late,
     // so it gets its own row rather than being counted as a debt entered today, and the note says which field to correct.
     const val agingUnknownDate = "تاريخ غير مقروء"
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): the card's total is a conversion of the sums, the rows are each converted
+    // on their own, so adding the rows by hand can give a slightly different number. It says so once, without suggesting the total is wrong: the
+    // converted total is the figure the owner chose.
+    const val cashConvertedTotalNote = "هذا الإجمالي محوَّل إلى عملة العرض: يُحوَّل مرة واحدة، وكل صف يُحوَّل وحده، فقد يختلف عن جمع الصفوف."
     const val agingUnknownDateNote = "مبالغ لم يُقرأ تاريخها، وهي محسوبة في الإجمالي. صحّح تاريخ الحركة لتدخل في عمرها الصحيح."
     const val ageDays1 = "31 – 60 يومًا"
     const val ageDays2 = "61 – 90 يومًا"

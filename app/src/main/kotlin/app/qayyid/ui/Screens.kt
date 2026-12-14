@@ -3417,7 +3417,13 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                             IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
                             Column(Modifier.weight(1f)) {
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                ageBadgeText(it0.oldestDays)?.let { age -> Text(age, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}")) }
+                                // A row whose only date cannot be read has no age: it says so where the age would be, instead of drawing an age
+                                // computed from an invented date, and instead of leaving a blank the merchant cannot act on.
+                                if (it0.openDebts.any { od -> !app.qayyid.domain.IsoDate.isValid(od.date) }) {
+                                    Text(S.agingUnknownDate, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.background(t.surface, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                } else {
+                                    ageBadgeText(it0.oldestDays)?.let { age -> Text(age, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}")) }
+                                }
                                 // The last-payment column of the summary: the date of the newest payment that still stands,
                                 // read off the same age the engine already computed so the two can never disagree.
                                 it0.lastPaymentDays?.let { d ->

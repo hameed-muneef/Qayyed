@@ -1523,6 +1523,16 @@ fun CashbookScreen(
                     count = summary.items.size,
                     allPeriod = period == "all",
                 )
+                // The card's figure is the conversion of the sums, while the rows below are each converted on their own, so adding them by hand
+                // can give a slightly different number. Said once, here, so the merchant is not left to discover it by arithmetic - and said
+                // without implying the figure is wrong, because the converted total is the figure the owner chose («تمام مع الاجمالي»).
+                if (oneBase != null) {
+                    Text(
+                        S.cashConvertedTotalNote,
+                        color = c.textSecondary, fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).testTag("cash_converted_total_note"),
+                    )
+                }
                 if (curs.size > 1) {
                     CashCard(c) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
