@@ -96,6 +96,14 @@ object WriteFailure {
         is PrefsCommitFailed -> "prefs_commit:" + t.setting
         // The code is one of the companion's literals, so this can never carry a value the merchant typed.
         is TaskFailed -> "task:" + t.code
+        // A restore the reader refused: WHICH refusal, from the closed set in BackupService.RestoreRefusal. Without this every reader refusal
+        // reached the ring as "other", so two different refusals were indistinguishable in the field: the enum was closed and tested, and the
+        // one place that would tell them apart collapsed them all. A refusal carrying none says so rather than borrowing another's name.
+        is app.qayyid.database.RestoreFailedException -> "restore_refused:" + t.code
+        // The swap did not finish, and which of the two shapes it was matters on the next start: in one the files on disk are the restored
+        // ones, in the other they are not.
+        is app.qayyid.database.SwapIncompleteException ->
+            if (t.restoreFinished) "swap_incomplete:finished" else "swap_incomplete:not_finished"
         is android.database.sqlite.SQLiteConstraintException -> "db_constraint"
         is android.database.sqlite.SQLiteException -> "db_storage"
         is IllegalArgumentException -> "value_refused"
