@@ -56,7 +56,17 @@ class CashbookCodecCauseTest {
         // Typed once, so the three assertions below read the same object: `is` inside assertTrue does not smart-cast for the next lines.
         val format = unreadable!!.cause as? CashbookCodec.FormatException
         assertNotNull("the loader's cause is the codec's refusal", format)
-        assertEquals("whose reason is the unchanged sentence", "not valid JSON", format!!.message)
+        // The claim is that the wrapper does not rewrite the parser's reason, so the reason is compared with the one the codec itself gives
+        // for the same bytes rather than with a sentence typed here. Typed here, "not valid JSON" was simply the wrong sentence: these bytes
+        // are not JSON and the codec says the more specific thing - "not a cashbook file" (run 49409846667).
+        val codecReason = try {
+            CashbookCodec.parse("not a cashbook")
+            null
+        } catch (f: CashbookCodec.FormatException) {
+            f.message
+        }
+        assertNotNull("the codec refuses these bytes on its own too", codecReason)
+        assertEquals("whose reason is the unchanged sentence", codecReason, format!!.message)
         assertNotNull("and which now carries the parser's own failure", format.cause)
     }
 }
