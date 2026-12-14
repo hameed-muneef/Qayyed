@@ -608,6 +608,15 @@ object S {
     const val errCorrectionRule = "التصحيح لا يكون إلا على حركة أخرى لنفس الاسم والجهة والعملة، ولا على قيد إلغاء."
     const val errPartyNeedsRole = "لا بد أن يكون الاسم عميلًا أو موردًا، أو كليهما."
     /** Archiving a name that still shows a balance is refused: the balance is settled first. */
+    /**
+     * The archive refusal, composed per side and per currency. Composed by the agent, for Hameed to reword. Unused until an archive control
+     * exists (see ArchiveRefusalText), and kept beside the generic line it will replace.
+     */
+    const val archiveCurrencyHidden = "عملة غير معروضة في القوائم"
+    const val archiveListSeparator = "، و"
+    fun archiveOwes(amount: String, currency: String) = "عليه " + amount + " " + currencyShort(currency)
+    fun archiveOwed(amount: String, currency: String) = "له " + amount + " " + currencyShort(currency)
+    fun archiveRefused(detail: String) = "لا يمكن حذف الاسم: " + detail + ". سدِّد أولًا ثم احذفه."
     const val errPartyHasBalance = "لا يمكن حذف الاسم وعليه رصيد في عملة واحدة على الأقل. سدِّد الرصيد أولًا ثم احذفه."
     /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */
     const val errStorageSave = "لم يُحفظ شيء: تعذّر على التطبيق حفظ البيانات. أغلق التطبيق وافتحه، وتأكد من وجود مساحة فارغة على الهاتف."
