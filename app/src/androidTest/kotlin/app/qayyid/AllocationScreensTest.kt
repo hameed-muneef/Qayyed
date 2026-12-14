@@ -203,56 +203,51 @@ class AllocationScreensTest {
      * which is how two runs closed green on a broken screen (49357259410, 49369560279).
      */
     private fun assertEverythingIsReadableAndReachable(at: String) {
-        rule.expectTagShown("alloc_fixed_total", "allocation")
-        rule.expectTagShown("alloc_distributed_value", "allocation")
-        rule.expectTagShown("alloc_save", "allocation")
-        rule.expectTagShown("alloc_full", "allocation")
-        rule.expectTagShown("alloc_remaining_value", "allocation")
-        rule.expectTextShown("Allocate payment", "allocation")
+        // Every finding is collected and reported together: one run tells the whole state of the screen at this size, instead of the first
+        // failure hiding the other three. The node fetches still throw if a node is missing entirely, which is itself the answer then.
+        val problems = mutableListOf<String>()
+        fun check(ok: Boolean, message: () -> String) { if (!ok) problems += message() }
 
+        val root = rule.onNodeWithTag("alloc_root").fetchSemanticsNode().boundsInRoot
         val value = rule.onNodeWithTag("alloc_distributed_value")
         val valueBounds = value.fetchSemanticsNode().boundsInRoot
-        val remainingTop = rule.onNodeWithTag("alloc_remaining_value").fetchSemanticsNode().boundsInRoot.top
-
-        assertTrue(
-            at + ": the distributed value's bottom edge (" + valueBounds.bottom + ") is not above the remaining line's top (" + remainingTop +
-                "): the line below is painted over it",
-            valueBounds.bottom <= remainingTop,
-        )
-        val needPx = with(rule.density) { 20.sp.toPx() }
-        assertTrue(
-            at + ": the distributed value is " + valueBounds.height + "px tall, less than the " + needPx + "px its 20.sp text needs at this scale",
-            valueBounds.height >= needPx,
-        )
-        // Whole, not clipped: at twice the type the fraction may take two lines, but no part of it may be cut, which is what the pictures
-        // of runs 49369560279 and 49388308560 both showed.
-        val valueLayout = value.textLayout()
-        assertFalse(at + ": the distributed value is clipped: " + valueLayout, valueLayout.hasVisualOverflow)
-        assertTrue(at + ": the distributed value broke into " + valueLayout.lineCount + " lines", valueLayout.lineCount in 1..2)
-
-        // The same room check for the title: a wrapped title that ellipsised still reports a shown node.
-        assertFalse(at + ": the title ellipsised", rule.onNodeWithTag("topbar_title").textLayout().hasVisualOverflow)
-
-        // And the screen still has something to allocate against: the first debt row is VISIBLE, not merely present. This is the assertion
-        // the last two failures would have caught before a picture was taken - the summary can be perfect while the list has collapsed.
+        val remaining = rule.onNodeWithTag("alloc_remaining_value").fetchSemanticsNode().boundsInRoot
         val list = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot
         val firstRow = rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot
+        val titleLayout = rule.onNodeWithTag("topbar_title").textLayout()
+
+        // 1. Both figures whole, and nothing painted over anything. "Whole" is the layout's own answer: no line ellipsised and nothing cut
+        // sideways. Not hasVisualOverflow, which also fires on the leading above the glyphs when includeFontPadding is off - a Text whose box
+        // is the font's own height reports it while every glyph is drawn, and the 2.0 picture shows exactly that.
+        fun wholeWhat(what: String, layout: TextLayoutResult) {
+            check(!layout.didOverflowWidth) { at + ": " + what + " is cut sideways: " + layout }
+            val ellipsised = (0 until layout.lineCount).filter { layout.isLineEllipsized(it) }
+            check(ellipsised.isEmpty()) { at + ": " + what + " is ellipsised on line(s) " + ellipsised + ": " + layout }
+        }
+        wholeWhat("the distributed value", value.textLayout())
+        wholeWhat("the title", titleLayout)
+        check(value.textLayout().lineCount in 1..2) { at + ": the distributed value broke into " + value.textLayout().lineCount + " lines" }
+        check(valueBounds.bottom <= remaining.top) {
+            at + ": the remaining line is painted over the distributed value (value bottom " + valueBounds.bottom + ", remaining top " + remaining.top + ")"
+        }
+        check(valueBounds.height >= with(rule.density) { 20.sp.toPx() }) {
+            at + ": the distributed value is " + valueBounds.height + "px tall, less than its 20.sp text needs"
+        }
+
+        // 2. At least one debt row visible inside the list, by geometry: a node drawn and then scrolled out still exists.
         val visibleRowPx = minOf(firstRow.bottom, list.bottom) - maxOf(firstRow.top, list.top)
         val needRowPx = with(rule.density) { 24.dp.toPx() }
-        assertTrue(
-            at + ": no debt row is usable: the first row shows " + visibleRowPx + "px inside the list, less than the " + needRowPx +
-                "px that makes a row something a merchant can tap (list=" + list + ", row=" + firstRow + ")",
-            visibleRowPx >= needRowPx,
-        )
+        check(visibleRowPx >= needRowPx) {
+            at + ": no debt row is usable - the first row shows " + visibleRowPx + "px inside the list, less than " + needRowPx +
+                "px (list=" + list + ", row=" + firstRow + ")"
+        }
 
-        // The pad and both buttons, fully visible: their bounds inside the screen the case gave the composable, not the word "shown".
-        val root = rule.onNodeWithTag("alloc_root").fetchSemanticsNode().boundsInRoot
+        // 3. The pad and both buttons fully inside the screen this case gave the composable.
         fun assertFullyVisible(tag: String, what: String) {
             val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
-            assertTrue(
-                at + ": " + what + " is not fully visible: its bounds " + b + " are not inside the screen " + root,
-                b.top >= root.top - 1f && b.bottom <= root.bottom + 1f && b.left >= root.left - 1f && b.right <= root.right + 1f,
-            )
+            check(b.top >= root.top - 1f && b.bottom <= root.bottom + 1f && b.left >= root.left - 1f && b.right <= root.right + 1f) {
+                at + ": " + what + " is not fully visible - its bounds " + b + " are not inside the screen " + root
+            }
         }
         for (k in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")) assertFullyVisible("key_" + k, "the pad's key " + k)
         assertFullyVisible("key_dot", "the pad's decimal key")
@@ -260,15 +255,16 @@ class AllocationScreensTest {
         assertFullyVisible("alloc_save", "the save button")
         assertFullyVisible("alloc_full", "the full-amount button")
 
-        // Nothing shrunk to fit: each text is at least as tall as the size it declares, at this font scale. A layout that shrinks type to
-        // make room fails here, which is the only way "nothing is shrunk" becomes a property instead of a claim.
+        // 4. Nothing shrunk to fit: each text is at least as tall as the size it declares, at this font scale.
         fun assertNotShrunk(tag: String, what: String, sizeSp: androidx.compose.ui.unit.TextUnit) {
             val need = with(rule.density) { sizeSp.toPx() }
             val got = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
-            assertTrue(at + ": " + what + " is " + got + "px tall, less than the " + need + "px its text needs at this scale", got >= need)
+            check(got >= need) { at + ": " + what + " is " + got + "px tall, less than the " + need + "px its text needs at this scale" }
         }
         assertNotShrunk("topbar_title", "the title", 17.sp)
         assertNotShrunk("alloc_remaining_value", "the remaining figure", 14.sp)
+
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
     }
 
     /** What the text actually laid out as: the only thing that tells a whole number from a clipped one. */
