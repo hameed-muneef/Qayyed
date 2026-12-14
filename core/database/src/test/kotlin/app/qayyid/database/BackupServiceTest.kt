@@ -565,7 +565,7 @@ class BackupServiceTest {
         assertEquals("the restored row lost its own last-change time", nov, restored.updatedAt)
         assertEquals("dev-new", restored.deviceId)
 
-        val dstRepo = LedgerRepository(dst) { todayNoon }
+        val dstRepo = LedgerRepository(dst, clock = { todayNoon })
         val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
         val todayFile = dstRepo.buildBoxFile("box-1", "dev-new", "هاتف جديد", todayNoon, today.toString(), today.toString(), start, end)
