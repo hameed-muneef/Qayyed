@@ -3201,7 +3201,6 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * unapplied credit beside an open invoice, and a reminder badge that says handoff rather than sent. Those need wording from the
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
-@Composable
 /**
  * The label a credit line carries, in the book being read.
  *
@@ -3223,6 +3222,7 @@ internal fun debtsSummaryCurrencies(
     credits: List<Pair<String, Long>>,
 ): List<String> = (totals.map { it.first } + credits.filter { it.second != 0L }.map { it.first }).distinct()
 
+@Composable
 fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
