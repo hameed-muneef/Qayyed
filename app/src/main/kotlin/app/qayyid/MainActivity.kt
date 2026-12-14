@@ -136,6 +136,11 @@ sealed interface Route {
     data class License(val note: String? = null) : Route
     data object Cashbook : Route
     data class AddCash(val kind: CashKind) : Route
+    /**
+     * The search destination. The business bar carries it as a tab; the personal bar does not, so the personal book reaches the same
+     * screen from «المزيد» - one destination, one result list, both books.
+     */
+    data object Search : Route
 }
 
 // FragmentActivity (still a ComponentActivity) is what BiometricPrompt needs.
@@ -860,6 +865,7 @@ fun QayyidRoot(
                     "backup" -> push(Route.Backup)
                     "security" -> push(Route.Security)
                     "rates" -> push(Route.Rates)
+                    "search" -> push(Route.Search)
                     "editlog" -> push(Route.EditLog)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
@@ -957,6 +963,12 @@ fun QayyidRoot(
             onBack = { pop() },
             wasSaved = { k -> app.prefs.saveLanded(k) },
             forgetSave = { k -> app.prefs.forgetSaveLanded(k) },
+        )
+        Route.Search -> SearchScreen(sn,
+            onOpenParty = { id, side -> push(Route.Party(id, side)) },
+            onAddParty = { side -> push(Route.AddParty(side)) },
+            personal = app.mode() == Mode.PERSONAL,
+            onOpenEntry = { push(Route.Details(it)) },
         )
         Route.NewTxType -> NewTxTypeScreen(
             cashbookEnabled = cashbookEnabled,

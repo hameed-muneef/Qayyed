@@ -412,6 +412,10 @@ object S {
     // ---- the search destination: the bar label is the owner's own word (07:07), and «طرف» is his too - he used «الأطراف»
     // himself when he asked for one list instead of customers and suppliers ----
     const val searchTab = "بحث"
+    /** The heading over the entries a search found, above the people whose name it matched. */
+    const val searchRecords = "الحركات"
+    /** What the search row in «المزيد» says under its label, in the personal book where the bar has no search tab. */
+    const val moreSearchSub = "ابحث في الحركات والأشخاص"
     const val addParty = "إضافة طرف"
 
     // ---- the two roles as the person form shows them, singular, the words the app's own counted phrases already use ----

@@ -317,7 +317,7 @@ fun MainScaffold(
                     banner = backupBanner,
                 )
                 MainTab.SEARCH -> SearchScreen(
-                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL,
+                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL, onOpenEntry = onEntry,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
@@ -380,6 +380,7 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true) {
     val t = LocalTokens.current
     val itemsList = buildList {
         if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
+        add(Triple("search", S.searchTab, S.moreSearchSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
         add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))

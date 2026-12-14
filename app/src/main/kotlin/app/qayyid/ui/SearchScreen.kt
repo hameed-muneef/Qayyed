@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import app.qayyid.export.StatementCsv
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,8 @@ fun SearchScreen(
     onOpenParty: (partyId: String, side: Side) -> Unit,
     onAddParty: (side: Side) -> Unit,
     personal: Boolean = false,
+    /** Opens one record found by the search. Default does nothing, so a caller that only needs the people list is unchanged. */
+    onOpenEntry: (entryId: String) -> Unit = {},
 ) {
     // Empty query and null side: null means All. Both survive a rotation.
     var query by rememberSaveable { mutableStateOf("") }
@@ -66,6 +69,23 @@ fun SearchScreen(
 
     val rows = remember(snap, query, role) { searchRows(snap, query, role) }
     val totals = remember(rows) { openTotals(rows) }
+    // The records the same query finds: the merchant's own words on an entry, an exact amount, or a date. Empty query means no
+    // records at all, because a book-wide list of every entry is the ledger, not a search. Capped: a search is a way to find a row,
+    // and the first hundred is enough to do it on a phone. The rule itself is domain BookSearch, tested on the JVM.
+    val recordHits = remember(snap, query) {
+        val q = app.qayyid.domain.BookSearch.parse(query)
+        if (q.isEmpty) emptyList() else snap.entries.asSequence()
+            .map { e ->
+                app.qayyid.domain.BookSearch.Record(
+                    id = e.id, partyId = e.partyId, partyName = snap.party(e.partyId)?.name.orEmpty(),
+                    date = e.entryDate, amountMinor = e.amountMinor, currency = e.currency,
+                    words = e.description.orEmpty(),
+                )
+            }
+            .filter { app.qayyid.domain.BookSearch.matchesRecord(it, q) }
+            .take(100)
+            .toList()
+    }
     val colours = MaterialTheme.colorScheme
 
     Column(Modifier.fillMaxSize().testTag("search_screen")) {
@@ -133,6 +153,24 @@ fun SearchScreen(
             contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // The records first: an entry the query finds is what the merchant was hunting, and the people whose name it matched are
+            // the context around it. The heading only exists when there is something under it.
+            if (recordHits.isNotEmpty()) {
+                item { Text(S.searchRecords, color = colours.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                items(recordHits, key = { "entry_" + it.id }) { hit ->
+                    val party = hit.partyName
+                    Column(
+                        Modifier.fillMaxWidth().testTag("search_entry_" + hit.id).clickable { onOpenEntry(hit.id) }.padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(party, color = colours.onSurface, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(StatementCsv.dateText(hit.date) + " · " + amountToken(hit.amountMinor, hit.currency), color = colours.onSurface, fontSize = 13.sp)
+                        if (hit.words.isNotBlank()) {
+                            Text(hit.words, color = colours.onSurfaceVariant, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
             if (rows.isEmpty()) {
                 item {
                     // Only the sentence: adding is a permanent action at the top of this screen, not something that appears once a

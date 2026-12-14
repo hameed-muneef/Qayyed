@@ -20,9 +20,11 @@ class RouteCodecTest {
         Route.AddEntry(true, "p1", Side.RECEIVABLE),
         Route.Details("e1"), Route.Allocate("e2"), Route.License("حد العملاء"), Route.Cashbook,
         Route.AddCash(CashKind.EXPENSE),
+        // The search destination, which the personal book reaches from «المزيد» because its bar has no search tab.
+        Route.Search,
     )
 
-    @Test fun everyOneOfTheTwentyThreeScreensSurvivesTheRoundTrip() {
+    @Test fun everyOneOfTheTwentyFourScreensSurvivesTheRoundTrip() {
         // 14 data objects and 9 data classes: the whole sealed interface, each variant once. NewTx carries the side the
         // new-transaction chooser settled, so it is listed with one set rather than with none.
         assertEquals(23, every.size)
