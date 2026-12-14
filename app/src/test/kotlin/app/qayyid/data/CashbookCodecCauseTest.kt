@@ -59,8 +59,10 @@ class CashbookCodecCauseTest {
         // The claim is that the wrapper does not rewrite the parser's reason, so the reason is compared with the one the codec itself gives
         // for the same bytes rather than with a sentence typed here. Typed here, "not valid JSON" was simply the wrong sentence: these bytes
         // are not JSON and the codec says the more specific thing - "not a cashbook file" (run 49409846667).
+        // The codec call the loader itself makes, on the same bytes: unseal is what refuses this file ("not a cashbook file" - it does not
+        // carry the magic prefix), and comparing against parse() was comparing against a different refusal entirely (run 49414273868).
         val codecReason = try {
-            CashbookCodec.parse("not a cashbook")
+            CashbookCodec.unseal(File(d, "cashbook.enc").readBytes(), w)
             null
         } catch (f: CashbookCodec.FormatException) {
             f.message
