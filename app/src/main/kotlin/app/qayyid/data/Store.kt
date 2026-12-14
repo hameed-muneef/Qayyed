@@ -441,6 +441,9 @@ class Snapshot(
 class Store(private val db: QayyidDatabase, val mode: Mode) {
     // The tag is the book's own: a refusal this store's writes meet is filed in THIS book's diagnostics, never the other's.
     private val repo = LedgerRepository(db, bookTag = mode.key)
+
+    /** The book's own clock. The shared box's file header and the backup's stamp are taken from here, so "today" is set once. */
+    fun now(): Long = repo.now()
     private val dao = db.ledgerDao()
 
     /** One row of the edit log, as the screen shows it: who or what changed, the old and new value, and why. */
@@ -478,7 +481,7 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
         repo.exportBox(boxId, deviceId, deviceName, exportedAt, fromDate, toDate, fromMillis, toMillis)
 
     fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
-                  now: Long = System.currentTimeMillis()) = repo.importBox(text, expectedBox, deviceId, deviceName, now)
+                  now: Long = repo.now()) = repo.importBox(text, expectedBox, deviceId, deviceName, now)
 
     fun ensureBox(boxId: String, name: String, createdHere: Boolean = false) = repo.ensureBox(boxId, name, createdHere)
 

@@ -53,6 +53,12 @@ class LedgerRepository(
      */
     private fun reportRefusal(e: Throwable) = StorageRefusals.report(bookTag, e)
     private class Rollback : RuntimeException()
+    /**
+     * The book's own clock, as a value. One clock reaches every write path: the repository stamps with it, the shared box's file
+     * header and stamps take theirs from here, and the backup's own stamp comes from the same source. A test that sets "today"
+     * therefore sets it once, and nothing downstream keeps a second clock. Production passes nothing and gets the wall clock.
+     */
+    fun now(): Long = clock()
     /** Today in the book's own clock, as an ISO date: the boundary the future-date rule compares against. */
     private fun todayIso(): String =
         java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()

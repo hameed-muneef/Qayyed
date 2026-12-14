@@ -53,7 +53,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
+        val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
@@ -113,7 +113,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
+        val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
         return built to summary

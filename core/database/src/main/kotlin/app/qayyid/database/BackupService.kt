@@ -109,7 +109,14 @@ data class BackupFileInfo(val mode: BackupMode, val formatVersion: Int)
  * Not yet covered: attachments (the table does not exist yet) and bounded memory for very large datasets
  * (rows are read into memory by table).
  */
-class BackupService(private val db: QayyidDatabase) {
+class BackupService(
+    private val db: QayyidDatabase,
+    /**
+     * The same clock the book writes with, so the file's own stamp is that book's "now" and not a second reading of the wall
+     * clock. Production passes nothing: the default is the wall clock, and behaviour is unchanged when nothing is injected.
+     */
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
     private val dao = db.ledgerDao()
 
     /**
@@ -118,7 +125,7 @@ class BackupService(private val db: QayyidDatabase) {
      */
     fun export(
         out: OutputStream, password: CharArray?, recoveryKey: ByteArray, appVersion: String,
-        now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
+        now: Long = clock(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
         // Only tests pass this: a restore has to be provable against a file an older build wrote.
         // The mode decides the container: business stays at 5 (unchanged for an older app), personal is 6 and says so in its header.

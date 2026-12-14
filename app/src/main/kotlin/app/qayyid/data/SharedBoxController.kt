@@ -125,7 +125,7 @@ class SharedBoxController(
     private fun buildDay(day: LocalDate): app.qayyid.database.LedgerRepository.BuiltFile? {
         val box = id.boxId ?: return null
         val (from, to) = dayWindow(day)
-        val built = store.buildBoxFile(box, id.deviceId, id.deviceName, System.currentTimeMillis(),
+        val built = store.buildBoxFile(box, id.deviceId, id.deviceName, store.now(),
             day.toString(), day.toString(), from, to)
         // A day with only a rename or an archive has no operations but still has something to send.
         return if (changesIn(built.text) == 0) null else built
