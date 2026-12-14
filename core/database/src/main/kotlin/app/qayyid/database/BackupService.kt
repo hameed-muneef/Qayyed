@@ -442,13 +442,16 @@ internal object Rows {
         "device_id" to e.deviceId, "device_name" to e.deviceName, "created_at" to e.createdAt, "updated_at" to e.updatedAt,
         "actor" to e.actor)
     /**
-     * With a [stamp] the row takes the restoring device's id and name and the restore time as updated_at; created_at,
-     * the entry, the box and the actor stay as written. Without one (tests only) the row is read as stored. The box row
-     * itself carries no device fields, so it needs no stamp.
+     * With a [stamp] the row takes the restoring device's id and name, so this phone is the one that wrote it here. Its own
+     * last-change time, created_at, entry, box and actor stay exactly as written - including the time with the stamp: a restore
+     * that moved every restored row to the restore time made a book of history look like a day's work, and the day's box file
+     * then carried rows from months ago (Fateh, 13 Dec 2026). A restored row is as old as it was, so it travels in the file of
+     * its own day and never in today's. Without a stamp (tests only) the row is read as stored. The box row itself carries no
+     * device fields, so it needs no stamp.
      */
     fun sharedOp(m: Map<String, Any?>, stamp: RestoreStamp? = null) = SharedOpEntity(s(m, "entry_id"), s(m, "box_id"),
         stamp?.deviceId ?: s(m, "device_id"), stamp?.deviceName ?: s(m, "device_name"),
-        l(m, "created_at"), stamp?.at ?: l(m, "updated_at"), s(m, "actor"))
+        l(m, "created_at"), l(m, "updated_at"), s(m, "actor"))
     fun toMap(e: AuditEntity) = linkedMapOf<String, Any?>("seq" to e.seq, "at" to e.at, "actor" to e.actor, "action" to e.action,
         "entity_type" to e.entityType, "entity_id" to e.entityId, "before_json" to e.beforeJson, "after_json" to e.afterJson,
         "reason" to e.reason, "prev_hash" to b64(e.prevHash), "hash" to b64(e.hash))
