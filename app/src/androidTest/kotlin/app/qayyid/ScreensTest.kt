@@ -3597,6 +3597,48 @@ class ScreensTest {
     }
 
 
+    /**
+     * A merchant on the largest system text allocates a payment against a debt, and the allocation is stored.
+     *
+     * The screen at 2.0 used to be the total and the pad with no debt row on it at all (device screenshot, run 49245278888), so the
+     * payment could not be allocated at all. This walks the merchant's own path at 2.0: the profile's log, the payment's «تخصيص»,
+     * the debt row, the pad, save - and then reads the stored row, because a screen that says it saved and a book that holds the
+     * row are two different claims.
+     */
+    @Test fun aMerchantOnLargeTextAllocatesAPaymentAndItIsStored() = runPart("alloc_stored_large_text") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        val pid = newId(st.addParty("عميل التخصيص", null, true, false))
+        val debtId = (st.addDebt(pid, Side.RECEIVABLE, "YER", 100_000L, null, daysAgo(4)) as app.qayyid.domain.Result.Ok).value.id
+        val payId = (st.addPayment(pid, Side.RECEIVABLE, "YER", 40_000L, null, daysAgo(1)) as app.qayyid.domain.Result.Ok).value.id
+        sh("settings put system font_scale 2.0")
+        val sc = unlocked()
+        try {
+            waitTag("card_receivable"); settle()
+            openPeople(Side.RECEIVABLE)
+            waitTagScroll(peopleRow("عميل التخصيص"), SEARCH_RESULTS)
+            click(peopleRow("عميل التخصيص")); waitTag("profile_balance"); settle()
+            click("prof_log"); settle()
+            runCatching { rule.preciseScrollTo("allocate_payment", Step.name) }
+            click("allocate_payment"); waitTag("alloc_fixed_total"); settle()
+            shot("alloc_stored_font2")
+            // A debt row is on screen at 2.0, and it takes the tap.
+            rule.expectTagShown("alloc_debt_" + debtId, Step.name)
+            click("alloc_debt_" + debtId); settle()
+            // 400.00 on the pad: the whole payment, against one debt.
+            click("key_4"); click("key_0"); click("key_0"); settle()
+            rule.expectTextContains("alloc_value_" + debtId, "400", Step.name, unmerged = true)
+            click("alloc_save"); settle()
+            rule.waitUntil(20_000) {
+                qApp.store().snapshot().allocations.any { it.debtEntryId == debtId && it.paymentEntryId == payId && it.voidedAt == null && it.amountMinor == 40_000L }
+            }
+            shot("alloc_stored_font2_after")
+        } finally {
+            sh("settings put system font_scale 1.0")
+            runCatching { sc.close() }
+        }
+    }
+
     /** What phase one recorded: this process's id, then the party and entry it stored. In the app's files dir, which a force-stop keeps. */
     private fun deathMarker() = File(ctx.filesDir, "persistence_check.txt")
 
