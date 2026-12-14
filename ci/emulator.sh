@@ -81,7 +81,15 @@ for i in $(seq 1 "$REPEAT"); do
   adb logcat -c >/dev/null 2>&1 || true
   if [ "$REPEAT" = 1 ]; then RERUN=(); else RERUN=(--rerun); fi
   # timeout -k: TERM at the limit, KILL 60 seconds later if gradle ignores it. Exit 124 is the timeout, 137 is the KILL.
-  timeout -k 60 "$LIMIT_SEC" ./gradlew :core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}" \
+  # A filter names app test classes, so a filtered run runs the app's connected task alone: the filter was being passed to
+  # :core:database too, which has no such class and failed with "Failed loading specified test class" before a single app test
+  # ran (run 49409850370). The full run keeps both tasks.
+  if [ -n "$QAYYID_TEST_FILTER" ]; then
+    GRADLE_TASKS=(:app:connectedDebugAndroidTest "${RERUN[@]}")
+  else
+    GRADLE_TASKS=(:core:database:connectedDebugAndroidTest "${RERUN[@]}" :app:connectedDebugAndroidTest "${RERUN[@]}")
+  fi
+  timeout -k 60 "$LIMIT_SEC" ./gradlew "${GRADLE_TASKS[@]}" \
     -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true "${FILTER_ARGS[@]}" --stacktrace
   rc=$?
   elapsed=$(( $(date +%s) - start ))
