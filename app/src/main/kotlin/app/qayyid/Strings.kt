@@ -159,7 +159,11 @@ object S {
     const val ageDays2 = "61 – 90 يومًا"
     const val ageDays3 = "+90 يومًا"
     const val agingRecentLabel = "ديون حديثة (أقل من شهرين)"
-    const val agingLateLabel = "ديون متأخرة (أكثر من شهرين)"
+    /**
+     * An AGE bucket, so it says age: it counted debts older than two months and called them late, which is a different claim. What is
+     * late is decided by CollectionRule, on the due date when there is one. Composed by the agent, for Hameed to reword.
+     */
+    const val agingLateLabel = "ديون أقدم من شهرين"
     const val agingNoLate = "لا يوجد تأخير"
     const val agingColPeriod = "المدة"
     const val agingColCustomers = "العملاء"
@@ -424,7 +428,11 @@ object S {
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"
-    const val filterOverdue = "متأخر"
+    /**
+     * The party-list chip. It filters on the age of the oldest open debt (Screens, the "overdue" branch), not on a due date, so it is
+     * named for the age it filters on. Composed by the agent, for Hameed to reword.
+     */
+    const val filterOverdue = "قديم"
     const val filterSettled = "مسدّد"
     const val sortRecent = "الأحدث حركة"
     const val sortHighestDebt = "الأعلى دينًا"

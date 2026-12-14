@@ -3249,7 +3249,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
     val reps = remember(snap, todayD) { items.associate { (it.partyId + "|" + it.currency) to snap.repayment(it.partyId, it.currency, todayD) } }
     val remindAfterDays = qapp.prefs.remindAfterDays
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
-        app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
+        app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays, it.openDebts) }, remindAfterDays, todayD)
     }
     // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given. It carries every
     // currency this customer owes, the same message his profile sends, because this text leaves the app: two screens must

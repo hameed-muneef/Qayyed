@@ -14,16 +14,31 @@ object RemindToday {
     /** Reminding again within this many days asks for a confirmation first (owner's choice, 3 days). */
     const val RECENT_DAYS = 3L
 
-    class Row(val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long)
+    class Row(
+        val partyId: String, val name: String, val phone: String?, val currency: String, val openMinor: Long, val oldestDays: Long,
+        /** The account's open debts with their dates, so this tile and the scheduled engine apply one late rule (CollectionRule). */
+        val openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt> = emptyList(),
+    )
     class Group(val currency: String, val rows: List<Row>)
 
     fun clampDays(v: Int) = v.coerceIn(MIN_DAYS, MAX_DAYS)
 
-    /** Strictly older than the threshold counts as late. Zero or negative balances are never listed. */
-    fun groups(rows: List<Row>, thresholdDays: Int): List<Group> =
-        rows.filter { it.openMinor > 0L && it.oldestDays > thresholdDays }
+    /**
+     * Zero or negative balances are never listed, and a row is listed only when one of its open debts is LATE by [CollectionRule]: the
+     * due date when the debt carries one, the merchant's age number when it does not. The age alone used to decide here while the
+     * scheduled engine decided by due date, so the two surfaces disagreed about the same debt.
+     *
+     * [today] is what makes the due-date rule possible. Without it, or without the debts themselves, this falls back to the age rule so a
+     * caller that has only an age still behaves as it did.
+     */
+    fun groups(rows: List<Row>, thresholdDays: Int, today: java.time.LocalDate? = null): List<Group> =
+        rows.filter { it.openMinor > 0L && isLate(it, thresholdDays, today) }
             .groupBy { it.currency }
             .map { (cur, rs) -> Group(cur, rs.sortedWith(compareByDescending<Row> { it.openMinor }.thenByDescending { it.oldestDays }.thenBy { it.name })) }
+
+    private fun isLate(r: Row, thresholdDays: Int, today: java.time.LocalDate?): Boolean =
+        if (today == null || r.openDebts.isEmpty()) r.oldestDays > thresholdDays
+        else r.openDebts.any { CollectionRule.isLate(it.date, it.due, today, thresholdDays) }
 
     /** True when the last "opened WhatsApp" date (ISO yyyy-MM-dd) is within [RECENT_DAYS] of [today]. A date in the future counts as recent. */
     fun remindedRecently(lastIso: String?, today: java.time.LocalDate): Boolean {

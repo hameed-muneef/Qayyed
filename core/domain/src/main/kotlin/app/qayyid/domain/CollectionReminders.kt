@@ -203,9 +203,11 @@ object CollectionReminders {
         // rule the merchant has always had. Per debt, not per account: one dated invoice must not silence the age-based follow-up
         // on the undated invoices beside it, and one old undated invoice must not pull a dated one forward.
         val todayDate = LocalDate.parse(today)
-        fun lateNow(item: OpenItem): Boolean = dueOf(item)?.let { todayDate > it } ?: (ageInDays(item.date, today) > dueAfterDays)
+        // One rule, shared with the manual Remind Today tile (CollectionRule): the due date decides when the debt has one, the merchant's
+        // age number when it does not. Kept as the only place either surface asks the question.
+        fun lateNow(item: OpenItem): Boolean = CollectionRule.isLate(item.date, item.due, todayDate, dueAfterDays)
         // The first day an open debt can be late: the day after its due date, or the day its age passes the merchant's own number.
-        fun lateFrom(item: OpenItem): LocalDate = dueOf(item)?.plusDays(1L) ?: LocalDate.parse(item.date).plusDays(dueAfterDays + 1L)
+        fun lateFrom(item: OpenItem): LocalDate = CollectionRule.firstLateDay(item.date, item.due, dueAfterDays)
         if (items.none(::lateNow)) {
             val next = items.minOf(::lateFrom).format(ISO)
             return Assessment(partyId, side, currency, bucket, outstanding, oldest, due = false, nextReminderDate = next, remainingWording = wording)

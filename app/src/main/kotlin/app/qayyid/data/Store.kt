@@ -358,6 +358,8 @@ class Snapshot(
         val lastPaymentDays: Long? = null,
         val lastActivityDate: String = "",
         val txCount: Int = 0,
+        /** The open debts with their own dates, for the one late rule (CollectionRule): due date first, age when there is none. */
+        val openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt> = emptyList(),
     )
 
     /**
@@ -383,6 +385,9 @@ class Snapshot(
             val owed = open.sumOf { it.second }
             val held = (owed - balance(p.id, Side.RECEIVABLE, c)).coerceAtLeast(0L)
             val oldestDays = open.firstOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it.first), today) } ?: -1L
+            // Each open debt with its own dates: the age above says how old the money is, this says whether any of it is late.
+            val openWithDates = openDebtsDetailed(p.id, Side.RECEIVABLE, c)
+                .map { app.qayyid.domain.CollectionFilter.Row.OpenDebt(it.date, it.due) }
             val lastPayment = es.filter { it.type == "PAYMENT" }.maxOfOrNull { it.entryDate }
             out += app.qayyid.domain.CollectionFilter.Row(
                 partyId = p.id, name = p.name, currency = c,
@@ -392,6 +397,7 @@ class Snapshot(
                 lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
                 lastActivityDate = lastMovementDate(p.id).orEmpty(),
                 txCount = es.size,
+                openDebts = openWithDates,
             )
         }
         return out
@@ -402,7 +408,7 @@ class Snapshot(
         val rows = collectionRows(today)
         return app.qayyid.domain.CollectionFilter.apply(rows, filter).map { r ->
             CollectionItem(r.partyId, r.name, partyById[r.partyId]?.phone, r.currency, r.openMinor, r.heldMinor, r.oldestDays,
-                r.lastPaymentDays, r.lastActivityDate, r.txCount)
+                r.lastPaymentDays, r.lastActivityDate, r.txCount, r.openDebts)
         }
     }
 

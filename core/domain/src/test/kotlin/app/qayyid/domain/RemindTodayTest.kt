@@ -38,6 +38,29 @@ class RemindTodayTest {
         assertEquals(2, g.size)
     }
 
+    @Test fun aDebtDueInSixtyDaysIsNotLateAtFortyDaysOld() {
+        // The tile used to list this party on age alone while the scheduled engine, which reads the due date, did not: the same debt,
+        // two answers. Now both ask CollectionRule.
+        val today = LocalDate.parse("2026-12-14")
+        val row = RemindToday.Row("a", "a", "1", "YER", 100, 40,
+            listOf(CollectionFilter.Row.OpenDebt("2026-11-04", "2027-02-12")))
+        assertTrue(RemindToday.groups(listOf(row), 30, today).isEmpty(), "a debt not yet due is not late, however old it is")
+    }
+
+    @Test fun aDebtAlreadyPastItsDueDateIsLateEvenWhenItIsNew() {
+        val today = LocalDate.parse("2026-12-14")
+        val row = RemindToday.Row("b", "b", "1", "YER", 100, 6,
+            listOf(CollectionFilter.Row.OpenDebt("2026-12-08", "2026-12-10")))
+        assertEquals(listOf("b"), RemindToday.groups(listOf(row), 30, today).single().rows.map { it.partyId })
+    }
+
+    @Test fun withoutADueDateTheMerchantsAgeNumberStillDecides() {
+        val today = LocalDate.parse("2026-12-14")
+        val undated = RemindToday.Row("c", "c", "1", "YER", 100, 40, listOf(CollectionFilter.Row.OpenDebt("2026-11-04", null)))
+        val young = RemindToday.Row("d", "d", "1", "YER", 100, 10, listOf(CollectionFilter.Row.OpenDebt("2026-12-04", null)))
+        assertEquals(listOf("c"), RemindToday.groups(listOf(undated, young), 30, today).single().rows.map { it.partyId })
+    }
+
     @Test fun clampKeepsTheSettingInRange() {
         assertEquals(5, RemindToday.clampDays(-3)); assertEquals(365, RemindToday.clampDays(9999)); assertEquals(30, RemindToday.clampDays(30))
     }

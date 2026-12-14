@@ -40,7 +40,15 @@ object CollectionFilter {
         val lastActivityDate: String,
         /** Live entries in this account (debts and payments, cancellations excluded). */
         val txCount: Int,
-    )
+        /**
+         * The account's open debts, oldest first, each with its own dates. [oldestDays] answers "how old is this money"; this answers
+         * "is any of it late", which is a different question and takes the due date when the debt carries one (CollectionRule).
+         */
+        val openDebts: List<OpenDebt> = emptyList(),
+    ) {
+        /** One open debt as the late rule needs it: the day it was written, and its due date when the merchant set one. */
+        class OpenDebt(val date: String, val due: String?)
+    }
 
     enum class AmountCmp { GREATER, LESS, EQUAL }
     enum class CountCmp { GREATER, LESS }
