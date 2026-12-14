@@ -62,7 +62,7 @@ class MigrationV3ToV4Test {
 
         val db = Room.databaseBuilder(ctx, QayyidDatabase::class.java, name)
             .allowMainThreadQueries()
-            .addMigrations(QayyidDatabase.MIGRATION_1_2, QayyidDatabase.MIGRATION_2_3, QayyidDatabase.MIGRATION_3_4, QayyidDatabase.MIGRATION_4_5, QayyidDatabase.MIGRATION_5_6, QayyidDatabase.MIGRATION_6_7)
+            .addMigrations(*QayyidDatabase.ALL_MIGRATIONS)
             .build()
         try {
             val dao = db.ledgerDao()

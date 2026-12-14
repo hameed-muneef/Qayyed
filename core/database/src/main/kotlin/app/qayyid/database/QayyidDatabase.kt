@@ -193,6 +193,18 @@ abstract class QayyidDatabase : RoomDatabase() {
         )
 
         /**
+         * Every migration this database has, oldest first, as one list.
+         *
+         * A version bump is one entry here, and nothing else. The app's four builders and the migration tests' builders
+         * all add this array, so a new step cannot reach the app and miss a test. The miss this list exists to prevent:
+         * 6 -> 7 was added to the app's builders by hand and not to the six tests that open an old book, and all six
+         * went red on a run whose unit tests had otherwise passed.
+         */
+        val ALL_MIGRATIONS: Array<Migration> = arrayOf(
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+        )
+
+        /**
          * The stored mark of the trigger set: a hash of the trigger text, kept in the database header (PRAGMA
          * application_id). A book that has no mark (0: made before this existed) or an older one is out of date. A change
          * to any trigger changes the hash, so nobody has to remember to bump a number. 0 is kept free for "no mark".
