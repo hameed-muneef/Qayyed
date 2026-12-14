@@ -236,10 +236,13 @@ fun SearchScreen(
 }
 
 /** One open amount: a currency and a direction, in that currency's own minor units. */
-private data class OpenLine(val currency: String, val side: Side, val minor: Long)
+// internal, not private: openTotals is internal now so the rule can be tested off-device, and an internal function cannot expose a
+// private-in-file type (run 49355249814: "'internal' exposes its 'private-in-file' return type").
+internal data class OpenLine(val currency: String, val side: Side, val minor: Long)
 
 /** One party as this screen shows it: who it is, what roles it carries, and what is still open. */
-private data class SearchRow(
+// internal for the same reason as OpenLine: searchRows is internal and both its parameter and its return type name SearchRow.
+internal data class SearchRow(
     val id: String,
     val name: String,
     val phone: String?,
