@@ -37,6 +37,19 @@ import app.qayyid.domain.Side
 import app.qayyid.domain.amountText
 
 /**
+ * The search screen's three role chips, in the words of the book being searched.
+ *
+ * Work ledger: customers and suppliers. Personal ledger: «عليهم دين» and «لهم دين», the same words the personal party tabs use (P.debtors,
+ * P.creditors), because the personal book names the two sides by the debt and never as customers and suppliers. The ids are the test tags and
+ * do not change with the mode: the same control, the same filter, a different word.
+ */
+internal fun searchRoleChips(personal: Boolean): List<Triple<String, app.qayyid.domain.Side?, String>> = listOf(
+    Triple("all", null, S.searchRoleAll),
+    Triple("customers", app.qayyid.domain.Side.RECEIVABLE, if (personal) P.debtors else S.customers),
+    Triple("suppliers", app.qayyid.domain.Side.PAYABLE, if (personal) P.creditors else S.suppliers),
+)
+
+/**
  * «البحث»: one destination that finds a party by name or phone and shows what is still open for the parties it found.
  *
  * The count and the amounts answer two different questions, and the screen keeps them apart on purpose:
@@ -103,11 +116,9 @@ fun SearchScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // A role filter, not a balance filter: the parties it keeps are the ones that carry that role, whatever they owe.
-            listOf(
-                Triple("all", null, "الكل"),
-                Triple("customers", Side.RECEIVABLE, "العملاء"),
-                Triple("suppliers", Side.PAYABLE, "الموردون"),
-            ).forEach { (id, side, label) ->
+            // The words come from the mode: the personal book names its two sides by the debt, not as customers and suppliers, and the chips
+            // were the last place in it that still said «العملاء» and «الموردون».
+            searchRoleChips(personal).forEach { (id, side, label) ->
                 val selected = role == side
                 FilterChip(
                     selected = selected,

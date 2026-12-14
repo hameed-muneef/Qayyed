@@ -24,6 +24,9 @@ object S {
     const val required = "هذا الحقل مطلوب"
     const val home = "الرئيسية"
     const val customers = "العملاء"
+
+    /** The search screen's first role chip: no role filter. Same word in both books. */
+    const val searchRoleAll = "الكل"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
     /** The business bar's fourth tab, the owner's word (12 Dec 2026): one place for what people owe and what the shop owes. */
