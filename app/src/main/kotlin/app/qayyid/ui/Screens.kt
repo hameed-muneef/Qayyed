@@ -264,6 +264,8 @@ fun MainScaffold(
     tab: Int, onTab: (Int) -> Unit, snap: Snapshot, onNewDebt: () -> Unit, onNewPayment: () -> Unit,
     onAddParty: (Side) -> Unit, onParty: (String, Side) -> Unit, onEntry: (String) -> Unit, onMore: (String) -> Unit,
     onNewTx: () -> Unit = {},
+    /** The same action started from a known direction, for the screens that are already showing one. */
+    onNewTxSide: (Side) -> Unit = {},
     cashbookEnabled: Boolean = true,
     /** Whose book this screen renders. Required: a composable that shows a book without being told whose it is is how the wrong
      *  category lists get offered. The default snapshot below is this book's empty state, never the business one. */
@@ -321,8 +323,9 @@ fun MainScaffold(
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
                 // The row decides the side: a «دين علي» row is the shop's own debt, and opening it on the receivable side
-                // showed the merchant a profile whose actions were the other direction's.
-                MainTab.DEBTS -> DebtsScreen(snap) { id, side -> onParty(id, side) }
+                // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
+                // and it opens the form on the side the visible view names.
+                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide)
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
@@ -3119,7 +3122,7 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
 @Composable
-fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit) {
+fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
     // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
@@ -3160,6 +3163,11 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit) 
             }
             if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
         }
+        // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
+        // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
+        // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
+        // asked for the action and did not have it.
+        BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }
         if (mine) {
             // The collection surface, unchanged: every control it had is inside this view.
             Box(Modifier.weight(1f)) { CollectionScreen(snap, { id -> onParty(id, Side.RECEIVABLE) }, withTopBar = false) }
