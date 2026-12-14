@@ -20,7 +20,9 @@ class HomeEstimateNoteTest {
         val note = notesText(estimateNotes("YER", emptyList()), tooLargeNote(listOf("USD")))
         assertNotNull("the card says something", note)
         assertTrue("it names the too-large currency", note!!.contains(S.errTooBig))
-        assertFalse("and it does not claim a missing rate", note.contains(S.currencyShort("USD")))
+        // The too-large line names the currency by design (OneCurrency.kt:118), so the currency's name cannot be what tells the two
+        // notes apart: the missing-rate wording is.
+        assertFalse("and it does not claim a missing rate", note.contains(S.noRateFor(S.currencyShort("USD"))))
     }
 
     @Test
@@ -39,6 +41,8 @@ class HomeEstimateNoteTest {
 
     @Test
     fun nothingToSayMeansNoNoteAtAll() {
-        assertNull(notesText(estimateNotes("YER", emptyList()), tooLargeNote(emptyList())))
+        // Nothing to say is the one-currency view being off, which is a null base: with a base the card always says the figure is an
+        // estimate in it (OneCurrency.kt:135-149), and that line is the reason the note exists at all.
+        assertNull(notesText(estimateNotes(null, emptyList()), tooLargeNote(emptyList())))
     }
 }
