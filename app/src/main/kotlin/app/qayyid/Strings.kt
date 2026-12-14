@@ -158,6 +158,12 @@ object S {
     const val age2 = "من شهرين إلى 3 أشهر"
     const val age3 = "أكثر من 3 أشهر"
     const val ageDays0 = "0 – 30 يومًا"
+
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): money whose stored date cannot be read. It is not young and not late,
+    // so it gets its own row rather than being counted as a debt entered today, and the note says which field to correct.
+    const val agingUnknownDate = "تاريخ غير مقروء"
+    const val agingUnknownDateNote = "مبالغ لم يُقرأ تاريخها، وهي محسوبة في الإجمالي. صحّح تاريخ الحركة لتدخل في عمرها الصحيح."
     const val ageDays1 = "31 – 60 يومًا"
     const val ageDays2 = "61 – 90 يومًا"
     const val ageDays3 = "+90 يومًا"

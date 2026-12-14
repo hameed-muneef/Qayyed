@@ -1271,6 +1271,29 @@ fun AgingCard(
                 }
             }
 
+            // The money whose date cannot be read, in neutral colours: it is neither young nor late, and before this it was counted as a debt
+            // entered today. Its amount is inside the total above, so the row and the total agree.
+            if (report.unknown.amountMinor > 0L) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(t.surface, RoundedCornerShape(13.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 11.dp, vertical = 10.dp)
+                        .testTag("aging_unknown"),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).background(t.textSecondary, CircleShape))
+                        Text(S.agingUnknownDate, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(S.agingUnknownDateNote, color = t.textSecondary, fontSize = 10.sp)
+                    Text(
+                        formatMoney(report.unknown.amountMinor, currency),
+                        color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("aging_unknown_amount"),
+                    )
+                }
+            }
+
             Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(t.border))
 

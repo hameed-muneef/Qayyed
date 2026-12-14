@@ -14,8 +14,16 @@ import app.qayyid.domain.Result
 import app.qayyid.domain.Side
 import java.time.LocalDate
 
-/** A stored date that fails to parse must never break a whole screen: it counts as today. */
-internal fun safeDate(s: String): java.time.LocalDate = try { java.time.LocalDate.parse(s) } catch (_: java.time.format.DateTimeParseException) { java.time.LocalDate.now() }
+/**
+ * A stored date, or null when it cannot be read.
+ *
+ * This used to answer TODAY for anything it could not parse, and that invented date was consumed by aging, the aging report, the repayment
+ * badge and the collection rows. A damaged row therefore became a debt entered today: it sat in 0-30, never looked overdue, and its amount was
+ * counted as if the merchant had written it that morning. Unknown is now its own state: the amount stays in every total, the row lands in a
+ * bucket the screen draws, it carries no badge, and the date field says it cannot be read so it can be corrected.
+ */
+internal fun dateOrNull(s: String): java.time.LocalDate? =
+    try { java.time.LocalDate.parse(s) } catch (_: java.time.format.DateTimeParseException) { null }
 
 /** Everything the screens show, read in one consistent pass. Plain data, safe to hold in UI state. */
 class Snapshot(
@@ -158,19 +166,33 @@ class Snapshot(
     fun aging(side: Side, currency: String, today: java.time.LocalDate): List<Long> {
         val b = LongArray(4)
         for (p in partiesOf(side)) for ((date, open) in openDebts(p.id, side, currency)) {
-            b[CollectionReminders.bucketOf(java.time.temporal.ChronoUnit.DAYS.between(safeDate(date), today)).ordinal] += open
+            // A date that cannot be read has no age: it is not zero days old, so it is not counted in 0-30 here. Its amount is not lost - the
+            // aging report carries it in its own Unknown bucket, and every total that reads the report still includes it.
+            val d = dateOrNull(date) ?: continue
+            b[CollectionReminders.bucketOf(java.time.temporal.ChronoUnit.DAYS.between(d, today)).ordinal] += open
         }
         return b.toList()
     }
 
     class AgingCustomer(val partyId: String, val name: String, val amountMinor: Long, val maxDays: Long)
     class AgingBucketDetail(val amountMinor: Long, val customers: List<AgingCustomer>)
-    class AgingReport(val buckets: List<AgingBucketDetail>, val totalMinor: Long, val totalCustomers: Int)
+    class AgingReport(
+        val buckets: List<AgingBucketDetail>,
+        /**
+         * The money whose debt date cannot be read. It is NOT zero days old and it is not overdue: it is unknown, it is drawn as its own row,
+         * and [totalMinor] includes it so no total silently loses an amount the merchant can see on the row.
+         */
+        val unknown: AgingBucketDetail,
+        val totalMinor: Long,
+        val totalCustomers: Int,
+    )
 
     /** Detailed debt aging per bucket (0-30, 31-60, 61-90, >90) including distinct customer counts and customer breakdown. */
     fun agingReport(side: Side, currency: String, today: java.time.LocalDate): AgingReport {
         val amounts = LongArray(4)
         val perBucket = Array(4) { LinkedHashMap<String, Pair<Long, Long>>() }
+        var unknownAmount = 0L
+        val unknownPerParty = LinkedHashMap<String, Long>()
         val names = HashMap<String, String>()
         val distinctParties = HashSet<String>()
         for (p in partiesOf(side)) {
@@ -179,7 +201,14 @@ class Snapshot(
             distinctParties += p.id
             names[p.id] = p.name
             for ((date, amt) in open) {
-                val days = java.time.temporal.ChronoUnit.DAYS.between(safeDate(date), today).coerceAtLeast(0L)
+                val d = dateOrNull(date)
+                if (d == null) {
+                    // Unknown, not young: the amount goes to its own bucket and stays in the total.
+                    unknownAmount += amt
+                    unknownPerParty[p.id] = (unknownPerParty[p.id] ?: 0L) + amt
+                    continue
+                }
+                val days = java.time.temporal.ChronoUnit.DAYS.between(d, today).coerceAtLeast(0L)
                 val idx = CollectionReminders.bucketOf(days).ordinal
                 amounts[idx] += amt
                 val prev = perBucket[idx][p.id]
@@ -192,7 +221,13 @@ class Snapshot(
                 .sortedByDescending { it.amountMinor }
             AgingBucketDetail(amounts[i], list)
         }
-        return AgingReport(details, amounts.sum(), distinctParties.size)
+        val unknown = AgingBucketDetail(
+            unknownAmount,
+            unknownPerParty.entries.map { (id, v) -> AgingCustomer(id, names[id].orEmpty(), v, -1L) }.sortedByDescending { it.amountMinor },
+        )
+        // The total includes the unknown bucket: a total that is short by an amount the merchant can see on a row is worse than one that says
+        // plainly that some of it has no date.
+        return AgingReport(details, unknown, amounts.sum() + unknownAmount, distinctParties.size)
     }
 
     /**
@@ -233,8 +268,10 @@ class Snapshot(
 
     fun repayment(partyId: String, currency: String, today: java.time.LocalDate): Repayment {
         val es = (byAccount[Triple(partyId, Side.RECEIVABLE.name, currency)] ?: emptyList()).filter { live(it) }
-        fun toEntry(e: LedgerEntryEntity) =
-            app.qayyid.domain.RepaymentBadge.Entry(e.id, safeDate(e.entryDate), e.amountMinor, e.createdAt, e.reference)
+        // An entry whose date cannot be read cannot be placed on the habit's timeline, so it is left out of the history rather than being
+        // dated today; if that leaves no history, the badge already says there is none.
+        fun toEntryOrNull(e: LedgerEntryEntity): app.qayyid.domain.RepaymentBadge.Entry? =
+            dateOrNull(e.entryDate)?.let { app.qayyid.domain.RepaymentBadge.Entry(e.id, it, e.amountMinor, e.createdAt, e.reference) }
         val ids = es.mapTo(HashSet()) { it.id }
         val allocs = allocations.filter { it.voidedAt == null && it.debtEntryId in ids && it.paymentEntryId in ids }
             .map { app.qayyid.domain.RepaymentBadge.Alloc(it.debtEntryId, it.paymentEntryId, it.amountMinor) }
@@ -242,15 +279,17 @@ class Snapshot(
         // gets no amount for it), an automatic payment replays in full, which is exactly how openDebts spreads it.
         val payments = es.filter { it.type == "PAYMENT" }.map { p ->
             if ((allocFromByPayment[p.id] ?: 0L) > 0L)
-                app.qayyid.domain.RepaymentBadge.Entry(p.id, safeDate(p.entryDate), 0L, p.createdAt, p.reference)
-            else toEntry(p)
-        }
-        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.map(::toEntry), payments, allocs, today)
+                dateOrNull(p.entryDate)?.let { app.qayyid.domain.RepaymentBadge.Entry(p.id, it, 0L, p.createdAt, p.reference) }
+            else toEntryOrNull(p)
+        }.filterNotNull()
+        val habit = app.qayyid.domain.RepaymentBadge.habit(es.filter { it.type == "DEBT" }.mapNotNull(::toEntryOrNull), payments, allocs, today)
         val open = openDebtsDetailed(partyId, Side.RECEIVABLE, currency)
         // The badge measures the debt the merchant set a day for from that day, the same clock the reminder runs on; a debt
         // with no due date keeps counting from the day it was written.
-        val days = open.firstOrNull()?.let {
-            app.qayyid.domain.RepaymentBadge.ageDays(safeDate(it.due ?: it.date), today)
+        // An unreadable date has no age: days stays null, state() answers null, and the row draws no badge at all. It must not borrow
+        // «بدون سجل», which says something different and true - that there is no payment history to judge from.
+        val days = open.firstOrNull()?.let { first ->
+            dateOrNull(first.due ?: first.date)?.let { app.qayyid.domain.RepaymentBadge.ageDays(it, today) }
         }
         return Repayment(habit, app.qayyid.domain.RepaymentBadge.state(habit, days), days)
     }
@@ -389,7 +428,9 @@ class Snapshot(
             // not exist, so it is carried separately and shown on its own line beside this figure.
             val owed = open.sumOf { it.second }
             val held = (owed - balance(p.id, Side.RECEIVABLE, c)).coerceAtLeast(0L)
-            val oldestDays = open.firstOrNull()?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it.first), today) } ?: -1L
+            // Ages come from the dates that can be read. A row whose only date is damaged has no age here (-1 is the existing "none"), and it
+            // never reads as late: the late rule itself already ignores a date it cannot parse (CollectionRule:31-34).
+            val oldestDays = open.mapNotNull { (date, _) -> dateOrNull(date)?.let { d -> java.time.temporal.ChronoUnit.DAYS.between(d, today) } }.maxOrNull() ?: -1L
             // Each open debt with its own dates: the age above says how old the money is, this says whether any of it is late.
             val openWithDates = openDebtsDetailed(p.id, Side.RECEIVABLE, c)
                 .map { app.qayyid.domain.CollectionFilter.Row.OpenDebt(it.date, it.due) }
@@ -399,7 +440,7 @@ class Snapshot(
                 openMinor = owed,
                 heldMinor = held,
                 oldestDays = oldestDays,
-                lastPaymentDays = lastPayment?.let { java.time.temporal.ChronoUnit.DAYS.between(safeDate(it), today) },
+                lastPaymentDays = lastPayment?.let { p -> dateOrNull(p)?.let { d -> java.time.temporal.ChronoUnit.DAYS.between(d, today) } },
                 lastActivityDate = lastMovementDate(p.id, c, Side.RECEIVABLE).orEmpty(),
                 txCount = es.size,
                 openDebts = openWithDates,
