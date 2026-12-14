@@ -33,7 +33,9 @@ class UseCurrencyRefusalTest {
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
         store = Store(db, Mode.BUSINESS)
-        allocations = PaymentAllocations(db)
+        // The hand-placed path goes through PaymentAllocations, which carries its own book tag: without it the refusal is filed
+        // under the unnamed book and the listener for this book never sees it. Production passes the mode key (QayyidApp.kt:347).
+        allocations = PaymentAllocations(db, bookTag = Mode.BUSINESS.key)
         store.setup("Shop", "YE", listOf("YER"))
         cust = (store.addParty("Ali", null, true, false) as Result.Ok).value
         // USD is not enabled yet, so using it is a write; the database refuses that write.
