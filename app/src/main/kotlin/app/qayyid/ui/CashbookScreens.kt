@@ -1309,7 +1309,10 @@ fun CashbookScreen(
     val exportBounds = cashPeriodBounds(exportPeriod)
     val exportFromIso = if (exportPeriod == "custom") exportFrom else exportBounds.first
     val exportToIso = if (exportPeriod == "custom") exportTo else exportBounds.second
-    val exportPeriodLabel = cashPeriodLabel(exportPeriod)
+    // A custom period's file says which days it covers: the cover is where two files for two ranges looked identical.
+    val exportPeriodLabel = if (exportPeriod == "custom")
+        CashbookExport.customPeriodLabel(cashPeriodLabel(exportPeriod), exportFromIso, exportToIso)
+    else cashPeriodLabel(exportPeriod)
     // The file's own filter: its period and nothing of the screen's search, kind, category, source, status or currency filter.
     // A file labelled for a period that silently left movements out - because a search was still in the filter bar - was the
     // defect (Fateh, 13 Dec 2026). What the sheet shows in its preview is now exactly what the file carries.
@@ -1837,8 +1840,13 @@ fun CashbookScreen(
                             // The period is not touched at all. Clearing the filters clears the filters: a merchant on «هذه السنة»
                             // who clears the type filter stays on «هذه السنة» with that year's figures, and never gets «الكل» (which
                             // is what this line used to do) or a silent jump back to the default month (Fateh's B-1, 13 Dec 2026).
-                            customFrom = LocalClock.today().withDayOfMonth(1).toString()
-                            customTo = LocalClock.today().toString()
+                            // Only the dates that belong to the month preset. A custom range the person chose is theirs: resetting it
+                            // while the preset is "custom" would rewrite the range they are looking at. "custom" is not reachable from
+                            // this screen today, so this is closed before anything opens it (Fateh's release-candidate review, 14 Dec 2026).
+                            if (period != "custom") {
+                                customFrom = LocalClock.today().withDayOfMonth(1).toString()
+                                customTo = LocalClock.today().toString()
+                            }
                         }
                     }
                 }
@@ -2182,11 +2190,23 @@ fun CashbookScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f)) {
                             Text("من", color = c.text2, fontSize = 11.sp)
-                            QuickEntryDatePicker(exportFrom, { exportFrom = it }, maxIso = LocalClock.today().toString())
+                            // Moving «من» past «إلى» clears «إلى», the same as the statement's own period pickers (Screens.kt): a range
+                            // whose start is after its end is not a range, and it used to build and hand over an empty file.
+                            QuickEntryDatePicker(
+                                exportFrom,
+                                { iso -> exportFrom = iso; if (exportTo.isNotBlank() && exportTo < iso) exportTo = "" },
+                                maxIso = LocalClock.today().toString(),
+                            )
                         }
                         Column(Modifier.weight(1f)) {
                             Text("إلى", color = c.text2, fontSize = 11.sp)
-                            QuickEntryDatePicker(exportTo, { exportTo = it }, maxIso = LocalClock.today().toString())
+                            // The ceiling is «من», not today: a day after it would reverse the range. The calendar honours maxIso, but the
+                            // «اليوم»/«أمس» shortcuts beside it do not, so the callback checks the day again before taking it.
+                            QuickEntryDatePicker(
+                                exportTo,
+                                { iso -> if (exportFrom.isBlank() || iso >= exportFrom) exportTo = iso },
+                                maxIso = if (exportFrom.isNotBlank()) exportFrom else LocalClock.today().toString(),
+                            )
                         }
                     }
                 }
