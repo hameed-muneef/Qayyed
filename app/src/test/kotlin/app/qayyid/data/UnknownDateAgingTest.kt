@@ -48,7 +48,7 @@ class UnknownDateAgingTest {
         val s = snap(debt("d1", "not-a-date", 5_000L))
         val r = s.repayment("p", "YER", today)
         assertNull("no age, so no state: the row draws no badge", r.state)
-        assertNull(r.oldestDays)
+        assertNull(r.oldestOpenDays)
     }
 
     @Test fun aReadableDateBehavesExactlyAsBefore() {
@@ -57,6 +57,6 @@ class UnknownDateAgingTest {
         assertEquals(0L, report.unknown.amountMinor)
         assertEquals(5_000L, report.buckets[1].amountMinor) // 40 days: 31-60
         assertEquals(5_000L, report.totalMinor)
-        assertTrue("a readable date still has an age", (s.repayment("p", "YER", today).oldestDays ?: -1L) >= 0L)
+        assertTrue("a readable date still has an age", (s.repayment("p", "YER", today).oldestOpenDays ?: -1L) >= 0L)
     }
 }

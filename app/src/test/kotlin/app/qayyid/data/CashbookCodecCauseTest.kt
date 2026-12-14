@@ -47,7 +47,7 @@ class CashbookCodecCauseTest {
         // A file this phone's key opens, holding something that is not a cashbook at all.
         File(d, "cashbook.enc").writeBytes(w.wrap("not a cashbook".toByteArray()))
         val unreadable = try {
-            store.load()
+            store.snapshot()
             null
         } catch (u: CashbookUnreadableException) {
             u

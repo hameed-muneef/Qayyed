@@ -92,11 +92,6 @@ import app.qayyid.domain.Side
 // ---------- first run ----------
 
 /**
- * True when the book on screen is the personal one. Read from the app rather than passed down: these screens only ever render the
- * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
- */
-@Composable
-/**
  * Whether a collection row's age is unknown rather than zero.
  *
  * The row draws the age badge only when every open debt on it carries a date that can be read. One unreadable date makes the whole age unknown:
@@ -106,6 +101,11 @@ import app.qayyid.domain.Side
 internal fun collectionAgeIsUnknown(openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt>): Boolean =
     openDebts.any { !app.qayyid.domain.IsoDate.isValid(it.date) }
 
+/**
+ * True when the book on screen is the personal one. Read from the app rather than passed down: these screens only ever render the
+ * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
+ */
+@Composable
 fun isPersonalBook(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // remember(ctx): mode() reads prefs and stats two files, and a screen that asks this would otherwise do that on every
