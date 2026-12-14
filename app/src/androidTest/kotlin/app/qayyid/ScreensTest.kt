@@ -3619,7 +3619,18 @@ class ScreensTest {
             waitTagScroll(peopleRow("عميل التخصيص"), SEARCH_RESULTS)
             click(peopleRow("عميل التخصيص")); waitTag("profile_balance"); settle()
             click("prof_log"); settle()
-            runCatching { rule.preciseScrollTo("allocate_payment", Step.name) }
+            // The scroll goes through the screen's own scrollable, found by its scroll action: preciseScrollTo only moves LAZY lists, and
+            // this screen is a plain Column with verticalScroll, so it scrolled nothing and the button was never composed at 2.0 (run
+            // 49278980334: the click then waited 28 s for a tag that could not exist). Never swipe the root here.
+            repeat(3) {
+                if (rule.onAllNodesWithTag("allocate_payment").fetchSemanticsNodes().isEmpty()) {
+                    runCatching {
+                        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                            .performScrollToNode(androidx.compose.ui.test.hasTestTag("allocate_payment"))
+                    }
+                    settle()
+                }
+            }
             click("allocate_payment"); waitTag("alloc_fixed_total"); settle()
             shot("alloc_stored_font2")
             // A debt row is on screen at 2.0, and it takes the tap.
