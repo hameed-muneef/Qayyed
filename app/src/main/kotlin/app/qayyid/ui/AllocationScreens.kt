@@ -104,10 +104,10 @@ fun PaymentAllocationScreen(
         else -> null
     }
 
-    // One fraction, never two numbers: the value keeps one line at every text size.
+    // One fraction, never two numbers: one string, and at the largest text it may wrap after the slash rather than lose a digit.
     val distributedText = "${formatMinor(distributed, view.payment.currency)} / ${formatMinor(view.payment.amountMinor, view.payment.currency)}"
 
-    Column(Modifier.fillMaxSize().background(t.bg)) {
+    Column(Modifier.fillMaxSize().background(t.bg).testTag("alloc_root")) {
         // The one bar that asks for the wide title: «توزيع الدفعة على الديون» at twice the type does not fit beside the pill and the
         // settings shortcut (run 49336364058: it wrapped and ellipsised to «توزيع الدفعة…»).
         TopBar(title = title, onBack = onBack, subtitle = partyName, trailing = null, hideChromeAtLargeText = true)
@@ -119,8 +119,15 @@ fun PaymentAllocationScreen(
         // it at all - a payment that cannot be allocated (device screenshot, run 49245278888). The block gives way now, the rows keep a
         // minimum height so at least one is always reachable, and no text is shrunk: the size is the merchant's choice.
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).testTag("alloc_list")) {
+        // The order number and the date scroll with the content, above the block and the rows: they are context about the entry, not
+        // something the merchant reads while typing an amount, and at twice the type they were the line the viewport cut in half
+        // (run 49388308560, the 2.0 picture) while spending height the rows needed.
+        Text(
+            "${view.payment.reference} · ${view.payment.entryDate}",
+            color = t.textSecondary, fontSize = 12.sp,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("alloc_entry_line"),
+        )
         Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 8.dp).testTag("alloc_fixed_total")) {
-            Text("${view.payment.reference} · ${view.payment.entryDate}", color = t.textSecondary, fontSize = 12.sp)
             // At the largest text size the fraction is drawn in the pinned summary above the pad, with the remaining figure, and the
             // label moves above it because the two cannot share a 320dp row at twice the type. Inside the scroll block it hung past
             // the viewport's bottom edge and the pinned line was painted over its lower half, so at 2.0 a merchant read a label with
@@ -197,16 +204,19 @@ fun PaymentAllocationScreen(
             // Both payment-level figures, pinned: the fraction the merchant is dividing and what is left of it. Neither can be cut by
             // the viewport or covered by the line below it, because neither is inside the scroll region.
             Column(Modifier.fillMaxWidth().background(t.surface).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp)
-                Text(
-                    distributedText,
-                    color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
-                    // Two lines, not one: «0.00 / 400.00» at twice the type is wider than a 320dp screen, so one line clipped the
-                    // fraction's own decimals (run 49369560279: the pinned value read «0 / 400» with the rest cut off). It wraps
-                    // after the slash instead, which keeps both numbers whole. Nothing is shrunk.
-                    maxLines = 2, softWrap = true,
-                    modifier = Modifier.testTag("alloc_distributed_value"),
-                )
+                // One row, not two: the label takes whatever width the fraction does not need, and the fraction is measured first, so it
+                // is never squeezed by the label beside it. Where both fit on one line they do (360dp at 2.0); on a 320dp screen the label
+                // wraps to a second line instead of the fraction losing a digit, which is the cut runs 49369560279 and 49388308560 both
+                // hit. Nothing is shrunk and nothing is dropped.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(distributedLabel, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        distributedText,
+                        color = if (remaining < 0) t.rust else t.text, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                        maxLines = 2, softWrap = true,
+                        modifier = Modifier.testTag("alloc_distributed_value"),
+                    )
+                }
                 RemainingLine(remaining, remainingLabel, view.payment.currency)
             }
         }
@@ -214,7 +224,7 @@ fun PaymentAllocationScreen(
 
         // Pad and actions pinned at the bottom, thumb reach, always visible while typing.
         if (view.lines.isNotEmpty()) {
-            NumberPad { k ->
+            NumberPad(compact = bigFont) { k ->
                 val id = selected ?: return@NumberPad
                 if (!editable) return@NumberPad
                 val cur = typed[id] ?: ""

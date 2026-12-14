@@ -347,12 +347,16 @@ fun EmptyState(text: String, actionText: String?, actionTag: String, onAction: (
 
 /** Large in-app number pad (no system keyboard, no digit-locale surprises). Keys: 0-9, dot, backspace. */
 @Composable
-fun NumberPad(dot: Boolean = true, onKey: (String) -> Unit) {
+fun NumberPad(dot: Boolean = true, compact: Boolean = false, onKey: (String) -> Unit) {
     val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf(if (dot) "." else "", "0", "⌫"))
     val t = LocalTokens.current
+    // [compact] takes the height out of the gaps between the rows, never out of a key: at the largest system text the keys are already
+    // at their 48.dp floor, and a smaller target is the one thing a merchant on large text cannot afford (run 49388308560).
+    val rowGap = if (compact) 2.dp else 6.dp
+    val padPad = if (compact) 2.dp else 4.dp
     // Digits keep their usual left-to-right grid even in a right-to-left screen.
     androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = padPad), verticalArrangement = Arrangement.spacedBy(rowGap)) {
         rows.forEach { r ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 r.forEach { k ->

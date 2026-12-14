@@ -13,6 +13,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,6 +62,24 @@ class AllocationScreensTest {
                         debtOpenLabel = "Debt left", exceedsPaymentText = "OVER_PAYMENT", exceedsDebtText = "OVER_DEBT",
                         onSave = {}, onBack = {},
                     )
+                }
+            }
+        }
+    }
+
+    /** The same screen inside a fixed viewport, so a case can prove a phone size other than this emulator's own (360x800, 2.0). */
+    private fun showSized(v: PaymentAllocations.View, widthDp: Int, heightDp: Int, fontScale: Float = 1.0f) {
+        rule.setContent {
+            QayyidTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                    androidx.compose.foundation.layout.Box(Modifier.requiredSize(widthDp.dp, heightDp.dp)) {
+                        PaymentAllocationScreen(
+                            view = v, partyName = "Ali", busy = false, errorText = null,
+                            title = "Allocate payment", distributedLabel = "Distributed", remainingLabel = "Unallocated",
+                            debtOpenLabel = "Debt left", exceedsPaymentText = "OVER_PAYMENT", exceedsDebtText = "OVER_DEBT",
+                            onSave = {}, onBack = {},
+                        )
+                    }
                 }
             }
         }
@@ -158,6 +178,31 @@ class AllocationScreensTest {
      */
     @Test fun fixedTotalAndButtonsSurviveFontScale2() {
         show(view(12), fontScale = 2.0f)
+        shot("alloc_57_worst_320_font2")
+        assertEverythingIsReadableAndReachable("320dp at 2.0")
+    }
+
+    /**
+     * The common phone size, not the worst one: 360x800 at 2.0, the same four points.
+     *
+     * The 320dp case proves the screen survives the largest text on the smallest screen. This one proves a merchant with an ordinary phone
+     * gets a comfortable screen - a whole debt row, not a sliver - and it fails if the layout is tuned only to the 320dp case, which is a
+     * thing I would not notice from the worst-case picture alone.
+     */
+    @Test fun fixedTotalAndButtonsSurviveFontScale2OnACommonPhone() {
+        showSized(view(12), widthDp = 360, heightDp = 800, fontScale = 2.0f)
+        // No picture here: this emulator's window is 320x640, so a screenshot would show the 360x800 layout cropped and mislead the reader.
+        // The four points are asserted on the layout the case actually gave the screen; the picture comes from the 320dp case.
+        assertEverythingIsReadableAndReachable("360x800 at 2.0")
+    }
+
+    /**
+     * The four things the owner asked to see in one picture, each as geometry rather than as the word "shown":
+     * both figures whole and nothing painted over anything, at least one debt row visible inside the list, the pad and both buttons
+     * fully visible, and no text shrunk to fit. Presence is not visibility: a node drawn and then painted over still reports "shown",
+     * which is how two runs closed green on a broken screen (49357259410, 49369560279).
+     */
+    private fun assertEverythingIsReadableAndReachable(at: String) {
         rule.expectTagShown("alloc_fixed_total", "allocation")
         rule.expectTagShown("alloc_distributed_value", "allocation")
         rule.expectTagShown("alloc_save", "allocation")
@@ -170,46 +215,42 @@ class AllocationScreensTest {
         val remainingTop = rule.onNodeWithTag("alloc_remaining_value").fetchSemanticsNode().boundsInRoot.top
 
         assertTrue(
-            "the distributed value's bottom edge (" + valueBounds.bottom + ") is not above the remaining line's top (" + remainingTop +
+            at + ": the distributed value's bottom edge (" + valueBounds.bottom + ") is not above the remaining line's top (" + remainingTop +
                 "): the line below is painted over it",
             valueBounds.bottom <= remainingTop,
         )
         val needPx = with(rule.density) { 20.sp.toPx() }
         assertTrue(
-            "the distributed value is " + valueBounds.height + "px tall, less than the " + needPx + "px its 20.sp text needs at this scale",
+            at + ": the distributed value is " + valueBounds.height + "px tall, less than the " + needPx + "px its 20.sp text needs at this scale",
             valueBounds.height >= needPx,
         )
-        // Whole, not clipped: at twice the type the fraction is wider than the screen, so it may take two lines - but no part of it
-        // may be cut, which is what run 49369560279's picture showed («0 / 400» with the decimals gone).
+        // Whole, not clipped: at twice the type the fraction may take two lines, but no part of it may be cut, which is what the pictures
+        // of runs 49369560279 and 49388308560 both showed.
         val valueLayout = value.textLayout()
-        assertFalse("the distributed value is clipped at 2.0: " + valueLayout, valueLayout.hasVisualOverflow)
-        assertTrue("the distributed value broke into " + valueLayout.lineCount + " lines at 2.0", valueLayout.lineCount in 1..2)
+        assertFalse(at + ": the distributed value is clipped: " + valueLayout, valueLayout.hasVisualOverflow)
+        assertTrue(at + ": the distributed value broke into " + valueLayout.lineCount + " lines", valueLayout.lineCount in 1..2)
 
         // The same room check for the title: a wrapped title that ellipsised still reports a shown node.
-        assertFalse(
-            "the title ellipsised at 2.0",
-            rule.onNodeWithTag("topbar_title").textLayout().hasVisualOverflow,
-        )
+        assertFalse(at + ": the title ellipsised", rule.onNodeWithTag("topbar_title").textLayout().hasVisualOverflow)
 
         // And the screen still has something to allocate against: the first debt row is VISIBLE, not merely present. This is the assertion
-        // the last two failures would have caught before a picture was taken - the summary can be perfect while the list has collapsed,
-        // which is the state this whole item started from (run 49245278888: the total and the pad with no debt on the screen at all).
+        // the last two failures would have caught before a picture was taken - the summary can be perfect while the list has collapsed.
         val list = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot
         val firstRow = rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot
         val visibleRowPx = minOf(firstRow.bottom, list.bottom) - maxOf(firstRow.top, list.top)
         val needRowPx = with(rule.density) { 24.dp.toPx() }
         assertTrue(
-            "no debt row is usable at 2.0: the first row shows " + visibleRowPx + "px inside the list, less than the " + needRowPx +
+            at + ": no debt row is usable: the first row shows " + visibleRowPx + "px inside the list, less than the " + needRowPx +
                 "px that makes a row something a merchant can tap (list=" + list + ", row=" + firstRow + ")",
             visibleRowPx >= needRowPx,
         )
 
-        // The pad and both buttons, fully visible: their bounds inside the screen, not the word "shown".
-        val root = rule.onRoot().fetchSemanticsNode().boundsInRoot
+        // The pad and both buttons, fully visible: their bounds inside the screen the case gave the composable, not the word "shown".
+        val root = rule.onNodeWithTag("alloc_root").fetchSemanticsNode().boundsInRoot
         fun assertFullyVisible(tag: String, what: String) {
             val b = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             assertTrue(
-                what + " is not fully visible at 2.0: its bounds " + b + " are not inside the screen " + root,
+                at + ": " + what + " is not fully visible: its bounds " + b + " are not inside the screen " + root,
                 b.top >= root.top - 1f && b.bottom <= root.bottom + 1f && b.left >= root.left - 1f && b.right <= root.right + 1f,
             )
         }
@@ -224,7 +265,7 @@ class AllocationScreensTest {
         fun assertNotShrunk(tag: String, what: String, sizeSp: androidx.compose.ui.unit.TextUnit) {
             val need = with(rule.density) { sizeSp.toPx() }
             val got = rule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height
-            assertTrue(what + " is " + got + "px tall, less than the " + need + "px its text needs at this scale", got >= need)
+            assertTrue(at + ": " + what + " is " + got + "px tall, less than the " + need + "px its text needs at this scale", got >= need)
         }
         assertNotShrunk("topbar_title", "the title", 17.sp)
         assertNotShrunk("alloc_remaining_value", "the remaining figure", 14.sp)
