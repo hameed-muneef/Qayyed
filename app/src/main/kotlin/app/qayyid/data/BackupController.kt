@@ -266,14 +266,14 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // imported into it (Fateh's defect 7, 13 Dec 2026).
         runCatching {
             if (mode == Mode.BUSINESS) {
-                val boxes = LedgerRepository(app.db(mode)).boxes().map { it.id to it.name }
+                val boxes = LedgerRepository(app.db(mode), bookTag = mode.key).boxes().map { it.id to it.name }
                 boxIdentityToAdopt(app.prefs.boxId, boxes)?.let { (id, name) -> app.prefs.boxId = id; app.prefs.boxName = name }
             }
         }
         runCatching { app.prefsOf(mode).clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
-        runCatching { LedgerRepository(app.db(mode)).recordRestore(backupCreatedAt) }
+        runCatching { LedgerRepository(app.db(mode), bookTag = mode.key).recordRestore(backupCreatedAt) }
             .onSuccess { if (it is app.qayyid.domain.Result.Err) app.prefsOf(mode).recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
             .onFailure { app.prefsOf(mode).recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be

@@ -428,7 +428,8 @@ class Snapshot(
  * built for the personal book cannot be handed to a business-only path and write box rows into the wrong book.
  */
 class Store(private val db: QayyidDatabase, val mode: Mode) {
-    private val repo = LedgerRepository(db)
+    // The tag is the book's own: a refusal this store's writes meet is filed in THIS book's diagnostics, never the other's.
+    private val repo = LedgerRepository(db, bookTag = mode.key)
     private val dao = db.ledgerDao()
 
     /** One row of the edit log, as the screen shows it: who or what changed, the old and new value, and why. */

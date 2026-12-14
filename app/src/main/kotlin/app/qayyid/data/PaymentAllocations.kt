@@ -19,8 +19,8 @@ import app.qayyid.domain.Side
  *
  * Blocking calls: call from a background dispatcher, like [Store].
  */
-class PaymentAllocations(private val db: QayyidDatabase) {
-    private val repo = LedgerRepository(db)
+class PaymentAllocations(private val db: QayyidDatabase, bookTag: String = "") {
+    private val repo = LedgerRepository(db, bookTag = bookTag)
     private val dao = db.ledgerDao()
 
     /** One debt of the payment's account, with what this payment already has on it. */

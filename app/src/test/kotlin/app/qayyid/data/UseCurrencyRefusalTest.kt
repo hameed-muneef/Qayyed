@@ -38,10 +38,10 @@ class UseCurrencyRefusalTest {
         cust = (store.addParty("Ali", null, true, false) as Result.Ok).value
         // USD is not enabled yet, so using it is a write; the database refuses that write.
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_currency BEFORE INSERT ON currency BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        StorageRefusals.onRefusal = { seen.add(it) }
+        StorageRefusals.listen("") { seen.add(it) }
     }
 
-    @After fun tearDown() { StorageRefusals.onRefusal = null; db.close() }
+    @After fun tearDown() { StorageRefusals.forget(""); db.close() }
 
     private fun assertStopped(r: Result<*>) {
         assertEquals(LedgerError.Storage, (r as Result.Err).error)

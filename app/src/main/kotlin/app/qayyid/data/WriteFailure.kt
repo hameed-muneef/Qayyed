@@ -28,6 +28,9 @@ object WriteFailure {
         // or read. It is a storage failure and must not be logged as a refusal, because the merchant's next move is not to
         // change what he typed. The class name in the log line is what tells a full disk from a corrupt file.
         is android.database.sqlite.SQLiteException -> WriteFailureKind.STORAGE
+        // A settings write that did not reach the disk is the phone, not the value: same kind as an IOException, which is what
+        // this used to be before it needed to name the setting without carrying a message.
+        is PrefsCommitFailed -> WriteFailureKind.STORAGE
         is IOException -> WriteFailureKind.STORAGE
         else -> WriteFailureKind.OTHER
     }
@@ -49,13 +52,49 @@ object WriteFailure {
     /** A cashbook audit row that could not be written. Its cause is what the log records, and its kind is the cause's kind. */
     class CashLogNotWritten(cause: Throwable) : Exception(cause)
 
+    /**
+     * A settings write that did not reach the disk, for the named setting ([setting] is a fixed literal in this app, never a
+     * value). It exists so the log can still say which switch failed without carrying the message text that used to say it.
+     */
+    class PrefsCommitFailed(val setting: String) : Exception()
+
     /** Records [t] with [record] and returns the line the merchant sees for it. Every failed write goes through here, so none is shown without being logged. */
     fun report(t: Throwable, record: (Throwable) -> Unit): String { record(t); return textOf(t) }
 
-    /** One log line: the kind, the time and the exception's class and message, on one line so a list can hold it. */
+    /**
+     * A stable code for a failure, from its class and nothing else.
+     *
+     * The buffers that hold these lines are stored unencrypted, and an exception message can carry an amount, a customer's
+     * name or a row value: "allocation exceeds debt amount" is fine, "amount 125000 above the limit for Salem" is not. So the
+     * message never reaches the buffer. What is kept is what a reader needs to tell a full disk from a corrupt file from a
+     * refusal: the kind, the exception's class, and this code.
+     */
+    fun codeOf(t: Throwable): String = when (t) {
+        is CashLogNotWritten -> "cash_log_not_written" +
+            (t.cause?.takeIf { it !== t }?.let { ":" + codeOf(it) } ?: "")
+        is PrefsCommitFailed -> "prefs_commit:" + t.setting
+        is android.database.sqlite.SQLiteConstraintException -> "db_constraint"
+        is android.database.sqlite.SQLiteException -> "db_storage"
+        is IllegalArgumentException -> "value_refused"
+        is IOException -> "io"
+        else -> "other"
+    }
+
+    /**
+     * One log line: the kind, the time, the exception's class and its stable code, on one line so a list can hold it. Never the
+     * exception's message - see [codeOf].
+     */
     fun logLine(t: Throwable, at: Long): String =
-        (kindOf(t).name + " " + at + " " + t::class.java.simpleName + ": " + t.message.orEmpty())
+        (kindOf(t).name + " " + at + " " + t::class.java.simpleName + " " + codeOf(t))
             .replace('\n', ' ').replace('\r', ' ').trim()
+
+    /**
+     * A startup line for a task that threw: what the task was, then the same class-and-code line a failed write gets. The
+     * callers that used to paste the exception's message into the line use this instead, so the two buffers agree on what a
+     * line may contain.
+     */
+    fun startupLine(task: String, t: Throwable, at: Long = System.currentTimeMillis()): String =
+        task + " " + logLine(t, at)
 
     /**
      * [log] with [line] at the front, keeping only the newest [max]. The oldest falls off, so the list cannot grow. A line

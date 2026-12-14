@@ -35,10 +35,10 @@ class ImportRefusalReportTest {
         b = LedgerRepository(dbB, clock = { now }, newId = { "b-${++idSeq}" })
         for (r in listOf(a, b)) { r.setupBusiness("Shop", "YE", listOf("YER")); r.ensureBox(box, "دفتر المحل") }
         now += 1000
-        StorageRefusals.onRefusal = { seen.add(it) }
+        StorageRefusals.listen("") { seen.add(it) }
     }
 
-    @After fun tearDown() { StorageRefusals.onRefusal = null; dbA.close(); dbB.close() }
+    @After fun tearDown() { StorageRefusals.forget(""); dbA.close(); dbB.close() }
 
     @Test fun aRefusedImportIsStillTheLedgerOutcomeAndTheCauseIsReported() {
         val cust = (a.addParty("علي", null, isCustomer = true, isSupplier = false) as Result.Ok).value; now += 1000

@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import app.qayyid.QayyidApp
 import app.qayyid.domain.RemindToday
+import app.qayyid.ui.MainTab
+import app.qayyid.ui.tabsFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -50,13 +52,49 @@ class ModeKeysTest {
             "pin_hash", "pin_salt", "pin_len", "pin_fails", "pin_locked_until", "pin_wait_boot", "pin_wait_ms", "pin_wait_start",
             "box_id", "box_name", "box_device_id", "box_device_name", "box_seen_",
             "fx_base", "fx_rates_base", "fx_imported_v1", "fx_",
-            "write_failures", "startup_failures", "cashbook_enabled",
+            // the marker that says the old install-wide cashbook switch has been moved into a book, once per install
+            "cashbook_enabled_moved_v1",
             // per mode, written under the mode's prefix
             "rem_", "rem_time_", "wa_last_", "col_presets",
+            // these three used to be install-level and are per book now: one book's diagnostics and one book's cashbook switch
+            "write_failures", "startup_failures", "cashbook_enabled",
             "reminders_on", "remind_after_days", "auto_backup_on", "auto_backup_tree", "backup_prompt_seen", "auto_backup_last_at", "auto_backup_last_status", "auto_backup_shared_failed_at",
             "last_backup_at", "cashbook_staged_own", "cashbook_staged_kept", "cashbook_handoff_open",
             "cashbook_pending_unreadable", "cashbook_unreadable_told", "cashbook_pending_applied",
         )
+    }
+
+    @Test fun theCashbookSwitchBelongsToOneBookAndItsTabFollowsIt() {
+        // The defect: the switch was one value for the install, so turning the cashbook off in the personal book hid the
+        // business book's tab as well (and the other way round).
+        business.cashbookEnabled = false
+        assertFalse("the business book keeps the switch it was given", business.cashbookEnabled)
+        assertTrue("the personal book still has its own cashbook", personal.cashbookEnabled)
+        assertFalse("the business bar drops the tab", tabsFor(Mode.BUSINESS, business.cashbookEnabled).contains(MainTab.CASHBOOK))
+        assertTrue("the personal bar keeps it", tabsFor(Mode.PERSONAL, personal.cashbookEnabled).contains(MainTab.CASHBOOK))
+        // and the other way round, so neither book is the one that happens to work
+        business.cashbookEnabled = true
+        personal.cashbookEnabled = false
+        assertTrue(tabsFor(Mode.BUSINESS, business.cashbookEnabled).contains(MainTab.CASHBOOK))
+        assertFalse(tabsFor(Mode.PERSONAL, personal.cashbookEnabled).contains(MainTab.CASHBOOK))
+        // switching books is what the merchant does next: the values survive the read the other book's bar makes
+        assertEquals(true, business.cashbookEnabled)
+        assertEquals(false, personal.cashbookEnabled)
+    }
+
+    @Test fun anOlderInstallsCashbookSwitchMovesIntoTheActiveBookOnce() {
+        val sp = app.getSharedPreferences("qayyid_prefs", Context.MODE_PRIVATE)
+        // What the previous build wrote: one value, for the whole install.
+        sp.edit().putBoolean("cashbook_enabled", false).commit()
+        personal.moveLegacyCashbookSwitch(Mode.PERSONAL)
+        assertFalse("the book that was active at the upgrade inherits the value", personal.cashbookEnabled)
+        assertTrue("the other book was never asked, so it keeps the default", business.cashbookEnabled)
+        assertFalse("the install-wide key is gone", sp.contains("cashbook_enabled"))
+        // A stale key that comes back (a prefs backup, a downgrade) must not overwrite a choice made since.
+        sp.edit().putBoolean("cashbook_enabled", true).commit()
+        personal.moveLegacyCashbookSwitch(Mode.PERSONAL)
+        assertFalse("the switch is moved once, not on every launch", personal.cashbookEnabled)
+        sp.edit().remove("cashbook_enabled").commit()
     }
 
     @Test fun oneWhatsappReminderMarksEveryCurrencyItNamedAndOnlyThose() {

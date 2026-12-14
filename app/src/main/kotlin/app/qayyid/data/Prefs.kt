@@ -27,14 +27,16 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      * a rate is returned only when that base is the one asked for. A mismatch reads as "no rate", never as a wrong number.
      */
     /**
-     * The last ten failed writes, newest first: kind, time, exception class and message, one per line. Kept so a failure
-     * can be looked at later without a network and without the merchant's data; nothing shows them yet.
+     * The last ten failed writes of THIS book, newest first: kind, time, exception class and its stable code, one per line.
+     * Kept so a failure can be looked at later without a network and without the merchant's data: no exception message and no
+     * value ever reaches it ([WriteFailure.codeOf] says why), which is also why the file it lives in may stay unencrypted.
+     * Per book (through [k]), because the two books fail apart and one book's diagnostics are not the other's.
      */
     val writeFailures: List<String>
-        get() = sp.getString("write_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
+        get() = sp.getString(k("write_failures"), "").orEmpty().split("\n").filter { it.isNotBlank() }
     fun recordWriteFailure(t: Throwable, at: Long = System.currentTimeMillis()) {
         val next = WriteFailure.appended(writeFailures, WriteFailure.logLine(t, at))
-        sp.edit().putString("write_failures", next.joinToString("\n")).apply()
+        sp.edit().putString(k("write_failures"), next.joinToString("\n")).apply()
     }
 
     /**
@@ -48,12 +50,12 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     fun saveLanded(id: String): Boolean = sp.getString(k("save_landed_" + id), null) != null
     fun forgetSaveLanded(id: String) { sp.edit().remove(k("save_landed_" + id)).apply() }
 
-    /** The last ten startup failures (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
+    /** The last ten startup failures of THIS book (licence, reminders, nightly backup), newest first, same shape as [writeFailures], and a line that repeats the newest one apart from its time is not added. */
     val startupFailures: List<String>
-        get() = sp.getString("startup_failures", "").orEmpty().split("\n").filter { it.isNotBlank() }
+        get() = sp.getString(k("startup_failures"), "").orEmpty().split("\n").filter { it.isNotBlank() }
     fun recordStartupFailure(line: String) {
         val next = WriteFailure.appended(startupFailures, line)
-        sp.edit().putString("startup_failures", next.joinToString("\n")).apply()
+        sp.edit().putString(k("startup_failures"), next.joinToString("\n")).apply()
     }
 
     private fun isFxKey(k: String) = k.startsWith("fx_") && k != "fx_base" && k != "fx_rates_base"
@@ -205,7 +207,30 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
      */
     var mode: Mode get() = Mode.fromKey(sp.getString("mode", null)); set(v) { sp.edit().putString("mode", v.key).commit() }
     /** Income & Expenses Cashbook module. Enabled by default and toggleable in Settings. */
-    var cashbookEnabled: Boolean get() = sp.getBoolean("cashbook_enabled", true); set(v) { sp.edit().putBoolean("cashbook_enabled", v).apply() }
+    /**
+     * ON by default, and PER BOOK (through [k]): the cashbook is one book's own screen, its own file and its own rows, so a
+     * merchant who turns it off in one book must not lose the other book's tab. An older build wrote one value for the whole
+     * install under the plain key; [moveLegacyCashbookSwitch] moves that value into the book that was active at the upgrade.
+     */
+    var cashbookEnabled: Boolean get() = sp.getBoolean(k("cashbook_enabled"), true); set(v) { sp.edit().putBoolean(k("cashbook_enabled"), v).apply() }
+
+    /**
+     * Moves the one install-wide cashbook switch an older build wrote into the book that is active at the upgrade, then drops it.
+     *
+     * The book that was active is the book whose Settings screen the merchant was looking at when he set it, so that is the book
+     * the value belongs to; the other book keeps the default until he chooses there. The marker is install-level and is written in
+     * the same edit as the value, so a second launch cannot move a stale value a second time - and a stale key that comes back (a
+     * prefs backup, a downgrade) cannot overwrite a choice the merchant has made since.
+     */
+    fun moveLegacyCashbookSwitch(active: Mode) {
+        if (sp.getBoolean(CASHBOOK_SWITCH_MOVED, false)) return
+        val editor = sp.edit()
+        if (sp.contains(LEGACY_CASHBOOK_ENABLED)) {
+            editor.putBoolean(active.prefPrefix + LEGACY_CASHBOOK_ENABLED, sp.getBoolean(LEGACY_CASHBOOK_ENABLED, true))
+        }
+        editor.remove(LEGACY_CASHBOOK_ENABLED).putBoolean(CASHBOOK_SWITCH_MOVED, true)
+        editor.apply()
+    }
     /**
      * Nightly automatic backup. Off by default: it writes copies of the whole book outside the app's own storage,
      * so only the user's own switch turns it on (my assumption, not an owner decision).
@@ -242,10 +267,10 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
             if (v == null) e.remove("box_id") else e.putString("box_id", v)
             // commit() says whether the value reached the disk. A false here is a storage failure, not a quiet nothing: the
             // session keeps the value in memory, so the box screen looks right, and the identity can be gone after a restart.
-            if (!e.commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_id"))
+            if (!e.commit()) recordWriteFailure(WriteFailure.PrefsCommitFailed("box_id"))
         }
     var boxName: String get() = sp.getString("box_name", "") ?: ""
-        set(v) { if (!sp.edit().putString("box_name", v).commit()) recordWriteFailure(java.io.IOException("prefs commit failed: box_name")) }
+        set(v) { if (!sp.edit().putString("box_name", v).commit()) recordWriteFailure(WriteFailure.PrefsCommitFailed("box_name")) }
     /**
      * This phone's id inside the box, made once and kept. It is what breaks a tie when two phones changed the same row at
      * the same instant, so it must not change while the box exists: a new id would look like a third phone to everyone
@@ -283,6 +308,11 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
     fun boxMembersSeen(): Map<String, String> =
         sp.all.filterKeys { it.startsWith("box_seen_") }.mapNotNull { (k, v) -> (v as? String)?.let { k.removePrefix("box_seen_") to it } }.toMap()
 
+    private companion object {
+        /** The install-wide cashbook key older builds wrote, and the marker that says it has been moved into a book. */
+        const val LEGACY_CASHBOOK_ENABLED = "cashbook_enabled"
+        const val CASHBOOK_SWITCH_MOVED = "cashbook_enabled_moved_v1"
+    }
 }
 
 sealed interface PinResult {

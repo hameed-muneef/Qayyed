@@ -506,7 +506,7 @@ fun QayyidRoot(
                         // line is shown as a toast there instead of vanishing.
                         if (toastOnRefusal) android.widget.Toast.makeText(app, switchRefusal, android.widget.Toast.LENGTH_LONG).show()
                         if (e != null) app.prefsOf(target).recordStartupFailure(
-                            "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
+                            WriteFailure.startupLine("switch to " + target.key + " refused", (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e)
                         )
                     }
                     return@launch
@@ -563,7 +563,7 @@ fun QayyidRoot(
             Mode.values().filter { app.modeExists(it) }.map { m ->
                 try { BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
+                catch (e: Exception) { app.prefsOf(m).recordStartupFailure(WriteFailure.startupLine("pending cashbook " + m.key, e)); false }
             }.any { it }
         }
         onMain("startupCashbook") {

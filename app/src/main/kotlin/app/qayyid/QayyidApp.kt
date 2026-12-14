@@ -5,6 +5,7 @@ import android.content.Context
 import app.qayyid.data.BackupController
 import app.qayyid.data.Mode
 import app.qayyid.data.Store
+import app.qayyid.data.WriteFailure
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.QayyidDatabase
 import app.qayyid.database.QayyidDatabaseFactory
@@ -55,6 +56,13 @@ class QayyidApp : Application() {
         // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
         Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
+        // The cashbook switch used to be one value for the whole install; it is per book now, and the value an older build wrote
+        // belongs to the book that was active at the upgrade. Raw prefs and the raw pointer on purpose: this runs before anything
+        // opens a book, and it must not run the mode fallback (which is the screens' decision, not a startup task's).
+        runCatching {
+            val active = Mode.fromKey(rawPrefs().getString("mode", null))
+            prefsOf(active).moveLegacyCashbookSwitch(active)
+        }
     }
 
     /** The app's one settings file, read without going through [prefs] (which needs [mode]). */
@@ -294,11 +302,11 @@ class QayyidApp : Application() {
                 // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
                 // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
                 unopenableThisLaunch.add(m)
-                // Recorded ONCE per mode per process. startupFailures is ONE install-level ten-line ring, shared by both modes (Prefs stores it
-                // under the plain key "startup_failures", not through k()), so "against the failing mode" is only about which Prefs instance
-                // writes: the line itself names the mode. Without the guard a launch would fill the ten lines with one failure repeated.
+                // Recorded ONCE per mode per process, in THIS mode's own ten-line ring (Prefs stores it under the mode prefix), so the
+                // line names the book by where it lives and nothing is filed under the other book. Without the guard a launch would fill
+                // the ten lines with one failure repeated.
                 if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
-                    prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
+                    prefsOf(m).recordStartupFailure(WriteFailure.startupLine("mode " + m.key + " restore completion FAILED; the book was not opened this launch, nothing was changed, and the next launch retries it", e))
                 }
                 // Wrapped, not rethrown raw: this is the FIRST failure and the only one the launch ever sees, so the mode has to travel with it
                 // (MainActivity falls back to app.mode(), which has already fallen back to business, and would name the wrong book).
@@ -318,9 +326,9 @@ class QayyidApp : Application() {
         markModeSeen(m)
         // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
         // a catch: one line per refusal, the same shape as every other failed write.
-        // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is
-        // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
-        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
+        // The sink is registered for THIS mode's tag, so the refusal that arrives is filed against the book that refused it even if
+        // the other book opens next: the repository carries its own tag, and opening a book no longer replaces a single callback.
+        app.qayyid.database.StorageRefusals.listen(m.key) { t -> prefsOf(m).recordWriteFailure(t) }
         val st = Store(d, m)
         // Exchange rates are not stored any more: the one-currency sheet asks for them every time. Two things happen on
         // every open, in this order. First the old prefs copy is retired (it pre-dates modes and belongs to the business
@@ -335,7 +343,8 @@ class QayyidApp : Application() {
     /** The manual-allocation app path, over the same open database as [store] (the active mode's). */
     @Synchronized fun allocations(): app.qayyid.data.PaymentAllocations {
         store() // opens the database if this is the first call in the process
-        return app.qayyid.data.PaymentAllocations(states.getValue(mode()).db!!)
+        val m = mode()
+        return app.qayyid.data.PaymentAllocations(states.getValue(m).db!!, bookTag = m.key)
     }
 
     /** The database key file and its restore companions of [m], all in no-backup storage. */

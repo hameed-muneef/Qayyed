@@ -123,7 +123,7 @@ object Reminders {
         } catch (e: Exception) {
             // Exception, not Throwable: an Error (OOM, a broken native load) is not turned into a log line, and the catch body itself
             // could throw again while concatenating and writing, which would abort the loop and cost the other mode its run.
-            app.prefsOf(m).recordStartupFailure("reminders " + m.key + " skipped: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
+            app.prefsOf(m).recordStartupFailure(WriteFailure.startupLine("reminders " + m.key + " skipped", e))
             0
         }
         return named

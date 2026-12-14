@@ -248,16 +248,20 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
-    // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
-    // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
-else
-    // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
-    // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
-    // when the merchant has the cashbook switched off, so the bar never offers a screen he cannot open.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
-        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
+fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> {
+    val bar = if (mode == Mode.PERSONAL)
+        // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
+        // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
+        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
+    else
+        // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
+        // two role tabs because the role filter lives inside that screen now.
+        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+    // One condition, applied to both bars, and kept apart from the shape of each bar on purpose: a book with its cashbook switched
+    // off never offers the tab, so the bar cannot open a screen the book does not have. The switch is PER BOOK (Prefs.k), which is
+    // why this reads the caller's own book's value and not a shared one.
+    return bar.filter { it != MainTab.CASHBOOK || cashbookEnabled }
+}
 
 @Composable
 fun MainScaffold(

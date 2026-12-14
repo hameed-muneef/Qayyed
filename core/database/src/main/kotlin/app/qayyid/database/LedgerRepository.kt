@@ -20,6 +20,12 @@ class LedgerRepository(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val actor: String = "owner",
+    /**
+     * Which book this repository writes, for the refusal log ([StorageRefusals]). The app passes the mode key; the default
+     * is the unnamed book, which is what a test or a staging database is, and refusals from it are dropped rather than filed
+     * under whichever book happened to open last.
+     */
+    private val bookTag: String = "",
 ) {
     private val dao = db.ledgerDao()
 
@@ -39,13 +45,11 @@ class LedgerRepository(
     }
 
     /**
-     * Tells the listener about a refusal. The listener is the app's failure log, and a log that cannot be written (a full
-     * disk is the case that matters) must never replace the refusal the caller is about to get: whatever the listener
-     * throws stays here, and the caller still receives its result.
+     * Tells the listener about a refusal, under THIS repository's book. A log that cannot be written (a full disk is the case
+     * that matters) must never replace the refusal the caller is about to get: [StorageRefusals.report] keeps that failure to
+     * itself, and the caller still receives its result.
      */
-    private fun reportRefusal(e: Throwable) {
-        try { StorageRefusals.onRefusal?.invoke(e) } catch (_: Exception) { }
-    }
+    private fun reportRefusal(e: Throwable) = StorageRefusals.report(bookTag, e)
     private class Rollback : RuntimeException()
     private fun err(e: LedgerError) = Result.Err(e)
 
