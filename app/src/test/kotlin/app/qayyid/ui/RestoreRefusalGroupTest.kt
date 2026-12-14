@@ -62,7 +62,7 @@ class RestoreRefusalGroupTest {
 
     @Test
     fun onlyAConfirmedFullDiskSaysThereIsNoSpace() {
-        assertEquals(S.errRestoreNoSpace, restoreFailureMessage(app.qayyid.database.DiskFullException(java.io.IOException("ENOSPC"))))
+        assertEquals(S.errRestoreNoSpace, restoreFailureMessage(app.qayyid.backup.DiskFullException(java.io.IOException("ENOSPC"))))
     }
 
     @Test
