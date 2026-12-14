@@ -33,22 +33,45 @@ object DebtsTabRows {
         }
 
     /**
-     * The open total per currency over the side's live parties.
+     * The open total per currency over the side's live parties: the sum of the rows beneath it.
      *
-     * [effects] is the ledger's own effect per entry for a party and side, so this figure is the same sum [Snapshot.totals] makes,
-     * only over the live parties instead of every party in the book.
+     * [open] is the SAME function the rows are built from, so the figure above the list and the rows in it cannot drift apart.
+     * Before this the total summed each party's net effect, and a credit on one party silently cancelled another party's open
+     * debt: rows of 5,000 read 4,000 above, and a currency whose net came to zero lost its line while its rows stayed on screen
+     * (the owner's decision, 14 Dec 2026).
      */
     fun totals(
         parties: List<PartyEntity>,
         side: Side,
         currencies: List<String>,
-        effects: (partyId: String, side: Side) -> List<Pair<String, Long>>,
+        open: (partyId: String, side: Side, currency: String) -> List<Pair<String, Long>>,
     ): List<Pair<String, Long>> {
         val live = liveParties(parties, side)
         return currencies.mapNotNull { c ->
             var total = 0L
-            for (p in live) total += effects(p.id, side).filter { it.first == c }.sumOf { it.second }
+            for (p in live) total += open(p.id, side, c).sumOf { it.second }
             if (total != 0L) c to total else null
+        }
+    }
+
+    /**
+     * The credit each currency holds on this side: what a party has paid beyond what they owed, summed per currency and reported
+     * as a positive figure.
+     *
+     * It is stated beside the open total rather than folded into it. The big number has to keep equalling the rows, and a credit is
+     * real money owed the other way, so it gets its own smaller line and only when one exists.
+     */
+    fun credits(
+        parties: List<PartyEntity>,
+        side: Side,
+        currencies: List<String>,
+        balance: (partyId: String, side: Side, currency: String) -> Long,
+    ): List<Pair<String, Long>> {
+        val live = liveParties(parties, side)
+        return currencies.mapNotNull { c ->
+            var credit = 0L
+            for (p in live) { val b = balance(p.id, side, c); if (b < 0L) credit += -b }
+            if (credit != 0L) c to credit else null
         }
     }
 }

@@ -37,10 +37,52 @@ class DebtsTabRowsTest {
 
     @Test
     fun anArchivedPartysAmountIsNotInTheOpenTotal() {
-        val totals = DebtsTabRows.totals(listOf(live, archived), Side.PAYABLE, listOf("YER")) { id, _ ->
-            if (id == "p-archived") listOf("YER" to 70_000L) else listOf("YER" to 50_000L)
-        }
+        // The total now reads the same open function the rows do, so an archived party is left out of both the same way.
+        val totals = DebtsTabRows.totals(listOf(live, archived), Side.PAYABLE, listOf("YER"), openFor(50_000L))
         assertEquals("the archived party's amount is still in the total", listOf("YER" to 50_000L), totals)
+    }
+
+    /**
+     * The figure above the list is the sum of the rows in it.
+     *
+     * The tab used to total each party's NET effect while the rows showed open amounts, so one party's credit silently cancelled
+     * another party's open debt: rows of 5,000 read 4,000 above (the owner's decision, 14 Dec 2026).
+     */
+    @Test
+    fun theTotalIsTheSumOfTheRows() {
+        val a = party("p-a", "أ", customer = true, supplier = false)
+        val b = party("p-b", "ب", customer = true, supplier = false)
+        val open = { id: String, _: Side, c: String ->
+            if (c != "YER") emptyList() else listOf("2026-12-01" to (if (id == "p-a") 120_000L else 380_000L))
+        }
+        val rows = DebtsTabRows.rows(listOf(a, b), Side.RECEIVABLE, listOf("YER"), open)
+        val totals = DebtsTabRows.totals(listOf(a, b), Side.RECEIVABLE, listOf("YER"), open)
+        assertEquals("the rows do not sum to 500,000", 500_000L, rows.sumOf { r -> r.second.sumOf { it.second } })
+        assertEquals("the total above the list is not the sum of the rows", listOf("YER" to 500_000L), totals)
+    }
+
+    /** A credit is stated on its own line and never folded into the figure above the rows. */
+    @Test
+    fun aPartyWithACreditKeepsTheTotalOnTheRowsAndStatesTheCredit() {
+        val a = party("p-a", "أ", customer = true, supplier = false)
+        val b = party("p-b", "ب", customer = true, supplier = false)
+        val open = { _: String, _: Side, c: String -> if (c != "YER") emptyList() else listOf("2026-12-01" to 500_000L) }
+        val balance = { id: String, _: Side, c: String -> if (c != "YER") 0L else if (id == "p-a") 500_000L else -300_000L }
+        assertEquals("the total is not the rows' own sum", listOf("YER" to 1_000_000L), DebtsTabRows.totals(listOf(a, b), Side.RECEIVABLE, listOf("YER"), open))
+        assertEquals("the credit is not stated on its own line", listOf("YER" to 300_000L), DebtsTabRows.credits(listOf(a, b), Side.RECEIVABLE, listOf("YER"), balance))
+    }
+
+    /** A credit that exactly cancels an open debt keeps the currency line, and shows both numbers instead of vanishing. */
+    @Test
+    fun aCreditThatCancelsAnOpenDebtKeepsTheCurrencyLine() {
+        val a = party("p-a", "أ", customer = true, supplier = false)
+        val b = party("p-b", "ب", customer = true, supplier = false)
+        val open = { id: String, _: Side, c: String -> if (c != "YER" || id != "p-a") emptyList() else listOf("2026-12-01" to 500_000L) }
+        val balance = { id: String, _: Side, c: String -> if (c != "YER") 0L else if (id == "p-a") 500_000L else -500_000L }
+        val totals = DebtsTabRows.totals(listOf(a, b), Side.RECEIVABLE, listOf("YER"), open)
+        val credits = DebtsTabRows.credits(listOf(a, b), Side.RECEIVABLE, listOf("YER"), balance)
+        assertEquals("the currency line vanished although a row is on screen", listOf("YER" to 500_000L), totals)
+        assertEquals("the credit that cancels it is not stated", listOf("YER" to 500_000L), credits)
     }
 
     @Test
