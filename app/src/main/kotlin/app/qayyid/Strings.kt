@@ -939,6 +939,8 @@ object S {
     // Edit log action labels. Provisional: these are mine, pending the owner's approval, and every one of them is listed on
     // the fix list. An action with no label here shows its own id rather than a guess, so a new one is visible, not hidden.
     const val logPartyReactivate = "إعادة إلى القائمة"
+    /** Composed by the agent, for Hameed to reword: a person already in the book was given an extra role. */
+    const val logPartyRole = "إضافة دور لشخص موجود"
     const val logEntryCreate = "حركة جديدة"
     const val logEntryNote = "تعديل ملاحظة حركة"
     const val logEntryDate = "تعديل تاريخ حركة"

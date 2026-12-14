@@ -112,6 +112,9 @@ internal fun actionLabel(action: String, personal: Boolean): String = when (acti
     "party.delete" -> if (personal) P.personDelete else S.customerDelete
     "party.create" -> if (personal) P.newPersonTitle else S.newCustomer
     "party.reactivate" -> S.logPartyReactivate
+    // A role granted to an existing person (a customer who also becomes a supplier): the repository writes this action, and the log
+    // showed it as its own id until now.
+    "party.role" -> S.logPartyRole
     "entry.create" -> S.logEntryCreate
     "entry.note.edit" -> S.logEntryNote
     "entry.date.edit" -> S.logEntryDate
