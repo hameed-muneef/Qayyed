@@ -469,8 +469,15 @@ class BackupServiceTest {
 
     @Test fun duplicateRowIsReportedAsRestoreFailure() {
         val dst = staging()
-        try { BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("duplicate accepted") }
-        catch (_: RestoreFailedException) { }
+        try {
+            BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("duplicate accepted")
+        } catch (e: RestoreDuplicateRowException) {
+            // Named, with a stable code, and with the constraint kept as the cause: the merchant reads a sentence about the file, the log
+            // keeps the fact, and neither is a raw database constraint.
+            assertEquals("restore_duplicate_row", e.code)
+            assertTrue("the constraint is kept as the cause", e.cause is android.database.sqlite.SQLiteConstraintException)
+        }
         assertEquals(0, dst.ledgerDao().entryCount())
     }
 

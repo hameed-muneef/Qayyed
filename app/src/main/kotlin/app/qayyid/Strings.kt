@@ -247,6 +247,8 @@ object S {
      */
     const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض، إذا كنت أدخلت سعر الصرف في ورقة العملة الواحدة. لا يتغيّر أي رصيد ولا أي حركة."
     /** The file could not be READ, which is not the same as a corrupt backup: a revoked permission or a cloud file that would not open. */
+    /** The file carries the same row twice. Composed by the agent, for Hameed to reword. */
+    const val errRestoreDuplicateRow = "الملف يحمل الحركة نفسها أكثر من مرة. لم يتغيّر شيء في دفترك. اطلب نسخة جديدة من الجهاز الذي صدّرها."
     const val errRestoreFileUnreadable = "تعذّر فتح الملف المختار. لم يتغيّر شيء. جرّب ملفًا محفوظًا على هذا الجهاز."
     const val rateTooHigh = "السعر أكبر من الحد المسموح"
     /** Shown before a restore of a file written before the rates moved into the book. */

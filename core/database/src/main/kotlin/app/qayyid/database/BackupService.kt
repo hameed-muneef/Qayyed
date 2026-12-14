@@ -316,6 +316,12 @@ class BackupService(private val db: QayyidDatabase) {
                 throw e
             } catch (e: RestoreReversalNeedsVoidException) {
                 throw e
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                // The split is by what the exception says about the FILE, not by its class. A constraint refused a row the file carried, so the
+                // file carries a duplicate: named, with its own sentence and code, because the merchant can do something about it. Letting the
+                // raw type out would show him a database constraint name, and folding it back into "the copy did not pass the check" would hide
+                // the one fact that tells him what to fix.
+                throw RestoreDuplicateRowException(e)
             } catch (e: Exception) {
                 // A storage failure is the phone, not the file: it keeps its own type so the caller's disk-full and unreadable-file
                 // handling still recognises it, and it carries its cause out with it.
@@ -413,6 +419,10 @@ class BackupService(private val db: QayyidDatabase) {
                 RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought, info.mode)
             } catch (e: RestoreFailedException) {
                 throw e
+            } catch (e: RestoreDuplicateRowException) {
+                throw e
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw RestoreDuplicateRowException(e)
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
                 // Unless it was the disk. This catch is broad by design - a manifest with wrong types must not crash the app - but it used
                 // to recast a storage failure as malformed input, which is the one thing a full disk and a broken file do NOT have in
@@ -568,3 +578,13 @@ class RestoreReversalNeedsVoidException(val entryId: String) : Exception("revers
  * merchant to try the same file again.
  */
 class RestoreDoubleReversalException(val entryId: String) : Exception("an entry is reversed twice in this file: " + entryId)
+
+/**
+ * A restore refused because a row in the file breaks a uniqueness rule of the schema - the same row twice, or a row whose key is already
+ * taken. The file's CONTENT is the problem, which the merchant can act on, so it is named like the other refusals instead of surfacing as a
+ * raw constraint. This is the one SQLite failure that says something about the file rather than about the phone.
+ */
+class RestoreDuplicateRowException(cause: Throwable) : Exception("the file carries a row that is already in it", cause) {
+    /** Stable code for the failure log: no merchant data, same value on every run. */
+    val code: String get() = "restore_duplicate_row"
+}

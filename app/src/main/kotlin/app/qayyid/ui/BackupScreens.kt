@@ -266,6 +266,9 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     is app.qayyid.database.RestoreDoubleReversalException -> S.errRestoreDoubleReversal
     // The phone, not the file: the restore reader now lets a storage failure keep its own type, and the merchant's line has to match it -
     // "the copy did not pass the check" would send him to restore a sound file when what he needs is space or a readable disk.
+    // The file carries a row it already has: a fact about the file the merchant can act on, not a database constraint name and not
+    // "the copy did not pass the check".
+    is app.qayyid.database.RestoreDuplicateRowException -> S.errRestoreDuplicateRow
     is java.io.IOException, is android.database.sqlite.SQLiteException -> S.errNoSpace
     is RestoreFailedException -> S.errCheckFailed
     else -> S.errCheckFailed
