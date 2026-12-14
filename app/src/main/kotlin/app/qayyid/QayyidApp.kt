@@ -211,12 +211,16 @@ class QayyidApp : Application() {
         // switch makes a book only when modeExists is false, and a fresh-install restore only when the phone has no book at all.
         val st = try {
             val made = store(m, create = true)
-            markModeSeen(m)
             // Room opens lazily, so right after a create the database may still be closed: modeExists would read false for a book that was
             // just made, background runs would skip it, and the launch fallback could send the app back to business. This one trivial query
             // forces it open and the schema created before this returns, and its failure is what says the book was not made.
             val db = states.getValue(m).db ?: throw IllegalStateException("mode " + m.key + " was created without a database")
             db.openHelper.writableDatabase.query("SELECT count(*) FROM sqlite_master").use { it.moveToFirst() }
+            // The book is marked as having existed only once it has actually opened. Marked before this point, a create that failed -
+            // a key file that could not be written is the case - left "this book was here" behind with no book, so the merchant's next
+            // tap was treated as replacing a book he had lost and raised the create confirmation instead of switching. A book that
+            // never opened is not a book that is gone.
+            markModeSeen(m)
             made
         } catch (e: kotlinx.coroutines.CancellationException) {
             // The file's pattern: a cancelled caller stays cancelled instead of being reported as a book that would not open.

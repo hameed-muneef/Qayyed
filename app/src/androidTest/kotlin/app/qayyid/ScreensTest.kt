@@ -2023,7 +2023,19 @@ class ScreensTest {
             rule.firstScrollable(Step.name).performTouchInput { swipeUp() }; settle()
             assertNoAmountUnderTheNewTransactionButton()
             shot("tile14_dark_font2_end_of_list")
-            click("tab_4"); click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome(); settle()
+            // At 2.0 the More grid puts the settings tile below the fold, so it is not composed until the screen is scrolled: the tap
+            // below would find nothing. The scroll goes through the More screen's own scrollable, the same way a person reaches it.
+            click("tab_4")
+            repeat(3) {
+                if (rule.onAllNodesWithTag("menu_settings").fetchSemanticsNodes().isEmpty()) {
+                    runCatching {
+                        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                            .performScrollToNode(androidx.compose.ui.test.hasTestTag("menu_settings"))
+                    }
+                    settle()
+                }
+            }
+            click("menu_settings"); waitTag("theme_light"); click("theme_light"); backToHome(); settle()
             homeCardIntoView("card_receivable")
             assertTextFits(SHOWN_TILE_14 + " " + YER_SHORT, "card_receivable")
             shot("tile14_light_font2")
@@ -4990,7 +5002,11 @@ class ScreensTest {
             // the chip is not locked: remove the cause, tap again, and the switch happens
             keyPath.delete()
             click("mode_switch")
+            // No book was ever made, so nothing may say one was: the app switches straight away and does not raise the create
+            // confirmation it raises for a book that existed and is gone (QayyidApp.createMode marks a mode seen only once its book
+            // has opened, so a failed create leaves no "this book was here" behind).
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
+            check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a book that was never made raised the create confirmation on the retry" }
             waitChipNames("الوضع الشخصي")
         } finally { keyPath.delete(); runCatching { sc.close() } }
     }
