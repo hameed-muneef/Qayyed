@@ -36,7 +36,9 @@ class RestoreRefusalCodeTest {
     private val dbs = mutableListOf<QayyidDatabase>()
     private val pw = "pw-123".toCharArray()
     private val rk = ByteArray(32) { (it * 5).toByte() }
-    private var tick = 1_000L
+    // The suite's own day, not 1_000L: a clock at 1970 makes every date these books type a date in the future, which the repository
+    // refuses (LedgerRepository's future-date rule), and the case would fail at its first write instead of at the reader it is about.
+    private var tick = TestClock.day("2026-06-02")
     private val R = Side.RECEIVABLE
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
 
@@ -88,7 +90,10 @@ class RestoreRefusalCodeTest {
         val a = overAllocatedBook()
         val b = counterBehindBook()
         assertNotEquals("two refusals must not share a code", a.code, b.code)
-        assertEquals(RestoreRefusal.ALLOCATIONS_BREAK_RULES.code, a.code)
+        // The two placements on one 400 payment come to 600, so the reader's own verdict is "allocations too large" - not
+        // "allocations break rules", which is the shape for a rule other than the sum. The fixture was always building the first;
+        // the expectation named the second.
+        assertEquals(RestoreRefusal.ALLOCATIONS_TOO_LARGE.code, a.code)
         assertEquals(RestoreRefusal.REFERENCE_COUNTER_BEHIND.code, b.code)
     }
 
@@ -105,6 +110,9 @@ class RestoreRefusalCodeTest {
         // The reason describes the row it refused; the code is a literal. A line built from the code carries nothing from the data.
         assertTrue("the reason is prose about the file", a.reason.isNotBlank())
         assertFalse("the code is not the reason", a.code == a.reason)
-        assertTrue("and the reason is not inside the code", a.reason.split(" ").filter { it.length > 4 }.none { a.code.contains(it) })
+        // The reason and the code share the domain's own words ("allocations"), which is not a leak. What must not be in the code is
+        // anything the file held: it is one of the closed set's literals, and it carries no digit, so no amount and no row id.
+        assertTrue("the code is a literal of the closed set: " + a.code, a.code in RestoreRefusal.values().map { it.code })
+        assertFalse("the code carries a digit, so an amount or a row id could be inside it: " + a.code, a.code.any { it.isDigit() })
     }
 }
