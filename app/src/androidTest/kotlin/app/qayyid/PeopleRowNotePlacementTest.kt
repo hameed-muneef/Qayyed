@@ -79,7 +79,7 @@ class PeopleRowNotePlacementTest {
      * inside this row, or a different node elsewhere on the screen that happens to carry the same words.
      */
     private fun dumpTree(tag: String, row: androidx.compose.ui.geometry.Rect, note: androidx.compose.ui.geometry.Rect) {
-        val node = rule.onNodeWithText(note()).fetchSemanticsNode()
+        val node = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode()
         val chain = generateSequence(node) { it.parent }.map { n ->
             val t = n.config.getOrNull(SemanticsProperties.TestTag)
             val txt = n.config.getOrNull(SemanticsProperties.Text)?.joinToString("|")
@@ -103,7 +103,9 @@ class PeopleRowNotePlacementTest {
     @Test fun atLargeTypeTheNoteIsUnderTheRowAndInsideIt() {
         show(2.0f)
         val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
-        val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        // Unmerged: the row merges its children's text into its own node, so the merged matcher returns the ROW and its bounds are the row's.
+        // That is why these two cases failed on run 49388409156 - the dump showed note bounds identical to row bounds, node #1377, the row.
+        val noteNode = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         dumpTree("people_row_tree_font2", row, noteNode)
         assertTrue("the note is drawn at all", noteNode.width > 0f)
         assertTrue("the note starts inside the row", noteNode.left >= row.left - 1f)
@@ -124,7 +126,9 @@ class PeopleRowNotePlacementTest {
     @Test fun atOrdinaryTypeTheNoteStaysBesideTheAmount() {
         show(1.0f)
         val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
-        val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        // Unmerged: the row merges its children's text into its own node, so the merged matcher returns the ROW and its bounds are the row's.
+        // That is why these two cases failed on run 49388409156 - the dump showed note bounds identical to row bounds, node #1377, the row.
+        val noteNode = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
         dumpTree("people_row_tree_font1", row, noteNode)
         assertTrue("the note is drawn at all", noteNode.width > 0f)
         assertTrue("it stays inside the row", noteNode.right <= row.right + 1f)
