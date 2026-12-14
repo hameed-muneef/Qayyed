@@ -3392,12 +3392,16 @@ class ScreensTest {
                 // scroll has to find it. A chip that moved the card and not the list fails one half or the other.
                 if (key == "all") {
                     var found = oldestRowShown()
-                    // The swipe is ON the movements list, never on the root: a root swipe from this screen sends the app home (the failure
-                    // screenshot at run 49245278888 was the launcher, and the logcat shows the home transition starting 350ms after the
-                    // «الكل» tap, before the list was ever read). Touching the day label scrolls the list that holds the rows.
+                    // Never swipe the ROOT on this screen: a root swipe sends the app home (the failure screenshot at run 49245278888 was
+                    // the launcher, and the logcat shows the home transition starting 350ms after the «الكل» tap, before the list was ever
+                    // read). Never touch a day label either - if no row is composed yet there is no label to touch, and the swipe silently
+                    // never happens (run 49268108970). The scroll goes through the screen's own scrollable, found by its scroll action.
                     repeat(6) {
                         if (!found) {
-                            runCatching { rule.touchOnTag("cash_day_label", Step.name) { swipeUp(startY = centerY + 120f, endY = centerY - 120f) } }
+                            runCatching {
+                                rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
+                                    .performScrollToNode(androidx.compose.ui.test.hasText("period row 400", substring = true))
+                            }
                             settle(); found = oldestRowShown()
                         }
                     }
@@ -3733,8 +3737,10 @@ class ScreensTest {
             rule.preciseScrollTo(peopleRow("عميل رقم 1 من قائمة طويلة"), Step.name); settle()
             rule.expectTagGone(last, Step.name)
             waitTagScroll(peopleRow("عميل رقم 1 من قائمة طويلة"), SEARCH_RESULTS); settle()
-            check(textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة")).any { it.contains(app.qayyid.ui.formatMoney(1_000L, "YER")) }) {
-                "the first party's row came back without its own amount (10.00): " + textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة"))
+            // Same shape question as the last row above: the row draws «عليه دين · 10 YER», whole units and the ISO code, while
+            // formatMoney writes «10.00 ر.ي». The number is the same 10.
+            check(textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة")).any { it.contains("10") && it.contains("YER") }) {
+                "the first party's row came back without its own amount (10 YER): " + textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة"))
             }
             shot("cust_list_back_up")
         } finally { runCatching { sc.close() } }
