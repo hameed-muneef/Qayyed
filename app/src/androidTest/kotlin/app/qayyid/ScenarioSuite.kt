@@ -222,30 +222,23 @@ class ScenarioSuite {
      * name and not with a timeout three steps later.
      */
     private fun openPeople() {
-        var opened = false
-        for (i in 2..4) {
-            // Back to the bar before each attempt. One of the slots opens the cashbook as a ROUTE rather than a tab, and a route has
-            // no bottom bar at all - so an attempt that lands there leaves nothing to tap until the route is popped. Without this the
-            // loop tried the cashbook first, lost the bar, and never reached «بحث» at all.
-            if (!has("tab_0")) { back(); settle() }
-            if (has("tab_0")) { click("tab_0"); settle() }
-            if (!has("tab_" + i)) continue
-            click("tab_" + i); settle()
-            // No wait for the bar here: the slot that opens the cashbook as a route leaves no bar on purpose, and waiting for one
-            // turned a wrong guess into a ten-second timeout instead of the next attempt. The next iteration pops back first.
-            if (has("search_screen")) { opened = true; break }
-        }
-        check(opened) { "no bar slot opened «بحث»" }
+        // The same shape as ScreensTest.openPeople(BUSINESS), because the probing version was the bug: it walked slots 2..4, one of
+        // which opens the cashbook as a ROUTE with no bottom bar, and a global Back from there (or from Home) could leave the app -
+        // which is exactly the "No compose hierarchies found in the app" three runs produced. No probing, no Back: tab_3 is «بحث» on
+        // this bar, clicked through its own semantics action, and a bar that stops putting it there fails HERE by name.
+        waitTag("tab_3")
+        rule.clickActionTag("tab_3", "scenario"); settle()
+        waitTag("search_screen")
         click("search_role_customers"); settle()
         rule.waitUntil(20_000) { has("search_results") }
         settle()
-        // The chip has to have TAKEN, not merely been tapped: a suite that reads the wrong list without noticing is worse than
-        // no case at all. Same rule as the ScreensTest helper.
+        // The chip has to have TAKEN, not merely been tapped: a suite that reads the wrong list without noticing is worse than no
+        // case at all. Same rule as the ScreensTest helper.
         val selected = runCatching {
             rule.onAllNodesWithTag("search_role_customers").fetchSemanticsNodes().first()
                 .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Selected) { false }
         }.getOrDefault(false)
-        check(selected) { "the customers role chip did not take, so this scenario would read the wrong list" }
+        check(selected) { "the customers chip did not take, so this scenario would read the wrong list" }
     }
 
     /** The row «بحث» draws for a party, by its id: the search list's own tag, never the retired party_list. */
