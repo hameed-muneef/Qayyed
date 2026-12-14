@@ -80,7 +80,8 @@ class SharedBoxController(
     fun createBox(name: String): String {
         val code = newCode()
         val clean = name.trim()
-        store.ensureBox(code, clean)
+        // Made here: the box starts empty and this book knows what it handed it, so the screen has nothing to warn about.
+        store.ensureBox(code, clean, createdHere = true)
         id.boxId = code
         id.boxName = clean
         return code

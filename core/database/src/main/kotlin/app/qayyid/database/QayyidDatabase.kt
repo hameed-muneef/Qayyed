@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * The Room schema version. The @Database annotation and the backup header both read this one constant, so the file can
  * no longer say a version the database is not. Raise it here with the migration and the new schemas/N.json.
  */
-const val DB_SCHEMA_VERSION = 7
+const val DB_SCHEMA_VERSION = 8
 
 @Database(
     entities = [
@@ -85,6 +85,19 @@ abstract class QayyidDatabase : RoomDatabase() {
          * book that never joined a box simply has an empty table. The old settings keys are moved into it by the app at startup, because
          * a migration cannot read SharedPreferences (the same reason the fx rates are moved there, see MIGRATION_2_3).
          */
+        /**
+         * 7 -> 8 adds box.created_here: whether THIS book made the box, or joined one by code.
+         *
+         * It exists so the screen can tell a box whose history is known from one that was joined without a restore, and the line that
+         * says the prior history is unknown stops appearing on a box the person made himself (Fateh, 14 Dec 2026). Additive with a
+         * default: a box a book already holds reads as joined, which is the answer that shows the line, never the one that hides it.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE box ADD COLUMN created_here INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_6_7: Migration = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE IF NOT EXISTS `box_sent_day` (`box_id` TEXT NOT NULL, `day` TEXT NOT NULL, PRIMARY KEY(`box_id`, `day`))")
@@ -201,7 +214,7 @@ abstract class QayyidDatabase : RoomDatabase() {
          * went red on a run whose unit tests had otherwise passed.
          */
         val ALL_MIGRATIONS: Array<Migration> = arrayOf(
-            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7
+            MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8
         )
 
         /**

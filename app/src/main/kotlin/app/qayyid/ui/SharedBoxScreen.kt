@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import app.qayyid.data.Mode
+import app.qayyid.data.BoxHistory
 import app.qayyid.data.WriteFailure
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -313,10 +314,13 @@ fun SharedBoxScreen(snap: Snapshot, store: Store, onChanged: () -> Unit, onBack:
             val qApp = ctx.applicationContext as QayyidApp
             withContext(Dispatchers.IO) { runCatching { qApp.store().importBoxSentDaysFromPrefs(prefs) } }
             val sent = withContext(Dispatchers.IO) { runCatching { ctl.sentDays() }.getOrDefault(emptySet()) }
+            // A box this book made has a history that is known, even with no days in it: the warning is for a box joined by code with
+            // no restore behind it, and nowhere else.
+            val createdHere = if (id != null) withContext(Dispatchers.IO) { runCatching { qApp.store().boxCreatedHere(id) }.getOrDefault(false) } else false
             val unsent = if (id != null) withContext(Dispatchers.IO) { runCatching { ctl.unsentDays(LocalDate.now(), sent) }.getOrDefault(0) } else 0
             onMain("boxRefreshReady") {
                 unsentDays = unsent
-                historyKnown = id == null || sent.isNotEmpty()
+                historyKnown = BoxHistory.isKnown(inBox = id != null, sentDays = sent, createdHere = createdHere)
                 ready = when (file) {
                     is SharedBoxController.DayFile.Ready -> changes
                     is SharedBoxController.DayFile.Failed -> { prefs.recordWriteFailure(file.cause); resultLine = S.boxExportFailed; resultBad = true; 0 }

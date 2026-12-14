@@ -514,7 +514,15 @@ class LedgerRepository(
         val ok: Boolean get() = counts != null
     }
 
-    fun ensureBox(boxId: String, name: String) { dao.insertBox(BoxEntity(boxId, name, clock())) }
+    fun ensureBox(boxId: String, name: String, createdHere: Boolean = false) {
+        // An existing row keeps its own answer: leaving and rejoining a box this book created must not turn a known history into an
+        // unknown one, which is what a plain REPLACE with the default would do.
+        val known = dao.box(boxId)?.createdHere ?: createdHere
+        dao.insertBox(BoxEntity(boxId, name, clock(), known))
+    }
+
+    /** True when this book made the box rather than joining one by code. */
+    fun boxCreatedHere(boxId: String): Boolean = dao.box(boxId)?.createdHere == true
     fun boxes(): List<BoxEntity> = dao.boxes()
 
     /** The days this book already handed to [boxId]. In the book, so a restore or a second phone keeps them. */

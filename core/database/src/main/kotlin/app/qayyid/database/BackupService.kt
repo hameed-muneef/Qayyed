@@ -445,8 +445,12 @@ internal object Rows {
         if (date.isNotEmpty() && !app.qayyid.domain.IsoDate.isValid(date)) throw CorruptBackupException("rate date is not a valid date")
         return FxRateEntity(code, scaled, date)
     }
-    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt)
-    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"))
+    // created_here travels on the same record as the days, for the same reason: an older reader ignores a key it does not know, and an
+    // older file simply has none, which reads as "joined" - the answer that shows the warning, never the one that hides it.
+    fun toMap(e: BoxEntity) = linkedMapOf<String, Any?>("id" to e.id, "name" to e.name, "created_at" to e.createdAt,
+        "created_here" to if (e.createdHere) "1" else "0")
+    fun box(m: Map<String, Any?>) = BoxEntity(s(m, "id"), s(m, "name"), l(m, "created_at"),
+        (sn(m, "created_here") ?: "0").let { it == "1" || it.equals("true", ignoreCase = true) })
 
     /**
      * The box record, with the days this book already handed off carried as an optional field on the SAME record.

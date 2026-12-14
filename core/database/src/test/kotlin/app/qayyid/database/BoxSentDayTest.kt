@@ -6,6 +6,7 @@ import app.qayyid.backup.Qyb
 import app.qayyid.backup.Secret
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -93,6 +94,65 @@ class BoxSentDayTest {
         // An older file has no days key at all. Reading it gives no days and writes none.
         val row = linkedMapOf<String, Any?>("id" to "BOX23456", "name" to "صندوق", "created_at" to 5L)
         assertTrue(Rows.boxDays(row).isEmpty())
+    }
+
+    /**
+     * A box made here travels as made here: a restore onto another phone must not turn a known history into an unknown one.
+     */
+    @Test fun aBackupCarriesThatTheBoxWasMadeHere() {
+        repo.ensureBox("BOX23456", "صندوق", createdHere = true)
+        val out = ByteArrayOutputStream()
+        BackupService(db).export(out, pw, rk, "test", now = 5L, iterations = 1000, mode = app.qayyid.backup.BackupMode.BUSINESS)
+        val dst = staging()
+        BackupService.restoreInto(dst, out.toByteArray(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+        assertTrue("a restored box made here came back as joined", LedgerRepository(dst, clock = { 1_000L }).boxCreatedHere("BOX23456"))
+    }
+
+    /** An older file has no such key: the box reads as joined, which shows the line rather than hiding it. */
+    @Test fun anOlderFileMakesTheBoxJoined() {
+        val row = linkedMapOf<String, Any?>("id" to "BOX23456", "name" to "صندوق", "created_at" to 5L)
+        assertFalse("a file with no created_here key must read as joined", Rows.box(row).createdHere)
+        assertEquals(false, Rows.box(linkedMapOf<String, Any?>("id" to "B", "name" to "ص", "created_at" to 1L, "created_here" to "0")).createdHere)
+        assertEquals(true, Rows.box(linkedMapOf<String, Any?>("id" to "B", "name" to "ص", "created_at" to 1L, "created_here" to "1")).createdHere)
+    }
+
+    /**
+     * Leaving deletes the box row, so a rejoin by code reads as joined again. Pinned rather than hidden: the days survive a leave
+     * (the case above), so a book that has handed any day off is still known, and the only book that sees the line after a rejoin is
+     * one that made a box, never sent a day, left, and came back to it.
+     */
+    @Test fun leavingAndRejoiningReadsAsJoined() {
+        repo.ensureBox("BOX23456", "صندوق", createdHere = true)
+        assertTrue(repo.boxCreatedHere("BOX23456"))
+        repo.deleteBox("BOX23456")
+        repo.ensureBox("BOX23456", "صندوق")
+        assertFalse("the row is gone after leaving, so the answer goes with it", repo.boxCreatedHere("BOX23456"))
+    }
+
+    /** The settings import: a box's key is dropped only after every one of its days is written. */
+    @Test fun theImportDropsAKeyOnlyAfterEveryDayIsWritten() {
+        val forgotten = mutableListOf<String>()
+        val written = mutableListOf<String>()
+        val moved = BoxSentDaysImport.run(
+            byBox = mapOf("BOX1" to setOf("2026-12-09", "2026-12-10"), "BOX2" to setOf("2026-12-11")),
+            markDay = { box, day -> written += box + "/" + day },
+            forget = { box -> forgotten += box },
+        )
+        assertEquals(3, moved)
+        assertEquals(listOf("BOX1", "BOX2"), forgotten)
+        assertEquals(3, written.size)
+    }
+
+    /** A write that throws keeps the key, so the next start tries again instead of losing the record. */
+    @Test fun theImportKeepsTheKeyWhenAWriteThrows() {
+        val forgotten = mutableListOf<String>()
+        val moved = BoxSentDaysImport.run(
+            byBox = mapOf("BOX1" to setOf("2026-12-09", "2026-12-10")),
+            markDay = { _, day -> if (day == "2026-12-10") throw IllegalStateException("disk full") },
+            forget = { box -> forgotten += box },
+        )
+        assertEquals(0, moved)
+        assertTrue("the key was dropped even though a day was not written", forgotten.isEmpty())
     }
 
     /**

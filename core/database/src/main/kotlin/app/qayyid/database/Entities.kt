@@ -150,6 +150,14 @@ data class BoxEntity(
     @PrimaryKey val id: String,
     val name: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /**
+     * True when THIS book made the box, false when it joined one by code.
+     *
+     * A box made here starts empty, so its history is known and the screen has nothing to warn about. A box joined by code, with no
+     * restore behind it, is the one whose prior days this phone cannot know. False is the safe default: an older book that has no
+     * such column reads as joined, which shows the line rather than hiding it.
+     */
+    @ColumnInfo(name = "created_here") val createdHere: Boolean = false,
 )
 
 /**
