@@ -32,7 +32,7 @@ class SharedBoxSyncTest {
     private lateinit var dbB: QayyidDatabase
     private lateinit var a: LedgerRepository
     private lateinit var b: LedgerRepository
-    private var now = 1_000_000L
+    private var now = TestClock.day("2026-12-10")
     private var idSeq = 0
     private val R = Side.RECEIVABLE
     private val box = "box-1"
@@ -41,8 +41,8 @@ class SharedBoxSyncTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        a = LedgerRepository(dbA, clock = { TestClock.at(now) }, newId = { "id-${++idSeq}" })
-        b = LedgerRepository(dbB, clock = { TestClock.at(now) }, newId = { "id-${++idSeq}" })
+        a = LedgerRepository(dbA, clock = { (now) }, newId = { "id-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { (now) }, newId = { "id-${++idSeq}" })
         for (r in listOf(a, b)) {
             r.setupBusiness("Shop", "YE", listOf("YER"))
             r.ensureBox(box, "دفتر المحل")
@@ -177,7 +177,7 @@ class SharedBoxSyncTest {
     @Test fun aPlacementOnARowRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -215,7 +215,7 @@ class SharedBoxSyncTest {
     @Test fun aFutureDatedPaymentWithItsPlacementLeavesTheNormalDebtOpenAndTheRestLands() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -248,7 +248,7 @@ class SharedBoxSyncTest {
     @Test fun anEntryOfACustomerRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -282,7 +282,7 @@ class SharedBoxSyncTest {
     @Test fun aReversalOfARowRefusedForItsClockIsSkippedAndTheRestOfTheFileLands() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -317,7 +317,7 @@ class SharedBoxSyncTest {
         assertEquals("D-000001", mine.reference)
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -346,7 +346,7 @@ class SharedBoxSyncTest {
     @Test fun aPlacementOnADebtCancelledHereIsSkippedAndTheRestOfTheFileLands() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -382,7 +382,7 @@ class SharedBoxSyncTest {
     @Test fun aSkippedDependentIsAppliedWhenTheSameFileComesAgainAfterItsParentQualifies() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -457,7 +457,7 @@ class SharedBoxSyncTest {
     @Test fun aCancellationOfARowWithALivePlacementHereIsNamedWithItsWayOut() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -498,7 +498,7 @@ class SharedBoxSyncTest {
         assertEquals("the counter is still behind that label", 2L, daoB().counter("D"))
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -523,7 +523,7 @@ class SharedBoxSyncTest {
     @Test fun aBookThatImportedFirstStillRecordsWithAFreshNumber() {
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -554,7 +554,7 @@ class SharedBoxSyncTest {
         b.recordDebt(mineParty, R, "YER", Minor(1_000), "2026-12-01").ok()
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
         var cNow = now
-        val c = LedgerRepository(dbC, clock = { TestClock.at(cNow) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (cNow) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
@@ -587,7 +587,7 @@ class SharedBoxSyncTest {
         tradeOnA()
         // a third phone, its clock 30 hours ahead of this one, writes the day
         val dbC = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext())
-        val c = LedgerRepository(dbC, clock = { TestClock.at(now + 30L * 60 * 60 * 1000) }, newId = { "id-c-${++idSeq}" })
+        val c = LedgerRepository(dbC, clock = { (now + 30L * 60 * 60 * 1000) }, newId = { "id-c-${++idSeq}" })
         try {
             c.setupBusiness("Shop", "YE", listOf("YER"))
             c.ensureBox(box, "دفتر المحل")
