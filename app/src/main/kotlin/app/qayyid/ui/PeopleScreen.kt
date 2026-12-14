@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -204,7 +205,12 @@ fun PeopleScreen(snap: Snapshot, onAdd: () -> Unit, onParty: (String, Side) -> U
                 // every word is kept, it wraps in the space that exists, and the row grows taller only when it has to. The threshold is the
                 // one the Home cards already stack at (Screens.kt:477); at ordinary type nothing about this row changes.
                 val largeText = peopleNotesUnderRow(androidx.compose.ui.platform.LocalDensity.current.fontScale)
-                Column(Modifier.fillMaxWidth().softCard(t, 20).clickable { onParty(p.id, rowSide) }
+                // wrapContentHeight(unbounded = true): the row measures its own content instead of taking what is left of the list's
+                // viewport. Without it, at twice the type the row was capped at the 49px left below the search field and the excluded-currency
+                // note - its last child - was measured to 0x0 and never drawn, so the total above it said nothing about the currency it left
+                // out (run 49416667217: note id 210 at Rect(0,0,0,0), row id 202 at 49px, list 117px). A row taller than the viewport is
+                // the list's business: it scrolls.
+                Column(Modifier.fillMaxWidth().wrapContentHeight(unbounded = true).softCard(t, 20).clickable { onParty(p.id, rowSide) }
                     .padding(horizontal = 16.dp, vertical = 12.dp).testTag("person_row_" + p.name)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(p.name.take(1), t.lavTint, t.lav, 44)
