@@ -11,11 +11,11 @@ import org.junit.Test
  */
 class TaskFailureCodeTest {
     @Test
-    fun anAlarmSlotRefusalHasItsOwnStableCode() {
-        val t = WriteFailure.TaskFailed(WriteFailure.TaskFailed.ALARM_SLOTS)
-        assertEquals("task:alarm_slots", WriteFailure.codeOf(t))
+    fun anArmingCallThatThrewHasItsOwnStableCode() {
+        val t = WriteFailure.TaskFailed(WriteFailure.TaskFailed.SCHEDULE_THREW)
+        assertEquals("task:schedule_threw", WriteFailure.codeOf(t))
         assertEquals(WriteFailureKind.OTHER, WriteFailure.kindOf(t))
-        assertTrue(WriteFailure.logLine(t, 1_000L).contains("TaskFailed task:alarm_slots"))
+        assertTrue(WriteFailure.logLine(t, 1_000L).contains("TaskFailed task:schedule_threw"))
     }
 
     @Test
@@ -27,8 +27,8 @@ class TaskFailureCodeTest {
 
     @Test
     fun theStartupLineNamesTheTaskAndCarriesNoMessage() {
-        val line = WriteFailure.startupLine("reminders", WriteFailure.TaskFailed(WriteFailure.TaskFailed.ALARM_SLOTS), 1_000L)
-        assertTrue("the task is named", line.startsWith("reminders OTHER 1000 TaskFailed task:alarm_slots"))
-        assertFalse("and no exception message is in it", line.contains("Exception:") || line.contains("slots:"))
+        val line = WriteFailure.startupLine("reminders", WriteFailure.TaskFailed(WriteFailure.TaskFailed.SCHEDULE_THREW), 1_000L)
+        assertTrue("the task is named", line.startsWith("reminders OTHER 1000 TaskFailed task:schedule_threw"))
+        assertFalse("and no exception message is in it", line.contains("Exception:") || line.contains("alarm"))
     }
 }

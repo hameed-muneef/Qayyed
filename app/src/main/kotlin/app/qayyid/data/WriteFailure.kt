@@ -65,8 +65,12 @@ object WriteFailure {
      */
     class TaskFailed(val code: String) : Exception() {
         companion object {
-            /** The reminder scheduler asked the system for an alarm and got none. Reminders stay on with nothing behind them until it is armed. */
-            const val ALARM_SLOTS = "alarm_slots"
+            /**
+             * The call that arms the reminder alarm threw. Named for the observable fact and nothing more: the app arms an inexact alarm
+             * (setAndAllowWhileIdle), and Android reports no result and offers no readback for it - there is no "did I get a slot" answer to
+             * record, and a code that described one would be a claim the platform cannot support. What can be observed is the throw.
+             */
+            const val SCHEDULE_THREW = "schedule_threw"
             /** The book exists but was not opened this launch: its restore completion failed or its database could not be opened, and nothing was changed. */
             const val BOOK_NOT_OPENED = "book_not_opened"
         }
