@@ -264,6 +264,9 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     // The same entry cancelled twice in one file. Specific in the reader since the reader learned to count it, and swallowed here until now:
     // a refusal the log can name and the screen cannot is the same as an unnamed one to the person reading it.
     is app.qayyid.database.RestoreDoubleReversalException -> S.errRestoreDoubleReversal
+    // The phone, not the file: the restore reader now lets a storage failure keep its own type, and the merchant's line has to match it -
+    // "the copy did not pass the check" would send him to restore a sound file when what he needs is space or a readable disk.
+    is java.io.IOException, is android.database.sqlite.SQLiteException -> S.errNoSpace
     is RestoreFailedException -> S.errCheckFailed
     else -> S.errCheckFailed
 }

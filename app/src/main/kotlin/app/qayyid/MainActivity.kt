@@ -697,7 +697,13 @@ fun QayyidRoot(
                 return@launch
             }
             WriteTrace.log("io[" + label + "] resumed after the IO hop")
-            val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                // A reread that failed leaves the screen showing what it showed before the write, which looks like a save that did nothing.
+                // The screen cannot say more than it says, so the reason goes to the log; without this line the stale screen had no trace.
+                val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                WriteTrace.log("io[" + label + "] snapshot reread failed: " + line)
+                null
+            }
             // The snapshot write and the caller's own follow-up (popping a form, pushing the next screen) decide what is on screen
             // next, so they are written on the main thread explicitly. A continuation that comes back on a worker leaves the
             // composition waiting for an event that never comes: the form stays up with its save button disabled and nothing moves.
@@ -1099,7 +1105,13 @@ fun QayyidRoot(
                     val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
                     onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errLine((v as Result.Err).error) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { onMain("allocationViewFailed") { allocErr = S.errGeneric } }
+                catch (e: Exception) {
+                    // The screen can only say "something went wrong", so the reason has to reach the log or it is gone: this is the same
+                    // sink every other failed read and write uses, and the merchant's line is unchanged.
+                    val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                    WriteTrace.log("allocationViewFailed: " + line)
+                    onMain("allocationViewFailed") { allocErr = S.errGeneric }
+                }
             }
             val v = allocView
             if (v == null) {

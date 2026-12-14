@@ -12,7 +12,24 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 
-class RestoreFailedException(val reason: String) : Exception(reason)
+/**
+ * A restore the reader refused, with three things kept apart: [reason] for the log (it may name a table or a currency, never a value the
+ * merchant typed), [code] a stable slug of the reason so a line can be recognised across runs without carrying the sentence, and [cause]
+ * the original failure when there was one.
+ *
+ * The cause used to be dropped here: every one of the reader's refusals was wrapped into this class with a string and nothing else, so a
+ * storage failure that happened during a restore arrived at the caller looking like malformed input, and the disk-full classifier could not
+ * tell them apart. [code] exists for the same reason the write-failure buffer has codes: diagnostics need to name the refusal without
+ * carrying merchant data.
+ */
+class RestoreFailedException(val reason: String, cause: Throwable? = null, val code: String = RestoreCodes.of(reason)) : Exception(reason, cause)
+
+/** Stable, non-sensitive codes for the reader's refusals: the reason with everything but its letters folded to one underscore. */
+object RestoreCodes {
+    fun of(reason: String): String =
+        reason.lowercase().map { if (it.isLetter()) it else '_' }.joinToString("")
+            .replace(Regex("_+"), "_").trim('_').take(48).ifEmpty { "restore_refused" }
+}
 
 /** One extra record kept in a backup next to the ledger rows (the cashbook). [type] names the record, [row] is its content. */
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
@@ -167,7 +184,8 @@ class BackupService(private val db: QayyidDatabase) {
             return BackupFileInfo(BackupMode.fromKey(mode) ?: throw CorruptBackupException("unknown mode"), version)
         }
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-        private fun fail(reason: String): Nothing = throw RestoreFailedException(reason)
+        /** A refusal with its code, and with the cause when the refusal came from something that threw. */
+        private fun fail(reason: String, cause: Throwable? = null): Nothing = throw RestoreFailedException(reason, cause)
 
         /**
          * Restores into [staging], which must be a new empty database created WITHOUT triggers. Verifies everything,
@@ -299,9 +317,13 @@ class BackupService(private val db: QayyidDatabase) {
             } catch (e: RestoreReversalNeedsVoidException) {
                 throw e
             } catch (e: Exception) {
+                // A storage failure is the phone, not the file: it keeps its own type so the caller's disk-full and unreadable-file
+                // handling still recognises it, and it carries its cause out with it.
+                if (e is android.database.sqlite.SQLiteException || e is java.io.IOException) throw e
                 // A duplicate key or another constraint means the file does not fit this schema.
-                // Report it the same way as any other bad backup instead of letting a raw SQLite error out.
-                fail("restore failed: " + (e.message ?: e.javaClass.simpleName))
+                // Report it the same way as any other bad backup instead of letting a raw SQLite error out - and keep the cause, so the
+                // log can say which constraint refused rather than only that something did.
+                fail("restore failed: " + (e.message ?: e.javaClass.simpleName), e)
             }
             val summary = try {
                 val m = manifest ?: fail("manifest missing (incomplete backup)")
@@ -392,7 +414,11 @@ class BackupService(private val db: QayyidDatabase) {
             } catch (e: RestoreFailedException) {
                 throw e
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
-                fail("manifest is malformed")
+                // Unless it was the disk. This catch is broad by design - a manifest with wrong types must not crash the app - but it used
+                // to recast a storage failure as malformed input, which is the one thing a full disk and a broken file do NOT have in
+                // common: one is fixed by making space, the other by restoring a different file.
+                if (e is android.database.sqlite.SQLiteException || e is java.io.IOException) throw e
+                fail("manifest is malformed", e)
             }
 
             QayyidDatabase.installTriggers(staging.openHelper.writableDatabase)
