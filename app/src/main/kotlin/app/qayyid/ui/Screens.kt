@@ -244,14 +244,15 @@ fun MainTab.label(mode: Mode): String = when (this) {
 }
 
 /**
- * The tabs a book has: the same five in both books. The personal book has every feature the business book has, and only its names differ
- * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
- * place to live.
+ * The tabs a book has. Both books have every feature; only the names differ (they live in [P]), and the personal book has one fewer slot.
+ * Which tabs a mode has is still this one function, so a future difference has one place to live.
  */
 fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
-    // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
-    // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
+    // The personal bar in the owner's words: الرئيسية، الديون، الصندوق، المزيد - four tabs, and «الأشخاص» is NOT one of them. It is the
+    // third view inside «الديون» (see DebtsScreen), which is what he agreed and what he asked for again on 14 Dec 2026 («الاشخاص لسه
+    // موجود، اتفقنا يكون بحث»). Both directions live inside «الديون» too, and the cashbook is reachable from the bar rather than only
+    // from «المزيد». The business bar is untouched: الرئيسية · الديون · الصندوق · بحث · المزيد.
+    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.MORE)
 else
     // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
     // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
@@ -325,7 +326,7 @@ fun MainScaffold(
                 // The row decides the side: a «دين علي» row is the shop's own debt, and opening it on the receivable side
                 // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
                 // and it opens the form on the side the visible view names.
-                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide)
+                MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide, onAddParty = onAddParty)
                 // «الصندوق» opens the cashbook's own route (the tab's onClick does it); this scaffold never renders it.
                 MainTab.CASHBOOK -> {}
                 MainTab.PEOPLE -> PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, onSearchFocus = { listSearchFocused = it })
@@ -3129,12 +3130,20 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
 @Composable
-fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
+fun DebtsScreen(
+    snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {},
+    /** The personal book's third view is the one people list, so the tab passes its add action down to that list. */
+    onAddParty: (Side) -> Unit = {},
+) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
-    // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
-    var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-    val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
+    // Which view the tab shows: «دين لي» (people who owe the shop), «دين علي» (people the shop owes), and in a personal book the one
+    // people list as a third view. «الأشخاص» is a segment here and not a bar tab (Hameed, 14 Dec 2026), so the personal bar is four
+    // tabs and this is where the people list lives. A saved "people" falls back to «دين لي» in a business book, so a stale index can
+    // never draw the personal list there.
+    var viewKey by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("mine") }
+    val view = if (!personal && viewKey == "people") "mine" else viewKey
+    val side = if (view == "onme") Side.PAYABLE else Side.RECEIVABLE
     // Both figures are built from the live parties of the side: an archived party is out of every other list and every other
     // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
     // The same function the rows below are built from, so the figure above them is their sum and cannot drift from it.
@@ -3154,41 +3163,55 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
         TopBar(S.debts, null)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             androidx.compose.material3.FilterChip(
-                selected = mine, onClick = { mine = true },
+                selected = view == "mine", onClick = { viewKey = "mine" },
                 label = { Text(S.debtForMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_mine"),
             )
             androidx.compose.material3.FilterChip(
-                selected = !mine, onClick = { mine = false },
+                selected = view == "onme", onClick = { viewKey = "onme" },
                 label = { Text(S.debtOnMeTab, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_on_me"),
             )
+            // The third view, in the personal book only, in his own word for the list.
+            if (personal) androidx.compose.material3.FilterChip(
+                selected = view == "people", onClick = { viewKey = "people" },
+                label = { Text(P.people, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) },
+                shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f).testTag("debts_view_people"),
+            )
         }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((c, v) in totals) {
-                Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
-                    // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
-                    Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
-                        color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("debts_total_value_" + c))
-                }
-                credits.firstOrNull { it.first == c }?.let { (_, credit) ->
-                    Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(P.creditors, color = t.textSecondary, fontSize = 11.sp)
-                        Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
-                            modifier = Modifier.testTag("debts_credit_value_" + c))
+        // The open totals and «+ عملية جديدة» belong to the two direction views. The people view has no direction, so a direction's
+        // total would sit above a list it does not describe.
+        if (view != "people") {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for ((c, v) in totals) {
+                    Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                        // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
+                        Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                            color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("debts_total_value_" + c))
+                    }
+                    credits.firstOrNull { it.first == c }?.let { (_, credit) ->
+                        Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(P.creditors, color = t.textSecondary, fontSize = 11.sp)
+                            Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                                modifier = Modifier.testTag("debts_credit_value_" + c))
+                        }
                     }
                 }
+                if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
             }
-            if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+            // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
+            // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
+            // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
+            // asked for the action and did not have it.
+            BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }
         }
-        // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
-        // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
-        // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
-        // asked for the action and did not have it.
-        BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }
-        if (mine) {
+        if (view == "people") {
+            // The personal book's one people list, drawn as the tab's third view: its own app bar is off, because the tab's bar and the
+            // segments above it are the header and the list is the body.
+            Box(Modifier.weight(1f)) { PeopleScreen(snap, { onAddParty(Side.RECEIVABLE) }, onParty, withTopBar = false) }
+        } else if (view == "mine") {
             // The collection surface, unchanged: every control it had is inside this view.
             Box(Modifier.weight(1f)) { CollectionScreen(snap, { id -> onParty(id, Side.RECEIVABLE) }, withTopBar = false) }
         } else {
