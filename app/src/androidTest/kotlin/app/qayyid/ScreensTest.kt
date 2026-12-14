@@ -3622,13 +3622,24 @@ class ScreensTest {
             // The scroll goes through the screen's own scrollable, found by its scroll action: preciseScrollTo only moves LAZY lists, and
             // this screen is a plain Column with verticalScroll, so it scrolled nothing and the button was never composed at 2.0 (run
             // 49278980334: the click then waited 28 s for a tag that could not exist). Never swipe the root here.
+            // Only a VERTICAL scrollable can bring the button into view, and the open log card carries a horizontal preset row that
+            // also has a scroll action: the first scrollable on screen is not necessarily the one that moves the page.
+            fun verticalScrollables() = runCatching {
+                rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("has a vertical scroll range") { n ->
+                    n.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange) != null
+                })
+            }.getOrNull()
             repeat(3) {
                 if (rule.onAllNodesWithTag("allocate_payment").fetchSemanticsNodes().isEmpty()) {
-                    runCatching {
-                        rule.onAllNodes(androidx.compose.ui.test.hasScrollAction()).onFirst()
-                            .performScrollToNode(androidx.compose.ui.test.hasTestTag("allocate_payment"))
+                    val verticals = verticalScrollables()
+                    val count = runCatching { verticals?.fetchSemanticsNodes()?.size ?: 0 }.getOrDefault(0)
+                    for (i in 0 until count) {
+                        runCatching {
+                            verticals!![i].performScrollToNode(androidx.compose.ui.test.hasTestTag("allocate_payment"))
+                        }
+                        settle()
+                        if (rule.onAllNodesWithTag("allocate_payment").fetchSemanticsNodes().isNotEmpty()) break
                     }
-                    settle()
                 }
             }
             click("allocate_payment"); waitTag("alloc_fixed_total"); settle()
