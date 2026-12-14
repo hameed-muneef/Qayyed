@@ -229,6 +229,10 @@ class Prefs(app: QayyidApp, private val scope: Mode) { // no default: every call
             editor.putBoolean(active.prefPrefix + LEGACY_CASHBOOK_ENABLED, sp.getBoolean(LEGACY_CASHBOOK_ENABLED, true))
         }
         editor.remove(LEGACY_CASHBOOK_ENABLED).putBoolean(CASHBOOK_SWITCH_MOVED, true)
+        // The two failure buffers used to be install-wide and carried the exception's own message. A book that upgrades can still hold
+        // those lines, so they go at the same moment the switch moves: the promise that the buffers hold no message text has to cover the
+        // text an older build already wrote.
+        editor.remove("write_failures").remove("startup_failures")
         editor.apply()
     }
     /**

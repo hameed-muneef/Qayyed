@@ -56,13 +56,9 @@ class QayyidApp : Application() {
         // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
         Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
-        // The cashbook switch used to be one value for the whole install; it is per book now, and the value an older build wrote
-        // belongs to the book that was active at the upgrade. Raw prefs and the raw pointer on purpose: this runs before anything
-        // opens a book, and it must not run the mode fallback (which is the screens' decision, not a startup task's).
-        runCatching {
-            val active = Mode.fromKey(rawPrefs().getString("mode", null))
-            prefsOf(active).moveLegacyCashbookSwitch(active)
-        }
+        // The cashbook switch an older build wrote for the whole install is moved in store(m), against the book that actually opens: startup
+        // can fall back to business when the saved book is missing or will not open, and migrating here against the saved pointer gave the
+        // value to a book the merchant was not looking at (Fateh, 15 Dec 2026).
     }
 
     /** The app's one settings file, read without going through [prefs] (which needs [mode]). */
@@ -231,7 +227,7 @@ class QayyidApp : Application() {
             listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
             val why = e.message ?: e.javaClass.simpleName
             app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] failed and was taken back: " + why)
-            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " failed and was taken back: " + why + " " + System.currentTimeMillis()) }
+            runCatching { prefsOf(m).recordStartupFailure(app.qayyid.data.WriteFailure.startupLine("createMode " + m.key + " failed and was taken back", e)) }
             // The next attempt therefore starts from nothing instead of finding a book that exists and throws. A failure the open already
             // wrapped keeps its own cause; anything else is wrapped so the caller always gets the mode together with the reason.
             throw if (e is ModeOpenFailedException) e else ModeOpenFailedException(m, e)
@@ -329,6 +325,10 @@ class QayyidApp : Application() {
         // The sink is registered for THIS mode's tag, so the refusal that arrives is filed against the book that refused it even if
         // the other book opens next: the repository carries its own tag, and opening a book no longer replaces a single callback.
         app.qayyid.database.StorageRefusals.listen(m.key) { t -> prefsOf(m).recordWriteFailure(t) }
+        // The cashbook switch an older build wrote once for the whole install is moved here, against the book that actually opens. It is
+        // moved once (the marker is install-level), so opening the second book later does not re-run it, and it is moved in the same edit
+        // that retires the old install-wide failure lines.
+        prefsOf(m).moveLegacyCashbookSwitch(m)
         val st = Store(d, m)
         // Exchange rates are not stored any more: the one-currency sheet asks for them every time. Two things happen on
         // every open, in this order. First the old prefs copy is retired (it pre-dates modes and belongs to the business

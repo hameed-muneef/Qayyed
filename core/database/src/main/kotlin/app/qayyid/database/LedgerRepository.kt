@@ -21,9 +21,9 @@ class LedgerRepository(
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val actor: String = "owner",
     /**
-     * Which book this repository writes, for the refusal log ([StorageRefusals]). The app passes the mode key; the default
-     * is the unnamed book, which is what a test or a staging database is, and refusals from it are dropped rather than filed
-     * under whichever book happened to open last.
+     * Which book this repository writes, for the refusal log ([StorageRefusals]). The app passes the mode key; the default is the
+     * unnamed book, which is what a test or a staging database is. A refusal from an unnamed tag is held under that tag and handed to
+     * the first listener that registers for it, so nothing is dropped and nothing is filed under whichever book opened last.
      */
     private val bookTag: String = "",
 ) {

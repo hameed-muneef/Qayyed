@@ -54,5 +54,10 @@ object StorageRefusals {
             while (q.size > MAX_PENDING) q.removeFirst()
             q
         }
+        // A listener that registered between the read above and the queue must still get the line: drain it here, so the window
+        // between report() and listen() cannot swallow a refusal.
+        listeners[tag]?.let { sink2 ->
+            pending.remove(tag)?.forEach { x -> try { sink2(x) } catch (_: Exception) { } }
+        }
     }
 }
