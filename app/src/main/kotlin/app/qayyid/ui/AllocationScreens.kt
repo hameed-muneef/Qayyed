@@ -155,7 +155,10 @@ fun PaymentAllocationScreen(
         // pending measure nothing cleared on the new-transaction screen. A payment has few debts, so nothing needs the recycling.
         // The minimum height is what guarantees at least one row is on screen even when the block above it is at its largest.
         Column(
-            Modifier.fillMaxWidth().heightIn(min = 96.dp).padding(16.dp),
+            // At the largest text the pinned summary above needs its own room, and a 96.dp floor here squeezed it: the fraction's line was
+            // clamped to 41px against the 48 its 20.sp text needs at 2.0, which is the clip the case caught (run 49379082380). The rows give
+            // way at that size and stay reachable by scrolling; the figures the merchant is deciding against are the ones that must not be cut.
+            Modifier.fillMaxWidth().heightIn(min = if (bigFont) 0.dp else 96.dp).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (view.lines.isEmpty()) {
