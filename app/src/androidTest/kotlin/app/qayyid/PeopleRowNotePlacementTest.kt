@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
@@ -134,10 +136,20 @@ class PeopleRowNotePlacementTest {
 
     @Test fun atLargeTypeTheNoteIsUnderTheRowAndInsideIt() {
         show(2.0f)
+        // A node clipped out of a scrolling viewport reports the same empty rect as a node measured to nothing: Rect(0,0,0,0). So the question
+        // "is the note drawn" is asked where the merchant asks it - after the list has scrolled to it. At 2.0 the search field, the filter
+        // chips and the sort chips take 384 of the 640px screen and the list keeps 117px, which is less than one row at twice the type; the
+        // row is taller than the viewport and the list scrolls, so the note is out of view until it is scrolled to (run 49422429409: the note
+        // carried its full sentence and reported 0,0,0,0 under a row that ended 57px below the list's bottom edge).
+        val beforeNote = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val beforeRow = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
+        val list = rule.onNodeWithTag("people_list_column").fetchSemanticsNode().boundsInRoot
+        rule.onNodeWithTag("people_list_column").performScrollToNode(hasText(note()))
         val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
         // Unmerged: the row merges its children's text into its own node, so the merged matcher returns the ROW and its bounds are the row's.
         // That is why these two cases failed on run 49388409156 - the dump showed note bounds identical to row bounds, node #1377, the row.
         val noteNode = rule.onNodeWithText(note(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        println("NOTE at 2.0: list " + list + ", row before scroll " + beforeRow + ", note before scroll " + beforeNote + ", row after scroll " + row + ", note after scroll " + noteNode)
         dumpTree("people_row_tree_font2", row, noteNode)
         // "Drawn" is geometry, not presence: run 49399466857's dump showed this node composed with bounds 0,0,0,0 - a note the merchant
         // cannot see, over a total it says is short. So: a real height, its own text fully laid out, and inside the row that holds it.
@@ -156,6 +168,7 @@ class PeopleRowNotePlacementTest {
         assertTrue("the note starts inside the row", noteNode.left >= row.left - 1f)
         assertTrue("and ends inside it, so nothing is clipped", noteNode.right <= row.right + 1f)
         assertTrue("it sits under the row, not beside the amount", noteNode.top > row.top + 1f)
+        assertTrue("the note is not on screen after scrolling to it: " + noteNode + " in the list " + list, noteNode.top >= list.top - 1f && noteNode.bottom <= list.bottom + 1f)
         assertTrue("the row grew to hold it: note bottom " + noteNode.bottom + ", row bottom " + row.bottom, noteNode.bottom <= row.bottom + 1f)
         assertTrue(
             "and it is given the row's width to wrap in, not the amount column's",
@@ -189,7 +202,17 @@ class PeopleRowNotePlacementTest {
             n.children.forEach { walk(it) }
         }
         walk(rule.onRoot(useUnmergedTree = true).fetchSemanticsNode())
-        assertTrue("text laid out to nothing at 2.0: " + collapsed.joinToString(" | "), collapsed.isEmpty())
+        // A node scrolled out of the list's viewport reports the same empty rect as a node measured to nothing, so each one is asked again
+        // once the list has scrolled to it. Only a sentence that is still empty with itself on screen is one the merchant cannot read.
+        val still = collapsed.filter { entry ->
+            val text = entry.substringAfter("text=").substringBefore(" bounds=").substringBefore("|").trim()
+            val reached = runCatching { rule.onNodeWithTag("people_list_column").performScrollToNode(hasText(text)) }.isSuccess
+            val after = if (reached) rule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes()
+                .map { it.boundsInRoot }.firstOrNull { it.width > 0f && it.height > 0f } else null
+            println("SWEEP at 2.0: \"" + text + "\" scrolled to it: " + reached + ", bounds there: " + after)
+            after == null
+        }
+        assertTrue("text laid out to nothing at 2.0: " + still.joinToString(" | "), still.isEmpty())
     }
 
     /**
