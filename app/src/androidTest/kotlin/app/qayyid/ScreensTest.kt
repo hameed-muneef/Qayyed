@@ -3071,6 +3071,46 @@ class ScreensTest {
         } finally { runCatching { sc.close() } }
     }
 
+    /**
+     * A backup that is really written and really read back: the file on the device, its container header, and the counts it carries.
+     *
+     * The export case above stops at the system save dialog, so nothing in the suite ever read a backup file's bytes. This one writes the
+     * container into the app's own files dir through the same controller the export uses, then reads the file back off the disk and checks
+     * what a restore would have to trust: the four magic bytes, the header length the container declares, that the payload is not the
+     * plaintext database, and that the counts in the summary are the book's own.
+     */
+    @Test fun aRealBackupIsWrittenAndItsBytesAreReadBack() = runPart("backup_bytes") {
+        val qApp = seedShop()
+        val before = qApp.store().snapshot()
+        val ctl = BackupController(qApp, Mode.BUSINESS)
+        val pw = "كلمة-سر-للنسخة-1".toCharArray()
+        val rk = ctl.newRecoveryKey()
+        val f = File(qApp.filesDir, "backup_bytes_test.qyb")
+        f.delete()
+        try {
+            val (sum, ok) = ctl.export({ java.io.FileOutputStream(f) }, pw, rk, { f.readBytes() })
+            check(ok) { "the backup the case wrote did not verify" }
+            check(f.exists()) { "no backup file was written to " + f.absolutePath }
+            val bytes = f.readBytes()
+            check(bytes.size > 4_096) { "the backup file is " + bytes.size + " bytes, which is too small to hold the seeded book" }
+            // The container's own header: QYDB, then a big-endian header length, then the header (Qyb.kt:151).
+            check(String(bytes, 0, 4, Charsets.US_ASCII) == "QYDB") { "the file does not start with the container's magic: " + String(bytes, 0, 4, Charsets.US_ASCII) }
+            val headerLen = java.nio.ByteBuffer.wrap(bytes, 4, 4).int
+            check(headerLen in 1..4_096) { "the container declares a header of " + headerLen + " bytes" }
+            check(bytes.size > 8 + headerLen) { "the file is shorter than its own header: " + bytes.size + " bytes for a header of " + headerLen }
+            // Encrypted, not a copy of the database: a plaintext SQLite file starts with this instead.
+            check(!String(bytes, 0, 15, Charsets.US_ASCII).startsWith("SQLite format 3")) { "the backup holds a plaintext database" }
+            // The counts are the book's own, so a file that was written with the wrong rows cannot pass.
+            check(sum.counts["ledger_entry"] == before.entries.size.toLong()) {
+                "the backup says " + sum.counts["ledger_entry"] + " entries and the book holds " + before.entries.size
+            }
+            check(sum.counts["party"] == before.parties.size.toLong()) {
+                "the backup says " + sum.counts["party"] + " parties and the book holds " + before.parties.size
+            }
+            shot("backup_bytes")
+        } finally { runCatching { f.delete() } }
+    }
+
     /** The restore screen's file button goes through the same launcher path (OpenDocument rather than CreateDocument). */
     @Test fun restoreFileButtonOpensTheSystemPicker() {
         val sc = freshApp()
@@ -3289,6 +3329,75 @@ class ScreensTest {
      * cost the movements list its height. This case asserts the chips share one top edge, and that the last one can be brought
      * into view by scrolling the row the way a person would.
      */
+    /**
+     * The five period chips drive the card and the movements: clicking one changes the figures to that period's own arithmetic and takes
+     * a row outside it out of the list.
+     *
+     * Nothing here depends on the date the suite runs. The rows sit at today, yesterday, eight days back, forty days back and four hundred
+     * days back, and every expectation is computed in this case from those dates: a row four hundred days old is outside today, this week,
+     * this month and this year on every calendar, and inside «الكل» alone. The week starts on Saturday, which is the app's choice
+     * (CashbookWeek.START), computed here with java.time so the boundary is a fact this case owns rather than one it borrows.
+     *
+     * The chip's own selected state is deliberately not asserted: CashFilterChip draws its selection as colour and a border and publishes
+     * no Selected property (CashbookScreens.kt:421-437), so a device test cannot read it. What a person actually sees is asserted instead -
+     * the three figures the card shows for the period the chip names.
+     */
+    @Test fun thePeriodChipsDriveTheCardAndTheMovements() = runPart("cashbook_period_chips") {
+        val qApp = seedBook("1234")
+        val today = java.time.LocalDate.now()
+        // Distinct amounts, so a figure on the card names exactly which rows the period holds.
+        val rows = listOf(
+            0L to 11_111L,    // 111.11 today
+            1L to 2_222L,     // 22.22 yesterday
+            8L to 3_333L,     // 33.33 eight days back
+            40L to 4_444L,    // 44.44 forty days back
+            400L to 99_999L,  // 999.99 four hundred days back
+        )
+        for ((ago, amount) in rows) {
+            qApp.cashbook.addEntry(CashKind.INCOME, "مبيعات", "YER", amount, today.minusDays(ago).toString(), "period row " + ago)
+        }
+        val sc = unlocked()
+        // The row's own note, matched as a substring: the movements row joins party, source and note into one line
+        // (CashbookScreens.kt:1056-1060), so an exact text match would never find it.
+        fun oldestRowShown(): Boolean = runCatching {
+            rule.onAllNodes(androidx.compose.ui.test.hasText("period row 400", substring = true), useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }.getOrDefault(false)
+        try {
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            toCards()
+            val weekStart = generateSequence(today) { it.minusDays(1) }.first { it.dayOfWeek == java.time.DayOfWeek.SATURDAY }
+            for ((key, from) in listOf(
+                "today" to today,
+                "this_week" to weekStart,
+                "this_month" to today.withDayOfMonth(1),
+                "this_year" to today.withDayOfYear(1),
+                "all" to java.time.LocalDate.MIN,
+            )) {
+                click("cash_period_" + key); settle()
+                // The chip must SAY it is the chosen one, not only look it: the tint and the border are invisible to a screen reader and
+                // to a case, so the selected semantics property is asserted here with the figures it drives.
+                val selectedNow = rule.onAllNodesWithTag("cash_period_" + key).fetchSemanticsNodes().first()
+                    .config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Selected) { false }
+                check(selectedNow) { "«" + key + "» is the period the card is showing but its chip does not report itself selected" }
+                val expected = rows.filter { !today.minusDays(it.first).isBefore(from) }.sumOf { it.second }
+                rule.expectTextIs("cash_period_inflow_YER", app.qayyid.ui.formatMoney(expected, "YER"), "period " + key)
+                rule.expectTextIs("cash_period_outflow_YER", app.qayyid.ui.formatMoney(0L, "YER"), "period " + key)
+                rule.expectTextIs("cash_period_net_YER", app.qayyid.ui.formatMoney(expected, "YER"), "period " + key)
+                // The list is handed the same bounds as the card: the oldest row is out of it for every period but «الكل», where a bounded
+                // scroll has to find it. A chip that moved the card and not the list fails one half or the other.
+                if (key == "all") {
+                    var found = oldestRowShown()
+                    repeat(4) { if (!found) { rule.swipeOnRoot(up = true, step = Step.name); settle(); found = oldestRowShown() } }
+                    check(found) { "the movements list does not hold the oldest row under «الكل»: the card says " + expected + " and the list does not show the row" }
+                } else {
+                    check(!oldestRowShown()) { "the movements list still holds the row from four hundred days back under «" + key + "»" }
+                }
+                shot("cashbook_period_" + key)
+            }
+        } finally { runCatching { sc.close() } }
+    }
+
     @Test fun thePeriodRowIsOneLineAndAllFiveChipsAreReachable() = runPart("cashbook_period_row") {
         seedShop()
         val sc = unlocked()
@@ -3371,6 +3480,9 @@ class ScreensTest {
             // because adding a person is a permanent action on this screen rather than something the empty state has to offer.
             type("search_query", "لا أحد بهذا الاسم"); settle()
             check(onScreen("search_add_party")) { "the search screen hides the add action when the search finds nobody: " + textsUnder("search_screen") }
+            // ...and the screen has to SAY that it found nobody. The add action above is on this screen at all times (SearchScreen.kt:104-113),
+            // so on its own it passes whether or not the empty state exists at all. The sentence is the state.
+            rule.expectTextShown(S.noMatchingParties, Step.name)
             shot("search_destination_empty_state")
         } finally {
             runCatching { sc.close() }
@@ -3568,7 +3680,11 @@ class ScreensTest {
             for (i in 1..24) {
                 val r = st.addParty("عميل رقم " + i + " من قائمة طويلة", "77000" + (1000 + i), true, false)
                 check(r is app.qayyid.domain.Result.Ok) { "fixture party " + i + " refused: " + r }
-                if (i == 24) lastId = (r as app.qayyid.domain.Result.Ok).value
+                val pid = (r as app.qayyid.domain.Result.Ok).value
+                // Every party owes a different amount, so a row's own figure says which party that row is. Without the debts every row
+                // was a bare name and the checks below could not tell a working row from one that had lost its amount line.
+                check(st.addDebt(pid, Side.RECEIVABLE, "YER", 1_000L * i, null, daysAgo((i % 7).toLong())) is app.qayyid.domain.Result.Ok) { "the debt for party " + i + " was refused" }
+                if (i == 24) lastId = pid
             }
             sc.close(); sc = ActivityScenario.launch(MainActivity::class.java)
             // A fresh book has no PIN: freshApp clears the prefs the PIN lives in, so the app opens straight onto Home.
@@ -3588,10 +3704,21 @@ class ScreensTest {
             waitTagScroll(last, SEARCH_RESULTS)
             shot("cust_list_last")
             check(onScreen(last)) { "the last party was not reachable by scrolling the customer list" }
+            // The row has to arrive as a party row, with its own amount, not as a name: reaching a name proves the scroll and nothing else.
+            val lastLines = textsUnder(last)
+            check(lastLines.any { it.contains(app.qayyid.ui.formatMoney(24_000L, "YER")) }) {
+                "the last party's row reached the screen without its own amount (240.00): " + lastLines
+            }
             // the assertion is the reveal itself: if the screen never settled, the watchdog has already failed this case with the stack
             // back up the list too: scrolling up must settle as well, not only down
             repeat(2) { rule.swipeOnRoot(up = false, step = Step.name); settle() }
-            waitTag("search_add_party")
+            // Scrolling up has to move: a list that only scrolls one way passes the reach-the-last check above. The bottom row leaving the
+            // screen is the proof that the list moved, and the first party's row must come back carrying its own amount.
+            rule.expectTagGone(last, Step.name)
+            waitTagScroll(peopleRow("عميل رقم 1 من قائمة طويلة"), SEARCH_RESULTS); settle()
+            check(textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة")).any { it.contains(app.qayyid.ui.formatMoney(1_000L, "YER")) }) {
+                "the first party's row came back without its own amount (10.00): " + textsUnder(peopleRow("عميل رقم 1 من قائمة طويلة"))
+            }
             shot("cust_list_back_up")
         } finally { runCatching { sc.close() } }
     }
@@ -3778,28 +3905,38 @@ class ScreensTest {
      */
     @Test fun backMatrix() {
         var sc = freshApp()
+        // A Back step is not "the tag appeared": the destination must be the screen it came from, drawn and placed, and the screen left
+        // behind must be gone. waitTag alone passes on a screen that opened and drew nothing, which is what made this case a wait list.
+        fun backTo(where: String, gone: List<String> = emptyList()) {
+            pressBack()
+            waitTag(where); settle()
+            rule.expectTagShown(where, "backMatrix: Back did not land on " + where)
+            for (g in gone) rule.expectTagGone(g, "backMatrix: " + g + " is still on screen after Back to " + where)
+        }
         try {
             // a customer, so the list and the profile both exist
             click("add_first"); waitTag("party_name"); type("party_name", "سالم"); click("save"); waitTag("profile_balance")
-            pressBack(); waitTag("new_tx")                       // profile -> home
+            backTo("new_tx", gone = listOf("profile_balance"))   // profile -> home
             // each tab returns to the home grid
-            for (t in listOf("tab_1", "tab_2", "tab_3", "tab_4")) { click(t); settle(); pressBack(); waitTag("new_tx") }
+            for (t in listOf("tab_1", "tab_2", "tab_3", "tab_4")) { click(t); settle(); backTo("new_tx") }
             // the more menu and every page under it
-            click("tab_4"); click("menu_settings"); waitTag("country_change"); pressBack(); waitTag("menu_settings")
-            click("menu_backup"); waitTag("backup_now"); pressBack(); waitTag("menu_settings")
-            click("menu_about"); waitTag("about_tagline"); pressBack(); waitTag("menu_settings")
-            click("menu_cashbook"); waitCashbookOpen(); pressBack(); waitTag("menu_settings")
-            pressBack(); waitTag("new_tx")                       // more -> home
+            click("tab_4"); click("menu_settings"); waitTag("country_change"); backTo("menu_settings", gone = listOf("country_change"))
+            click("menu_backup"); waitTag("backup_now"); backTo("menu_settings", gone = listOf("backup_now"))
+            click("menu_about"); waitTag("about_tagline"); backTo("menu_settings", gone = listOf("about_tagline"))
+            click("menu_cashbook"); waitCashbookOpen(); backTo("menu_settings")
+            backTo("new_tx", gone = listOf("menu_settings"))    // more -> home
             // the customer list, a profile, and the screen under the profile
             openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
             openTile("تسجيل حركة"); waitTag("profile_debt"); click("profile_debt"); waitTag("amount_text")
-            pressBack(); waitTag("profile_balance")              // amount screen -> profile
-            pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)             // profile -> the people list he came from
-            pressBack(); waitTag("new_tx")                       // list -> home
+            backTo("profile_balance", gone = listOf("amount_text"))   // amount screen -> profile
+            pressBack(); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); settle()
+            rule.expectTagShown(peopleRow("سالم"), Step.name)
+            rule.expectTagGone("profile_balance", Step.name)     // profile -> the people list he came from
+            backTo("new_tx", gone = listOf("search_add_party"))  // list -> home
             // adding a customer, then Back out of it
             openPeople(Side.RECEIVABLE); waitTag("search_add_party"); click("search_add_party"); waitTag("party_name")
-            pressBack(); waitTag("search_add_party")             // add screen -> the search screen he added from
-            pressBack(); waitTag("new_tx")
+            backTo("search_add_party", gone = listOf("party_name"))   // add screen -> the search screen he added from
+            backTo("new_tx", gone = listOf("search_add_party"))
             // and only Home leaves the app
             pressBack()
             rule.waitUntil(10_000) { sc.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
@@ -4228,8 +4365,15 @@ class ScreensTest {
         val sc2 = ActivityScenario.launch(MainActivity::class.java)
         try {
             waitTag("pin_title"); shot("lock_screen")
+            // The lock is a gate, not a screen that draws a pad: with the pad up, Home must not be behind it.
+            rule.expectTagGone("card_receivable", "launch_lock: Home is reachable behind the lock screen")
+            rule.expectTagGone("new_tx", "launch_lock: Home is reachable behind the lock screen")
             pad("0000"); settle(); shot("lock_wrong")
+            // A wrong PIN leaves the gate shut: the pad is still the only way in and Home still never appeared.
+            rule.expectTagShown("pin_title", "launch_lock after a wrong PIN")
+            rule.expectTagGone("card_receivable", "launch_lock after a wrong PIN")
             pad("1234"); waitTag("card_receivable"); shot("home_after_unlock")
+            rule.expectTagShown("card_receivable", "launch_lock after the right PIN")
         } finally { sc2.close() }
     }
 

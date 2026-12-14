@@ -75,21 +75,42 @@ class AllocationScreensTest {
     @Test fun screenshotSmallProfileLongList() {
         show(view(12))
         shot("alloc_small_12debts")
+        // Evidence is not coverage: the list must actually hold all twelve rows, each with its own remaining figure. Without this the
+        // case is a picture that passes while the list stops at the third row.
+        rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
+        rule.expectTagShown("alloc_debt_d12", "allocation")
+        rule.expectTextIs("alloc_value_d12", app.qayyid.ui.formatMoneyEquivalent(1_000_000L, "YER"), "allocation", unmerged = true)
     }
 
     @Test fun screenshotSmallProfilePartlyDistributed() {
         show(view(12, seeded = mapOf("d1" to 50_000L, "d2" to 30_000L)))
         shot("alloc_small_partly")
+        // The two partly distributed rows must show what is LEFT of each debt, which is the figure the merchant reads: 1,000.00 minus
+        // 500.00 on the first row and minus 300.00 on the second. A picture alone passes with both rows showing their whole amount.
+        rule.expectTextIs("alloc_value_d1", app.qayyid.ui.formatMoneyEquivalent(950_000L, "YER"), "allocation", unmerged = true)
+        rule.expectTextIs("alloc_value_d2", app.qayyid.ui.formatMoneyEquivalent(970_000L, "YER"), "allocation", unmerged = true)
     }
 
     @Test fun screenshotSmallProfileFont2() {
         show(view(12), fontScale = 2.0f)
         shot("alloc_small_font2")
+        // At the largest system text the fixed block must still sit above the list rather than grow over it: an overlap here is the
+        // merchant's total covering the rows he is allocating to.
+        val fixed = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
+        val list = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot
+        check(fixed.bottom <= list.top + 1f) { "at 2.0 the fixed block overlaps the debt list: fixed=" + fixed + " list=" + list }
     }
 
     @Test fun fixedTotalStaysVisibleWhileTheDebtListScrolls() {
         show(view(12))
+        val before = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
         rule.onNodeWithTag("alloc_list").performScrollToNode(hasTestTag("alloc_debt_d12"))
+        // The list has to have moved, or nothing was tested: the last row is on screen and the first one left it.
+        rule.expectTagShown("alloc_debt_d12", "allocation")
+        rule.expectTagGone("alloc_debt_d1", "allocation")
+        // ...and the fixed block must still be exactly where it was, drawn.
+        val after = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
+        check(after == before) { "the fixed total moved with the debt list: " + before + " -> " + after }
         rule.expectTagShown("alloc_fixed_total", "allocation")
         rule.expectTagShown("alloc_save", "allocation")
         rule.expectTagShown("alloc_full", "allocation")
@@ -101,6 +122,12 @@ class AllocationScreensTest {
         rule.expectTagShown("alloc_distributed_value", "allocation")
         rule.expectTagShown("alloc_save", "allocation")
         rule.expectTagShown("alloc_full", "allocation")
+        // Presence is not survival: at 2.0 the fixed block must still sit above the list and the first row must still be a row.
+        val fixed = rule.onNodeWithTag("alloc_fixed_total").fetchSemanticsNode().boundsInRoot
+        val list = rule.onNodeWithTag("alloc_list").fetchSemanticsNode().boundsInRoot
+        check(fixed.bottom <= list.top + 1f) { "at 2.0 the fixed block overlaps the debt list: fixed=" + fixed + " list=" + list }
+        rule.expectTagShown("alloc_debt_d1", "allocation")
+        check(rule.onNodeWithTag("alloc_debt_d1").fetchSemanticsNode().boundsInRoot.height > 0f) { "at 2.0 the first debt row has no height" }
     }
 
     /**

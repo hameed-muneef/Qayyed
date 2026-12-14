@@ -51,7 +51,15 @@ class ShareStatementTest {
     @Test fun withoutWhatsappTheShareAndTheLinkFailCleanly() {
         val pm = ctx.packageManager
         val installed = listOf("com.whatsapp", "com.whatsapp.w4b").any { runCatching { pm.getPackageInfo(it, 0) }.isSuccess }
-        if (installed) return // a real device with WhatsApp: nothing to assert here
+        if (installed) {
+            // A phone that has WhatsApp is the phone a merchant uses, so the case has to assert there too. Returning here reported green
+            // with no assertion at all: the only environment it proved anything in was the one nobody ships to.
+            val r1 = runCatching { ShareStatement.startWhatsapp(ctx, StatementFile("a.pdf", byteArrayOf(1)), "x") }
+            assertTrue("with WhatsApp installed the share must be served, not refused: " + r1.exceptionOrNull(), r1.isSuccess)
+            val r2 = runCatching { ShareStatement.openWhatsappLink(ctx, "https://wa.me/967771234567?text=a") }
+            assertTrue("with WhatsApp installed the link must be served, not refused: " + r2.exceptionOrNull(), r2.isSuccess)
+            return
+        }
         val r1 = runCatching { ShareStatement.startWhatsapp(ctx, StatementFile("a.pdf", byteArrayOf(1)), "x") }
         assertTrue("r1=${r1.exceptionOrNull()}", r1.exceptionOrNull() is android.content.ActivityNotFoundException)
         val r2 = runCatching { ShareStatement.openWhatsappLink(ctx, "https://wa.me/967771234567?text=a") }

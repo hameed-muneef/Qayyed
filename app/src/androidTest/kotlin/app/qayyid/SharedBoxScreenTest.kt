@@ -66,17 +66,26 @@ class SharedBoxScreenTest {
         rule.expectTagShown("box_code", "box")
         rule.expectTagShown("box_join", "box")
         rule.expectTextShown(S.boxOffNote, "box")
+        // Both ways in, as words a person can read and pick: two tags would pass on a screen that drew two empty boxes.
+        rule.expectTextShown(S.boxCreate, "box")
+        rule.expectTextShown(S.boxJoin, "box")
     }
 
     @Test fun aCodeThatWasRefusedSaysSoOnTheScreen() {
         view(joinError = S.boxWrongCode)
         rule.expectTagShown("box_join_error", "box")
+        // The refusal has to be the refusal. The tag alone passes on an error line that says nothing, or the wrong thing.
+        rule.expectTextContains("box_join_error", S.boxWrongCode, "box")
     }
 
     @Test fun theCodeIsShownAfterItIsMadeSoItCanBeCopied() {
         view(createdCode = "ABCD2345")
         rule.expectTagShown("box_created", "box")
         rule.expectTagShown("box_copy", "box")
+        // The reason the code is on screen is that the partner can read it and copy it, so the code itself and the copy control's
+        // own words are what this case is about. Two tags would pass on a screen that made a code and never showed it.
+        rule.expectTextContains("box_created", "ABCD2345", "box")
+        rule.expectTextContains("box_copy", S.boxCopyCode, "box")
     }
 
     @Test fun inABoxWithNothingToSendTheSendButtonIsOffAndTheScreenSaysWhy() {

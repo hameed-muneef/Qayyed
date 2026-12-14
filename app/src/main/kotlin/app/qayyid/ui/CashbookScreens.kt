@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -423,7 +424,10 @@ private fun CashFilterChip(c: CashTokens, label: String, selected: Boolean, tag:
         shape = RoundedCornerShape(10.dp),
         color = if (selected) c.accentTint else c.surface,
         border = BorderStroke(1.dp, if (selected) c.accent else c.border),
-        modifier = if (tag == null) Modifier.clickable(onClick = onClick) else Modifier.testTag(tag).clickable(onClick = onClick),
+        // The tint and the border are the only thing that said "chosen" before: a screen reader had no way to say which period is
+        // selected, and a case could not assert it either (14 Dec 2026).
+        modifier = (if (tag == null) Modifier else Modifier.testTag(tag))
+            .selectable(selected = selected, role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick),
     ) {
         Text(
             label,
