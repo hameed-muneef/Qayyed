@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
+import app.qayyid.data.WriteFailure
 import app.qayyid.backup.BoundedRead
 import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.CorruptBackupException
@@ -382,9 +383,10 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             // The line carries the kind, the class and the stable code - never the reason text, which can name a row - and it goes
                             // to the ring of the book this restore is for.
                             runCatching {
-                                // Qualified: this file imports nothing from app.qayyid.data, and the unqualified name was the one
-                                // compile error that stopped run 49344362208 on both gates (BackupScreens.kt:385).
-                                val line = app.qayyid.data.WriteFailure.logLine(e, System.currentTimeMillis())
+                                // Imported at the top of the file: written as app.qayyid.data.WriteFailure it resolved against this
+                                // screen's own `app` parameter (a QayyidApp), which is how the qualified form failed to compile in
+                                // run 49347500891 ("Unresolved reference 'qayyid'").
+                                val line = WriteFailure.logLine(e, System.currentTimeMillis())
                                 app.prefsOf(ctlMode).recordStartupFailure(line)
                             }
                             step = RStep.SECRET
