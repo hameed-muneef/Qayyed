@@ -1746,7 +1746,14 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
                     supportingText = { if (err) Text(S.required) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_name"))
                 OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(true to S.customerRole, false to S.supplierRole).forEach { (customerRole, label) ->
+                    // A personal book asks the question it can answer: which side the debt is on, in the owner's own two words
+                    // («دين لي» / «دين علي», 12 Dec 2026), the same pair the debts tab and the person picker already use. The
+                    // stored role is unchanged - the first chip is still the receivable side and the second the payable one, which
+                    // is why their tags still name the roles - so nothing the book holds changes meaning: only what is shown and
+                    // chosen (Hameed, 14 Dec 2026: the personal form still offered عميل and مورد).
+                    val roleChoices = if (personal) listOf(true to S.debtForMeTab, false to S.debtOnMeTab)
+                    else listOf(true to S.customerRole, false to S.supplierRole)
+                    roleChoices.forEach { (customerRole, label) ->
                         FilterChip(
                             selected = isCustomer == customerRole,
                             onClick = { isCustomer = customerRole },
