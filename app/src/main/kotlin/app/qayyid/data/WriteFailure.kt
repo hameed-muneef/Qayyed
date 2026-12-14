@@ -31,6 +31,8 @@ object WriteFailure {
         // A settings write that did not reach the disk is the phone, not the value: same kind as an IOException, which is what
         // this used to be before it needed to name the setting without carrying a message.
         is PrefsCommitFailed -> WriteFailureKind.STORAGE
+        // Not the value and not the disk: something the app could not do this time and may be able to do next launch.
+        is TaskFailed -> WriteFailureKind.OTHER
         is IOException -> WriteFailureKind.STORAGE
         else -> WriteFailureKind.OTHER
     }
@@ -53,6 +55,24 @@ object WriteFailure {
     class CashLogNotWritten(cause: Throwable) : Exception(cause)
 
     /**
+     * A failure the app states itself, with no exception message worth carrying: [code] is a fixed literal from the companion, never a value,
+     * so a line built from it can be stored unencrypted like every other.
+     *
+     * Two startup tasks have no exception of their own to report. A reminder that could not get an alarm slot and a book that was not opened
+     * this launch are both facts this app knows directly; before this they were written as a sentence with the failing detail pasted in, and a
+     * line that carries a detail is a line that can carry a value. The code says which task failed; the task name in front of the line says
+     * where; and neither can contain anything the merchant typed.
+     */
+    class TaskFailed(val code: String) : Exception() {
+        companion object {
+            /** The reminder scheduler asked the system for an alarm and got none. Reminders stay on with nothing behind them until it is armed. */
+            const val ALARM_SLOTS = "alarm_slots"
+            /** The book exists but was not opened this launch: its restore completion failed or its database could not be opened, and nothing was changed. */
+            const val BOOK_NOT_OPENED = "book_not_opened"
+        }
+    }
+
+    /**
      * A settings write that did not reach the disk, for the named setting ([setting] is a fixed literal in this app, never a
      * value). It exists so the log can still say which switch failed without carrying the message text that used to say it.
      */
@@ -73,6 +93,8 @@ object WriteFailure {
         is CashLogNotWritten -> "cash_log_not_written" +
             (t.cause?.takeIf { it !== t }?.let { ":" + codeOf(it) } ?: "")
         is PrefsCommitFailed -> "prefs_commit:" + t.setting
+        // The code is one of the companion's literals, so this can never carry a value the merchant typed.
+        is TaskFailed -> "task:" + t.code
         is android.database.sqlite.SQLiteConstraintException -> "db_constraint"
         is android.database.sqlite.SQLiteException -> "db_storage"
         is IllegalArgumentException -> "value_refused"
