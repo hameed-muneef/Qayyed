@@ -675,6 +675,11 @@ object S {
      * file. Nothing is applied; the file is inconsistent and the book is untouched.
      */
     const val errRestoreReversalNeedsVoid = "الملف يلغي حركة ما زال عليها توزيع قائم فيه. لم يتغيّر شيء في دفترك."
+    /**
+     * Composed by the agent, for Hameed to reword: the file cancels the same movement twice. Nothing is applied; the app itself cannot
+     * write such a file, so it came from another program or a hand-edited copy.
+     */
+    const val errRestoreDoubleReversal = "الملف يلغي الحركة نفسها مرتين. لم يتغيّر شيء في دفترك."
     // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
     /** What to do about it: the file is fine and belongs to the other book, so the way to restore it is to go there. */
@@ -1025,6 +1030,11 @@ object S {
     fun boxImportRenumbered(pairs: List<String>) = "أرقام كانت مستعملة عندك لحركات أخرى، فنزلت الحركة الواردة برقم جديد: " +
         pairs.joinToString("، ")
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
+    /**
+     * The other reason a row is not applied, kept apart from the clock line: a date that does not parse, or a due date before the movement's
+     * own date. Composed by the agent, for Hameed to reword.
+     */
+    fun boxImportRejectedBadDate(n: Int) = "لم تُطبَّق " + moves(n) + ": تاريخها غير صالح، أو تاريخ الاستحقاق قبل تاريخ الحركة نفسها. اطلب من صاحبه أن يصحّحها."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     /**
      * The file's placement and the merchant's own placement on the same payment cannot both stand: together they spend

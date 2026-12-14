@@ -63,6 +63,33 @@ class ImportOutcomeTextTest {
         assertFalse("a clock guard is not a refusal of the file", bad)
     }
 
+    @Test fun aRowRefusedForItsOwnDatesSaysThatAndNotThatItsClockIsAhead() {
+        // The bad-date refusal used to arrive inside the clock total, so a merchant whose row simply had a broken date was told his row was
+        // dated ahead of this phone and went looking at the other phone's clock.
+        val c = LedgerRepository.ImportCounts(
+            entriesAdded = 0, entriesUpdated = 0, entriesAlreadyThere = 0, entriesKeptLocal = 0,
+            entriesRejectedFuture = 2, partiesAdded = 0, partiesUpdated = 0, partiesRejectedFuture = 0,
+            placementsAdded = 0, placementsVoided = 0, placementsAlreadyThere = 0, placementsKeptLocal = 0,
+            entriesRejectedBadDate = 2,
+        )
+        val (text, bad) = importResultText(LedgerRepository.ImportOutcome(counts = c))
+        assertEquals("only the broken dates are named, and they are named for what they are", S.boxImportRejectedBadDate(2), text)
+        assertFalse("neither reason is claimed for the other", text.contains(S.boxImportRejected(2)))
+        assertFalse(bad)
+    }
+
+    @Test fun bothReasonsAreNamedWhenBothAreThere() {
+        val c = LedgerRepository.ImportCounts(
+            entriesAdded = 0, entriesUpdated = 0, entriesAlreadyThere = 0, entriesKeptLocal = 0,
+            entriesRejectedFuture = 3, partiesAdded = 0, partiesUpdated = 0, partiesRejectedFuture = 0,
+            placementsAdded = 0, placementsVoided = 0, placementsAlreadyThere = 0, placementsKeptLocal = 0,
+            entriesRejectedBadDate = 1,
+        )
+        val (text, _) = importResultText(LedgerRepository.ImportOutcome(counts = c))
+        assertTrue("the clock rows keep their own line, minus the bad-date one", text.contains(S.boxImportRejected(2)))
+        assertTrue("and the broken date has its own", text.contains(S.boxImportRejectedBadDate(1)))
+    }
+
     @Test fun noFailureEverReachesTheScreenAsAMissingBoxWhenThereIsOne() {
         val failures = listOf(
             null,

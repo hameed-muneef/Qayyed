@@ -355,8 +355,8 @@ class BackupServiceTest {
         try {
             BackupService.restoreInto(dst, crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
             fail("the file was accepted")
-        } catch (e: RestoreFailedException) {
-            assertTrue("the refusal names the double reversal: ${e.message}", (e.message ?: "").contains("reversed twice"))
+        } catch (e: RestoreDoubleReversalException) {
+            assertTrue("the refusal names the double reversal and the row: ${e.message}", (e.message ?: "").contains("d1"))
         }
         assertEquals("the refused restore left no row behind", 0, dst.ledgerDao().allEntries().size)
     }

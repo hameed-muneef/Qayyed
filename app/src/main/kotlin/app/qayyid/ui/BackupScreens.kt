@@ -261,6 +261,9 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     // The void-before-reverse rule: the file cancels a row that still carries a placement in the same file. Nothing is
     // applied, and the merchant is told which kind of inconsistency stopped it rather than "the copy did not pass".
     is app.qayyid.database.RestoreReversalNeedsVoidException -> S.errRestoreReversalNeedsVoid
+    // The same entry cancelled twice in one file. Specific in the reader since the reader learned to count it, and swallowed here until now:
+    // a refusal the log can name and the screen cannot is the same as an unnamed one to the person reading it.
+    is app.qayyid.database.RestoreDoubleReversalException -> S.errRestoreDoubleReversal
     is RestoreFailedException -> S.errCheckFailed
     else -> S.errCheckFailed
 }

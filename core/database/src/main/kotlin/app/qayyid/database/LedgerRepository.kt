@@ -465,6 +465,12 @@ class LedgerRepository(
         val entriesSkippedDependent: Int = 0,
         /** Placements left out because their payment or debt will not be here, or is already cancelled here. */
         val placementsSkipped: Int = 0,
+        /**
+         * Rows refused because their own dates do not hold (an unparseable date, or a due date before the entry's). Counted apart from
+         * [entriesRejectedFuture], which the screen explains as this phone's clock: a merchant told his row was dated ahead of the phone
+         * when the row's date was simply broken would go looking at the wrong phone.
+         */
+        val entriesRejectedBadDate: Int = 0,
     ) {
         /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
         val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
@@ -892,6 +898,9 @@ class LedgerRepository(
         // The rows refused for their clock never reach the write loops now (they are left out with their dependents), so they are
         // counted where they are named.
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = rejectedRows.size; var alreadyR = 0
+        // Of the refused rows, the ones refused for their own dates. Counted here, where the refusal is taken, so the screen can name the
+        // reason without guessing: a row can be both badly dated and dated ahead of this phone, and it was refused for its dates.
+        var badDateRejected = 0
         val alreadyDetail = ArrayList<String>()
         // Rows whose dates cannot be used: applyEntry refuses them, and the audit line names them instead of dropping them quietly.
         val badDateRows = file.ops.filter { o ->
@@ -983,6 +992,7 @@ class LedgerRepository(
                             kE++
                             keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
                         }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE -> { rE++; badDateRejected++ }
                         else -> rE++
                     }
                 }
@@ -1031,6 +1041,7 @@ class LedgerRepository(
                             kE++
                             keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
                         }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE -> { rE++; badDateRejected++ }
                         else -> rE++
                     }
                 }
@@ -1074,7 +1085,8 @@ class LedgerRepository(
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR,
-                entriesSkippedDependent = dependentSkipped.size - rejectedRows.size, placementsSkipped = skippedPlacements),
+                entriesSkippedDependent = dependentSkipped.size - rejectedRows.size, placementsSkipped = skippedPlacements,
+                entriesRejectedBadDate = badDateRejected),
             reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList(),
             keptLocalRows = keptRows.toList(), renumbered = renumbered.toList())
     }

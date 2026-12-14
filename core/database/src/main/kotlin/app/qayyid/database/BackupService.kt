@@ -252,8 +252,9 @@ class BackupService(private val db: QayyidDatabase) {
                                 // date (domain EntryDates, the same rule recordDebt and editEntryDate apply). A file that breaks it would put a
                                 // row in the book that the app refuses to create, and every age figure would be built on it.
                                 if (!app.qayyid.domain.EntryDates.dueIsAllowed(e.entryDate, e.dueDate)) fail("a due date falls before its entry's date")
-                                // Two reversals of one entry, named before the unique index turns it into a database sentence.
-                                e.reversesEntryId?.let { if (!reversedInFile.add(it)) fail("an entry is reversed twice in this file") }
+                                // Two reversals of one entry, named before the unique index turns it into a database sentence. Its own type, so
+                                // the refusal reaches the screen as a sentence rather than as the generic "did not pass the check".
+                                e.reversesEntryId?.let { if (!reversedInFile.add(it)) throw RestoreDoubleReversalException(it) }
                                 d.insertEntry(e)
                             }
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
@@ -526,3 +527,10 @@ internal fun restoreReversalViolation(entries: List<LedgerEntryEntity>, livePlac
 
 /** A restore refused because a cancellation in the file still has money placed on the row it cancels. Named, so the screen can say it. */
 class RestoreReversalNeedsVoidException(val entryId: String) : Exception("reversal on a row with a live placement: " + entryId)
+
+/**
+ * A restore refused because the file cancels one entry twice. Named for the same reason as the class above: the sentence is the whole
+ * point. Nothing in the app can write such a file, so it came from somewhere else, and "the copy did not pass the check" would send the
+ * merchant to try the same file again.
+ */
+class RestoreDoubleReversalException(val entryId: String) : Exception("an entry is reversed twice in this file: " + entryId)
