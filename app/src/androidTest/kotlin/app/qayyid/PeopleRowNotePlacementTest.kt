@@ -1,0 +1,103 @@
+package app.qayyid
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import app.qayyid.data.Snapshot
+import app.qayyid.database.LedgerEntryEntity
+import app.qayyid.database.PartyEntity
+import app.qayyid.domain.Side
+import app.qayyid.ui.OneCurrencyView
+import app.qayyid.ui.PeopleScreen
+import app.qayyid.ui.QayyidTheme
+import app.qayyid.ui.missingNote
+import java.io.File
+import java.io.FileOutputStream
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Where the excluded-currency note sits, at ordinary type and at large type.
+ *
+ * The note is a full sentence naming the currency and saying it is not in the total. Beside the amount it shares a 128.dp column, where at large
+ * type it cannot be shown whole. So it moves under the row at full width - every word kept - and this case holds both placements: present and
+ * inside the row at font 2.0, and beside the amount (not spanning the row) at font 1.0.
+ *
+ * It also writes a picture of the row at font 2.0 and prints its path, because the placement is a thing to look at, not only to measure.
+ */
+@RunWith(AndroidJUnit4::class)
+class PeopleRowNotePlacementTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val name = "علي"
+
+    @After fun reset() = OneCurrencyView.clear()
+
+    private fun snap(): Snapshot {
+        val party = PartyEntity("p", name, null, true, true, null, 1L)
+        val entry = LedgerEntryEntity(
+            "d1", "R-d1", "DEBT", "p", Side.PAYABLE.name, "USD", 5_000L, 5_000L, "2026-12-01", null, null, 1L, null, null, "t",
+        )
+        return Snapshot(null, listOf("YER", "USD"), listOf(party), listOf(entry))
+    }
+
+    /** USD has no rate typed, so its row is the one the note speaks about. */
+    private fun show(fontScale: Float) {
+        OneCurrencyView.base = "YER"
+        val snapshot = snap()
+        rule.setContent {
+            val d = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
+                QayyidTheme { Box(Modifier.fillMaxSize()) { PeopleScreen(snapshot, {}, { _, _ -> }) } }
+            }
+        }
+    }
+
+    private fun note() = missingNote(listOf("USD"))!!
+
+    @Test fun atLargeTypeTheNoteIsUnderTheRowAndInsideIt() {
+        show(2.0f)
+        val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
+        val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        assertTrue("the note is drawn at all", noteNode.width > 0f)
+        assertTrue("the note starts inside the row", noteNode.left >= row.left - 1f)
+        assertTrue("and ends inside it, so nothing is clipped", noteNode.right <= row.right + 1f)
+        assertTrue("it sits under the row, not beside the amount", noteNode.top > row.top + 1f)
+        assertTrue(
+            "and it is given the row's width to wrap in, not the amount column's",
+            noteNode.width > row.width / 2f,
+        )
+        // A picture, because this is a thing to look at.
+        val bitmap = rule.onNodeWithTag("person_row_" + name).captureToImage().asAndroidBitmap()
+        val dir = InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null)
+        val file = File(dir, "people_row_font_2.png")
+        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("SCREENSHOT people row at font 2.0: " + file.absolutePath)
+    }
+
+    @Test fun atOrdinaryTypeTheNoteStaysBesideTheAmount() {
+        show(1.0f)
+        val row = rule.onNodeWithTag("person_row_" + name).fetchSemanticsNode().boundsInRoot
+        val noteNode = rule.onNodeWithText(note()).fetchSemanticsNode().boundsInRoot
+        assertTrue("the note is drawn at all", noteNode.width > 0f)
+        assertTrue("it stays inside the row", noteNode.right <= row.right + 1f)
+        assertTrue(
+            "and it shares the amount column rather than spanning the row",
+            noteNode.left > row.left + row.width / 2f,
+        )
+    }
+}
