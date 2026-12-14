@@ -85,7 +85,13 @@ class StagedCashbook(
         if (unreadableGet()) return true
         // At start an unreadable file must not block the cashbook, so it answers "nothing to do". In a hand-over it is this
         // restore's own cashbook that cannot be opened, which is a restore that did not apply it and must not read as one.
-        val v = try { read() } catch (e: Exception) { unreadableSet(true); return unreadableIsOk }
+        val v = try { read() } catch (e: Exception) {
+            unreadableSet(true)
+            // At start an unreadable file answers "nothing to do"; in a hand-over it is a restore that did not apply its own cash book, and
+            // the caller needs a reason to record. Before this it returned false with nothing to say why.
+            if (!unreadableIsOk) handOverFailure = HandOverFailure.PENDING_UNREADABLE
+            return unreadableIsOk
+        }
         return try {
             apply(v)
             // The restore is in. A file that cannot be deleted must not be applied a second time at the next start.
@@ -104,13 +110,34 @@ class StagedCashbook(
     var applyFailure: Throwable? = null
         private set
 
+    /**
+     * Why the last hand-over did not apply the cashbook when nothing was thrown, or null.
+     *
+     * The two ways this path failed silently before: a rename onto the pending name that returned false, and a pending file that could not be
+     * read on the hand-over path, where that is not allowed to pass. Both returned false with no exception and no record, so a restore could
+     * put the ledger back, leave the cash book out, and say nothing about why. A closed set of fixed literals: a line built from one carries
+     * no value, no path and no file name.
+     */
+    var handOverFailure: HandOverFailure? = null
+        private set
+
+    /** The closed set of reasons a hand-over failed without an exception. */
+    enum class HandOverFailure(val code: String) {
+        /** The staged file could not be moved onto the pending name. The staged file is kept for the next start. */
+        STAGED_NOT_MOVED("handover_staged_not_moved"),
+
+        /** The pending file was there and could not be read, on the hand-over path where an unreadable file must not pass as "nothing to do". */
+        PENDING_UNREADABLE("handover_pending_unreadable"),
+    }
+
     /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
     fun clearUnreadable() = unreadableSet(false)
 
     /** After a committed restore. True when there was no cashbook or it was applied; false when it was not applied (the file is kept). */
     fun handOff(apply: () -> Boolean): Boolean {
+        handOverFailure = null
         if (!staged.exists()) { handoffOpenSet(false); return true }
-        if (!staged.renameTo(pending)) { keptSet(true); return false }
+        if (!staged.renameTo(pending)) { keptSet(true); handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
         appliedSet(false) // a new restore's file is a new file, whatever happened to the last one
         return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
     }

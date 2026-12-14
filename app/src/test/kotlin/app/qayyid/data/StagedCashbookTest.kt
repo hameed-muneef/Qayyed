@@ -3,6 +3,7 @@ package app.qayyid.data
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +82,41 @@ class StagedCashbookTest {
         assertEquals("no second attempt", 1, reads)
         c.clearUnreadable()
         assertFalse(unreadable)
+    }
+
+    /**
+     * The two ways a hand-over used to fail with nothing to record: a rename that returned false, and a pending file that could not be read
+     * when an unreadable file must not pass. Both still return false, and now they also say which of the two it was, from a closed set.
+     */
+    @Test fun aRefusedRenameNamesItselfRatherThanFailingSilently() {
+        val (c, _, _) = make(true)
+        assertFalse(c.handOff { true })
+        assertEquals(StagedCashbook.HandOverFailure.STAGED_NOT_MOVED, c.handOverFailure)
+        assertNull("nothing threw, so there is no exception to report", c.applyFailure)
+    }
+
+    @Test fun anUnreadableHandOverFileNamesItselfRatherThanPassingAsNothingToDo() {
+        val staged = tmp.newFile("s3").apply { writeText("sealed") }
+        val pending = File(staged.parentFile, "cashbook.pending4")
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it })
+        val ok = c.handOff { c.applyPending<String>({ throw IllegalStateException("wrong key") }, { }, unreadableIsOk = false) }
+        assertFalse(ok)
+        assertEquals(StagedCashbook.HandOverFailure.PENDING_UNREADABLE, c.handOverFailure)
+    }
+
+    @Test fun theStartPathStillTreatsAnUnreadableFileAsNothingToDoAndNamesNothing() {
+        val staged = tmp.newFile("s4").apply { writeText("sealed") }
+        val pending = File(staged.parentFile, "cashbook.pending5").apply { writeText("sealed") }
+        val c = StagedCashbook(staged, pending, { kept }, { kept = it })
+        assertTrue("a start must not be blocked by a file this phone cannot open", c.applyPending<String>({ throw IllegalStateException("wrong key") }, { }))
+        assertNull("the start path is not a hand-over and has no failure to name", c.handOverFailure)
+    }
+
+    @Test fun aHandOverThatAppliesNamesNoFailure() {
+        val (c, _, _) = make(false)
+        assertTrue(c.handOff { c.applyPending<String>({ "cash" }, { }) })
+        assertNull(c.handOverFailure)
+        assertNull(c.applyFailure)
     }
 
     @Test fun aHandOverWhoseOwnCashbookCannotBeOpenedIsNotApplied() {

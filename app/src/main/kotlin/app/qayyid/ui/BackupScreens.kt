@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -321,7 +322,10 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     val ctl = remember(ctlMode) { BackupController(app, ctlMode) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    var step by remember { mutableStateOf(RStep.PICK) }
+    // Saved, not merely remembered: a recreation during the completion step used to drop the merchant back to file selection, as if the
+    // restore had never happened, and erased the warning that the cash book was not applied. The password stays out of saved state on
+    // purpose (see the comment on `secret`).
+    var step by rememberSaveable { mutableStateOf(RStep.PICK) }
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var useKey by remember { mutableStateOf(false) }
     // Deliberately NOT rememberSaveable: a typed password is not written into saved instance state, so a recreate clears it
@@ -332,7 +336,9 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     // The staged result travels with the flag that says whether THIS restore staged a key, so the confirm step never reads a flag from a controller
     // instance that may not be the one that staged.
     var staged by remember { mutableStateOf<BackupController.StagedRestore?>(null) }
-    var cashApplied by remember { mutableStateOf(true) }
+    // Saved with the step, because the completion screen's outcome is these lines: a recreation must not turn "the cash book was not
+    // applied" into a plain success.
+    var cashApplied by rememberSaveable { mutableStateOf(true) }
     var askDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->

@@ -290,14 +290,16 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         prefs.edit().putBoolean(pk("cashbook_staged_own"), false).apply()
         // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
         val handed = stagedHandoff.handOff { applyPending(fromHandOff = true) }
-        if (!handed) stagedHandoff.applyFailure?.let { e ->
+        if (!handed) {
             // Book-scoped and sanitized: the line names this mode and carries the class and the stable code, never the message. The ledger
             // restore has already committed at this point, so the fact to record is "the book came back, its cash book did not yet".
-            runCatching {
-                app.prefsOf(mode).recordStartupFailure(
-                    WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start", e)
-                )
-            }
+            val task = "mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start"
+            // Two shapes of the same fact: an exception when one was thrown, and otherwise the closed-set reason the hand-over recorded. The
+            // second branch is the one that used to leave no trace at all - a rename that returned false, or a pending file that could not be
+            // read - so a restore could keep the ledger and drop the cash book without a single line saying so.
+            val line = stagedHandoff.applyFailure?.let { WriteFailure.startupLine(task, it) }
+                ?: stagedHandoff.handOverFailure?.let { WriteFailure.startupLine(task, WriteFailure.TaskFailed(it.code)) }
+            if (line != null) runCatching { app.prefsOf(mode).recordStartupFailure(line) }
         }
         return handed
     }
