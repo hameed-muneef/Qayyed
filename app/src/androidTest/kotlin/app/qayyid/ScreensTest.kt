@@ -352,9 +352,12 @@ class ScreensTest {
                 check(roleChipSelected(side)) { "the " + side.name + " role chip did not take, so this case would read the wrong list" }
             }
             Mode.PERSONAL -> {
-                waitTag("tab_3")
-                clickTab(3); settle()
-                waitTag(PARTY_LIST)
+                // «الأشخاص» is the third view inside «الديون» in a personal book (14 Dec 2026), not a bar destination: the personal bar
+                // is four slots, and the list is opened through the tab and its segment.
+                waitTag("tab_1")
+                clickTab(1); settle()
+                waitTag("debts_view_people"); click("debts_view_people"); settle()
+                waitTag("people_list")
             }
         }
     }
@@ -2766,8 +2769,11 @@ class ScreensTest {
      * «ديون» in a personal book, photographed rather than assumed.
      *
      * The case above only asserts the business bar. This one switches to a personal book and records what that bar actually says,
-     * into BAR_PERSONAL.txt, so the personal shape is evidence and not a claim: the four-tab bar (الرئيسية، ديون، الأشخاص، المزيد)
-     * is not built on this branch, and this case does not pretend it is.
+     * into BAR_PERSONAL.txt, so the personal shape is evidence and not a claim. The personal bar carries the same five destinations
+     * as the business bar - الرئيسية · الديون · الصندوق · بحث · المزيد - and «الأشخاص» is the third view inside «الديون», not a bar
+     * destination (Hameed, 14 Dec 2026: «الاشخاص لسه موجود، اتفقنا يكون بحث» and «في الشخصي كمان اتفقنا يكون بحث»). The version of
+     * this case that stood here asserted a five-slot personal bar with «الأشخاص» at tab_3, which was the wrong shape; this case now
+     * pins the shape he asked for.
      */
     @Test fun theDebtsTabInAPersonalBook() = runPart("debts_personal") {
         seedShop()
@@ -2784,10 +2790,13 @@ class ScreensTest {
             saveFile("BAR_PERSONAL.txt", bar.joinToString("\n").toByteArray())
             check(bar[0].contains(S.home)) { "tab 0 is not الرئيسية in a personal book: " + bar }
             check(bar[1].contains(app.qayyid.P.debtsTab)) { "tab 1 is not «الديون» in a personal book: " + bar }
-            // The owner's personal bar (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. The two direction tabs are off it.
+            // The personal bar is the business bar's five destinations (14 Dec 2026): الرئيسية · الديون · الصندوق · بحث · المزيد. Both
+            // directions and the one people list live inside «الديون», so «الأشخاص» is not a destination in either book.
             check(bar[2].contains(app.qayyid.P.cashbookTab)) { "tab 2 is not «الصندوق» in a personal book: " + bar }
-            check(bar[3].contains(app.qayyid.P.people)) { "tab 3 is not «الأشخاص» in a personal book: " + bar }
+            check(bar[3].contains(S.searchTab)) { "tab 3 is not «بحث» in a personal book: " + bar }
             check(bar[4].contains(S.more)) { "tab 4 is not «المزيد» in a personal book: " + bar }
+            check(rule.onAllNodesWithTag("tab_5").fetchSemanticsNodes().isEmpty()) { "the personal bar has a sixth slot" }
+            check(bar.none { it.contains(app.qayyid.P.people) }) { "«الأشخاص» is still a bar destination in a personal book: " + bar }
             check(bar.none { it.contains(app.qayyid.P.debtors) || it.contains(app.qayyid.P.creditors) }) {
                 "a direction tab is still on the personal bar: " + bar
             }
@@ -2802,18 +2811,24 @@ class ScreensTest {
             // «الأشخاص»: one list for the personal book, with the four filters in his words and the add button. A list with nobody in
             // it has no search field and no filters - the screen shows its empty state and the add button - so the case puts one person
             // in the book before it looks for them (run 49006821124 failed on exactly that).
-            clickTab(3); settle()
+            // «الأشخاص» is the third view inside «الديون» (14 Dec 2026), so the list is reached through the tab and its segment.
+            clickTab(1); settle()
+            rule.expectTagShown("debts_view_people", Step.name)
+            click("debts_view_people"); settle()
             rule.expectTagShown("add_party", Step.name)
             if (rule.onAllNodesWithTag("people_search").fetchSemanticsNodes().isEmpty()) {
                 // The screen's own add button, so the list really refreshes the way a person's would.
                 click("add_party"); waitTag("party_name"); type("party_name", "شخص القائمة"); click("save")
-                waitTag("profile_balance"); pressBack(); settle(); clickTab(3); settle()
+                waitTag("profile_balance"); pressBack(); settle()
+                // Back from the profile lands on the same segment; the tap is only there in case the route reset it.
+                if (rule.onAllNodesWithTag("people_search").fetchSemanticsNodes().isEmpty()) { click("debts_view_people"); settle() }
             }
             rule.expectTagShown("people_search", Step.name)
             for (f in listOf("all", "owes", "owed", "settled")) rule.expectTagShown("people_filter_" + f, Step.name)
             rule.expectTagShown("add_party", Step.name)
             shot("people_personal")
-            clickTab(1); settle()
+            // The other two segments of the same tab, unchanged: the people view is a view, not a replacement.
+            click("debts_view_mine"); settle()
             rule.expectTagShown("debts_view_mine", Step.name)
             rule.expectTagShown("debts_view_on_me", Step.name)
             check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لك»" }
@@ -2842,7 +2857,10 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             if (runCatching { waitTag("backup_prompt_later", 20_000) }.isSuccess) click("backup_prompt_later")
             settle()
-            clickTab(3); settle()
+            // The one people list is the third view inside «ديون» in a personal book, not a bar destination: the bar is the business
+            // bar's five slots, so tab_3 is «بحث» now. The add button is reached through the tab and its segment.
+            clickTab(1); settle()
+            click("debts_view_people"); settle()
             rule.expectTagShown("add_party", Step.name)
             click("add_party"); waitTag("party_name"); settle()
 
@@ -2866,7 +2884,9 @@ class ScreensTest {
             val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لك" }
             check(mine != null) { "the person saved on «دين لك» is not in the book" }
             check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لك» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
-            pressBack(); settle(); clickTab(3); settle()
+            // Back from the profile lands on the people list, which lives inside «ديون»: the same route as the first visit, because
+            // tab_3 is «بحث» on the personal bar now.
+            pressBack(); settle(); clickTab(1); settle(); click("debts_view_people"); settle()
 
             // The other side, chosen in the form: the payable role, and not the receivable one.
             rule.expectTagShown("add_party", Step.name)
@@ -3168,17 +3188,18 @@ class ScreensTest {
                 pressBack(); settle(); pressBack(); settle()
             }
             section("the debts tab in both directions, and the people list") {
-                // The personal bar since 12 Dec 2026 is الرئيسية، الديون، الصندوق، الأشخاص، المزيد: both directions live inside «الديون»,
-                // and the one people list is its own tab. The two direction tabs and the collection tab are gone from it.
+                // The personal bar carries the same five destinations as the business bar (14 Dec 2026): الرئيسية · الديون · الصندوق ·
+                // بحث · المزيد. Both directions live inside «الديون», and so does the one people list, as its third view. The two
+                // direction tabs, the collection tab and the people tab are all gone from the bar.
                 backHome(); clickTab(1); settle(); shotStep("debts_mine")
                 checkWording("الديون، دين لك")
                 click("debts_view_on_me"); settle(); shotStep("debts_on_me")
                 checkWording("الديون، دين عليك")
-                clickTab(3); settle(); shotStep("people_list")
+                click("debts_view_people"); settle(); shotStep("people_list")
                 checkWording("قائمة الأشخاص")
             }
             section("the profile with both sides, and the two forms") {
-                backHome(); clickTab(3); settle()
+                backHome(); clickTab(1); settle(); click("debts_view_people"); settle()
                 waitTagScroll("person_row_أخي محمد", "people_list"); click("person_row_أخي محمد"); waitTag("profile_balance"); settle()
                 shotStep("profile_net_both_sides")
                 checkWording("الملف بالرصيد بين الطرفين")
@@ -4079,11 +4100,17 @@ class ScreensTest {
             waitTag("new_tx")
             check((ctx as QayyidApp).mode() == app.qayyid.data.Mode.PERSONAL) { "the book this first run made is not the personal one" }
             waitChipNames("الوضع الشخصي")
-            // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. The two direction tabs are off
-            // it and both directions live inside «الديون»; this replaces the 2026-12-07 shape this case used to assert.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
+            // The personal bar carries the business bar's five destinations (14 Dec 2026): الرئيسية · الديون · الصندوق · بحث · المزيد.
+            // The two direction tabs are off it, both directions live inside «الديون», and «الأشخاص» is the third view inside that tab
+            // rather than a destination of its own.
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.searchTab)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
                     "the personal book's tab \"" + label + "\" is not on screen"
+                }
+            }
+            for (i in 0..4) {
+                check(!runCatching { textsUnder("tab_" + i).joinToString(" ") }.getOrDefault("").contains(app.qayyid.P.people)) {
+                    "«الأشخاص» is still a bar destination in the personal book: tab_" + i
                 }
             }
             check(rule.onAllNodes(androidx.compose.ui.test.hasText(app.qayyid.P.debtors), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
@@ -5006,15 +5033,21 @@ class ScreensTest {
             rule.waitUntil(60_000) { qApp.mode() == app.qayyid.data.Mode.PERSONAL }
             waitChipNames("الوضع الشخصي")
             shot("mode_header_personal")
-            // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، الأشخاص، المزيد. Five tabs again, but not the
-            // business five: the two direction tabs are off it and «الأشخاص» is the one people list. This replaces the 2026-12-07 shape.
+            // The personal bar carries the same five destinations as the business bar (14 Dec 2026): الرئيسية · الديون · الصندوق · بحث ·
+            // المزيد. The two direction tabs are off it, the collection tab is off it, and «الأشخاص» is not a destination in either book:
+            // it is the third view inside «الديون».
             for (i in 0..4) check(rule.onAllNodesWithTag("tab_" + i).fetchSemanticsNodes().isNotEmpty()) { "the personal book is missing tab_" + i }
             check(rule.onAllNodesWithTag("tab_5").fetchSemanticsNodes().isEmpty()) { "the personal book has a sixth tab" }
+            for (i in 0..4) {
+                check(!runCatching { textsUnder("tab_" + i).joinToString(" ") }.getOrDefault("").contains(app.qayyid.P.people)) {
+                    "«الأشخاص» is still a bar destination in a personal book: tab_" + i
+                }
+            }
             // The two personal party labels are longer than the business ones, so whether they fit is measured on the device and not
             // assumed. The node measured is the label INSIDE each tab, found through the tab's own tag: asking the whole screen for the
             // words returns whichever node carries them first, and a wide one (a list row, a dialog) reports a comfortable size while the
             // tab itself could be cutting the text. All five are written once, one line each, so the numbers can be compared.
-            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, app.qayyid.P.people)) {
+            for (label in listOf(app.qayyid.P.debtsTab, app.qayyid.P.cashbookTab, S.searchTab)) {
                 check(rule.onAllNodes(androidx.compose.ui.test.hasText(label), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) { "the personal tab \"" + label + "\" is not on screen" }
             }
             val labelReport = StringBuilder()
@@ -5041,7 +5074,7 @@ class ScreensTest {
             }
             saveFile("tab_labels.txt", labelReport.toString().toByteArray())
             click("tab_4")
-            waitTag("menu_backup") // «المزيد» is the personal bar's fifth tab (index 4): its backup tile is what it opens
+            waitTag("menu_backup") // «المزيد» is the personal bar's fifth and last tab (index 4): its backup tile is what it opens
             // no question and no dialog: the switch is one tap. The backup prompt is the only thing that may appear, and it is put off.
             if (runCatching { waitTag("backup_prompt_later", 3_000) }.isSuccess) click("backup_prompt_later")
             check(rule.onAllNodesWithTag("mode_switch_confirm").fetchSemanticsNodes().isEmpty()) { "a switch asked for confirmation" }
