@@ -1858,11 +1858,11 @@ class ScreensTest {
             // DIFFERENT one: the assertion is about the pick landing, not about which currency the form happens to start on.
             val started = textsUnder("cash_cur_field").joinToString(" ").trim()
             check(started.isNotEmpty()) { "the cashbook currency field carries no label at all" }
-            check(started.contains(S.currencyShort(base)) || started.contains(S.currencyShort("SAR"))) {
-                "the cashbook currency field says something the book does not hold: " + started
-            }
+            // The bar above two currencies draws the full name, so the reading accepts either form.
+            fun names(code: String) = started.contains(S.currencyShort(code)) || started.contains(S.currencyName(code))
+            check(names(base) || names("SAR")) { "the cashbook currency field says something the book does not hold: " + started }
             click("cash_cur_field"); waitTag("cash_cur_menu"); settle(); shot("currency_menu_cash_320")
-            val target = if (started.contains(S.currencyShort("SAR"))) "YER" else "SAR"
+            val target = if (names("SAR")) "YER" else "SAR"
             click("cash_cur_$target"); settle()
             assertCurrencyField("cash_cur_field", target, "the cashbook entry form after picking " + target)
             shot("currency_cash_after_pick")
@@ -1908,8 +1908,10 @@ class ScreensTest {
      */
     private fun assertCurrencyField(fieldTag: String, code: String, where: String) {
         val shown = textsUnder(fieldTag).joinToString(" ")
-        check(shown.contains(S.currencyShort(code))) {
-            where + ": the field does not say " + S.currencyShort(code) + ", it says \"" + shown + "\""
+        // Either form counts: the cashbook bars draw the full name where the bar sits alone and the short form where it
+        // shares the line, and that difference is the callers' own rule, not something this check may flatten.
+        check(shown.contains(S.currencyShort(code)) || shown.contains(S.currencyName(code))) {
+            where + ": the field says neither " + S.currencyShort(code) + " nor " + S.currencyName(code) + ", it says \"" + shown + "\""
         }
     }
 
@@ -1933,7 +1935,8 @@ class ScreensTest {
             val bad = layouts.firstOrNull { it.hasVisualOverflow }
             check(bad == null) {
                 row + ": the currency name is cut off at 2.0 - lines=" + bad?.lineCount + " size=" + bad?.size +
-                    " overflowWidth=" + bad?.didOverflowWidth + " overflowHeight=" + bad?.didOverflowHeight
+                    " overflowWidth=" + bad?.didOverflowWidth + " overflowHeight=" + bad?.didOverflowHeight +
+                    " text=\"" + bad?.layoutInput?.text + "\""
             }
         }
     }
