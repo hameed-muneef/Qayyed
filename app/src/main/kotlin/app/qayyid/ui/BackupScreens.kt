@@ -283,6 +283,22 @@ internal class RestoreProgress(step: RStep = RStep.PICK, cashApplied: Boolean = 
  * this app's own state or an invariant: the generic line, because a merchant cannot act on it and a sentence would only make him retry the same
  * file.
  */
+/**
+ * The line a refused restore leaves in the ring of the book it was for: the kind, the time, the exception's class and its stable code, and
+ * never the reader's reason text - that buffer is stored unencrypted and a reason can name a table, a currency or a row.
+ *
+ * It was two lines inside the restore screen's catch block. They are here so a case can drive the screen's own recording instead of a copy of
+ * it: a test that repeats the two lines proves the copy, and the copy is the thing that cannot break. What the extraction does NOT give is a
+ * guarantee that the screen keeps calling it - deleting the call site would still leave this function and its case green. Only the file-picker
+ * step, which a Compose test cannot drive, would catch that.
+ */
+internal fun recordRestoreRefusal(app: QayyidApp, mode: Mode, e: Throwable, at: Long = System.currentTimeMillis()) {
+    runCatching {
+        val line = WriteFailure.logLine(e, at)
+        app.prefsOf(mode).recordStartupFailure(line)
+    }
+}
+
 internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     is WrongSecretException -> S.errWrongSecret
     is NewerFormatException -> S.errNewer
@@ -418,13 +434,10 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             // A refused restore used to leave no trace anywhere: the screen said one sentence and the diagnostics got nothing.
                             // The line carries the kind, the class and the stable code - never the reason text, which can name a row - and it goes
                             // to the ring of the book this restore is for.
-                            runCatching {
-                                // Imported at the top of the file: written as app.qayyid.data.WriteFailure it resolved against this
-                                // screen's own `app` parameter (a QayyidApp), which is how the qualified form failed to compile in
-                                // run 49347500891 ("Unresolved reference 'qayyid'").
-                                val line = WriteFailure.logLine(e, System.currentTimeMillis())
-                                app.prefsOf(ctlMode).recordStartupFailure(line)
-                            }
+                            // Imported at the top of the file: written as app.qayyid.data.WriteFailure it resolved against this
+                            // screen's own `app` parameter (a QayyidApp), which is how the qualified form failed to compile in
+                            // run 49347500891 ("Unresolved reference 'qayyid'").
+                            recordRestoreRefusal(app, ctlMode, e)
                             step = RStep.SECRET
                         }
                     }

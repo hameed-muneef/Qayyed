@@ -17,6 +17,7 @@ import app.qayyid.database.RestoreRefusal
 import app.qayyid.domain.Minor
 import app.qayyid.domain.Result
 import app.qayyid.domain.Side
+import app.qayyid.ui.recordRestoreRefusal
 import app.qayyid.ui.restoreFailureMessage
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,13 +38,14 @@ import org.junit.runner.RunWith
  * that same code. That gap is what this case closes.
  *
  * What it drives, exactly: a real book the current app refuses to create (one payment allocated past its debt), exported by the app's own
- * writer, staged through BackupController.stage - the call the restore screen makes - and then the two calls the screen makes after it
- * catches the refusal, in the screen's order: WriteFailure.logLine, then Prefs.recordStartupFailure on the target book.
+ * writer, staged through BackupController.stage - the call the restore screen makes - and then recordRestoreRefusal, which is the screen's
+ * own recording call: the two lines that used to sit in its catch block were moved into that function so this case executes the screen's code
+ * rather than a copy of it.
  *
- * What it does NOT drive, and it is stated here rather than left to be assumed: the screen's own catch block in BackupScreens.kt is not
- * executed, because the step before it is the system file picker, which a Compose test cannot drive (ScreensTest says the same where it
- * walks the picker at the device level). So this case would not catch the screen dropping its recording call; it catches everything the
- * recording produces once called, and it catches the code/sentence pair agreeing.
+ * What it still does NOT drive, stated here rather than left to be assumed: the screen's catch block itself, because the step before it is
+ * the system file picker, which a Compose test cannot drive (ScreensTest says the same where it walks the picker at the device level). So a
+ * screen that stopped calling recordRestoreRefusal would leave this case green. What the case pins is that the recording, once called, puts
+ * this refusal's own code and the merchant's sentence for it in the target book's ring and keeps the reader's reason out of it.
  */
 @RunWith(AndroidJUnit4::class)
 class RestoreRefusalRingInstrumentedTest {
@@ -101,10 +103,11 @@ class RestoreRefusalRingInstrumentedTest {
         assertEquals("the fixture must produce the refusal this case is about", RestoreRefusal.ALLOCATIONS_BREAK_RULES, refusal.refusal)
         assertTrue("the reader gave a reason, so its absence from the ring below means something", refusal.reason.isNotBlank())
 
-        // The screen's two calls, in the screen's order.
+        // The screen's own recording call, then the sentence the screen shows for the same exception.
+        val at = System.currentTimeMillis()
+        recordRestoreRefusal(app, Mode.BUSINESS, refusal, at)
         val sentence = restoreFailureMessage(refusal)
-        val line = WriteFailure.logLine(refusal, System.currentTimeMillis())
-        app.prefsOf(Mode.BUSINESS).recordStartupFailure(line)
+        val line = WriteFailure.logLine(refusal, at)
 
         val ring = app.prefsOf(Mode.BUSINESS).startupFailures
         assertEquals("one refused restore, one new line: " + ring, businessBefore + 1, ring.size)
