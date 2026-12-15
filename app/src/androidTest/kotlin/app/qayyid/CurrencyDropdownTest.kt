@@ -172,6 +172,11 @@ class CurrencyDropdownTest {
                 if (n.config.contains(k)) n.config[k].forEach { shown += it.text }
                 n.children.forEach { walk(it) }
             }
+            // Known fragility, noted rather than changed while a render was waiting: the walk below reads the WHOLE row, and a
+            // row carries a second "✓" Text when it is the selected currency, so a fixture whose selection became SAR, USD or
+            // GBP would fail here on a row that is drawn correctly. When this case is next touched, read the name node
+            // (itemTag + "_label") instead of the row. It cannot change what the screen looks like; it only stops a future
+            // selection change from producing a red that means nothing.
             walk(rule.onNodeWithTag("fx_cur_$code", useUnmergedTree = true).fetchSemanticsNode())
             assertEquals("fx_cur_$code: the row does not read the whole name at 2.0", S.currencyName(code), shown.joinToString(" ").trim())
             val b = rule.onNodeWithTag("fx_cur_$code").getUnclippedBoundsInRoot()
