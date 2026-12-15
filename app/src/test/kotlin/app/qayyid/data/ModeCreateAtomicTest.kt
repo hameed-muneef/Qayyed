@@ -62,7 +62,12 @@ class ModeCreateAtomicTest {
         val left = dbFiles(Mode.PERSONAL).filter { it.exists() }.map { it.name }
         assertTrue("nothing is left on disk: $left", left.isEmpty())
         assertFalse("and the book does not exist", app.modeExists(Mode.PERSONAL))
-        assertTrue("and it is recorded, not silent", app.prefsOf(Mode.PERSONAL).startupFailures.any { it.contains("failed and was taken back") })
+        // Recorded, not silent - in the book the merchant is actually in, and never under the mode that was never made. A key under
+        // the personal prefix reads as "this book was here" to modeSeen, so a line filed there made the next tap raise the
+        // disappeared-book confirmation for a book that never existed (run 49316089331: "switchMode[personal] book gone: asking").
+        val ring = app.prefsOf(app.mode()).startupFailures
+        assertTrue("and it is recorded in the book he is in, not silent: $ring", ring.any { it.contains("failed and was taken back") && it.contains("personal") })
+        assertTrue("and nothing is written under the book that was never made", app.prefsOf(Mode.PERSONAL).startupFailures.isEmpty())
     }
 
     @Test fun theAttemptAfterATakenBackCreateStartsFromNothingAndReachesTheOpenAgain() {

@@ -90,7 +90,7 @@ object ScheduledBackup {
             // Exception, not Throwable (OnMain.kt:39-40 sets the same rule): an Error is not turned into a status line, and the catch body
             // itself concatenates and writes, which could throw again and abort the loop and cost the other mode its run.
             prefs.autoBackupLastStatus = STATUS_FAILED
-            prefs.recordStartupFailure("scheduled backup " + mode.key + " failed: " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis())
+            prefs.recordStartupFailure(WriteFailure.startupLine("scheduled backup " + mode.key + " failed", e))
         }
     }
 

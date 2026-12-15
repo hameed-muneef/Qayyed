@@ -53,7 +53,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         val buf = java.io.ByteArrayOutputStream()
         // The cashbook goes into the backup too. If it exists but cannot be read, the backup fails (CashbookUnreadableException) instead of leaving it out.
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
+        val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, password, recoveryKey, appVersion(), iterations = iterations, extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, password, recoveryKey, summary)) throw IllegalStateException("backup verification failed")
         // Written through the guard: a write that fails or does not read back equal puts back what the document held (or deletes
@@ -113,7 +113,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         val key = scheduledBackupKey() ?: throw ScheduledBackupKeyException()
         val buf = java.io.ByteArrayOutputStream()
         val cash = app.cashbookOf(mode).backupRecord()?.let { listOf(ExtraRecord(BackupService.CASHBOOK, it)) } ?: emptyList()
-        val summary = BackupService(app.db(mode)).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
+        val summary = BackupService(app.db(mode), clock = { app.store(mode).now() }).export(buf, null, key, appVersion(), extras = cash, mode = mode.backup)
         val built = buf.toByteArray()
         if (!checkContent(built, null, key, summary)) throw IllegalStateException("backup verification failed")
         return built to summary
@@ -159,9 +159,9 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         var scratch: app.qayyid.database.QayyidDatabase? = null
         try {
             scratch = QayyidDatabaseFactory.openEncryptedStaging(app, name, key)
-            val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode)
+            val summary = BackupService.restoreInto(scratch, bytes, secret, null, expectMode ?: info.mode, bookTag = mode.key)
             summary.cashbook?.let { rec ->
-                try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record: " + e.message) }
+                try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) { throw RestoreFailedException("cashbook record is not usable", e) }
             }
             return summary
         } catch (e: Throwable) {
@@ -206,7 +206,7 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
             // The restored shared-box rows are stamped as this device's (see RestoreStamp), so the two phones agree on who wrote them.
             // The shared-box identity is the install's, not a mode's: it stays global (the same phone writes the same device id in either mode).
             val stamp = RestoreStamp(app.prefs.boxDeviceId, app.prefs.boxDeviceName, System.currentTimeMillis())
-            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.backup)
+            val summary = BackupService.restoreInto(staging, bytes, secret, stamp, mode.backup, bookTag = mode.key)
             // The backup opened with the password or key it was given, so this restore will go on: only now is the waiting cashbook
             // let go (a wrong password or a damaged file loses nothing).
             if (discardWaiting) stagedHandoff.discardWaiting()
@@ -219,7 +219,8 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
                 // A cashbook record this app would not have written is a refused restore, with the reason kept: the merchant
                 // sees the normal "this file cannot be used" step and nothing is replaced.
                 val snap = try { CashbookCodec.fromMap(rec, mode = mode) } catch (e: CashbookCodec.FormatException) {
-                    throw RestoreFailedException("cashbook record: " + e.message)
+                    // The codec's own message is written for whoever reads the code; the cause is what a diagnostic needs, so it travels.
+                    throw RestoreFailedException("cashbook record is not usable", e)
                 }
                 stagedHandoff.stageNew { f -> java.io.FileOutputStream(f).use { it.write(CashbookCodec.seal(CashbookCodec.json(snap), app.cashbookOf(mode).wrapperForStaging())) } }
             }
@@ -266,14 +267,14 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         // imported into it (Fateh's defect 7, 13 Dec 2026).
         runCatching {
             if (mode == Mode.BUSINESS) {
-                val boxes = LedgerRepository(app.db(mode)).boxes().map { it.id to it.name }
+                val boxes = LedgerRepository(app.db(mode), bookTag = mode.key).boxes().map { it.id to it.name }
                 boxIdentityToAdopt(app.prefs.boxId, boxes)?.let { (id, name) -> app.prefs.boxId = id; app.prefs.boxName = name }
             }
         }
         runCatching { app.prefsOf(mode).clearReminderStates() } // reminder state belonged to the old data
         // The restored data is in place and opens. Note the restore in its audit chain; a failure here is reported
         // by nothing else, but it must never turn a good restore into a rollback, so it does not throw.
-        runCatching { LedgerRepository(app.db(mode)).recordRestore(backupCreatedAt) }
+        runCatching { LedgerRepository(app.db(mode), bookTag = mode.key).recordRestore(backupCreatedAt) }
             .onSuccess { if (it is app.qayyid.domain.Result.Err) app.prefsOf(mode).recordStartupFailure("restore audit note REFUSED " + System.currentTimeMillis() + " " + it.error) }
             .onFailure { app.prefsOf(mode).recordWriteFailure(it) }
         // The replaced files stay as previous-* until the grace period ends, so a restore done by mistake can be
@@ -288,7 +289,16 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
         if (!prefs.getBoolean(pk("cashbook_staged_own"), false)) stagedHandoff.forget()
         prefs.edit().putBoolean(pk("cashbook_staged_own"), false).apply()
         // A hand-over whose own cashbook cannot be read is a restore that did not apply it, never a plain success.
-        return stagedHandoff.handOff { applyPending(fromHandOff = true) }
+        val handed = stagedHandoff.handOff { applyPending(fromHandOff = true) }
+        if (!handed) {
+            // Book-scoped and sanitized: the line names this mode and carries the class and the stable code, never the message. The ledger
+            // restore has already committed at this point, so the fact to record is "the book came back, its cash book did not yet".
+            val line = stagedHandoff.applyFailure?.let {
+                WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply; the book was restored and the cash book is kept for the next start", it)
+            } ?: stagedHandoff.handOverFailure?.let { WriteFailure.handOverLine(mode.key, it.code) }
+            if (line != null) runCatching { app.prefsOf(mode).recordStartupFailure(line) }
+        }
+        return handed
     }
 
     /**
@@ -302,7 +312,18 @@ class BackupController(private val app: QayyidApp, private val mode: Mode) {
     }
 
     /** Applies a committed restore's cashbook that is still waiting. True when nothing is waiting or it was applied; false (file kept for the next try) when it could not be. */
-    fun applyPendingCashbook(): Boolean = stagedHandoff.retry { applyPending() }
+    fun applyPendingCashbook(): Boolean {
+        val applied = stagedHandoff.retry { applyPending() }
+        if (!applied) {
+            // The retry path used to fail silently: the merchant got the warning and the ring got nothing, so this was the one hand-over failure
+            // nothing could identify. Same line as the hand-over straight after a restore, from the same closed set.
+            val line = stagedHandoff.applyFailure?.let {
+                WriteFailure.startupLine("mode " + mode.key + " cashbook hand-over did not apply at start; the cash book is kept for the next try", it)
+            } ?: stagedHandoff.handOverFailure?.let { WriteFailure.handOverLine(mode.key, it.code) }
+            if (line != null) runCatching { app.prefsOf(mode).recordStartupFailure(line) }
+        }
+        return applied
+    }
 
     private val stagedHandoff get() = StagedCashbook(stagedCashbook, pendingCashbook,
         { prefs.getBoolean(pk("cashbook_staged_kept"), false) }, { prefs.edit().putBoolean(pk("cashbook_staged_kept"), it).apply() },

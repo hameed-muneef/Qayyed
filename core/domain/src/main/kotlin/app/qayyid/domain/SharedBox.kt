@@ -277,6 +277,15 @@ object SharedBox {
         LOCAL_WINS,
         /** Its last-modified time is too far ahead of this device's clock: do not apply it, tell the merchant. */
         REJECTED_FUTURE,
+
+        /**
+         * Its dates cannot be used: one does not parse, or the due date falls before the entry's own date. Do not apply it, and name
+         * the row. Such a row would sit in the balance while falling out of every date-filtered period (aging reads an unreadable date
+         * as today), so the merchant would see money in a total he cannot find in any statement. The import layer decides this one, not
+         * [merge]: it needs the row's fields rather than the clocks, and the rule it applies is the same one the direct write, the date
+         * edit and the restore apply (domain [EntryDates]).
+         */
+        REJECTED_BAD_DATE,
     }
 
     /**

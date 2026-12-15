@@ -21,6 +21,15 @@ data class Entry(
     val entryDate: String,
     val reversesId: String? = null,
     val correctionOfId: String? = null,
+    /**
+     * When the row was written (epoch millis) and the reference the reader sees ("D-000016"). They are here so a reader
+     * of in-memory rows can put one day's entries in the book's own order ([BookOrder]) instead of the order they arrived
+     * in: a statement's running balance is printed line by line and a different sequence prints a different balance per
+     * line. A row that carries neither (built by hand, or read from a source that had no such fields) falls back to the
+     * date and the id.
+     */
+    val createdAt: Long = 0L,
+    val reference: String = "",
 )
 
 class Allocation(val id: String, val paymentId: String, val debtId: String, val amount: Minor, var voided: Boolean = false)
@@ -52,6 +61,11 @@ sealed interface LedgerError {
     data object NotAPayment : LedgerError
     data object NotADebt : LedgerError
     data object InvalidDate : LedgerError
+    /**
+     * A movement dated after today. The owner's decision (14 Dec 2026, «ارفض التاريخ المستقبلي»): rejected at entry rather than kept as a pending
+     * line, because a row that reduces the open debt today while appearing in no cash period is a figure the merchant cannot reconcile.
+     */
+    data object FutureDate : LedgerError
     data object InvalidCorrection : LedgerError
     data object PartyNeedsRole : LedgerError
     /** A party name that is blank, or that carries a control character: it is written into headers and file names. */
@@ -70,8 +84,15 @@ sealed interface LedgerError {
     data object PartyHasBalance : LedgerError
 
     /**
-     * The database refused the write after the domain checks had passed (a trigger or a unique index: two saves racing).
-     * Nothing was written; the screens show their generic "could not save" line.
+     * The BOOK refused the write after the domain checks had passed: a trigger's RAISE(ABORT) or a unique index, as when two saves race.
+     * Nothing was written. It is the value's refusal, not the phone's: the merchant's next move is to change what he entered, so it does not
+     * share the storage line, which tells him to free space and restart.
+     */
+    data object RefusedByBook : LedgerError
+
+    /**
+     * The phone could not store the write: a full disk, a corrupt or unopenable file. Nothing was written, and the same save fails the same
+     * way until there is space, which is why it keeps its own line.
      */
     data object Storage : LedgerError
 }

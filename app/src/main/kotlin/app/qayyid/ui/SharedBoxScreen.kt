@@ -77,6 +77,10 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
         else -> {
             val c = r.counts!!
             val refused = c.entriesRejectedFuture + c.partiesRejectedFuture
+            // The clock line must not swallow the rows whose dates are simply broken: those are counted inside the same rejection total, and a
+            // merchant told his row was dated ahead of this phone when its date does not parse would go and look at the wrong phone.
+            val badDates = c.entriesRejectedBadDate
+            val refusedForClock = (refused - badDates).coerceAtLeast(0)
             // Rows left out because the row they depend on is not here yet: named with the way out, not folded into the clock
             // line and not silent.
             val excluded = c.entriesSkippedDependent + c.placementsSkipped
@@ -95,13 +99,14 @@ fun importResultText(r: LedgerRepository.ImportOutcome): Pair<String, Boolean> {
             val keptRows = listed.joinToString("") { "\n" + app.qayyid.export.StatementCsv.dateText(it.date) + " · " + it.partyName + " · " + formatMinor(it.amountMinor, it.currency) + " " + S.currencyShort(it.currency) } +
                 (if (c.entriesKeptLocal > listed.size) "\n" + S.boxImportKeptMore(c.entriesKeptLocal - listed.size) else "")
             val kept = if (c.entriesKeptLocal > 0) "\n" + S.boxImportKept(c.entriesKeptLocal) + keptRows else ""
-            val rejected = if (refused > 0) "\n" + S.boxImportRejected(refused) else ""
+            val rejected = if (refusedForClock > 0) "\n" + S.boxImportRejected(refusedForClock) else ""
+            val rejectedDates = if (badDates > 0) "\n" + S.boxImportRejectedBadDate(badDates) else ""
             val relabelled = if (r.renumbered.isNotEmpty()) "\n" + S.boxImportRenumbered(r.renumbered) else ""
             val leftOut = if (excluded > 0) "\n" + S.boxImportExcluded(excluded) else ""
             val back = if (r.reactivated.isNotEmpty()) "\n" + S.boxImportReactivated(r.reactivated) else ""
             val came = if (r.cameBack.isNotEmpty()) "\n" + S.boxImportCameBack(r.cameBack) else ""
             val stayed = if (r.keptActive.isNotEmpty()) "\n" + S.boxImportKeptActive(r.keptActive) else ""
-            (head + kept + rejected + leftOut + relabelled + back + came + stayed).trimStart('\n')
+            (head + kept + rejected + rejectedDates + leftOut + relabelled + back + came + stayed).trimStart('\n')
         }
     }
     return text to bad

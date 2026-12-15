@@ -32,6 +32,14 @@ class RestoreFailureMessageTest {
         assertNotEquals(app.qayyid.S.errCheckFailed, restoreFailureMessage(e))
     }
 
+    @Test fun aFileThatCancelsOneMovementTwiceSaysThatAndNotThatTheCheckFailed() {
+        // Specific in the reader and generic on the screen was the gap: the sentence exists, and the merchant is the one who needs it.
+        val e = app.qayyid.database.RestoreDoubleReversalException("e-42")
+        assertEquals(S.errRestoreDoubleReversal, restoreFailureMessage(e))
+        assertNotEquals("not the generic check message", S.errCheckFailed, restoreFailureMessage(e))
+        assertNotEquals("and not the other cancellation refusal", S.errRestoreReversalNeedsVoid, restoreFailureMessage(e))
+    }
+
     @Test fun theMessagesThatWereAlreadyRightStay() {
         assertEquals(app.qayyid.S.errWrongSecret, restoreFailureMessage(app.qayyid.backup.WrongSecretException()))
         assertEquals(app.qayyid.S.errCheckFailed, restoreFailureMessage(RuntimeException("something else")))

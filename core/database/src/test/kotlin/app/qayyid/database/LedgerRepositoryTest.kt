@@ -46,7 +46,7 @@ class LedgerRepositoryTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
+        repo = LedgerRepository(db, clock = { TestClock.at(++tick) }, newId = { "id-${++idSeq}" })
         repo.setupBusiness("Shop", "YE", listOf("YER", "SAR", "USD"))
         cust = (repo.addParty("Ali", null, isCustomer = true, isSupplier = false) as Result.Ok).value
     }
@@ -278,7 +278,7 @@ class LedgerRepositoryTest {
             val rnd = Random(seed)
             db.close() // clearAllTables is refused by the append-only triggers, so use a fresh database
             db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
-            repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
+            repo = LedgerRepository(db, clock = { TestClock.at(++tick) }, newId = { "id-${++idSeq}" })
             repo.setupBusiness("Shop", "YE", listOf("YER", "SAR", "USD"))
             val parties = listOf("a" to (true to true), "b" to (true to false), "c" to (true to false))
                 .associate { (n, r) -> n to (repo.addParty(n, null, r.first, r.second) as Result.Ok).value }

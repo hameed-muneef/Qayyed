@@ -85,13 +85,58 @@ class StagedCashbook(
         if (unreadableGet()) return true
         // At start an unreadable file must not block the cashbook, so it answers "nothing to do". In a hand-over it is this
         // restore's own cashbook that cannot be opened, which is a restore that did not apply it and must not read as one.
-        val v = try { read() } catch (e: Exception) { unreadableSet(true); return unreadableIsOk }
+        val v = try { read() } catch (e: Exception) {
+            unreadableSet(true)
+            // At start an unreadable file answers "nothing to do"; in a hand-over it is a restore that did not apply its own cash book, and
+            // the caller needs a reason to record. Before this it returned false with nothing to say why.
+            if (!unreadableIsOk) handOverFailure = HandOverFailure.PENDING_UNREADABLE
+            return unreadableIsOk
+        }
         return try {
             apply(v)
             // The restore is in. A file that cannot be deleted must not be applied a second time at the next start.
             if (!pending.delete()) appliedSet(true)
             true
-        } catch (e: Exception) { false }
+        } catch (e: Exception) {
+            // The file was read and could not be applied. It is kept for the next start (nothing is deleted here), so this is not a lost
+            // cashbook - but it is a restored book running without its cash book until that retry lands, and until now nothing recorded why.
+            // The cause is kept for the caller's log; the merchant-facing line is the caller's to choose.
+            applyFailure = e
+            false
+        }
+    }
+
+    /** Why the last [applyPending] could not apply the file it read, or null. For the failure log: the merchant's line is the caller's. */
+    var applyFailure: Throwable? = null
+        private set
+
+    /**
+     * Why the last hand-over did not apply the cashbook when nothing was thrown, or null.
+     *
+     * The two ways this path failed silently before: a rename onto the pending name that returned false, and a pending file that could not be
+     * read on the hand-over path, where that is not allowed to pass. Both returned false with no exception and no record, so a restore could
+     * put the ledger back, leave the cash book out, and say nothing about why. A closed set of fixed literals: a line built from one carries
+     * no value, no path and no file name.
+     */
+    var handOverFailure: HandOverFailure? = null
+        private set
+
+    /** The closed set of reasons a hand-over failed without an exception. */
+    enum class HandOverFailure(val code: String) {
+        /** The staged file could not be moved onto the pending name. The staged file is kept for the next start. */
+        STAGED_NOT_MOVED("handover_staged_not_moved"),
+
+        /** The pending file was there and could not be read, on the hand-over path where an unreadable file must not pass as "nothing to do". */
+        PENDING_UNREADABLE("handover_pending_unreadable"),
+
+        /**
+         * A retry found a pending file already in place while a staged one was still owed: the earlier restore's file has not been dealt with, so
+         * this one cannot be moved in. Named rather than folded into the rename failure, because nothing was attempted.
+         */
+        PENDING_ALREADY_PRESENT("handover_pending_present"),
+
+        /** A retry found the pending file already marked applied, so moving the staged one in would put it over a file that was never cleared. */
+        PENDING_ALREADY_APPLIED("handover_pending_applied"),
     }
 
     /** A new restore replaces whatever was pending, so an unreadable file from before no longer says anything. */
@@ -99,8 +144,9 @@ class StagedCashbook(
 
     /** After a committed restore. True when there was no cashbook or it was applied; false when it was not applied (the file is kept). */
     fun handOff(apply: () -> Boolean): Boolean {
+        handOverFailure = null
         if (!staged.exists()) { handoffOpenSet(false); return true }
-        if (!staged.renameTo(pending)) { keptSet(true); return false }
+        if (!staged.renameTo(pending)) { keptSet(true); handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
         appliedSet(false) // a new restore's file is a new file, whatever happened to the last one
         return apply().also { if (it) { keptSet(false); handoffOpenSet(false) } }
     }
@@ -114,14 +160,20 @@ class StagedCashbook(
      * now and applied too, and the flags that say it is waiting stay up until that has happened.
      */
     fun retry(apply: () -> Boolean): Boolean {
+        handOverFailure = null
         val waiting = (keptGet() || handoffOpenGet()) && staged.exists()
         if (waiting && !pending.exists()) {
-            if (!staged.renameTo(pending)) return false
+            // The same fact as in handOff, and it used to return false with nothing recorded: the merchant saw the warning and the ring had no
+            // way to say which failure it was.
+            if (!staged.renameTo(pending)) { handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
         }
         if (!apply()) return false
         if (waiting && staged.exists()) {
-            // The staged file was not the one applied. Its turn comes now that the earlier pending is gone.
-            if (pending.exists() || appliedGet() || !staged.renameTo(pending)) return false
+            // The staged file was not the one applied. Its turn comes now that the earlier pending is gone - and each way it cannot come is named,
+            // because "returned false with no reason" is what this path used to do.
+            if (pending.exists()) { handOverFailure = HandOverFailure.PENDING_ALREADY_PRESENT; return false }
+            if (appliedGet()) { handOverFailure = HandOverFailure.PENDING_ALREADY_APPLIED; return false }
+            if (!staged.renameTo(pending)) { handOverFailure = HandOverFailure.STAGED_NOT_MOVED; return false }
             appliedSet(false)
             if (!apply()) return false
         }

@@ -97,7 +97,8 @@ class MoneyLimitsTest {
         assertFailsWith<ArithmeticException> { FxEstimate.convertSameExponent(Ledger.MAX_UNITS, FxEstimate.MAX_RATE_SCALED) }
         val r = FxEstimate.total("YER", listOf("YER" to 100L, "USD" to Ledger.MAX_UNITS), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))
         assertEquals(100L, r.totalMinor)
-        assertEquals(listOf("USD"), r.missing)
+        assertEquals(emptyList<String>(), r.missing, "an overflow is reported as too large, never as a missing rate")
+        assertEquals(listOf("USD"), r.unrepresentable)
     }
 
     /** Rounding happens once per currency, so the printed total is the sum of the printed parts and not of the raw ones. */

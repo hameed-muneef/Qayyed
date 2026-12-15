@@ -27,8 +27,8 @@ class StatementEdgeDataTest {
         val ms = (System.nanoTime() - t0) / 1_000_000
         val rows = lines(csv)
         assertEquals(10_002, rows.size, "the header, ten thousand rows, and the closing line")
-        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows[rows.size - 2].split(",")[5], "the balance column, not the word column")
-        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows.last().split(",")[5], "and the closing line agrees with the last row")
+        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows[rows.size - 2].split(",")[6], "the balance column, not the word column")
+        assertEquals(StatementCsv.amount(l.balance(acc), "YER"), rows.last().split(",")[6], "and the closing line agrees with the last row")
         assertTrue(ms < 5_000, "CSV of 10k rows took $ms ms")
     }
 
@@ -76,8 +76,8 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(5_000), "2026-01-01").ok()
         l.recordPayment(acc, Minor(5_000), "2026-01-02").ok()
         val last = lines(StatementCsv.exportAccount(l, acc)).last().split(",")
-        assertEquals("0", last[5], "a settled balance is 0")
-        assertEquals("", last[6], "and it carries no word")
+        assertEquals("0", last[6], "a settled balance is 0")
+        assertEquals("", last[7], "and it carries no word")
         assertFalse(last.any { it.trim() == "-0" }, "never a negative zero")
     }
 
@@ -87,14 +87,14 @@ class StatementEdgeDataTest {
         l.reverse(d.id, "2026-01-02").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc))
         assertEquals(4, rows.size, "header, the debt, its cancellation, and the closing line")
-        assertEquals("دين عنده - ملغى", rows[1].split(",")[1], "the cancelled debt says so in its own label cell")
+        assertEquals("دين عنده - ملغى", rows[1].split(",")[2], "the cancelled debt says so in its own label cell")
         assertTrue(rows[2].contains("إلغاء قيد: دين 1/1/2026"), rows[2])
         val cells = rows[2].split(",")
-        assertEquals("", cells[3], "a cancellation is not a debt")
-        assertEquals("", cells[4], "and not a payment")
-        assertEquals("70", cells[7], "its figure is in the cancel column, positive")
-        assertEquals("0", cells[5], "and the balance ends at zero")
-        assertEquals("0", rows[3].split(",")[5], "and the closing line says the same")
+        assertEquals("", cells[4], "a cancellation is not a debt")
+        assertEquals("", cells[5], "and not a payment")
+        assertEquals("70", cells[8], "its figure is in the cancel column, positive")
+        assertEquals("0", cells[6], "and the balance ends at zero")
+        assertEquals("0", rows[3].split(",")[6], "and the closing line says the same")
     }
 
     @Test fun mixedCurrenciesNeverShareAFile() {
@@ -113,9 +113,9 @@ class StatementEdgeDataTest {
         l.recordDebt(acc, Minor(9_900), "2026-01-01").ok()
         val rows = lines(StatementCsv.exportAccount(l, acc, "2026-03-01", "2026-03-31"))
         assertEquals(3, rows.size, "header, the opening row, and the closing line")
-        assertEquals(StatementCsv.OPENING_LABEL, rows[1].split(",")[1], "the opening row is the opening row")
-        assertEquals("99", rows[1].split(",")[5], rows[1])
-        assertEquals("99", rows[2].split(",")[5], "the closing line repeats it, because nothing moved")
+        assertEquals(StatementCsv.OPENING_LABEL, rows[1].split(",")[2], "the opening row is the opening row")
+        assertEquals("99", rows[1].split(",")[6], rows[1])
+        assertEquals("99", rows[2].split(",")[6], "the closing line repeats it, because nothing moved")
     }
 
     @Test fun biggestAmountIsWrittenExactly() {

@@ -12,7 +12,65 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
 
-class RestoreFailedException(val reason: String) : Exception(reason)
+/**
+ * The restore reader's refusals, as a CLOSED set of literal codes.
+ *
+ * The code used to be derived from the reason text, which made it vary with the data: a currency code ended up inside it, so one book got
+ * currency_kwd and another currency_usd, and a table name ended up inside it, so two row-count refusals became two different codes. Any mapping
+ * keyed on those strings would silently fall through for a book with a different currency. So the code is a literal from this enum, passed at
+ * the refusal site, and this enum is the single source for the code, the kind a merchant reads, and the count.
+ *
+ * The reason text stays for the log only, where it already was: it may name a table or a currency, and it never becomes an identifier.
+ */
+enum class RestoreRefusal(val code: String, val kind: RestoreRefusalKind) {
+    // The file cannot be read as a book at all, or contradicts its own declared version.
+    DATA_AFTER_MANIFEST("data_after_manifest", RestoreRefusalKind.DAMAGED),
+    RECORD_WITHOUT_DATA("record_without_data", RestoreRefusalKind.DAMAGED),
+    TWO_CASHBOOK_RECORDS("two_cashbook_records", RestoreRefusalKind.DAMAGED),
+    UNKNOWN_RECORD_TYPE("unknown_record_type", RestoreRefusalKind.DAMAGED),
+    MANIFEST_MISSING("manifest_missing", RestoreRefusalKind.DAMAGED),
+    ROW_COUNT_DIFFERS("row_count_differs", RestoreRefusalKind.DAMAGED),
+    CONTENT_DIGEST_DIFFERS("content_digest_differs", RestoreRefusalKind.DAMAGED),
+    MANIFEST_MALFORMED("manifest_malformed", RestoreRefusalKind.DAMAGED),
+    BOX_RECORD_IN_OLDER_FILE("box_record_in_older_file", RestoreRefusalKind.DAMAGED),
+    SHARED_OP_IN_OLDER_FILE("shared_op_record_in_older_file", RestoreRefusalKind.DAMAGED),
+    // The file reads but does not hold together.
+    CURRENCY_DECIMALS("currency_decimals", RestoreRefusalKind.INCONSISTENT),
+    ENTRY_DATE_INVALID("entry_date_invalid", RestoreRefusalKind.INCONSISTENT),
+    DUE_DATE_BEFORE_ENTRY("due_date_before_entry", RestoreRefusalKind.INCONSISTENT),
+    ENTRIES_BREAK_LEDGER_RULES("entries_break_ledger_rules", RestoreRefusalKind.INCONSISTENT),
+    REVERSAL_TARGET_MISSING("reversal_target_missing", RestoreRefusalKind.INCONSISTENT),
+    AMOUNT_ABOVE_LIMIT("amount_above_limit", RestoreRefusalKind.INCONSISTENT),
+    ALLOCATIONS_BREAK_RULES("allocations_break_rules", RestoreRefusalKind.INCONSISTENT),
+    ALLOCATIONS_DIFFERENT_ACCOUNTS("allocations_different_accounts", RestoreRefusalKind.INCONSISTENT),
+    ALLOCATIONS_TOO_LARGE("allocations_too_large", RestoreRefusalKind.INCONSISTENT),
+    REFERENCE_COUNTER_BEHIND("reference_counter_behind", RestoreRefusalKind.INCONSISTENT),
+    BALANCES_MISMATCH("balances_mismatch", RestoreRefusalKind.INCONSISTENT),
+    BALANCE_DIFFERS_MANIFEST("balance_differs_manifest", RestoreRefusalKind.INCONSISTENT),
+    ACCOUNT_LIST_DIFFERS("account_list_differs", RestoreRefusalKind.INCONSISTENT),
+    AUDIT_CHAIN_BROKEN("audit_chain_broken", RestoreRefusalKind.INCONSISTENT),
+    AUDIT_HEAD_DIFFERS("audit_head_differs", RestoreRefusalKind.INCONSISTENT),
+    // This app's own state or invariants: not the merchant's to fix, so the generic line.
+    STAGING_NOT_EMPTY("staging_not_empty", RestoreRefusalKind.INTERNAL),
+    RESTORE_FAILED("restore_failed", RestoreRefusalKind.INTERNAL),
+    RATES_WITHOUT_BASE("rates_without_display_currency", RestoreRefusalKind.INTERNAL),
+}
+
+/** What a refusal means for the person reading it. Three kinds, three sentences. */
+enum class RestoreRefusalKind { DAMAGED, INCONSISTENT, INTERNAL }
+
+/**
+ * A restore the reader refused: [reason] for the log (it may name a table or a currency, never a value the merchant typed), [refusal] the literal
+ * code from [RestoreRefusal], and [cause] the original failure when there was one. The cause used to be dropped, so a storage failure during a
+ * restore arrived looking like malformed input.
+ */
+class RestoreFailedException(val reason: String, cause: Throwable? = null, val refusal: RestoreRefusal? = null) :
+    Exception(reason, cause) {
+    /** The stable code, or "unclassified" for a refusal that reached this class without one. */
+    val code: String get() = refusal?.code ?: "unclassified"
+}
+
+
 
 /** One extra record kept in a backup next to the ledger rows (the cashbook). [type] names the record, [row] is its content. */
 class ExtraRecord(val type: String, val row: Map<String, Any?>)
@@ -51,7 +109,14 @@ data class BackupFileInfo(val mode: BackupMode, val formatVersion: Int)
  * Not yet covered: attachments (the table does not exist yet) and bounded memory for very large datasets
  * (rows are read into memory by table).
  */
-class BackupService(private val db: QayyidDatabase) {
+class BackupService(
+    private val db: QayyidDatabase,
+    /**
+     * The same clock the book writes with, so the file's own stamp is that book's "now" and not a second reading of the wall
+     * clock. Production passes nothing: the default is the wall clock, and behaviour is unchanged when nothing is injected.
+     */
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) {
     private val dao = db.ledgerDao()
 
     /**
@@ -60,7 +125,7 @@ class BackupService(private val db: QayyidDatabase) {
      */
     fun export(
         out: OutputStream, password: CharArray?, recoveryKey: ByteArray, appVersion: String,
-        now: Long = System.currentTimeMillis(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
+        now: Long = clock(), iterations: Int = Qyb.DEFAULT_ITERATIONS,
         extras: List<ExtraRecord> = emptyList(),
         // Only tests pass this: a restore has to be provable against a file an older build wrote.
         // The mode decides the container: business stays at 5 (unchanged for an older app), personal is 6 and says so in its header.
@@ -167,7 +232,9 @@ class BackupService(private val db: QayyidDatabase) {
             return BackupFileInfo(BackupMode.fromKey(mode) ?: throw CorruptBackupException("unknown mode"), version)
         }
         private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
-        private fun fail(reason: String): Nothing = throw RestoreFailedException(reason)
+        /** A refusal with its literal code, and with the cause when the refusal came from something that threw. */
+        private fun fail(refusal: RestoreRefusal, reason: String, cause: Throwable? = null): Nothing =
+            throw RestoreFailedException(reason, cause, refusal)
 
         /**
          * Restores into [staging], which must be a new empty database created WITHOUT triggers. Verifies everything,
@@ -181,7 +248,14 @@ class BackupService(private val db: QayyidDatabase) {
          * the safeguard: a second production caller that omits it would restore rows stamped by another device. The
          * re-audit must confirm that no second production caller of restoreInto exists.
          */
-        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: BackupMode): RestoreSummary {
+        fun restoreInto(staging: QayyidDatabase, file: ByteArray, secret: Secret, stamp: RestoreStamp? = null, expectMode: BackupMode,
+                        /**
+                         * The book this restore is for, so a refusal the staging repository meets is filed under it (StorageRefusals) instead
+                         * of going to whichever book opened last. A validation-only run into a scratch database passes the book it is checking
+                         * for, which is still the book whose merchant would have read the line.
+                         */
+                        bookTag: String = "",
+        ): RestoreSummary {
             val info = peek(file)
             if (info.mode != expectMode) throw WrongModeException(info.mode, expectMode)
             val d = staging.ledgerDao()
@@ -189,7 +263,7 @@ class BackupService(private val db: QayyidDatabase) {
             if (d.business() != null || d.entryCount() != 0 || d.partyCount() != 0 || d.currencyCount() != 0 ||
                 d.allocationCount() != 0 || d.counterCount() != 0 || d.auditCount() != 0 || d.fxRateCount() != 0 ||
                 d.boxCount() != 0 || d.sharedOpCount() != 0
-            ) fail("staging database is not empty")
+            ) fail(RestoreRefusal.STAGING_NOT_EMPTY, "staging database is not empty")
             val header = Qyb.readHeader(java.io.ByteArrayInputStream(file))
             val createdAt = (header["created_at"] as? Long) ?: 0L
             val fileVersion = (header["format_version"] as? Long)?.toInt() ?: 1
@@ -204,13 +278,17 @@ class BackupService(private val db: QayyidDatabase) {
             val counts = LinkedHashMap<String, Long>()
             var manifest: Map<String, Any?>? = null
             var cashbook: Map<String, Any?>? = null
+            // The entries a reversal in this file already cancels. The app itself cannot write two reversals of one entry: the unique
+            // index on reverses_entry_id refuses the second one. So a file that carries them came from somewhere else, and without this
+            // the insert would fail on that index and the merchant would read a raw SQLite sentence. Counted here, the refusal says it.
+            val reversedInFile = HashSet<String>()
             try {
                 staging.runInTransaction {
                     while (true) {
                         val text = reader.readLine() ?: break
-                        if (manifest != null) fail("data after the manifest")
+                        if (manifest != null) fail(RestoreRefusal.DATA_AFTER_MANIFEST, "data after the manifest")
                         val obj = try { MiniJson.parseObject(text) } catch (e: Exception) { throw CorruptBackupException("bad record") }
-                        @Suppress("UNCHECKED_CAST") val row = obj["r"] as? Map<String, Any?> ?: fail("record without data")
+                        @Suppress("UNCHECKED_CAST") val row = obj["r"] as? Map<String, Any?> ?: fail(RestoreRefusal.RECORD_WITHOUT_DATA, "record without data")
                         when (val t = obj["t"] as? String) {
                             "manifest" -> manifest = row
                             "business" -> d.insertBusiness(Rows.business(row))
@@ -223,20 +301,27 @@ class BackupService(private val db: QayyidDatabase) {
                                 // knew about scales. Disagreement is refused whole, never rescaled.
                                 val mine = app.qayyid.domain.Currencies.exponent(c.code)
                                 if (c.minorExponent != mine) {
-                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file, this app reads it at " + mine)
+                                    fail(RestoreRefusal.CURRENCY_DECIMALS, "currency " + c.code + " declares " + c.minorExponent + " decimals; this app reads it at " + mine + " (file version " + fileVersion + ")")
                                 }
                                 // A container older than 7 promises that every amount in it is hundredths, because that is
                                 // the only rule the build that wrote it knew. A row in one that declares anything else is a
                                 // file from no real build, and an older phone would read it silently at the wrong scale.
                                 if (fileVersion < Qyb.SCALE_FROM_VERSION && c.minorExponent != app.qayyid.domain.Currencies.DEFAULT_EXPONENT) {
-                                    fail("currency " + c.code + " declares " + c.minorExponent + " decimals in a version " + fileVersion + " file, which predates scale declarations")
+                                    fail(RestoreRefusal.CURRENCY_DECIMALS, "currency " + c.code + " declares " + c.minorExponent + " decimals; this app reads it at " + mine + " (file version " + fileVersion + ")")
                                 }
                                 d.insertCurrency(c)
                             }
                             "party" -> d.insertParty(Rows.party(row))
                             "ledger_entry" -> {
                                 val e = Rows.entry(row)
-                                if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail("entry date is not a valid date")
+                                if (!app.qayyid.domain.IsoDate.isValid(e.entryDate) || (e.dueDate != null && !app.qayyid.domain.IsoDate.isValid(e.dueDate))) fail(RestoreRefusal.ENTRY_DATE_INVALID, "entry date is not a valid date")
+                                // The second invariant, and the one this check did not have: a due date may not fall before the debt's own
+                                // date (domain EntryDates, the same rule recordDebt and editEntryDate apply). A file that breaks it would put a
+                                // row in the book that the app refuses to create, and every age figure would be built on it.
+                                if (!app.qayyid.domain.EntryDates.dueIsAllowed(e.entryDate, e.dueDate)) fail(RestoreRefusal.DUE_DATE_BEFORE_ENTRY, "a due date falls before its entry's date")
+                                // Two reversals of one entry, named before the unique index turns it into a database sentence. Its own type, so
+                                // the refusal reaches the screen as a sentence rather than as the generic "did not pass the check".
+                                e.reversesEntryId?.let { if (!reversedInFile.add(it)) throw RestoreDoubleReversalException(it) }
                                 d.insertEntry(e)
                             }
                             "payment_allocation" -> if (!dropLegacyAllocations) d.insertAllocation(Rows.allocation(row))
@@ -247,14 +332,14 @@ class BackupService(private val db: QayyidDatabase) {
                             // skipped. This names the record it drops and touches no other table.
                             "fx_rate" -> Unit
                             "box" -> {
-                                if (fileVersion < Qyb.BOX_FROM_VERSION) fail("box record in an older file")
+                                if (fileVersion < Qyb.BOX_FROM_VERSION) fail(RestoreRefusal.BOX_RECORD_IN_OLDER_FILE, "box record in an older file")
                                 val b = Rows.box(row)
                                 d.insertBox(b)
                                 Rows.boxDays(row).forEach { day -> d.insertBoxSentDay(BoxSentDayEntity(b.id, day)) }
                             }
-                            "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail("shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
-                            CASHBOOK -> { if (cashbook != null) fail("two cashbook records"); cashbook = row }
-                            else -> fail("unknown record type $t")
+                            "shared_op" -> { if (fileVersion < Qyb.BOX_FROM_VERSION) fail(RestoreRefusal.SHARED_OP_IN_OLDER_FILE, "shared_op record in an older file"); d.insertSharedOp(Rows.sharedOp(row, stamp)) }
+                            CASHBOOK -> { if (cashbook != null) fail(RestoreRefusal.TWO_CASHBOOK_RECORDS, "two cashbook records"); cashbook = row }
+                            else -> fail(RestoreRefusal.UNKNOWN_RECORD_TYPE, "unknown record type $t")
                         }
                         if (obj["t"] != "manifest") {
                             md.update((text + "\n").toByteArray(Charsets.UTF_8))
@@ -272,18 +357,36 @@ class BackupService(private val db: QayyidDatabase) {
                 throw e
             } catch (e: CorruptBackupException) {
                 throw e
+            // The two named refusals are rethrown like the two above. They are not RestoreFailedException on purpose - each carries a fact the
+            // screen says in its own words - so the catch-all below was converting them into "the copy did not pass the check", which is
+            // exactly the generic sentence they exist to replace. The order of the restore's checks is unchanged: the row rules run inside the
+            // transaction, the counts and the digest after the loop, and this catch-all last.
+            } catch (e: RestoreDoubleReversalException) {
+                throw e
+            } catch (e: RestoreReversalNeedsVoidException) {
+                throw e
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                // The split is by what the exception says about the FILE, not by its class. A constraint refused a row the file carried, so the
+                // file carries a duplicate: named, with its own sentence and code, because the merchant can do something about it. Letting the
+                // raw type out would show him a database constraint name, and folding it back into "the copy did not pass the check" would hide
+                // the one fact that tells him what to fix.
+                throw RestoreDuplicateRowException(e)
             } catch (e: Exception) {
+                // A storage failure is the phone, not the file: it keeps its own type so the caller's disk-full and unreadable-file
+                // handling still recognises it, and it carries its cause out with it.
+                if (e is android.database.sqlite.SQLiteException || e is java.io.IOException) throw e
                 // A duplicate key or another constraint means the file does not fit this schema.
-                // Report it the same way as any other bad backup instead of letting a raw SQLite error out.
-                fail("restore failed: " + (e.message ?: e.javaClass.simpleName))
+                // Report it the same way as any other bad backup instead of letting a raw SQLite error out - and keep the cause, so the
+                // log can say which constraint refused rather than only that something did.
+                fail(RestoreRefusal.RESTORE_FAILED, "restore failed: " + (e.message ?: e.javaClass.simpleName), e)
             }
             val summary = try {
-                val m = manifest ?: fail("manifest missing (incomplete backup)")
+                val m = manifest ?: fail(RestoreRefusal.MANIFEST_MISSING, "manifest missing (incomplete backup)")
                 @Suppress("UNCHECKED_CAST") val mCounts = (m["counts"] as Map<String, Any?>).mapValues { it.value as Long }
                 for (t in listOf("business", "currency", "party", "ledger_entry", "payment_allocation", "reference_counter", "audit_log", "fx_rate", "box", "shared_op", CASHBOOK)) {
-                    if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail("row count differs for $t")
+                    if ((counts[t] ?: 0L) != (mCounts[t] ?: 0L)) fail(RestoreRefusal.ROW_COUNT_DIFFERS, "row count differs for $t")
                 }
-                if (hex(md.digest()) != m["sha256"]) fail("content digest differs")
+                if (hex(md.digest()) != m["sha256"]) fail(RestoreRefusal.CONTENT_DIGEST_DIFFERS, "content digest differs")
 
                 // shape rules that the triggers enforce for new data
                 val bad = staging.openHelper.writableDatabase.query(
@@ -297,7 +400,7 @@ class BackupService(private val db: QayyidDatabase) {
                        OR (type <> 'REVERSAL' AND NOT EXISTS (
                              SELECT 1 FROM currency c WHERE c.code = e.currency AND c.enabled = 1))""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (bad != 0L) fail("entries break the ledger rules")
+                if (bad != 0L) fail(RestoreRefusal.ENTRIES_BREAK_LEDGER_RULES, "entries break the ledger rules")
                 // The rule reverse() applies to a new reversal, applied to a restored one: the target exists, it is in the same
                 // account, and it is not itself a reversal. The shape check above only says the row has a target; without
                 // this, a hand-built file can carry a reversal pointing at nothing or at another account, and the row's effect
@@ -307,18 +410,18 @@ class BackupService(private val db: QayyidDatabase) {
                          SELECT 1 FROM ledger_entry t WHERE t.id = r.reverses_entry_id
                            AND t.party_id = r.party_id AND t.side = r.side AND t.currency = r.currency AND t.type <> 'REVERSAL')""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (badReversal != 0L) fail("a reversal points at no usable entry")
+                if (badReversal != 0L) fail(RestoreRefusal.REVERSAL_TARGET_MISSING, "a reversal points at no usable entry")
                 // The app's own amount cap (Ledger refuses an entry above MAX_UNITS), so no backup this app wrote can hold one.
                 val overCap = staging.openHelper.writableDatabase.query(
                     "SELECT COUNT(*) FROM ledger_entry WHERE amount_minor > " + Ledger.MAX_UNITS,
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (overCap != 0L) fail("an amount is above the app limit")
+                if (overCap != 0L) fail(RestoreRefusal.AMOUNT_ABOVE_LIMIT, "an amount is above the app limit")
                 val badAlloc = staging.openHelper.writableDatabase.query(
                     """SELECT COUNT(*) FROM payment_allocation a WHERE amount_minor <= 0
                        OR payment_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='PAYMENT')
                        OR debt_entry_id NOT IN (SELECT id FROM ledger_entry WHERE type='DEBT')""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (badAlloc != 0L) fail("allocations break the ledger rules")
+                if (badAlloc != 0L) fail(RestoreRefusal.ALLOCATIONS_BREAK_RULES, "allocations break the ledger rules")
                 // The same rules the alloc_rules trigger applies to new allocations. Staging gets its triggers only after the
                 // rows are inserted, so restored rows must be held to them here: one account per allocation, and the active
                 // allocations of a payment / of a debt never add up to more than that payment / debt.
@@ -327,14 +430,14 @@ class BackupService(private val db: QayyidDatabase) {
                        JOIN ledger_entry p ON p.id = a.payment_entry_id JOIN ledger_entry d ON d.id = a.debt_entry_id
                        WHERE NOT (p.party_id = d.party_id AND p.side = d.side AND p.currency = d.currency)""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (wrongAccount != 0L) fail("allocations join different accounts")
+                if (wrongAccount != 0L) fail(RestoreRefusal.ALLOCATIONS_DIFFERENT_ACCOUNTS, "allocations join different accounts")
                 val overAllocated = staging.openHelper.writableDatabase.query(
                     """SELECT (SELECT COUNT(*) FROM ledger_entry e WHERE e.type = 'PAYMENT' AND
                                 (SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a WHERE a.payment_entry_id = e.id AND a.voided_at IS NULL) > e.amount_minor)
                             + (SELECT COUNT(*) FROM ledger_entry e WHERE e.type = 'DEBT' AND
                                 (SELECT COALESCE(SUM(a.amount_minor),0) FROM payment_allocation a WHERE a.debt_entry_id = e.id AND a.voided_at IS NULL) > e.amount_minor)""",
                 ).use { c -> c.moveToFirst(); c.getLong(0) }
-                if (overAllocated != 0L) fail("allocations are larger than their payment or debt")
+                if (overAllocated != 0L) fail(RestoreRefusal.ALLOCATIONS_TOO_LARGE, "allocations are larger than their payment or debt")
                 // A counter at or behind an existing reference would hand out a duplicate reference on the next entry.
                 val counters = d.allCounters().associate { it.kind to it.nextValue }
                 val highest = HashMap<String, Long>()
@@ -343,30 +446,38 @@ class BackupService(private val db: QayyidDatabase) {
                     val n = if (dash > 0) e.reference.substring(dash + 1).toLongOrNull() else null
                     if (n != null) highest.merge(e.reference.substring(0, dash), n, ::maxOf)
                 }
-                for ((kind, top) in highest) if ((counters[kind] ?: 1L) <= top) fail("a reference counter is behind existing references")
+                for ((kind, top) in highest) if ((counters[kind] ?: 1L) <= top) fail(RestoreRefusal.REFERENCE_COUNTER_BEHIND, "a reference counter is behind existing references")
 
-                val repo = LedgerRepository(staging)
-                if (repo.verifyAll().isNotEmpty()) fail("balances do not match entries and allocations")
+                val repo = LedgerRepository(staging, bookTag = bookTag)
+                if (repo.verifyAll().isNotEmpty()) fail(RestoreRefusal.BALANCES_MISMATCH, "balances do not match entries and allocations")
                 @Suppress("UNCHECKED_CAST") val balances = m["balances"] as List<Map<String, Any?>>
                 for (b in balances) {
                     val got = repo.balance(b["party"] as String, Side.valueOf(b["side"] as String), b["currency"] as String)
-                    if (got != b["balance"] as Long) fail("balance differs from the manifest")
+                    if (got != b["balance"] as Long) fail(RestoreRefusal.BALANCE_DIFFERS_MANIFEST, "balance differs from the manifest")
                 }
-                if (balances.size != d.accounts().size) fail("account list differs from the manifest")
+                if (balances.size != d.accounts().size) fail(RestoreRefusal.ACCOUNT_LIST_DIFFERS, "account list differs from the manifest")
                 // A rate means "1 unit of this currency = rate / 10^6 of the display currency". Without a stated display
                 // currency the numbers are unattributable, so a file that carries rates must carry its base.
-                if (d.fxRateCount() != 0 && d.business()?.fxBase.isNullOrEmpty()) fail("rates without a display currency")
-                if (repo.auditBroken() != null) fail("audit chain is broken")
+                if (d.fxRateCount() != 0 && d.business()?.fxBase.isNullOrEmpty()) fail(RestoreRefusal.RATES_WITHOUT_BASE, "rates without a display currency")
+                if (repo.auditBroken() != null) fail(RestoreRefusal.AUDIT_CHAIN_BROKEN, "audit chain is broken")
                 val head = d.lastAudit()?.hash?.let { hex(it) }
-                if (head != m["audit_head"]) fail("audit head differs from the manifest")
+                if (head != m["audit_head"]) fail(RestoreRefusal.AUDIT_HEAD_DIFFERS, "audit head differs from the manifest")
                 // After the manifest balances and the audit head have been checked against the file as written, and as its own step
                 // on the staging database: an archived party with a non-zero balance comes back active, with an audit row.
                 val brought = repo.reactivateArchivedWithBalance(null, "restore: the party has a non-zero balance")
                 RestoreSummary(createdAt, mCounts, balances.size, cashbook, fileVersion, brought, info.mode)
             } catch (e: RestoreFailedException) {
                 throw e
+            } catch (e: RestoreDuplicateRowException) {
+                throw e
+            } catch (e: android.database.sqlite.SQLiteConstraintException) {
+                throw RestoreDuplicateRowException(e)
             } catch (e: Exception) { // a malformed manifest (wrong types, missing fields) is a bad backup, not a crash
-                fail("manifest is malformed")
+                // Unless it was the disk. This catch is broad by design - a manifest with wrong types must not crash the app - but it used
+                // to recast a storage failure as malformed input, which is the one thing a full disk and a broken file do NOT have in
+                // common: one is fixed by making space, the other by restoring a different file.
+                if (e is android.database.sqlite.SQLiteException || e is java.io.IOException) throw e
+                fail(RestoreRefusal.MANIFEST_MALFORMED, "manifest is malformed", e)
             }
 
             QayyidDatabase.installTriggers(staging.openHelper.writableDatabase)
@@ -509,3 +620,20 @@ internal fun restoreReversalViolation(entries: List<LedgerEntryEntity>, livePlac
 
 /** A restore refused because a cancellation in the file still has money placed on the row it cancels. Named, so the screen can say it. */
 class RestoreReversalNeedsVoidException(val entryId: String) : Exception("reversal on a row with a live placement: " + entryId)
+
+/**
+ * A restore refused because the file cancels one entry twice. Named for the same reason as the class above: the sentence is the whole
+ * point. Nothing in the app can write such a file, so it came from somewhere else, and "the copy did not pass the check" would send the
+ * merchant to try the same file again.
+ */
+class RestoreDoubleReversalException(val entryId: String) : Exception("an entry is reversed twice in this file: " + entryId)
+
+/**
+ * A restore refused because a row in the file breaks a uniqueness rule of the schema - the same row twice, or a row whose key is already
+ * taken. The file's CONTENT is the problem, which the merchant can act on, so it is named like the other refusals instead of surfacing as a
+ * raw constraint. This is the one SQLite failure that says something about the file rather than about the phone.
+ */
+class RestoreDuplicateRowException(cause: Throwable) : Exception("the file carries a row that is already in it", cause) {
+    /** Stable code for the failure log: no merchant data, same value on every run. */
+    val code: String get() = "restore_duplicate_row"
+}

@@ -36,6 +36,7 @@ object RouteCodec {
         Route.SharedBox -> "SharedBox"
         Route.Currencies -> "Currencies"
         Route.Cashbook -> "Cashbook"
+        Route.Search -> "Search"
         is Route.Restore -> "Restore|" + (if (r.hasData) "1" else "0")
         // The name typed in the picker and whether this form continues into the debt entry both travel with the route: a
         // recreation that dropped them landed the person form empty and then on the profile instead of the entry (N2).
@@ -67,6 +68,7 @@ object RouteCodec {
             "SharedBox" -> Route.SharedBox
             "Currencies" -> Route.Currencies
             "Cashbook" -> Route.Cashbook
+            "Search" -> Route.Search
             "Restore" -> Route.Restore(f.getOrNull(1) == "1")
             "AddParty" -> side(f.getOrNull(1))?.let {
                 Route.AddParty(it, f.getOrNull(2)?.ifEmpty { null }, f.getOrNull(3)?.ifEmpty { null }, f.getOrNull(4) == "1")
@@ -121,7 +123,7 @@ object RouteResolution {
         is Route.AddEntry -> r.partyId == null || partyOpen(r.partyId)
         // Everything else carries no id of its own, so there is nothing that can have gone.
         Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
-        Route.NewTxType, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook,
+        Route.NewTxType, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook, Route.Search,
         is Route.Restore, is Route.AddParty, is Route.License, is Route.AddCash, is Route.NewTx -> true
     }
 }

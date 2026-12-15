@@ -1,6 +1,7 @@
 package app.qayyid.export
 
 import app.qayyid.domain.AccountKey
+import app.qayyid.domain.BookOrder
 import app.qayyid.domain.EntryType
 import app.qayyid.domain.Ledger
 import app.qayyid.domain.Side
@@ -89,20 +90,19 @@ object StatementCsv {
             if (periodStart != null && periodEnd != null) ledger.statement(account, periodStart, periodEnd).first else 0L
 
         val rows = StringBuilder()
-        rows.appendRow("التاريخ", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
-        // The rows are ordered here, not by the caller: the running balance is only right in date order, and Ledger.entries
-        // keeps insertion order. A stable sort by date keeps the order of entries inside one day as the caller gave it
-        // (StatementExport.rowOrder orders the stored rows by date, creation time and reference before they get here).
-        // This sort is by the date alone and it is stable, so rows of one day keep the order the caller handed in.
-        // Callers must pass rows already in the book's order (app.qayyid.database.entryOrder: date, then when the row was
-        // written, then the reference, then the id): the writer does not repeat that comparator, and a caller that does not
-        // sort gets date order and nothing finer. Residual for the next cycle: this writer cannot repeat that comparator on
-        // the rows it has, because Ledger.Entry carries the date and the id and neither createdAt nor the reference, so
-        // carrying createdAt alone would still leave two rows of one day in the order they arrived. The fix is for the
-        // domain row to carry both, and then the comparator can sit beside it in core/domain.
-        var entries = all.filter { it.account == account }.sortedWith(compareBy { it.entryDate })
+        // The reference is the second column, where the xlsx and the converted sheet already put it. Two identical payments on one day
+        // are both real, and the reference is the only thing in the file that tells them apart, so a merchant reconciling against the CSV
+        // can name the row he is looking at instead of counting rows.
+        rows.appendRow("التاريخ", "الرقم", "البيان", "العملة", Unsigned.DEBT_COLUMN, Unsigned.PAYMENT_COLUMN, Unsigned.BALANCE_COLUMN, Unsigned.BALANCE_WORD_COLUMN, Unsigned.CANCEL_COLUMN, XlsxStatement.NOTE_COLUMN)
+        // The rows are ordered here, not by the caller: the running balance is only right in book order, and Ledger.entries
+        // keeps insertion order. The order is [BookOrder], the same rule the screen reads (date, then when the row was
+        // written, then the reference, then the id), so a statement cannot print one day's rows in a different sequence than
+        // the book shows them and hand the reader a running balance that disagrees line by line. A row that carries no
+        // written time and no reference (one built in memory, or a row from a source that had neither) falls back to the date
+        // and the id: still a total order, never the order the rows happened to arrive in.
+        var entries = all.filter { it.account == account }.sortedWith(BookOrder.entries)
         if (periodStart != null && periodEnd != null) {
-            rows.appendRow(dateText(periodStart), OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening), account.currency)), words.rowWord(account.side, opening) ?: "", "", "")
+            rows.appendRow(dateText(periodStart), "", OPENING_LABEL, currencyName, "", "", Num(amount(Unsigned.magnitude(opening), account.currency)), words.rowWord(account.side, opening) ?: "", "", "")
             entries = entries.filter { it.entryDate >= periodStart && it.entryDate <= periodEnd }
         }
 
@@ -120,7 +120,7 @@ object StatementCsv {
             val debtCell = if (!isCancel && e.effect >= 0L) Num(amount(e.effect, account.currency)) else ""
             val payCell = if (!isCancel && e.effect < 0L) Num(amount(Unsigned.magnitude(e.effect), account.currency)) else ""
             val cancelCell = if (isCancel) Num(amount(Unsigned.magnitude(e.effect), account.currency)) else ""
-            rows.appendRow(dateText(e.entryDate), label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running), account.currency)), words.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
+            rows.appendRow(dateText(e.entryDate), e.reference, label, currencyName, debtCell, payCell, Num(amount(Unsigned.magnitude(running), account.currency)), words.rowWord(account.side, running) ?: "", cancelCell, notes[e.id].orEmpty())
         }
         // The closing line, always: the same block the other three exporters print, so the file that exists to be
         // imported into an accounting program still says what is left on the account. A customer who holds money with the
@@ -128,7 +128,7 @@ object StatementCsv {
         // period holds no rows keeps its opening row and gets this line too, so the file never ends on a number the
         // reader has to interpret.
         for (line in StatementTotals.bottom(running, walletMinor, account.side, words = words))
-            rows.appendRow("", line.label, currencyName, "", "", Num(amount(line.minor, account.currency)), line.word ?: "", "", "")
+            rows.appendRow("", "", line.label, currencyName, "", "", Num(amount(line.minor, account.currency)), line.word ?: "", "", "")
         return BOM + rows.toString().toByteArray(Charsets.UTF_8)
     }
 

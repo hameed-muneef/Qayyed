@@ -73,7 +73,14 @@ object FxEstimate {
     fun convertSameExponent(amountMinor: Long, rateScaled: Long): Long =
         convert(amountMinor, rateScaled, Currencies.DEFAULT_EXPONENT, Currencies.DEFAULT_EXPONENT)
 
-    class Result(val totalMinor: Long, val missing: List<String>)
+    /**
+     * [missing] holds currencies with no rate typed; [unrepresentable] holds the ones whose conversion, or whose addition to the running
+     * total, does not fit a Long. They are kept apart because they are different facts with different words: a missing rate is the
+     * person's to type, an amount too large to represent is not, and reporting the second as the first sends him to type a rate that
+     * changes nothing. The one-currency view already separates them (BaseTotal); this is the same split, so both screens can say the
+     * same thing about the same money.
+     */
+    class Result(val totalMinor: Long, val missing: List<String>, val unrepresentable: List<String> = emptyList())
 
     /**
      * Total in the base currency of per-currency amounts. The base currency counts at rate 1.
@@ -82,19 +89,20 @@ object FxEstimate {
     fun total(base: String, amounts: List<Pair<String, Long>>, rates: Map<String, Long>): Result {
         var sum = 0L
         val missing = ArrayList<String>()
+        val unrepresentable = ArrayList<String>()
         for ((cur, v) in amounts) {
             if (v == 0L) continue
             val r = if (cur == base) SCALE else rates[cur]
             if (r == null) { missing += cur; continue }
-            // An estimate that cannot be represented in a Long is not clamped to a made-up number:
-            // that currency degrades to the same unavailable state a missing rate produces.
+            // An estimate that cannot be represented in a Long is not clamped to a made-up number, and it is not called a missing
+            // rate either: it is left out of the total and named as too large, which is a fact about the amount and not about a rate.
             sum = try {
                 Math.addExact(sum, if (cur == base) v else convert(v, r, Currencies.exponent(cur), Currencies.exponent(base)))
             } catch (_: ArithmeticException) {
-                missing += cur
+                unrepresentable += cur
                 continue
             }
         }
-        return Result(sum, missing)
+        return Result(sum, missing, unrepresentable)
     }
 }

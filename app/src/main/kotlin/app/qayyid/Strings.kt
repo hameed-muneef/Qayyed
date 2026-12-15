@@ -24,6 +24,9 @@ object S {
     const val required = "هذا الحقل مطلوب"
     const val home = "الرئيسية"
     const val customers = "العملاء"
+
+    /** The search screen's first role chip: no role filter. Same word in both books. */
+    const val searchRoleAll = "الكل"
     const val suppliers = "الموردون"
     const val collection = "التحصيل"
     /** The business bar's fourth tab, the owner's word (12 Dec 2026): one place for what people owe and what the shop owes. */
@@ -155,11 +158,26 @@ object S {
     const val age2 = "من شهرين إلى 3 أشهر"
     const val age3 = "أكثر من 3 أشهر"
     const val ageDays0 = "0 – 30 يومًا"
+
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): money whose stored date cannot be read. It is not young and not late,
+    // so it gets its own row rather than being counted as a debt entered today, and the note says which field to correct.
+    const val agingUnknownDate = "تاريخ غير مقروء"
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): the card's total is a conversion of the sums, the rows are each converted
+    // on their own, so adding the rows by hand can give a slightly different number. It says so once, without suggesting the total is wrong: the
+    // converted total is the figure the owner chose.
+    const val cashConvertedTotalNote = "هذا الإجمالي محوَّل إلى عملة العرض: يُحوَّل مرة واحدة، وكل صف يُحوَّل وحده، فقد يختلف عن جمع الصفوف."
+    const val agingUnknownDateNote = "مبالغ لم يُقرأ تاريخها، وهي محسوبة في الإجمالي. صحّح تاريخ الحركة لتدخل في عمرها الصحيح."
     const val ageDays1 = "31 – 60 يومًا"
     const val ageDays2 = "61 – 90 يومًا"
     const val ageDays3 = "+90 يومًا"
     const val agingRecentLabel = "ديون حديثة (أقل من شهرين)"
-    const val agingLateLabel = "ديون متأخرة (أكثر من شهرين)"
+    /**
+     * An AGE bucket, so it says age: it counted debts older than two months and called them late, which is a different claim. What is
+     * late is decided by CollectionRule, on the due date when there is one. Composed by the agent, for Hameed to reword.
+     */
+    const val agingLateLabel = "ديون أقدم من شهرين"
     const val agingNoLate = "لا يوجد تأخير"
     const val agingColPeriod = "المدة"
     const val agingColCustomers = "العملاء"
@@ -176,6 +194,17 @@ object S {
     const val newSupplier = "+ مورد جديد"
     const val emptyCustomers = "لا يوجد عملاء بعد"
     const val emptySuppliers = "لا يوجد موردون بعد"
+
+    /**
+     * The «دين علي» view when it has no open payable. Its rows are filtered to open amounts, so an empty view means there is no open payable in
+     * this direction - NOT that the shop has no suppliers, which is what «لا يوجد موردون بعد» says and is false for a shop with four settled
+     * ones. That sentence stays on the suppliers list, where it is true.
+     *
+     * The second half names what the list is doing rather than the state of the names: «الأسماء التي لا دين عليها لا تظهر هنا». An earlier
+     * draft said «الأسماء التي سدّدت», which reads as "blocked" as easily as "settled", and on a screen about debts that is the wrong
+     * ambiguity. The change is the owner's, 15 Dec 2026.
+     */
+    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي لا دين عليها لا تظهر هنا."
     const val name = "الاسم"
     const val phone = "رقم الهاتف (اختياري)"
     const val alsoSupplier = "هو مورد أيضًا"
@@ -215,6 +244,17 @@ object S {
     const val callWord = "اتصال"
     const val statementSaved = "تم حفظ كشف الحساب"
     const val statementFailed = "تعذر حفظ كشف الحساب"
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): what a statement save that did not complete says. Three sentences
+    // because the app knows three different things - nothing was written, the file may be incomplete, or it is written with a size that does
+    // not match - and a fourth for a save whose size could not be verified. None of them claims an older copy was preserved or lost: the app
+    // cannot know either, and saying so would be a guess about the merchant's own file.
+    const val statementNotSavedNoFile = "لم يُحفظ كشف الحساب: لم يصل التطبيق إلى ملف يكتب فيه. جرّب مكانًا آخر."
+    const val statementNotSavedOpen = "لم يُحفظ كشف الحساب: تعذر فتح الملف المختار للكتابة. جرّب مكانًا آخر."
+    fun statementIncomplete(file: String) = "تعذر إكمال كتابة كشف الحساب في «" + file + "»، وقد يكون الملف غير مكتمل. تحقق منه قبل أن تشاركه."
+    fun statementSizeMismatch(file: String) = "حُفظ كشف الحساب في «" + file + "»، لكن حجمه لا يطابق ما كُتب. تحقق منه قبل أن تشاركه."
+    const val statementSavedUnverified = "حُفظ كشف الحساب، ولم نتمكن من التحقق من حجمه."
+    const val statementTheFileYouChose = "الملف الذي اخترته"
     /** Nothing to export: this party has no currency to report at all (no movements), so no statement can be built.
      *  An empty period is not this case: it still produces a file with the opening balance. */
     const val statementEmpty = "لا توجد حركات لتصديرها"
@@ -237,7 +277,28 @@ object S {
     const val currencyLockedDefault = "لا يمكن إيقاف هذه العملة لأنها عملة المحل."
     const val currencyLockedCountry = "لا يمكن إيقاف هذه العملة لأنها عملة بلدك."
     const val displayCurrencyTitle = "عملة العرض"
-    const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض. لا يتغيّر أي رصيد ولا أي حركة."
+    /**
+     * Says what actually happens: an equivalent appears where the merchant typed a rate in the one-currency view for that session, not
+     * everywhere and not automatically. Composed by the agent, for Hameed to reword.
+     */
+    const val displayCurrencyNote = "كل مبلغ يظهر بجانبه ما يعادله بعملة العرض، إذا كنت أدخلت سعر الصرف في ورقة العملة الواحدة. لا يتغيّر أي رصيد ولا أي حركة."
+    /** The file could not be READ, which is not the same as a corrupt backup: a revoked permission or a cloud file that would not open. */
+    /** The file carries the same row twice. Composed by the agent, for Hameed to reword. */
+    // The reviewer's own product copy, supplied as a file at pin 00dd42d7981df1aec3dc57029bdb356480ca132d, used verbatim: not shortened, not
+    // merged, punctuation unchanged. Every one says the merchant's entries and data did not change, and the internal one does not blame the copy.
+    const val errRestoreDamaged = "الملف تالف أو ناقص. لم تتغيّر حركات دفترك ولا بياناته. استعد نسخة أخرى."
+    const val errRestoreInconsistent = "النسخة غير متّسقة: أرقامها أو تواريخها لا تطابق نفسها. لم تتغيّر حركات دفترك ولا بياناته. استعد نسخة أخرى."
+    const val errRestoreInternal = "لم تكتمل الاستعادة، ولم يتّضح السبب. لم تتغيّر حركات دفترك ولا بياناته. أعد المحاولة، وإن تكرّرت فأبلغنا."
+    /** Group five, reserved for a CONFIRMED disk-full: the reviewer's own sentence, verbatim. */
+    const val errRestoreNoSpace = "لا توجد مساحة كافية على الجهاز. لم تتغيّر حركات دفترك ولا بياناته."
+    /**
+     * The sixth sentence, composed by the agent in the same shape and marked for Hameed's wording: a storage failure whose class is known but whose
+     * kind is not - a revoked permission, a cloud file that will not open, a corrupt file. It says the phone could not read or write the copy, does
+     * not blame the file, and makes no claim about space.
+     */
+    const val errRestoreStorage = "لم تكتمل الاستعادة لأن هذا الجهاز تعذّر عليه قراءة النسخة أو كتابتها. لم تتغيّر حركات دفترك ولا بياناته. أعد المحاولة."
+    const val errRestoreDuplicateRow = "الملف يحمل الحركة نفسها أكثر من مرة. لم يتغيّر شيء في دفترك. اطلب نسخة جديدة من الجهاز الذي صدّرها."
+    const val errRestoreFileUnreadable = "تعذّر فتح الملف المختار. لم يتغيّر شيء. جرّب ملفًا محفوظًا على هذا الجهاز."
     const val rateTooHigh = "السعر أكبر من الحد المسموح"
     /** Shown before a restore of a file written before the rates moved into the book. */
     const val baseTitle = "العملة الأساسية"
@@ -412,6 +473,10 @@ object S {
     // ---- the search destination: the bar label is the owner's own word (07:07), and «طرف» is his too - he used «الأطراف»
     // himself when he asked for one list instead of customers and suppliers ----
     const val searchTab = "بحث"
+    /** The heading over the entries a search found, above the people whose name it matched. */
+    const val searchRecords = "الحركات"
+    /** What the search row in «المزيد» says under its label, in the personal book where the bar has no search tab. */
+    const val moreSearchSub = "ابحث في الحركات والأشخاص"
     const val addParty = "إضافة طرف"
 
     // ---- the two roles as the person form shows them, singular, the words the app's own counted phrases already use ----
@@ -420,7 +485,11 @@ object S {
     const val filterAll = "الكل"
     const val filterHasDebtCust = "عليه دين"
     const val filterHasDebtSup = "له دين"
-    const val filterOverdue = "متأخر"
+    /**
+     * The party-list chip. It filters on the age of the oldest open debt (Screens, the "overdue" branch), not on a due date, so it is
+     * named for the age it filters on. Composed by the agent, for Hameed to reword.
+     */
+    const val filterOverdue = "قديم"
     const val filterSettled = "مسدّد"
     const val sortRecent = "الأحدث حركة"
     const val sortHighestDebt = "الأعلى دينًا"
@@ -541,6 +610,12 @@ object S {
     fun errPartyNameTooLong(max: Int) = "تعذّر الحفظ، فالاسم يتجاوز الحد المسموح ($max حرفًا). البيانات كما هي."
     /** Shown under the reminder switch when the last attempt to schedule the reminders failed. */
     const val reminderScheduleFailed = "تعذّر جدولة التذكيرات، وسيُعاد المحاولة عند الفتح التالي."
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): reminders are on, but Android will not show them. Two sentences
+    // because the fix is in two different places - the app's own notifications, or this app's collection channel - and telling the merchant
+    // "notifications are off" when only the channel is muted sends him to the wrong switch.
+    const val reminderBlockedApp = "الإشعارات مغلقة لهذا التطبيق، فلن يظهر تذكير التحصيل. شغّلها من إعدادات إشعارات التطبيق."
+    const val reminderBlockedChannel = "إشعارات التحصيل مكتومة لهذا التطبيق، فلن يظهر التذكير. أعد تشغيلها من إعدادات إشعارات التطبيق." 
     const val errGeneric = "تعذّر الحفظ. بياناتك كما هي. حاول مرة أخرى."
     /** Composed by the agent, for Hameed to reword: the cashbook movement was NOT deleted, because its log row could not be written. */
     const val errCashLogNotWritten = "لم يُحذف شيء: تعذّر تسجيل الحركة في سجل التعديلات. حاول مرة أخرى."
@@ -588,9 +663,24 @@ object S {
     const val errCorrectionRule = "التصحيح لا يكون إلا على حركة أخرى لنفس الاسم والجهة والعملة، ولا على قيد إلغاء."
     const val errPartyNeedsRole = "لا بد أن يكون الاسم عميلًا أو موردًا، أو كليهما."
     /** Archiving a name that still shows a balance is refused: the balance is settled first. */
+    /**
+     * The archive refusal, composed per side and per currency. Composed by the agent, for Hameed to reword. Unused until an archive control
+     * exists (see ArchiveRefusalText), and kept beside the generic line it will replace.
+     */
+    const val archiveCurrencyHidden = "عملة غير معروضة في القوائم"
+    const val archiveListSeparator = "، و"
+    // In the merchant's own terms, not the code's: he does not think in open and credit, he thinks in what the customer owes him and what he
+    // owes the customer. Composed by the agent, for Hameed to reword.
+    fun archiveOwes(amount: String, currency: String) = "لا يزال عليه لك " + amount + " " + currencyShort(currency)
+    fun archiveOwed(amount: String, currency: String) = "لا يزال له عليك " + amount + " " + currencyShort(currency)
+    fun archiveRefused(detail: String) = "لا يمكن حذف الاسم: " + detail + ". سدِّد أولًا ثم احذفه."
     const val errPartyHasBalance = "لا يمكن حذف الاسم وعليه رصيد في عملة واحدة على الأقل. سدِّد الرصيد أولًا ثم احذفه."
     /** The phone could not store the write: the same save fails the same way, so the line asks for space and a restart. */
     const val errStorageSave = "لم يُحفظ شيء: تعذّر على التطبيق حفظ البيانات. أغلق التطبيق وافتحه، وتأكد من وجود مساحة فارغة على الهاتف."
+
+    // MARKED FOR HAMEED'S WORDING (composed by the audit, 14 Dec 2026): the book refused the entry after every check passed. It is not the
+    // phone, so it does not tell him to free space or restart; it says the entry itself was refused.
+    const val errRefusedByBook = "لم يُحفظ شيء: رفض الدفتر هذه الحركة. راجع البيانات ثم أعد المحاولة."
 
     /**
      * The merchant's line for a refused ledger write: the one place [LedgerError] becomes words, so the same refusal reads the
@@ -616,12 +706,15 @@ object S {
         LedgerError.NothingInWallet -> errWalletEmpty
         LedgerError.NotAPayment, LedgerError.NotADebt -> errWrongKind
         LedgerError.InvalidDate -> dateInvalid + " 31/1/2026"
+        // Composed by the agent, for Hameed to reword: a movement dated after today is refused at entry by his decision (14 Dec 2026).
+        LedgerError.FutureDate -> "لا يمكن تسجيل حركة بتاريخ بعد اليوم. اختر تاريخ اليوم أو تاريخًا سابقًا."
         LedgerError.InvalidCorrection -> errCorrectionRule
         LedgerError.PartyNeedsRole -> errPartyNeedsRole
         LedgerError.PartyNameInvalid, LedgerError.BusinessNameInvalid -> shopNameBad
         LedgerError.PartyNameTooLong -> errPartyNameTooLong(ShopName.PARTY_MAX)
         LedgerError.FreeLimitReached -> errLimit
         LedgerError.PartyHasBalance -> errPartyHasBalance
+        LedgerError.RefusedByBook -> errRefusedByBook
         LedgerError.Storage -> errStorageSave
     }
 
@@ -671,6 +764,11 @@ object S {
      * file. Nothing is applied; the file is inconsistent and the book is untouched.
      */
     const val errRestoreReversalNeedsVoid = "الملف يلغي حركة ما زال عليها توزيع قائم فيه. لم يتغيّر شيء في دفترك."
+    /**
+     * Composed by the agent, for Hameed to reword: the file cancels the same movement twice. Nothing is applied; the app itself cannot
+     * write such a file, so it came from another program or a hand-edited copy.
+     */
+    const val errRestoreDoubleReversal = "الملف يلغي الحركة نفسها مرتين. لم يتغيّر شيء في دفترك."
     // A restore refused because the file belongs to the other book, or because this book has no key. Wording approved by the owner on 2026-12-06.
     fun errWrongModeBook(book: String) = "هذه النسخة تخص " + book + "، وليست هذا الدفتر. لم يتغير شيء."
     /** What to do about it: the file is fine and belongs to the other book, so the way to restore it is to go there. */
@@ -918,6 +1016,8 @@ object S {
     // Edit log action labels. Provisional: these are mine, pending the owner's approval, and every one of them is listed on
     // the fix list. An action with no label here shows its own id rather than a guess, so a new one is visible, not hidden.
     const val logPartyReactivate = "إعادة إلى القائمة"
+    /** Composed by the agent, for Hameed to reword: a person already in the book was given an extra role. */
+    const val logPartyRole = "إضافة دور لشخص موجود"
     const val logEntryCreate = "حركة جديدة"
     const val logEntryNote = "تعديل ملاحظة حركة"
     const val logEntryDate = "تعديل تاريخ حركة"
@@ -1021,6 +1121,11 @@ object S {
     fun boxImportRenumbered(pairs: List<String>) = "أرقام كانت مستعملة عندك لحركات أخرى، فنزلت الحركة الواردة برقم جديد: " +
         pairs.joinToString("، ")
     fun boxImportRejected(n: Int) = "لم تُطبَّق " + moves(n) + ": وقتها متقدم على ساعة هذا الهاتف بأكثر من يوم. اطلب من صاحبه أن يصحّح ساعة هاتفه."
+    /**
+     * The other reason a row is not applied, kept apart from the clock line: a date that does not parse, or a due date before the movement's
+     * own date. Composed by the agent, for Hameed to reword.
+     */
+    fun boxImportRejectedBadDate(n: Int) = "لم تُطبَّق " + moves(n) + ": تاريخها غير صالح، أو تاريخ الاستحقاق قبل تاريخ الحركة نفسها. اطلب من صاحبه أن يصحّحها."
     const val boxImportLocked = "في الملف حركة تخالف حركة محفوظة عندك في مبلغها أو طرفها. لم يُستورد شيء. اطلب من صاحب الملف أن يرسله من جديد."
     /**
      * The file's placement and the merchant's own placement on the same payment cannot both stand: together they spend

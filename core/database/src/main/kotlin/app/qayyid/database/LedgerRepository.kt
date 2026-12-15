@@ -20,6 +20,14 @@ class LedgerRepository(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val newId: () -> String = { UUID.randomUUID().toString() },
     private val actor: String = "owner",
+    /**
+     * Which book this repository writes, for the refusal log ([StorageRefusals]). The app passes the mode key; the default is the
+     * unnamed book, which is what a test or a staging database is. A refusal from an unnamed tag is held under that tag (bounded, ten lines)
+     * and handed to the first listener that registers for it. Nothing in the app registers a listener for the unnamed tag, so in production
+     * such a line is HELD, not delivered - it is not dropped, and it is not filed under whichever book opened last, but nothing reads it
+     * either. A repository built without a tag is therefore a repository whose refusals nobody sees; the app always passes one.
+     */
+    private val bookTag: String = "",
 ) {
     private val dao = db.ledgerDao()
 
@@ -28,10 +36,16 @@ class LedgerRepository(
         try {
             db.runInTransaction { out = block(); if (out is Result.Err) throw Rollback() }
         } catch (_: Rollback) {
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            // The domain checks passed and the BOOK refused: a trigger's RAISE(ABORT), or a unique index when two saves race. The transaction
+            // is rolled back and nothing is written. It is the value's refusal, not the phone's, so it gets its own result rather than the
+            // storage one: the merchant's next move is to change what he entered. reportRefusal is untouched, so the trigger's own name still
+            // reaches the diagnostics exactly once.
+            reportRefusal(e)
+            return err(LedgerError.RefusedByBook)
         } catch (e: android.database.sqlite.SQLiteException) {
-            // The domain checks passed and the database still refused (a trigger or a unique index, as when two saves race).
-            // The transaction is rolled back; the caller gets a result instead of an exception it does not handle. The
-            // exception itself goes to whoever is listening, so the refusal is still one line in the failure log.
+            // Every other database failure is the phone: a full disk, a corrupt or unopenable file. The transaction is rolled back; the caller
+            // gets a result instead of an exception it does not handle, and the exception goes to whoever is listening.
             reportRefusal(e)
             return err(LedgerError.Storage)
         }
@@ -39,14 +53,21 @@ class LedgerRepository(
     }
 
     /**
-     * Tells the listener about a refusal. The listener is the app's failure log, and a log that cannot be written (a full
-     * disk is the case that matters) must never replace the refusal the caller is about to get: whatever the listener
-     * throws stays here, and the caller still receives its result.
+     * Tells the listener about a refusal, under THIS repository's book. A log that cannot be written (a full disk is the case
+     * that matters) must never replace the refusal the caller is about to get: [StorageRefusals.report] keeps that failure to
+     * itself, and the caller still receives its result.
      */
-    private fun reportRefusal(e: Throwable) {
-        try { StorageRefusals.onRefusal?.invoke(e) } catch (_: Exception) { }
-    }
+    private fun reportRefusal(e: Throwable) = StorageRefusals.report(bookTag, e)
     private class Rollback : RuntimeException()
+    /**
+     * The book's own clock, as a value. One clock reaches every write path: the repository stamps with it, the shared box's file
+     * header and stamps take theirs from here, and the backup's own stamp comes from the same source. A test that sets "today"
+     * therefore sets it once, and nothing downstream keeps a second clock. Production passes nothing and gets the wall clock.
+     */
+    fun now(): Long = clock()
+    /** Today in the book's own clock, as an ISO date: the boundary the future-date rule compares against. */
+    private fun todayIso(): String =
+        java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
     private fun err(e: LedgerError) = Result.Err(e)
 
     private fun audit(action: String, type: String, id: String, before: String?, after: String?, reason: String? = null) {
@@ -222,25 +243,20 @@ class LedgerRepository(
     }
 
     /**
-     * Changes the display currency and rewrites every stored rate against the new one, using the rule already agreed
-     * (BaseCurrency.ratesAfterBaseChange): rates that cannot be derived are dropped rather than guessed, and a dropped
-     * rate shows as missing instead of as a wrong number.
+     * Changes the display currency. The change is recorded, and the saved rate table - which nothing in the app reads any more - is
+     * cleared rather than rewritten against the new base.
      */
     fun setFxBase(newBase: String, countryCurrency: String): Result<Unit> = tx {
         val nb = newBase.trim().uppercase()
         if (nb.isEmpty()) return@tx err(LedgerError.UnknownEntry)
         val b = dao.business() ?: return@tx err(LedgerError.UnknownEntry)
-        val oldBase = b.fxBase.ifEmpty { countryCurrency }.ifEmpty { nb }
-        val before = dao.allFxRates().associate { it.code to it.scaledRate }
-        val dates = dao.allFxRates().associate { it.code to it.rateDate }
-        val after = app.qayyid.domain.BaseCurrency.ratesAfterBaseChange(oldBase, nb, before)
-        val today = java.time.LocalDate.now().toString()
+        // Nothing is written back. The saved rate table has no reader: equivalents come from the rates the merchant typed in the
+        // one-currency view for that session (SessionRates), and the rates screen only picks the display currency. It used to be
+        // rewritten here with rates derived from the old base, which meant the screen said "nothing changes" while a table the app
+        // never reads was being rewritten - a contradiction a merchant cannot check and has no reason to trust. What is left of the
+        // table is cleared: a rate filed under the old base is wrong for the new one, and a backup that carries rates without a
+        // display currency is refused by this app's own restore.
         dao.clearFxRates()
-        for ((c, r) in after) {
-            // A derived rate is as old as the older of its two sources, never newer than the older one.
-            val d = listOfNotNull(dates[c], dates[nb]).minOrNull() ?: today
-            dao.putFxRate(FxRateEntity(c, r, d))
-        }
         dao.setFxBase(nb)
         audit("fx.base", "business", "1", json("fx_base" to b.fxBase.ifEmpty { null }), json("fx_base" to nb))
         Result.Ok(Unit)
@@ -329,8 +345,12 @@ class LedgerRepository(
     fun deleteParty(partyId: String, reason: String? = null): Result<Unit> = tx {
         val o = dao.party(partyId) ?: return@tx err(LedgerError.UnknownParty)
         if (o.archivedAt != null) return@tx Result.Ok(Unit)
+        // Zero on every surface the app reads, not the net. Every list, the «ديون» total, the credit line, the customer count and the
+        // wallet are built from the open amounts and the credit SEPARATELY, and balance = open - credit: a party whose open debt equals
+        // his unapplied credit nets to zero while both figures are still real on every screen. Archiving on the net alone took both off
+        // the screens and left the rows in the book, so the merchant lost sight of a real exposure (Fateh, 14 Dec 2026).
         for (side in Side.values()) for (c in dao.allCurrencies()) {
-            if (dao.balance(partyId, side.name, c.code) != 0L) return@tx err(LedgerError.PartyHasBalance)
+            if (hasVisibleMoney(partyId, side, c.code)) return@tx err(LedgerError.PartyHasBalance)
         }
         val at = clock()
         dao.archiveParty(partyId, at)
@@ -401,9 +421,12 @@ class LedgerRepository(
                    grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date) || (due != null && !IsoDate.isValid(due))) return@tx err(LedgerError.InvalidDate)
+        // No movement is dated after today: the owner's decision (14 Dec 2026). A future row would reduce the open debt now and fall in no cash
+        // period until its date arrives, which is a figure the merchant cannot reconcile against anything he can see.
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         // A due date cannot fall before the debt was written: a mistyped year would make the debt late the instant it is saved.
-        // Refused here as well as bounded in the picker, so no other caller can put that row in the book.
-        if (due != null && due < date) return@tx err(LedgerError.InvalidDate)
+        // The rule itself is domain EntryDates, because the date edit and the restore reach the same rule and each used to be on its own.
+        if (!app.qayyid.domain.EntryDates.dueIsAllowed(date, due)) return@tx err(LedgerError.InvalidDate)
         // Adding the currency is part of this transaction: if the debt is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
         if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
@@ -422,6 +445,8 @@ class LedgerRepository(
                       useCurrency: Boolean = false, grantMissingRole: Boolean = false): Result<LedgerEntryEntity> = tx {
         checkAmount(amount)?.let { return@tx err(it) }
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         // Adding the currency is part of this transaction: if the payment is refused or fails, the currency is not left active.
         if (useCurrency) useCurrencyInTx(currency)
         if (grantMissingRole) grantRoleInTx(partyId, side)?.let { return@tx err(it) }
@@ -457,6 +482,12 @@ class LedgerRepository(
         val entriesSkippedDependent: Int = 0,
         /** Placements left out because their payment or debt will not be here, or is already cancelled here. */
         val placementsSkipped: Int = 0,
+        /**
+         * Rows refused because their own dates do not hold (an unparseable date, or a due date before the entry's). Counted apart from
+         * [entriesRejectedFuture], which the screen explains as this phone's clock: a merchant told his row was dated ahead of the phone
+         * when the row's date was simply broken would go looking at the wrong phone.
+         */
+        val entriesRejectedBadDate: Int = 0,
     ) {
         /** Nothing in the file was applied: the merchant needs to know that, not a screen that looks quiet. */
         val nothingApplied: Boolean get() = entriesAdded == 0 && entriesUpdated == 0 && partiesAdded == 0 &&
@@ -765,13 +796,26 @@ class LedgerRepository(
             for (p in dao.allParties()) {
                 if (p.archivedAt == null) continue
                 if (only != null && p.id !in only) continue
-                if (accounts.none { it.partyId == p.id && dao.balance(p.id, it.side, it.currency) != 0L }) continue
+                if (accounts.none { it.partyId == p.id && hasVisibleMoney(p.id, Side.valueOf(it.side), it.currency) }) continue
                 dao.unarchiveParty(p.id)
                 audit("party.reactivate", "party", p.id, json("archived_at" to p.archivedAt.toString()), json("archived_at" to null), reason)
                 brought += p.id to p.name
             }
         }
         return brought
+    }
+
+    /**
+     * True when this account has anything a screen shows: a net balance, an open amount, or credit held.
+     *
+     * The net alone is not enough wherever the answer decides whether a party may leave the lists (deleteParty) or must come back to
+     * them (reactivateArchivedWithBalance). balance = open - credit, so a party with 600 open and 600 of credit reads as zero there while
+     * both figures are on the customer's card and in the «ديون» total; a decision made on the net hides them.
+     */
+    private fun hasVisibleMoney(partyId: String, side: Side, currency: String): Boolean {
+        if (dao.balance(partyId, side.name, currency) != 0L) return true
+        val st = walletOf(partyId, side, currency)
+        return st.openDebts.sumOf { it.second } != 0L || st.total != 0L
     }
 
     fun importBox(text: String, expectedBox: String?, deviceId: String, deviceName: String,
@@ -871,7 +915,16 @@ class LedgerRepository(
         // The rows refused for their clock never reach the write loops now (they are left out with their dependents), so they are
         // counted where they are named.
         var aE = 0; var uE = 0; var sE = 0; var kE = 0; var rE = rejectedRows.size; var alreadyR = 0
+        // Of the refused rows, the ones refused for their own dates. Counted here, where the refusal is taken, so the screen can name the
+        // reason without guessing: a row can be both badly dated and dated ahead of this phone, and it was refused for its dates.
+        var badDateRejected = 0
         val alreadyDetail = ArrayList<String>()
+        // Rows whose dates cannot be used: applyEntry refuses them, and the audit line names them instead of dropping them quietly.
+        val badDateRows = file.ops.filter { o ->
+            !app.qayyid.domain.IsoDate.isValid(o.entryDate) ||
+                (o.dueDate != null && !app.qayyid.domain.IsoDate.isValid(o.dueDate)) ||
+                !app.qayyid.domain.EntryDates.dueIsAllowed(o.entryDate, o.dueDate)
+        }.map { it.id }
         var aP = 0; var uP = 0; var rP = 0
         var aA = 0; var vA = 0; var sA = 0; var kA = 0; var skippedPlacements = 0
         val renumbered = ArrayList<String>()
@@ -956,6 +1009,7 @@ class LedgerRepository(
                             kE++
                             keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
                         }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE -> { rE++; badDateRejected++ }
                         else -> rE++
                     }
                 }
@@ -1004,6 +1058,7 @@ class LedgerRepository(
                             kE++
                             keptRows += KeptRow(o.entryDate, dao.party(o.partyId)?.name ?: file.parties.firstOrNull { it.id == o.partyId }?.name.orEmpty(), o.currency, o.amountMinor)
                         }
+                        app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE -> { rE++; badDateRejected++ }
                         else -> rE++
                     }
                 }
@@ -1029,7 +1084,8 @@ class LedgerRepository(
                         "entries_kept" to (kE + sE).toString(), "entries_rejected" to rE.toString(),
                         "placements_added" to aA.toString(), "placements_voided" to vA.toString(),
                         "reversals_already_there" to alreadyR.toString(),
-                        "reversals_already_there_detail" to alreadyDetail.joinToString("; ")))
+                        "reversals_already_there_detail" to alreadyDetail.joinToString("; "),
+                        "rejected_bad_date" to badDateRows.joinToString(" ")))
             }
         } catch (e: kotlin.coroutines.cancellation.CancellationException) {
             // A cancelled import is not a refusal by anyone. The transaction has rolled back; the cancellation goes on up.
@@ -1046,7 +1102,8 @@ class LedgerRepository(
             return ImportOutcome(refusal = Refusal.UNEXPECTED)
         }
         return ImportOutcome(counts = ImportCounts(aE, uE, sE, kE, rE, aP, uP, rP, aA, vA, sA, kA, alreadyR,
-                entriesSkippedDependent = dependentSkipped.size - rejectedRows.size, placementsSkipped = skippedPlacements),
+                entriesSkippedDependent = dependentSkipped.size - rejectedRows.size, placementsSkipped = skippedPlacements,
+                entriesRejectedBadDate = badDateRejected),
             reactivated = reactivated.toList(), cameBack = cameBack.toList(), keptActive = keptActive.toList(),
             keptLocalRows = keptRows.toList(), renumbered = renumbered.toList())
     }
@@ -1056,6 +1113,16 @@ class LedgerRepository(
                            decision: app.qayyid.domain.SharedBox.Decision,
                            senderDeviceName: String,
                            ref: String = o.reference): app.qayyid.domain.SharedBox.Decision {
+        // The dates first, on both branches that write them. A row whose entry date or due date does not parse, or whose due date falls
+        // before its own date, is not applied: it would count in the balance and fall out of every date-filtered period, which is money
+        // the merchant can see in a total and cannot find in a statement. The rule is the book's own (domain EntryDates), the same one
+        // recordDebt, editEntryDate and the restore apply, and the row is named in the import's audit line rather than dropped quietly.
+        if (decision == app.qayyid.domain.SharedBox.Decision.NEW || decision == app.qayyid.domain.SharedBox.Decision.UPDATE) {
+            val datesUsable = app.qayyid.domain.IsoDate.isValid(o.entryDate) &&
+                (o.dueDate == null || app.qayyid.domain.IsoDate.isValid(o.dueDate)) &&
+                app.qayyid.domain.EntryDates.dueIsAllowed(o.entryDate, o.dueDate)
+            if (!datesUsable) return app.qayyid.domain.SharedBox.Decision.REJECTED_BAD_DATE
+        }
         when (decision) {
             app.qayyid.domain.SharedBox.Decision.NEW -> {
                 dao.insertEntry(LedgerEntryEntity(o.id, ref, o.type, o.partyId, o.side, o.currency,
@@ -1195,11 +1262,18 @@ class LedgerRepository(
      * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
      * debts it was covering at read time show open again, so no balance is ever phantom.
      */
-    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State {
-        val side = Side.RECEIVABLE.name
-        val debts = dao.activeEntries(partyId, side, currency, EntryType.DEBT.name)
-        val payments = dao.activeEntries(partyId, side, currency, EntryType.PAYMENT.name)
-        val allocs = dao.liveAllocationsForAccount(partyId, side, currency)
+    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State =
+        walletOf(partyId, Side.RECEIVABLE, currency)
+
+    /**
+     * The same state for either side, because the rule is the same on both: a supplier's bill is a debt and a payment to him is a
+     * payment. [deleteParty] asks it per side and currency so it can refuse on the OPEN amount and the CREDIT separately rather than
+     * on their net, which is all `balance` can tell it.
+     */
+    private fun walletOf(partyId: String, side: Side, currency: String): app.qayyid.domain.Wallet.State {
+        val debts = dao.activeEntries(partyId, side.name, currency, EntryType.DEBT.name)
+        val payments = dao.activeEntries(partyId, side.name, currency, EntryType.PAYMENT.name)
+        val allocs = dao.liveAllocationsForAccount(partyId, side.name, currency)
         return app.qayyid.domain.Wallet.state(
             debts.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
             payments.map { app.qayyid.domain.Wallet.Entry(it.id, it.amountMinor, it.entryDate, it.createdAt, it.reference) },
@@ -1286,7 +1360,13 @@ class LedgerRepository(
         // reported to the failure log as a refusal. Refuse here so a caller gets AllocationAlreadyVoided instead.
         if (a.voidedAt != null) return@tx err(LedgerError.AllocationAlreadyVoided)
         if (dao.voidAllocation(allocationId, clock()) == 1) {
-            audit("allocation.void", "payment_allocation", allocationId, null, null)
+            // The before/after the other two void records carry (:1297 replaced, :1332 payment reversed): which payment the row was on,
+            // which debt it was covering and by how much, so the trail says what reopened and by how much. Without it the record named
+            // only the allocation id and the money that came back was invisible in the log.
+            val at = clock()
+            audit("allocation.void", "payment_allocation", allocationId,
+                json("payment" to a.paymentEntryId, "debt" to a.debtEntryId, "amount" to a.amountMinor.toString()),
+                json("voided_at" to at.toString()))
         }
         Result.Ok(Unit)
     }
@@ -1294,6 +1374,8 @@ class LedgerRepository(
     fun reverse(entryId: String, date: String, reason: String? = null): Result<LedgerEntryEntity> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(date)) return@tx err(LedgerError.InvalidDate)
+        // Same rule as recordDebt: nothing is dated after today (owner, 14 Dec 2026).
+        if (date > todayIso()) return@tx err(LedgerError.FutureDate)
         if (o.type == EntryType.REVERSAL.name) return@tx err(LedgerError.CannotReverseReversal)
         if (dao.isReversed(entryId)) return@tx err(LedgerError.AlreadyReversed)
         if (o.type == EntryType.DEBT.name && dao.activeAllocationsOfDebt(entryId) > 0) return@tx err(LedgerError.DebtHasActiveAllocations)
@@ -1320,6 +1402,14 @@ class LedgerRepository(
     fun editEntryDate(entryId: String, newDate: String): Result<Unit> = tx {
         val o = dao.entry(entryId) ?: return@tx err(LedgerError.UnknownEntry)
         if (!IsoDate.isValid(newDate)) return@tx err(LedgerError.InvalidDate)
+        // The same rule recordDebt and recordPayment apply, on the same boundary: nothing is dated after today (owner, 14 Dec 2026).
+        // It belongs here as well, or the merchant reaches by an edit a state the app refuses to create: a row moved into the future
+        // reduces the open debt now and falls in no cash period until its date arrives. A stored row is never re-judged - this is the
+        // date being TYPED, not a row being read - so an existing book with a later row still opens and still restores.
+        if (newDate > todayIso()) return@tx err(LedgerError.FutureDate)
+        // The same rule recordDebt applies (domain EntryDates): a debt's date may not move past its own due date. Without this,
+        // editing a date reached a state the app refuses to create, and every age figure was built on a due date before the debt.
+        if (!app.qayyid.domain.EntryDates.dueIsAllowed(newDate, o.dueDate)) return@tx err(LedgerError.InvalidDate)
         dao.setEntryDate(entryId, newDate)
         audit("entry.date.edit", "ledger_entry", entryId, json("entry_date" to o.entryDate), json("entry_date" to newDate))
         Result.Ok(Unit)

@@ -49,10 +49,12 @@ class StatementCrossPathTest {
     private fun combinedCsv(): List<List<String>> =
         rows(StatementExport.csvCombined(snap, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes)
 
-    // Columns, single file: date, description, currency, debt, payment, balance, balance word. Combined file adds a
-    // leading currency column and a trailing note, and the label sits in the description column there.
-    private fun owedInSingle(rs: List<List<String>>): String? = rs.firstOrNull { it.getOrNull(1) == remaining }?.getOrNull(5)
-    private fun walletInSingle(rs: List<List<String>>): String? = rs.firstOrNull { it.getOrNull(1) == StatementCsv.WALLET_LABEL }?.getOrNull(5)
+    // Columns, single file: date, reference, description, currency, debt, payment, balance, balance word. The reference is the
+    // second column since the statement started carrying it, so the label sits at 2 and the balance at 6; every index below the
+    // label moved by one when it arrived. The combined file already carried its own reference column, so its indices did not move:
+    // currency, date, reference, description, debt, payment, balance, balance word, cancel, note.
+    private fun owedInSingle(rs: List<List<String>>): String? = rs.firstOrNull { it.getOrNull(2) == remaining }?.getOrNull(6)
+    private fun walletInSingle(rs: List<List<String>>): String? = rs.firstOrNull { it.getOrNull(2) == StatementCsv.WALLET_LABEL }?.getOrNull(6)
     private fun owedInCombined(rs: List<List<String>>): String? =
         rs.firstOrNull { it.getOrNull(3)?.startsWith(remaining) == true }?.getOrNull(6)
     private fun walletInCombined(rs: List<List<String>>): String? =
@@ -99,7 +101,7 @@ class StatementCrossPathTest {
         val clean = Snapshot(null, listOf("YER"), listOf(party("ali")), listOf(entry("d1", "DEBT", 100_000, "2026-11-01")))
         val single = rows(StatementExport.csv(clean, "ali", Side.RECEIVABLE, "YER", "2026-12-03")!!.bytes)
         val combined = rows(StatementExport.csvCombined(clean, "ali", Side.RECEIVABLE, listOf("YER"), "2026-12-03")!!.bytes)
-        assertEquals("the single file no longer ends on its last entry's balance", "1000", single.last().getOrNull(5))
+        assertEquals("the single file no longer ends on its last entry's balance", "1000", single.last().getOrNull(6))
         assertEquals("the combined file disagrees with the single one about the closing figure", "1000", owedInCombined(combined))
         assertEquals(null, walletInSingle(single))
         assertEquals(null, walletInCombined(combined))

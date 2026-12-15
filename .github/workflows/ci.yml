@@ -1,5 +1,11 @@
 name: CI
 
+# The run name carries the branch, so a filtered run is never mistaken for a full one: a filtered run is pushed to
+# feature/filter/<Class> and its name says so. The full suite stays the gate before merge - a filtered run proves the classes
+# it names and nothing else, and anything touching a shared model, a token, or a screen more than one flow uses is run full
+# regardless of how small the change looks.
+run-name: CI ${{ github.ref_name }}
+
 on:
   push:
     branches: ["feature/**", "main"]
@@ -139,12 +145,25 @@ jobs:
             echo "::error title=Not enough disk for the emulator::the AVD needs about 7.4 GB of userdata and this runner has $(( AVAIL_KB / 1024 )) MB free after cleanup (want $(( NEED_KB / 1024 )) MB). The emulator would fail to create its userdata partition and the step would poll for a device that never appears."
             exit 1
           fi
+      # A filtered run without a workflow_dispatch, which this repository's token cannot trigger: push to
+      # feature/filter/<instrumented class or class#method> and the class comes from the branch name. Empty means the full suite,
+      # which is the default for every ordinary branch.
+      - name: Resolve the instrumented filter
+        run: |
+          f="${{ inputs.filter }}"
+          case "${GITHUB_REF_NAME}" in
+            feature/filter/*) [ -n "$f" ] || f="${GITHUB_REF_NAME#feature/filter/}" ;;
+          esac
+          echo "QAYYID_TEST_FILTER=$f" >> "$GITHUB_ENV"
+          if [ -n "$f" ]; then
+            echo "::notice title=Filtered instrumented run::running only $f - this is not the full suite and does not gate a merge"
+          fi
       - name: Encrypted database tests on an emulator (API 36)
         uses: reactivecircus/android-emulator-runner@v2
         # Leave time for boot, the full connected suite and release smoke.
         timeout-minutes: 90
         env:
-          QAYYID_TEST_FILTER: ${{ inputs.filter }}
+          QAYYID_TEST_FILTER: ${{ env.QAYYID_TEST_FILTER }}
           QAYYID_REPEAT: ${{ inputs.repeat36 || '1' }}
           # Per repeat, not per job: a repeat past this is stopped, its reports are kept, and the step exits 124 (see ci/emulator.sh).
           QAYYID_REPEAT_TIMEOUT_MINUTES: "45"

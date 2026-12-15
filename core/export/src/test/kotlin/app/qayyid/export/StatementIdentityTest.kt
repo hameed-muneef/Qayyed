@@ -70,27 +70,27 @@ class StatementIdentityTest {
             .removePrefix("\uFEFF").trimEnd().split("\r\n").map { it.split(",") }
         val body = csv.drop(1)
         val openingRow = body.first()
-        assertEquals(StatementCsv.OPENING_LABEL, openingRow[1])
+        assertEquals(StatementCsv.OPENING_LABEL, openingRow[2])
         fun signed(row: List<String>): Long {
-            val v = minor(row[5])
-            return when (row[6]) { Unsigned.ROW_OWED -> v; Unsigned.ROW_CREDIT -> -v; else -> 0L }
+            val v = minor(row[6])
+            return when (row[7]) { Unsigned.ROW_OWED -> v; Unsigned.ROW_CREDIT -> -v; else -> 0L }
         }
         val opening = signed(openingRow)
         // The file's own closing line is the last row now; the rows above it are the entries it adds up.
         val closingRow = body.last()
         val rows = body.drop(1).dropLast(1)
-        val debts = rows.sumOf { minor(it[3]) }
-        val pays = rows.sumOf { minor(it[4]) }
+        val debts = rows.sumOf { minor(it[4]) }
+        val pays = rows.sumOf { minor(it[5]) }
         val debtLabel = "إلغاء قيد: " + Unsigned.typeWord(EntryType.DEBT)
         val payLabel = "إلغاء قيد: " + Unsigned.typeWord(EntryType.PAYMENT)
-        val offDebts = rows.filter { it[1].startsWith(debtLabel) }.sumOf { minor(it[7]) }
-        val offPays = rows.filter { it[1].startsWith(payLabel) }.sumOf { minor(it[7]) }
+        val offDebts = rows.filter { it[2].startsWith(debtLabel) }.sumOf { minor(it[8]) }
+        val offPays = rows.filter { it[2].startsWith(payLabel) }.sumOf { minor(it[8]) }
         assertEquals(4_000L, opening, "7,000 and its cancellation net to zero, then 4,000 stands")
         assertEquals(3_000L + 7_000L, debts, "the debt column, the cancelled 7,000 row included")
         assertEquals(2_500L + 1_000L, pays, "the payment column, the cancelled 2,500 row included")
         assertEquals(7_000L + 4_000L, offDebts, "both cancelled debts, one of them from before the period")
         assertEquals(2_500L, offPays)
-        val closing = minor(closingRow[5])
+        val closing = minor(closingRow[6])
         assertEquals(closing, opening + debts - pays - offDebts + offPays, "the identity, from the CSV's own cells")
         assertEquals(2_000L, closing)
     }

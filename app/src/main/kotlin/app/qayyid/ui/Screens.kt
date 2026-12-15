@@ -92,6 +92,33 @@ import app.qayyid.domain.Side
 // ---------- first run ----------
 
 /**
+ * Whether a collection row's age is unknown rather than zero.
+ *
+ * The row draws the age badge only when every open debt on it carries a date that can be read. One unreadable date makes the whole age unknown:
+ * an age computed from the readable rows alone would be too young, and an age computed from an invented date would be a claim about the row that
+ * nothing supports. The sentence says which field to correct instead.
+ */
+internal fun collectionAgeIsUnknown(openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt>): Boolean =
+    openDebts.any { !app.qayyid.domain.IsoDate.isValid(it.date) }
+
+/**
+ * What a collection row draws where its age goes, as one value instead of two independent branches: the age, the sentence that the date
+ * cannot be read, or nothing. One value is what makes "never both, never neither" a property of the code rather than a promise about it.
+ */
+internal sealed interface CollectionAgeSlot {
+    /** A date that cannot be read: the sentence goes where the badge would be. */
+    object Unknown : CollectionAgeSlot
+    /** The row's age, ready to draw. */
+    data class Days(val text: String) : CollectionAgeSlot
+    /** Nothing to say: no age, and no date that cannot be read. */
+    object None : CollectionAgeSlot
+}
+
+internal fun collectionAgeSlot(openDebts: List<app.qayyid.domain.CollectionFilter.Row.OpenDebt>, oldestDays: Long): CollectionAgeSlot =
+    if (collectionAgeIsUnknown(openDebts)) CollectionAgeSlot.Unknown
+    else ageBadgeText(oldestDays)?.let { CollectionAgeSlot.Days(it) } ?: CollectionAgeSlot.None
+
+/**
  * True when the book on screen is the personal one. Read from the app rather than passed down: these screens only ever render the
  * active book, and a flag threaded through five signatures is five chances to pass the wrong one.
  */
@@ -248,16 +275,20 @@ fun MainTab.label(mode: Mode): String = when (this) {
  * (they live in [P]); the owner's decision, 2026-12-07. Which tabs a mode has is still this one function, so a future difference has one
  * place to live.
  */
-fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> = if (mode == Mode.PERSONAL)
-    // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
-    // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
-else
-    // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
-    // two role tabs because the role filter lives inside that screen now, and «الصندوق» is the cashbook slot - it is dropped
-    // when the merchant has the cashbook switched off, so the bar never offers a screen he cannot open.
-    listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
-        .filter { it != MainTab.CASHBOOK || cashbookEnabled }
+fun tabsFor(mode: Mode, cashbookEnabled: Boolean = true): List<MainTab> {
+    val bar = if (mode == Mode.PERSONAL)
+        // The personal bar in the owner's words (12 Dec 2026): الرئيسية، الديون، الصندوق، المزيد. Both directions live inside «الديون»,
+        // and the cashbook is reachable from the bar rather than only from «المزيد». The business bar is untouched.
+        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.PEOPLE, MainTab.MORE)
+    else
+        // The business bar: الرئيسية · الديون · الصندوق · بحث · المزيد (settled structure, 13 Dec 2026). «بحث» takes the place of the
+        // two role tabs because the role filter lives inside that screen now.
+        listOf(MainTab.HOME, MainTab.DEBTS, MainTab.CASHBOOK, MainTab.SEARCH, MainTab.MORE)
+    // One condition, applied to both bars, and kept apart from the shape of each bar on purpose: a book with its cashbook switched
+    // off never offers the tab, so the bar cannot open a screen the book does not have. The switch is PER BOOK (Prefs.k), which is
+    // why this reads the caller's own book's value and not a shared one.
+    return bar.filter { it != MainTab.CASHBOOK || cashbookEnabled }
+}
 
 @Composable
 fun MainScaffold(
@@ -313,7 +344,7 @@ fun MainScaffold(
                     banner = backupBanner,
                 )
                 MainTab.SEARCH -> SearchScreen(
-                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL,
+                    snap, onParty, onAddParty, personal = cashMode == Mode.PERSONAL, onOpenEntry = onEntry,
                 )
                 MainTab.CUSTOMERS -> PartyListScreen(snap, Side.RECEIVABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
@@ -376,6 +407,7 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true) {
     val t = LocalTokens.current
     val itemsList = buildList {
         if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
+        add(Triple("search", S.searchTab, S.moreSearchSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
         add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))
@@ -1254,7 +1286,7 @@ fun AgingCard(
                                     ) {
                                         Column(Modifier.weight(1f)) {
                                             Text(c.name, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(S.daysAgo(c.maxDays), color = t.textSecondary, fontSize = 10.sp)
+                                            ageBadgeText(c.maxDays)?.let { Text(it, color = t.textSecondary, fontSize = 10.sp) }
                                         }
                                         Spacer(Modifier.width(8.dp))
                                         FitAmountText(formatMinor(c.amountMinor, currency), accentTexts[i], 12f, FontWeight.Bold)
@@ -1263,6 +1295,29 @@ fun AgingCard(
                             }
                         }
                     }
+                }
+            }
+
+            // The money whose date cannot be read, in neutral colours: it is neither young nor late, and before this it was counted as a debt
+            // entered today. Its amount is inside the total above, so the row and the total agree.
+            if (report.unknown.amountMinor > 0L) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(t.surface, RoundedCornerShape(13.dp))
+                        .border(1.dp, t.border, RoundedCornerShape(13.dp))
+                        .padding(horizontal = 11.dp, vertical = 10.dp)
+                        .testTag("aging_unknown"),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(Modifier.size(8.dp).background(t.textSecondary, CircleShape))
+                        Text(S.agingUnknownDate, color = t.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(S.agingUnknownDateNote, color = t.textSecondary, fontSize = 10.sp)
+                    Text(
+                        formatMoney(report.unknown.amountMinor, currency),
+                        color = t.text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("aging_unknown_amount"),
+                    )
                 }
             }
 
@@ -1485,7 +1540,9 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
             val oldestDays = meta?.third?.first ?: -1L
             when (filter) {
                 "debt" -> hasDebt
-                "overdue" -> hasDebt && oldestDays >= remindAfterDays
+                // Strictly older, the same boundary CollectionRule uses for the age rule: at exactly the merchant's number a debt is not yet
+                // past it, and one day must not separate the badge's verdict from the reminder's on the same debt.
+                "overdue" -> hasDebt && oldestDays > remindAfterDays
                 "settled" -> isSettled
                 else -> true
             }
@@ -1838,16 +1895,32 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
         var pending by remember { mutableStateOf<app.qayyid.data.StatementFile?>(null) }
         var stmtBusy by remember { mutableStateOf(false) }
         val stmtScope = androidx.compose.runtime.rememberCoroutineScope()
+        var lastSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
         fun saveToUri(uri: android.net.Uri?, f: app.qayyid.data.StatementFile?) {
             if (uri == null || f == null) return
             stmtScope.launch {
+                // A retry on the same file asks the provider to truncate it; a first save does not. Whether the provider honours that is its
+                // business, and nothing on screen promises it.
+                val retry = uri == lastSaveUri
                 val outcome = attempt {
                     withContext(Dispatchers.IO) {
-                        app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                        val name = app.qayyid.data.StatementSave.pickerDisplayName(ctx, uri)
+                        app.qayyid.data.StatementSave.save(
+                            f.bytes,
+                            retrySameFile = retry,
+                            // The size the destination reports, read only after the write: null when it cannot say, which the result records
+                            // as unverified rather than as a match.
+                            reportedSize = { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { n -> n >= 0 } },
+                            open = { mode -> ctx.contentResolver.openOutputStream(uri, mode) },
+                        ) to name
                     }
                 }
                 onMain("statementSave") {
-                    msg = if (outcome.getOrDefault(false)) S.statementSaved else S.statementFailed
+                    outcome.onSuccess { (r, name) ->
+                        lastSaveUri = uri
+                        app.qayyid.data.StatementSave.record(ctx, r)
+                        msg = app.qayyid.data.StatementSave.sentenceOf(r, name)
+                    }.onFailure { msg = S.statementFailed }
                 }
             }
         }
@@ -3128,6 +3201,27 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * unapplied credit beside an open invoice, and a reminder badge that says handoff rather than sent. Those need wording from the
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
+/**
+ * The label a credit line carries, in the book being read.
+ *
+ * The personal book names the two sides by the debt, so a credit is «لهم دين». The work book has the owner's own phrase for a credit under a
+ * debt header, «رصيد زائد» (core:export Unsigned.ROW_EXCESS, his words of 10 Dec); using the personal label there made a supplier the shop had
+ * overpaid read as another sum owed.
+ */
+internal fun debtsCreditLabel(personal: Boolean): String =
+    if (personal) P.creditors else app.qayyid.export.Unsigned.ROW_EXCESS
+
+/**
+ * Every currency the debts summary has something to say about: those with an open total and those with only a credit.
+ *
+ * The loop used to run over the open totals alone, so a currency where the shop held a credit and owed nothing never appeared. Open totals keep
+ * their place first, then the credit-only currencies, so a currency with a debt does not move.
+ */
+internal fun debtsSummaryCurrencies(
+    totals: List<Pair<String, Long>>,
+    credits: List<Pair<String, Long>>,
+): List<String> = (totals.map { it.first } + credits.filter { it.second != 0L }.map { it.first }).distinct()
+
 @Composable
 fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
@@ -3139,14 +3233,14 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
     // figure in the app, and this tab listed it (a restore can bring back an archived party that still holds an open debt).
     // The same function the rows below are built from, so the figure above them is their sum and cannot drift from it.
     val totals = remember(snap, side) {
-        DebtsTabRows.totals(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
+        DebtsTabRows.totals(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.openDebts(id, s, c) }
     }
     // A credit is real money owed the other way: it gets its own line under the total, never folded into it.
     val credits = remember(snap, side) {
-        DebtsTabRows.credits(snap.parties, side, snap.currencies) { id, s, c -> snap.balance(id, s, c) }
+        DebtsTabRows.credits(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.balance(id, s, c) }
     }
     val rows = remember(snap, side) {
-        DebtsTabRows.rows(snap.parties, side, snap.currencies) { id, s, c -> snap.openDebts(id, s, c) }
+        DebtsTabRows.rows(snap.parties, side, currencyOrder(snap.currencies, snap.currencyUsage)) { id, s, c -> snap.openDebts(id, s, c) }
     }
     Column(Modifier.fillMaxSize()) {
         // One app bar for the whole tab, in the place every other screen puts it. The two views sit under it: drawn above it, the
@@ -3165,23 +3259,33 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
             )
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            for ((c, v) in totals) {
-                Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
-                    // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
-                    Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
-                        color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("debts_total_value_" + c))
+            // Every currency with either an open total or a credit, not only the ones with an open total: a currency where the shop holds
+            // only a credit never reached this summary, so the merchant was told nothing about money sitting with a supplier.
+            for (c in debtsSummaryCurrencies(totals, credits)) {
+                val v = totals.firstOrNull { it.first == c }?.second
+                if (v != null && v != 0L) {
+                    Row(Modifier.fillMaxWidth().testTag("debts_total_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(S.debtsOpenTotal, color = t.textSecondary, fontSize = 12.sp)
+                        // The figure is the rows' own sum and is never a net, so it carries the side's own word and no sign.
+                        Text(rowWithWord(balanceWords(side, v, personal), formatMinor(kotlin.math.abs(v), c) + " " + S.currencyShort(c)),
+                            color = t.text, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("debts_total_value_" + c))
+                    }
                 }
                 credits.firstOrNull { it.first == c }?.let { (_, credit) ->
-                    Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(P.creditors, color = t.textSecondary, fontSize = 11.sp)
-                        Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
-                            modifier = Modifier.testTag("debts_credit_value_" + c))
+                    if (credit != 0L) {
+                        Row(Modifier.fillMaxWidth().testTag("debts_credit_" + c), horizontalArrangement = Arrangement.SpaceBetween) {
+                            // The book's own word for a credit: the personal book says «لهم دين», the work book the owner's «رصيد زائد» for a
+                            // credit under a debt header. The personal label on a shop's supplier read as more money owed rather than money
+                            // already paid.
+                            Text(debtsCreditLabel(personal), color = t.textSecondary, fontSize = 11.sp)
+                            Text(formatMinor(credit, c) + " " + S.currencyShort(c), color = t.textSecondary, fontSize = 11.sp,
+                                modifier = Modifier.testTag("debts_credit_value_" + c))
+                        }
                     }
                 }
             }
-            if (totals.isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
+            if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
         }
         // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
         // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
@@ -3193,7 +3297,7 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
             Box(Modifier.weight(1f)) { CollectionScreen(snap, { id -> onParty(id, Side.RECEIVABLE) }, withTopBar = false) }
         } else {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp, 8.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.emptySuppliers, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
+                if (rows.isEmpty()) item { Text(if (personal) P.emptyCreditors else S.debtsNoOpenPayable, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("debts_on_me_empty")) }
                 items(rows.size) { i ->
                     val (p, open) = rows[i]
                     Column(Modifier.fillMaxWidth().background(t.surface, RoundedCornerShape(14.dp)).border(1.dp, t.border, RoundedCornerShape(14.dp))
@@ -3244,7 +3348,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
     val reps = remember(snap, todayD) { items.associate { (it.partyId + "|" + it.currency) to snap.repayment(it.partyId, it.currency, todayD) } }
     val remindAfterDays = qapp.prefs.remindAfterDays
     val remindGroups = remember(snap, remindTick, todayD, remindAfterDays) {
-        app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays) }, remindAfterDays)
+        app.qayyid.domain.RemindToday.groups(items.map { app.qayyid.domain.RemindToday.Row(it.partyId, it.name, it.phone, it.currency, it.openMinor, it.oldestDays, it.openDebts) }, remindAfterDays, todayD)
     }
     // One string for the sheet and for the link: what the merchant reads is what WhatsApp is given. It carries every
     // currency this customer owes, the same message his profile sends, because this text leaves the app: two screens must
@@ -3315,7 +3419,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text(r.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(S.daysAgo(r.oldestDays), color = t.textSecondary, fontSize = 11.sp)
+                                        ageBadgeText(r.oldestDays)?.let { Text(it, color = t.textSecondary, fontSize = 11.sp) }
                                         reps[r.partyId + "|" + r.currency]?.state?.takeIf { it != app.qayyid.domain.RepaymentBadge.State.NO_HISTORY }?.let { RepaymentChip(it, "badge_remind_" + r.name + "_" + r.currency, Modifier.padding(top = 3.dp)) }
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
@@ -3371,7 +3475,15 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                             IconBadge(it0.name.take(1), t.tealTint, t.teal, 36)
                             Column(Modifier.weight(1f)) {
                                 Text(it0.name, color = t.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(S.daysAgo(it0.oldestDays), color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                // A row whose only date cannot be read has no age: it says so where the age would be, instead of drawing an age
+                                // computed from an invented date, and instead of leaving a blank the merchant cannot act on.
+                                when (val ageSlot = collectionAgeSlot(it0.openDebts, it0.oldestDays)) {
+                                    CollectionAgeSlot.Unknown ->
+                                        Text(S.agingUnknownDate, color = t.textSecondary, fontSize = 11.sp, modifier = Modifier.background(t.surface, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                    is CollectionAgeSlot.Days ->
+                                        Text(ageSlot.text, color = fg, fontSize = 11.sp, modifier = Modifier.background(tint, RoundedCornerShape(99.dp)).padding(horizontal = 8.dp, vertical = 1.dp).testTag("collect_age_${it0.name}"))
+                                    CollectionAgeSlot.None -> Unit
+                                }
                                 // The last-payment column of the summary: the date of the newest payment that still stands,
                                 // read off the same age the engine already computed so the two can never disagree.
                                 it0.lastPaymentDays?.let { d ->

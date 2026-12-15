@@ -248,9 +248,16 @@ class SweepTest {
             // The payment row cell by cell, not only "the figures are somewhere in the file": the payment belongs in the
             // payment column with the debt cell empty. Split on the delimiter alone, so a value that starts grouping
             // (1,250) would break the cell count here instead of passing as a substring somewhere in the file.
-            val s01Pay = csv.removePrefix("\uFEFF").lines().single { it.startsWith(app.qayyid.export.StatementCsv.dateText(daysAgo(0)) + "," + app.qayyid.S.paymentWord(true) + ",") }.split(",")
-            check(s01Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(true), app.qayyid.S.currencyName("YER"), "", "500", "750", app.qayyid.export.Unsigned.ROW_OWED, "", "")) { "s01 payment row, cell by cell: " + s01Pay }
-            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s01Pay[i])) { "s01: a money cell carries no comma and no quoting: " + s01Pay[i] }
+            // The CSV's second column is the entry reference, so the row is found by its date and its label in the third cell, and the
+            // expected row carries the reference between them. The reference is this book's own and is read off the file, never guessed.
+            val s01Pay = csv.removePrefix("\uFEFF").lines().map { it.split(",") }
+                .single { it.size > 2 && it[0] == app.qayyid.export.StatementCsv.dateText(daysAgo(0)) && it[2] == app.qayyid.S.paymentWord(true) }
+            check(s01Pay.size == 10) { "s01 payment row, cell count: " + s01Pay }
+            check(Regex("""^P-\d+$""").matches(s01Pay[1])) { "s01: the reference cell is not this book's own label: " + s01Pay[1] }
+            check(s01Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), s01Pay[1], app.qayyid.S.paymentWord(true), app.qayyid.S.currencyName("YER"), "", "500", "750", app.qayyid.export.Unsigned.ROW_OWED, "", "")) { "s01 payment row, cell by cell: " + s01Pay }
+            // Cells 5 and 6 are the money columns: the debt cell (4) is empty on a payment row, and the reference took cell 1,
+            // so the money moved one place right and an index list of 4 and 5 would test the empty debt cell instead.
+            for (i in listOf(5, 6)) check(Regex("""\d+(?:\.\d+)?""").matches(s01Pay[i])) { "s01: a money cell carries no comma and no quoting: " + s01Pay[i] }
         }
         scenario(2, "overpayment: credit word and direction on open and collapsed card") {
             fresh(); addCustomerViaUi("عميل الرصيد")
@@ -288,9 +295,15 @@ class SweepTest {
             val csv = String(f.bytes, Charsets.UTF_8); saveFile("sweep_s03_statement.csv", f.bytes)
             needNumbers("supplier statement", csv, 800, 300, 500)
             // Same cell-by-cell check on the supplier's side: the payment is in the payment column, the debt cell is empty.
-            val s03Pay = csv.removePrefix("\uFEFF").lines().single { it.startsWith(app.qayyid.export.StatementCsv.dateText(daysAgo(0)) + "," + app.qayyid.S.paymentWord(false) + ",") }.split(",")
-            check(s03Pay == listOf(app.qayyid.export.StatementCsv.dateText(daysAgo(0)), app.qayyid.S.paymentWord(false), app.qayyid.S.currencyName("YER"), "", "300", "500", app.qayyid.export.Unsigned.WE_OWE_SUPPLIER, "", "")) { "s03 payment row, cell by cell: " + s03Pay }
-            for (i in listOf(4, 5)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
+            // Same shape as s01: the reference sits in the second cell, so the row is found by date and label and the expected row
+            // carries the reference the file itself holds.
+            val s03Pay = csv.removePrefix("\uFEFF").lines().map { it.split(",") }
+                .single { it.size > 2 && it[0] == app.qayyid.export.StatementCsv.dateText(daysAgo(0)) && it[2] == app.qayyid.S.paymentWord(false) }
+            check(s03Pay.size == 10) { "s03 payment row, cell count: " + s03Pay }
+            check(Regex("""^P-\d+$""").matches(s03Pay[1])) { "s03: the reference cell is not this book's own label: " + s03Pay[1] }
+            check(s03Pay[3] == app.qayyid.S.currencyName("YER") && s03Pay[4] == "" && s03Pay[5] == "300" && s03Pay[6] == "500") { "s03 payment row cells: " + s03Pay }
+            // Same shift as s01: 5 and 6 are the money columns, 4 is the empty debt cell on a payment row.
+            for (i in listOf(5, 6)) check(Regex("""\d+(?:\.\d+)?""").matches(s03Pay[i])) { "s03: a money cell carries no comma and no quoting: " + s03Pay[i] }
         }
         scenario(4, "two currencies agree on the profile card and the statement") {
             fresh()

@@ -93,6 +93,7 @@ import app.qayyid.ui.PaymentAllocationScreen
 import app.qayyid.ui.LocalTokens
 import app.qayyid.ui.MainScaffold
 import app.qayyid.ui.NewTxScreen
+import app.qayyid.ui.SearchScreen
 import app.qayyid.ui.NewTxTypeScreen
 import app.qayyid.ui.ModeChoiceScreen
 import app.qayyid.ui.PartyProfileScreen
@@ -136,6 +137,11 @@ sealed interface Route {
     data class License(val note: String? = null) : Route
     data object Cashbook : Route
     data class AddCash(val kind: CashKind) : Route
+    /**
+     * The search destination. The business bar carries it as a tab; the personal bar does not, so the personal book reaches the same
+     * screen from «المزيد» - one destination, one result list, both books.
+     */
+    data object Search : Route
 }
 
 // FragmentActivity (still a ComponentActivity) is what BiometricPrompt needs.
@@ -505,8 +511,12 @@ fun QayyidRoot(
                         // First run has no chip to show that sentence under (the chip is off Welcome, ModeChoice and Profile), so the same
                         // line is shown as a toast there instead of vanishing.
                         if (toastOnRefusal) android.widget.Toast.makeText(app, switchRefusal, android.widget.Toast.LENGTH_LONG).show()
-                        if (e != null) app.prefsOf(target).recordStartupFailure(
-                            "switch to " + target.key + " refused: " + ((e as? QayyidApp.ModeOpenFailedException)?.cause ?: e).let { it.message ?: it.javaClass.simpleName } + " " + System.currentTimeMillis()
+                        // A refusal for a book that EXISTS is filed in that book's own ring. A refusal for a book that was never made is
+                        // filed in the book the merchant is in, because nothing may be written under a mode that has no book: a line
+                        // there reads as "this book was here" to modeSeen, and the next tap then raises the disappeared-book confirmation
+                        // for a book that never existed (run 49316089331).
+                        if (e != null) (if (app.modeExists(target)) app.prefsOf(target) else app.prefsOf(old)).recordStartupFailure(
+                            WriteFailure.startupLine("switch to " + target.key + " refused", (e as? QayyidApp.ModeOpenFailedException)?.cause ?: e)
                         )
                     }
                     return@launch
@@ -563,7 +573,7 @@ fun QayyidRoot(
             Mode.values().filter { app.modeExists(it) }.map { m ->
                 try { BackupController(app, m).let { it.applyPendingCashbook(); it.takePendingUnreadableNotice() } }
                 catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { app.prefsOf(m).recordStartupFailure("pending cashbook " + m.key + ": " + (e.message ?: e.javaClass.simpleName) + " " + System.currentTimeMillis()); false }
+                catch (e: Exception) { app.prefsOf(m).recordStartupFailure(WriteFailure.startupLine("pending cashbook " + m.key, e)); false }
             }.any { it }
         }
         onMain("startupCashbook") {
@@ -691,7 +701,13 @@ fun QayyidRoot(
                 return@launch
             }
             WriteTrace.log("io[" + label + "] resumed after the IO hop")
-            val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+            val fresh: Snapshot? = try { withContext(Dispatchers.IO) { s.snapshot() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                // A reread that failed leaves the screen showing what it showed before the write, which looks like a save that did nothing.
+                // The screen cannot say more than it says, so the reason goes to the log; without this line the stale screen had no trace.
+                val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                WriteTrace.log("io[" + label + "] snapshot reread failed: " + line)
+                null
+            }
             // The snapshot write and the caller's own follow-up (popping a form, pushing the next screen) decide what is on screen
             // next, so they are written on the main thread explicitly. A continuation that comes back on a worker leaves the
             // composition waiting for an event that never comes: the form stays up with its save button disabled and nothing moves.
@@ -860,6 +876,7 @@ fun QayyidRoot(
                     "backup" -> push(Route.Backup)
                     "security" -> push(Route.Security)
                     "rates" -> push(Route.Rates)
+                    "search" -> push(Route.Search)
                     "editlog" -> push(Route.EditLog)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
@@ -957,6 +974,12 @@ fun QayyidRoot(
             onBack = { pop() },
             wasSaved = { k -> app.prefs.saveLanded(k) },
             forgetSave = { k -> app.prefs.forgetSaveLanded(k) },
+        )
+        Route.Search -> SearchScreen(sn,
+            onOpenParty = { id, side -> push(Route.Party(id, side)) },
+            onAddParty = { side -> push(Route.AddParty(side)) },
+            personal = app.mode() == Mode.PERSONAL,
+            onOpenEntry = { push(Route.Details(it)) },
         )
         Route.NewTxType -> NewTxTypeScreen(
             cashbookEnabled = cashbookEnabled,
@@ -1086,7 +1109,13 @@ fun QayyidRoot(
                     val v = withContext(Dispatchers.IO) { app.allocations().view(r.paymentId) }
                     onMain("allocationView") { if (v is Result.Ok) allocView = v.value else allocErr = S.errLine((v as Result.Err).error) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { onMain("allocationViewFailed") { allocErr = S.errGeneric } }
+                catch (e: Exception) {
+                    // The screen can only say "something went wrong", so the reason has to reach the log or it is gone: this is the same
+                    // sink every other failed read and write uses, and the merchant's line is unchanged.
+                    val line = WriteFailure.report(e) { app.prefs.recordWriteFailure(it) }
+                    WriteTrace.log("allocationViewFailed: " + line)
+                    onMain("allocationViewFailed") { allocErr = S.errGeneric }
+                }
             }
             val v = allocView
             if (v == null) {

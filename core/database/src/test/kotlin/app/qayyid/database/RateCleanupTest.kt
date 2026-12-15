@@ -31,7 +31,7 @@ class RateCleanupTest {
 
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { ++tick })
+        repo = LedgerRepository(db, clock = { TestClock.at(++tick) })
         repo.setupBusiness("متجر", "YE", listOf("YER", "SAR", "USD"))
         val p = repo.addParty("علي", "777", true, false).ok()
         repo.recordDebt(p, Side.RECEIVABLE, "YER", Minor(10_000), "2026-01-01").ok()

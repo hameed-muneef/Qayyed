@@ -1280,6 +1280,8 @@ fun CashbookScreen(
     var exportFrom by rememberSaveable { mutableStateOf(customFrom) }
     var exportTo by rememberSaveable { mutableStateOf(customTo) }
     var pendingSave by remember { mutableStateOf<StatementFile?>(null) }
+    // The file the last save attempt targeted, so a retry on the same one can ask the provider to truncate it.
+    var lastSaveUri by remember { mutableStateOf<android.net.Uri?>(null) }
 
     val activeCur = oneBase ?: if (cur in curs) cur else curs.firstOrNull() ?: "YER"
     // The export always names a currency the cashbook really holds; the one-currency view is a display mode, not an export target.
@@ -1315,10 +1317,20 @@ fun CashbookScreen(
     else cashPeriodLabel(exportPeriod)
     // The file's own filter: its period and nothing of the screen's search, kind, category, source, status or currency filter.
     // A file labelled for a period that silently left movements out - because a search was still in the filter bar - was the
-    // defect (Fateh, 13 Dec 2026). What the sheet shows in its preview is now exactly what the file carries.
+    // defect (Fateh, 13 Dec 2026). The sheet's preview reads the STORED rows with this same period, which is what the file carries; it
+    // does not read the screen's lists, so the one-currency view cannot change what the preview says the file holds (see exportPreviewSections).
     val exportFilter = remember(exportFromIso, exportToIso) { CashbookFilter(fromIso = exportFromIso, toIso = exportToIso) }
-    val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter) {
-        CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+    // The card's three figures. In the one-currency view each currency's own totals are converted ONCE and then added, so the card's total
+    // is a conversion of the sums (Hameed, 14 Dec 2026, «تمام مع الاجمالي»). The rows above it keep their own per-row conversion for
+    // drawing, so the card and the rows can disagree by rounding: see cashTotalsInBase for the size of that gap, which grows with the
+    // number of rows in a currency rather than being one minor unit per currency. The lists, counts and breakdowns still read the rows.
+    val summary = remember(allItems, rawItems, activeCur, oneBase, fromIso, toIso, activeFilter) {
+        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+        if (oneBase == null) perRow else {
+            val perCurrency = curs.map { c -> c to CashbookAggregator.summarize(rawItems, c, fromIso, toIso, activeFilter) }
+            val totals = cashTotalsInBase(perCurrency, oneBase)
+            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+        }
     }
     val allCurSummaries = remember(allItems, curs, fromIso, toIso, activeFilter) {
         curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
@@ -1360,14 +1372,26 @@ fun CashbookScreen(
         pendingSave = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save.
+            // The same save the statement screen uses: a provider that hands back no stream is a failure, not a save, and each failure
+            // says which of the three it was instead of one sentence for all of them.
+            val retry = uri == lastSaveUri
             val outcome = attempt {
                 withContext(Dispatchers.IO) {
-                    app.qayyid.data.StatementSave.write(f.bytes) { ctx.contentResolver.openOutputStream(uri) }
+                    val name = app.qayyid.data.StatementSave.pickerDisplayName(ctx, uri)
+                    app.qayyid.data.StatementSave.save(
+                        f.bytes,
+                        retrySameFile = retry,
+                        reportedSize = { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.takeIf { n -> n >= 0 } },
+                        open = { mode -> ctx.contentResolver.openOutputStream(uri, mode) },
+                    ) to name
                 }
             }
             onMain("cashbookStatementSave") {
-                exportMsg = if (outcome.getOrDefault(false)) true to S.statementSaved else false to S.statementFailed
+                outcome.onSuccess { (r, name) ->
+                    lastSaveUri = uri
+                    app.qayyid.data.StatementSave.record(ctx, r)
+                    exportMsg = r.saved to app.qayyid.data.StatementSave.sentenceOf(r, name)
+                }.onFailure { exportMsg = false to S.statementFailed }
             }
         }
     }
@@ -1499,6 +1523,16 @@ fun CashbookScreen(
                     count = summary.items.size,
                     allPeriod = period == "all",
                 )
+                // The card's figure is the conversion of the sums, while the rows below are each converted on their own, so adding them by hand
+                // can give a slightly different number. Said once, here, so the merchant is not left to discover it by arithmetic - and said
+                // without implying the figure is wrong, because the converted total is the figure the owner chose («تمام مع الاجمالي»).
+                if (showsConvertedTotalNote(oneBase)) {
+                    Text(
+                        S.cashConvertedTotalNote,
+                        color = c.text2, fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp).testTag("cash_converted_total_note"),
+                    )
+                }
                 if (curs.size > 1) {
                     CashCard(c) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2035,8 +2069,11 @@ fun CashbookScreen(
         SquareTileItem("cash_export", openExport) { mod ->
             val isAllExport = activeExportCur == "ALL" && curs.size > 1
             val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
-            val exportSections = remember(allItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter) {
-                exportTargetCurs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, exportFromIso, exportToIso, exportFilter) }
+            // The stored rows, not the screen's lists: the file is built from ledger and cash and carries each row's own currency and amount, so
+            // the preview has to read the same rows. It read the converted rows before, and in the one-currency view that made the count and the
+            // three figures disagree with the file - and made the «الكل» chips show a currency as contributing nothing while the file carried it.
+            val exportSections = remember(rawItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter) {
+                exportPreviewSections(rawItems, exportTargetCurs, exportFromIso, exportToIso, exportFilter)
             }
             val exportTotalCount = exportSections.sumOf { it.second.items.size }
             val periodChoices = listOf(
@@ -3008,3 +3045,11 @@ fun CashbookUnreadableScreen(hasBackupCopy: Boolean, afterRestore: Boolean, onRe
         }
     }
 }
+
+/**
+ * Whether the card carries the converted-total line.
+ *
+ * Only while the one-currency view is on: a figure in its own currency is not a conversion, and a note claiming one would be a false statement
+ * about the number above it - worse than no note at all.
+ */
+internal fun showsConvertedTotalNote(oneBase: String?): Boolean = oneBase != null

@@ -35,14 +35,17 @@ class BackupServiceTest {
     private val dbs = mutableListOf<QayyidDatabase>()
     private val pw = "كلمة سر 123".toCharArray()
     private val rkBytes = ByteArray(32) { (it * 7).toByte() }
-    private var tick = 1_000L
+    // The day the suite's own rows are dated: 2026-11-01, the latest date it types. It has to be BEFORE the 2026-12-13 it uses as a
+    // restore day, because a row's last change is the newest of its creation and its own stamp - a clock on the restore day would
+    // put a restored historical row inside that day's file, which is exactly what the export rule must not do.
+    private var tick = TestClock.day("2026-11-01")
     private val R = Side.RECEIVABLE
     private val P = Side.PAYABLE
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
 
     @Before fun setUp() {
         src = QayyidDatabaseFactory.inMemoryForTests(ctx); dbs += src
-        repo = LedgerRepository(src, clock = { ++tick })
+        repo = LedgerRepository(src, clock = { (++tick) })
         repo.setupBusiness("متجر \"الأمل\"", "YE", listOf("YER", "SAR"))
         val ali = repo.addParty("علي", "777", true, false).ok()
         val sup = repo.addParty("Supplier", null, false, true).ok()
@@ -236,7 +239,7 @@ class BackupServiceTest {
         val s = BackupService.restoreInto(dst, file, Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         assertEquals(src.ledgerDao().allEntries().size.toLong(), s.counts["ledger_entry"])
         assertEquals(snapshot(src), snapshot(dst))
-        val r2 = LedgerRepository(dst)
+        val r2 = LedgerRepository(dst, clock = { (++tick) })
         assertTrue(r2.verifyAll().isEmpty())
         assertNull(r2.auditBroken())
         assertEquals(src.ledgerDao().lastAudit()!!.hash.toList(), dst.ledgerDao().lastAudit()!!.hash.toList())
@@ -286,7 +289,7 @@ class BackupServiceTest {
      */
     @Test fun aLegacyRateAboveTheCeilingDoesNotPoisonTheBackup() {
         val fresh = QayyidDatabaseFactory.inMemoryForTests(ctx).also { dbs += it }
-        val r = LedgerRepository(fresh, clock = { ++tick })
+        val r = LedgerRepository(fresh, clock = { (++tick) })
         r.setupBusiness("متجر", "YE", listOf("YER", "USD", "SAR"))
         val tooBig = app.qayyid.domain.FxEstimate.MAX_RATE_SCALED + 1L
         assertTrue(r.importFxIfEmpty(mapOf("USD" to tooBig, "SAR" to 500_000L), emptyMap(), "YER"))
@@ -337,6 +340,28 @@ class BackupServiceTest {
         val dst = staging()
         BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
         try { BackupService.restoreInto(dst, export(), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail() } catch (_: RestoreFailedException) { }
+    }
+
+    /**
+     * Two reversals of one entry. The app cannot write them (the unique index on reverses_entry_id refuses the second), so a file
+     * that carries them came from something else. It is refused with a sentence that says so, and the live book is untouched: a
+     * second cancellation would make the same money read as cancelled twice, and the first one would no longer be the whole story.
+     */
+    @Test fun aFileThatReversesOneEntryTwiceIsRefusedAndNothingIsWritten() {
+        val rows = listOf(
+            bizRow, currencyRow("YER", true), partyRowNamed("p1", "Ali"),
+            entryRow("d1", "p1", "RECEIVABLE", "YER", 1_000),
+            reversalRow("r1", "p1", "RECEIVABLE", "YER", 1_000, "d1"),
+            reversalRow("r2", "p1", "RECEIVABLE", "YER", 1_000, "d1"),
+        )
+        val dst = staging()
+        try {
+            BackupService.restoreInto(dst, crafted(rows), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("the file was accepted")
+        } catch (e: RestoreDoubleReversalException) {
+            assertTrue("the refusal names the double reversal and the row: ${e.message}", (e.message ?: "").contains("d1"))
+        }
+        assertEquals("the refused restore left no row behind", 0, dst.ledgerDao().allEntries().size)
     }
 
     @Test fun backupHoldsNoReadableBusinessData() {
@@ -447,8 +472,15 @@ class BackupServiceTest {
 
     @Test fun duplicateRowIsReportedAsRestoreFailure() {
         val dst = staging()
-        try { BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS); fail("duplicate accepted") }
-        catch (_: RestoreFailedException) { }
+        try {
+            BackupService.restoreInto(dst, crafted(listOf(bizRow, bizRow)), Secret.Password(pw), expectMode = app.qayyid.backup.BackupMode.BUSINESS)
+            fail("duplicate accepted")
+        } catch (e: RestoreDuplicateRowException) {
+            // Named, with a stable code, and with the constraint kept as the cause: the merchant reads a sentence about the file, the log
+            // keeps the fact, and neither is a raw database constraint.
+            assertEquals("restore_duplicate_row", e.code)
+            assertTrue("the constraint is kept as the cause", e.cause is android.database.sqlite.SQLiteConstraintException)
+        }
         assertEquals(0, dst.ledgerDao().entryCount())
     }
 
@@ -565,7 +597,7 @@ class BackupServiceTest {
         assertEquals("the restored row lost its own last-change time", nov, restored.updatedAt)
         assertEquals("dev-new", restored.deviceId)
 
-        val dstRepo = LedgerRepository(dst, clock = { todayNoon })
+        val dstRepo = LedgerRepository(dst, clock = { (todayNoon) })
         val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
         val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
         val todayFile = dstRepo.buildBoxFile("box-1", "dev-new", "هاتف جديد", todayNoon, today.toString(), today.toString(), start, end)

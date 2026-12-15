@@ -14,10 +14,12 @@ import org.junit.Test
 class EditLogTextTest {
     /** Every action the repository writes today. A new one has to be added here and given a label. */
     private val actions = listOf(
-        "party.edit", "party.delete", "party.create", "party.reactivate",
+        "party.edit", "party.delete", "party.create", "party.reactivate", "party.role",
         "entry.create", "entry.note.edit", "entry.date.edit",
         "allocation.create", "allocation.void", "wallet.collect",
-        "cashbook.delete", "cashbook.add",
+        // The actions the app really writes: a manual movement is added or cancelled, and a day is closed or its close corrected.
+        // "cashbook.delete" was in this list and nothing has written it since the cashbook learned to cancel.
+        "cashbook.add", "cashbook.cancel", "cashbook.close", "cashbook.close.correct",
         "fx.rate", "fx.rate.remove", "fx.base", "fx.import",
         "currency.enable", "currency.disable", "currency.default",
         "business.create", "business.name.change", "business.country.change",

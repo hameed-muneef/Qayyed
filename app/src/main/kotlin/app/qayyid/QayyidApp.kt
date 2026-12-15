@@ -5,6 +5,7 @@ import android.content.Context
 import app.qayyid.data.BackupController
 import app.qayyid.data.Mode
 import app.qayyid.data.Store
+import app.qayyid.data.WriteFailure
 import app.qayyid.database.DatabaseKeyStore
 import app.qayyid.database.QayyidDatabase
 import app.qayyid.database.QayyidDatabaseFactory
@@ -55,6 +56,9 @@ class QayyidApp : Application() {
         // thread. An Exception is swallowed (a scratch file that cannot be listed is not a reason to fail the start); an Error is not.
         Thread { try { sweepValidateScratch() } catch (_: Exception) { } }.start()
         Thread { runCatching { app.qayyid.data.ShareStatement.clean(this) } }.start()
+        // The cashbook switch an older build wrote for the whole install is moved in store(m), against the book that actually opens: startup
+        // can fall back to business when the saved book is missing or will not open, and migrating here against the saved pointer gave the
+        // value to a book the merchant was not looking at (Fateh, 15 Dec 2026).
     }
 
     /** The app's one settings file, read without going through [prefs] (which needs [mode]). */
@@ -207,12 +211,16 @@ class QayyidApp : Application() {
         // switch makes a book only when modeExists is false, and a fresh-install restore only when the phone has no book at all.
         val st = try {
             val made = store(m, create = true)
-            markModeSeen(m)
             // Room opens lazily, so right after a create the database may still be closed: modeExists would read false for a book that was
             // just made, background runs would skip it, and the launch fallback could send the app back to business. This one trivial query
             // forces it open and the schema created before this returns, and its failure is what says the book was not made.
             val db = states.getValue(m).db ?: throw IllegalStateException("mode " + m.key + " was created without a database")
             db.openHelper.writableDatabase.query("SELECT count(*) FROM sqlite_master").use { it.moveToFirst() }
+            // The book is marked as having existed only once it has actually opened. Marked before this point, a create that failed -
+            // a key file that could not be written is the case - left "this book was here" behind with no book, so the merchant's next
+            // tap was treated as replacing a book he had lost and raised the create confirmation instead of switching. A book that
+            // never opened is not a book that is gone.
+            markModeSeen(m)
             made
         } catch (e: kotlinx.coroutines.CancellationException) {
             // The file's pattern: a cancelled caller stays cancelled instead of being reported as a book that would not open.
@@ -223,7 +231,11 @@ class QayyidApp : Application() {
             listOf("", "-wal", "-shm", "-journal").forEach { suffix -> java.io.File(path.path + suffix).delete() }
             val why = e.message ?: e.javaClass.simpleName
             app.qayyid.data.WriteTrace.log("createMode[" + m.key + "] failed and was taken back: " + why)
-            runCatching { prefsOf(m).recordStartupFailure("createMode " + m.key + " failed and was taken back: " + why + " " + System.currentTimeMillis()) }
+            // Filed in the book the merchant is actually in, never under the mode this failed for: that mode has no book, and a line
+            // written under its prefix is exactly what made modeSeen() read true for a book that was never made - one failed create
+            // then told the next tap the book had been here and raised the "your book disappeared" confirmation (run 49316089331).
+            // Nothing is written under a mode that has no book, so nothing can stand in for one.
+            runCatching { prefsOf(mode()).recordStartupFailure(app.qayyid.data.WriteFailure.startupLine("createMode " + m.key + " failed and was taken back", e)) }
             // The next attempt therefore starts from nothing instead of finding a book that exists and throws. A failure the open already
             // wrapped keeps its own cause; anything else is wrapped so the caller always gets the mode together with the reason.
             throw if (e is ModeOpenFailedException) e else ModeOpenFailedException(m, e)
@@ -294,11 +306,17 @@ class QayyidApp : Application() {
                 // and the staged key are all still there for the next launch. This launch gives up on the mode: mode() falls back so the app
                 // opens, and store() of this mode keeps throwing, so nothing can be written into the other book in its place.
                 unopenableThisLaunch.add(m)
-                // Recorded ONCE per mode per process. startupFailures is ONE install-level ten-line ring, shared by both modes (Prefs stores it
-                // under the plain key "startup_failures", not through k()), so "against the failing mode" is only about which Prefs instance
-                // writes: the line itself names the mode. Without the guard a launch would fill the ten lines with one failure repeated.
+                // Recorded ONCE per mode per process, in THIS mode's own ten-line ring (Prefs stores it under the mode prefix), so the
+                // line names the book by where it lives and nothing is filed under the other book. Without the guard a launch would fill
+                // the ten lines with one failure repeated.
                 if (unopenableCause.putIfAbsent(m, e) == null) runCatching {
-                    prefsOf(m).recordStartupFailure("mode " + m.key + " restore completion FAILED (" + (e.message ?: e.javaClass.simpleName) + "); the book was not opened this launch, nothing was changed, and the next launch retries it " + System.currentTimeMillis())
+                    val line = WriteFailure.startupLine("mode " + m.key + " restore completion FAILED; the book was not opened this launch, nothing was changed, and the next launch retries it", e)
+                    prefsOf(m).recordStartupFailure(line)
+                    // And once in the book the launch actually lands on, because that is the ring the merchant will be looking at. The failing
+                    // mode keeps its own line - the fact belongs to that book - but a line only in a book nobody can open this launch is a line
+                    // nobody reads: the merchant sees the other book's log, finds nothing, and is told nothing about the book that failed. The
+                    // launch falls back to the business book, so that is the second ring. Bounded the same way: once per mode per process.
+                    if (m != Mode.BUSINESS) runCatching { prefsOf(Mode.BUSINESS).recordStartupFailure(line) }
                 }
                 // Wrapped, not rethrown raw: this is the FIRST failure and the only one the launch ever sees, so the mode has to travel with it
                 // (MainActivity falls back to app.mode(), which has already fallen back to business, and would name the wrong book).
@@ -318,9 +336,13 @@ class QayyidApp : Application() {
         markModeSeen(m)
         // A write the database refused is a result, not an exception, so the failure log is fed from here instead of from
         // a catch: one line per refusal, the same shape as every other failed write.
-        // The ring is THIS mode's, not the active mode's: the hook is reset on every store(m) open, and the store that refused the write is
-        // the one that just opened. A write refused in the personal book must not be filed under the business book's diagnostics.
-        app.qayyid.database.StorageRefusals.onRefusal = { t -> prefsOf(m).recordWriteFailure(t) }
+        // The sink is registered for THIS mode's tag, so the refusal that arrives is filed against the book that refused it even if
+        // the other book opens next: the repository carries its own tag, and opening a book no longer replaces a single callback.
+        app.qayyid.database.StorageRefusals.listen(m.key) { t -> prefsOf(m).recordWriteFailure(t) }
+        // The cashbook switch an older build wrote once for the whole install is moved here, against the book that actually opens. It is
+        // moved once (the marker is install-level), so opening the second book later does not re-run it, and it is moved in the same edit
+        // that retires the old install-wide failure lines.
+        prefsOf(m).moveLegacyCashbookSwitch(m)
         val st = Store(d, m)
         // Exchange rates are not stored any more: the one-currency sheet asks for them every time. Two things happen on
         // every open, in this order. First the old prefs copy is retired (it pre-dates modes and belongs to the business
@@ -335,7 +357,8 @@ class QayyidApp : Application() {
     /** The manual-allocation app path, over the same open database as [store] (the active mode's). */
     @Synchronized fun allocations(): app.qayyid.data.PaymentAllocations {
         store() // opens the database if this is the first call in the process
-        return app.qayyid.data.PaymentAllocations(states.getValue(mode()).db!!)
+        val m = mode()
+        return app.qayyid.data.PaymentAllocations(states.getValue(m).db!!, bookTag = m.key)
     }
 
     /** The database key file and its restore companions of [m], all in no-backup storage. */

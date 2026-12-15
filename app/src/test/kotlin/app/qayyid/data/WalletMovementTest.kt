@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
 class WalletMovementTest {
     private lateinit var db: QayyidDatabase
     private lateinit var repo: LedgerRepository
-    private var tick = 1_000L
+    private var tick = TestClock.day("2026-06-02")
     private var idSeq = 0
     private lateinit var cust: String
     /** The save path the screens use: writing a debt there is what a merchant actually does. */
@@ -45,7 +45,7 @@ class WalletMovementTest {
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         db = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        repo = LedgerRepository(db, clock = { ++tick }, newId = { "id-${++idSeq}" })
+        repo = LedgerRepository(db, clock = { (++tick) }, newId = { "id-${++idSeq}" })
         repo.setupBusiness("Shop", "YE", listOf("YER", "SAR"))
         cust = (repo.addParty("Ali", null, isCustomer = true, isSupplier = false) as Result.Ok).value
     }

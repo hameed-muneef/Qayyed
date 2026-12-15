@@ -16,7 +16,7 @@ object StartupTasks {
             block()
             true
         } catch (e: Exception) {
-            record(name + " " + WriteFailure.logLine(e, System.currentTimeMillis()))
+            record(WriteFailure.startupLine(name, e))
             false
         }
 }

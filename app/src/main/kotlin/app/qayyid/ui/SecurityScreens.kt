@@ -420,6 +420,21 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 )
             } }
             var remOn by remember { mutableStateOf(qapp.prefs.remindersOn) }
+            // Whether Android will actually show a reminder: a system fact, not a preference, so it is read rather than stored, and it is kept
+            // apart from the merchant's own switch. Three states and not one: the app's notifications off, no collection channel yet (a fresh
+            // install, or one where the reminder has never run - nothing to warn about), and a channel the merchant muted.
+            val notifStatus = remember { app.qayyid.data.AndroidNotificationStatus(rctx) }
+            var delivery by remember { mutableStateOf(app.qayyid.data.reminderDelivery(notifStatus)) }
+            // Re-read when the window regains focus, which is exactly what returning from the system settings is: the state can change without
+            // anyone touching the switch, and the merchant should not have to toggle a preference to see the truth.
+            val screenView = androidx.compose.ui.platform.LocalView.current
+            DisposableEffect(screenView) {
+                val l = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
+                    delivery = app.qayyid.data.reminderDelivery(notifStatus)
+                }
+                screenView.viewTreeObserver.addOnWindowFocusChangeListener(l)
+                onDispose { screenView.viewTreeObserver.removeOnWindowFocusChangeListener(l) }
+            }
             // The scheduling result is written after this row is composed (a launch attempt, or the switch below), so it is state too: a
             // pref read alone never redraws the warning.
             var remFailed by remember { mutableStateOf(qapp.prefs.remindersScheduleFailed) }
@@ -449,7 +464,10 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                 onDispose { remSp.unregisterOnSharedPreferenceChangeListener(l) }
             }
             // Android 13+: an app that targets 33 or higher is never asked automatically. Without this request the daily reminder can never be shown.
-            val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+            // The permission answer is one of the ways this state changes, so the row re-reads it here as well.
+            val notifAsk = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+                delivery = app.qayyid.data.reminderDelivery(notifStatus)
+            }
             Card { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Column(Modifier.weight(1f)) {
                     Text(S.reminderSwitch, color = t.text, fontWeight = FontWeight.SemiBold)
@@ -457,6 +475,15 @@ fun SettingsScreen(snap: Snapshot, theme: String, onTheme: (String) -> Unit, onC
                     // The alarm is one for both modes, so the failure is shared; the warning is shown only in a mode whose reminders are on.
                     if (remFailed && remOn) Text(S.reminderScheduleFailed, color = t.rust, fontSize = 12.sp,
                         modifier = Modifier.testTag("reminders_schedule_failed"))
+                    // Shown only while reminders are on: the switch is the merchant's intent, this line is whether it can be carried out. The
+                    // switch itself does not move - nothing here turns his reminders off behind his back.
+                    val blocked = when (delivery) {
+                        app.qayyid.data.ReminderDelivery.APP_OFF -> S.reminderBlockedApp
+                        app.qayyid.data.ReminderDelivery.CHANNEL_MUTED -> S.reminderBlockedChannel
+                        app.qayyid.data.ReminderDelivery.ALLOWED -> null
+                    }
+                    if (remOn && blocked != null) Text(blocked, color = t.rust, fontSize = 12.sp,
+                        modifier = Modifier.testTag("reminders_blocked"))
                 }
                 Switch(checked = remOn, onCheckedChange = {
                     remOn = it; qapp.prefs.remindersOn = it; app.qayyid.data.Reminders.schedule(qapp); remFailed = qapp.prefs.remindersScheduleFailed

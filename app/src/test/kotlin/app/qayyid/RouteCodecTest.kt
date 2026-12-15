@@ -20,12 +20,14 @@ class RouteCodecTest {
         Route.AddEntry(true, "p1", Side.RECEIVABLE),
         Route.Details("e1"), Route.Allocate("e2"), Route.License("حد العملاء"), Route.Cashbook,
         Route.AddCash(CashKind.EXPENSE),
+        // The search destination, which the personal book reaches from «المزيد» because its bar has no search tab.
+        Route.Search,
     )
 
-    @Test fun everyOneOfTheTwentyThreeScreensSurvivesTheRoundTrip() {
-        // 14 data objects and 9 data classes: the whole sealed interface, each variant once. NewTx carries the side the
+    @Test fun everyOneOfTheTwentyFourScreensSurvivesTheRoundTrip() {
+        // 15 data objects and 9 data classes: the whole sealed interface, each variant once. NewTx carries the side the
         // new-transaction chooser settled, so it is listed with one set rather than with none.
-        assertEquals(23, every.size)
+        assertEquals(24, every.size)
         assertEquals(every, RouteCodec.decode(RouteCodec.encode(every)))
     }
 
@@ -68,7 +70,7 @@ class RouteCodecTest {
 
     @Test fun everyScreenThatCarriesNoIdAlwaysResolves() {
         val noId = every.filter { it !is Route.Party && it !is Route.Details && it !is Route.Allocate && it !is Route.AddEntry }
-        assertEquals("19 of the 23 variants carry no id of their own", 19, noId.size)
+        assertEquals("20 of the 24 variants carry no id of their own", 20, noId.size)
         for (r in noId) assertTrue("$r must always resolve", RouteResolution.resolves(r, { false }, { false }))
     }
 

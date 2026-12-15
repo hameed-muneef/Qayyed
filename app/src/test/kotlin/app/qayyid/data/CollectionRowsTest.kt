@@ -76,6 +76,28 @@ class CollectionRowsTest {
     }
 
     @Test
+    fun activityInOneCurrencyDoesNotMoveTheOtherCurrencysRow() {
+        // One customer, two accounts. The YER payment is from last week; the SAR debt has not moved since September. The list sorts and
+        // filters on each row's own last movement, so the SAR row must stay where its own history puts it - before, one payment in YER
+        // moved the SAR row up the list and made it look touched.
+        val one = listOf(party("two", "صاحب عملتين"))
+        val es = listOf(
+            entry("t1", "DEBT", "two", 20_000, "2026-09-01", currency = "SAR"),
+            entry("t2", "DEBT", "two", 30_000, "2026-11-20"),
+            entry("t3", "PAYMENT", "two", 10_000, "2026-11-30"),
+        )
+        val s = Snapshot(null, listOf("YER", "SAR"), one, es)
+
+        val rows = s.collection(today, CollectionFilter.Filter()).associateBy { it.currency }
+        assertEquals("the SAR row is as old as its own last movement", "2026-09-01", rows.getValue("SAR").lastActivityDate)
+        assertEquals("the YER row carries the payment", "2026-11-30", rows.getValue("YER").lastActivityDate)
+
+        // And the month filter reads the row's own activity: only the YER account was touched in November.
+        val november = s.collection(today, CollectionFilter.Filter(period = CollectionFilter.Period.MONTH, month = "2026-11"))
+        assertEquals(listOf("YER"), november.map { it.currency })
+    }
+
+    @Test
     fun overpaymentIsZeroOwedAndCreditHeldBesideIt() {
         assertFalse(rows(CollectionFilter.Filter(status = CollectionFilter.Status.OWES)).any { it.name == "فهد" })
         val fahd = rows(CollectionFilter.Filter(status = CollectionFilter.Status.OVERPAID)).single { it.name == "فهد" }

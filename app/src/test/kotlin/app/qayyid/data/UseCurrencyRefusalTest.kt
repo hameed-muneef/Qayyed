@@ -33,20 +33,27 @@ class UseCurrencyRefusalTest {
     @Before fun setUp() {
         db = QayyidDatabaseFactory.inMemoryForTests(ApplicationProvider.getApplicationContext<Context>())
         store = Store(db, Mode.BUSINESS)
-        allocations = PaymentAllocations(db)
+        // The hand-placed path goes through PaymentAllocations, which carries its own book tag: without it the refusal is filed
+        // under the unnamed book and the listener for this book never sees it. Production passes the mode key (QayyidApp.kt:347).
+        allocations = PaymentAllocations(db, bookTag = Mode.BUSINESS.key)
         store.setup("Shop", "YE", listOf("YER"))
         cust = (store.addParty("Ali", null, true, false) as Result.Ok).value
         // USD is not enabled yet, so using it is a write; the database refuses that write.
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_currency BEFORE INSERT ON currency BEGIN SELECT RAISE(ABORT, 'refused'); END")
-        StorageRefusals.onRefusal = { seen.add(it) }
+        // The refusal is attributed to the book that made it, so the case listens on that book's own tag: Store files under
+        // its mode key, and a listener for any other name would never be handed the line.
+        StorageRefusals.listen(Mode.BUSINESS.key) { seen.add(it) }
     }
 
-    @After fun tearDown() { StorageRefusals.onRefusal = null; db.close() }
+    @After fun tearDown() { StorageRefusals.forget(Mode.BUSINESS.key); db.close() }
 
     private fun assertStopped(r: Result<*>) {
-        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
         assertEquals("the refusal was reported once", 1, seen.size)
-        assertEquals("nothing was written on top of it", 0, db.ledgerDao().allEntries().size)
+        // Same assertion, but it says WHAT it found when it fails: a row here would mean a refused write landed, and the next reader needs its
+        // id, type, currency and date to tell that from a case counting a row it made itself.
+        val rows = db.ledgerDao().allEntries()
+        assertEquals("nothing was written on top of it; found " + rows.joinToString(" | ") { it.id + " " + it.type + " " + it.currency + " " + it.entryDate + " effect=" + it.effectMinor }, 0, rows.size)
     }
 
     @Test fun aRefusedCurrencyStopsAnAddedDebt() = assertStopped(store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01"))
@@ -65,7 +72,7 @@ class UseCurrencyRefusalTest {
         db.openHelper.writableDatabase.execSQL("DROP TRIGGER refuse_currency")
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER refuse_entry BEFORE INSERT ON ledger_entry BEGIN SELECT RAISE(ABORT, 'refused'); END")
         val r = store.addDebt(cust, Side.RECEIVABLE, "USD", 1_000, null, "2026-01-01")
-        assertEquals(LedgerError.Storage, (r as Result.Err).error)
+        assertEquals(LedgerError.RefusedByBook, (r as Result.Err).error)
         assertEquals("the currency was added in the same transaction as the entry, so it was rolled back with it", null, db.ledgerDao().currency("USD"))
     }
 

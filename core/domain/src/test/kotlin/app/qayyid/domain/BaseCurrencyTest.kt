@@ -7,6 +7,17 @@ import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 
 class BaseCurrencyTest {
+    @Test
+    fun anEstimateThatCannotRepresentACurrencySaysSoInsteadOfDroppingIt() {
+        // The total is right and the currency is left out, but the REASON used to be dropped before any surface could say it. A currency with
+        // a rate that cannot be represented is not a currency with no rate, and the model now keeps the two apart.
+        val cap = Ledger.MAX_UNITS
+        val e = BaseCurrency.estimate("YER", listOf("YER" to 100L, "USD" to cap), mapOf("USD" to FxEstimate.MAX_RATE_SCALED))!!
+        assertEquals(100L, e.totalMinor)
+        assertEquals(emptyList<String>(), e.missing, "the rate exists, so this is not a missing rate")
+        assertEquals(listOf("USD"), e.unrepresentable)
+    }
+
     @Test fun defaultsToCountryCurrency() {
         assertEquals("YER", BaseCurrency.effective(null, "YER"))
         assertEquals("YER", BaseCurrency.effective("  ", "yer"))

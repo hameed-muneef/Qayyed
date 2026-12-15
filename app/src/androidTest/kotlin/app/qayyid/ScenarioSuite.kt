@@ -409,14 +409,18 @@ class ScenarioSuite {
                 val p = payment(pid, 6_000, "2026-12-05")
                 check(st().cancel(p) is DomainResult.Ok) { "cancel refused" }
                 val rev = st().snapshot().reversalOf(p) ?: throw AssertionError("no reversal row")
-                st().editEntryDate(rev.id, "2027-01-05")
+                // 2026-12-06, not 2027-01-05: a date is refused when it is after today (owner, 14 Dec 2026), and the edit used to be
+                // silently refused, so the reversal kept the day the cancellation was made and the oracle below failed. The day is the
+                // nearest past one after the payment, which keeps the point of the case - the reversal carries its own date and is the
+                // newest movement - without a date the app will not accept. The edit's own result is checked, so a refusal is loud.
+                check(st().editEntryDate(rev.id, "2026-12-06") is DomainResult.Ok) { "the reversal's date edit was refused" }
                 restart("card_receivable")
                 val s = led()
                 expect("invoice A outstanding", 10_000, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "case 3b, oracle")
                 expect("signed net, lifetime", 10_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 3b, oracle")
                 expect("December collections on the month card", 0, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-12-01", "2026-12-31"), "case 3b, oracle")
                 // The reversal carries its own date, which is the newest movement on the account.
-                expectTrue("the reversal is the newest movement", s.lastMovementDate(pid) == "2027-01-05", "lastMovementDate is " + s.lastMovementDate(pid), "case 3b, oracle (the reversal row carries its own date)")
+                expectTrue("the reversal is the newest movement", s.lastMovementDate(pid) == "2026-12-06", "lastMovementDate is " + s.lastMovementDate(pid), "case 3b, oracle (the reversal row carries its own date)")
             }
 
             scenario("C4", "business") {

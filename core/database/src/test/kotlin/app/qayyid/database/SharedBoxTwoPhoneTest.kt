@@ -77,8 +77,8 @@ class SharedBoxTwoPhoneTest {
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
         startDay(1)
-        a = LedgerRepository(dbA, clock = { aNow }, newId = { "a-${++aSeq}" })
-        b = LedgerRepository(dbB, clock = { bNow }, newId = { "b-${++bSeq}" })
+        a = LedgerRepository(dbA, clock = { (aNow) }, newId = { "a-${++aSeq}" })
+        b = LedgerRepository(dbB, clock = { (bNow) }, newId = { "b-${++bSeq}" })
         for (r in listOf(a, b)) {
             r.setupBusiness("Shop", "YE", listOf("YER"))
             r.ensureBox(box, "دفتر المحل")
@@ -90,7 +90,11 @@ class SharedBoxTwoPhoneTest {
         dbB.close()
     }
 
-    private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
+    /** The value, or the refusal the ledger gave: a ClassCastException here hides the reason the write was refused. */
+    private fun <T> Result<T>.ok(): T = when (this) {
+        is Result.Ok -> value
+        is Result.Err -> throw AssertionError("refused with $error")
+    }
     private fun daoA() = dbA.ledgerDao()
     private fun daoB() = dbB.ledgerDao()
 

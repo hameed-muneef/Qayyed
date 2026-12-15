@@ -29,7 +29,7 @@ class SharedBoxWalletTest {
     private lateinit var dbB: QayyidDatabase
     private lateinit var a: LedgerRepository
     private lateinit var b: LedgerRepository
-    private var now = 1_000_000L
+    private var now = TestClock.day("2026-12-10")
     private var idSeq = 0
     private val R = Side.RECEIVABLE
     private val box = "box-1"
@@ -38,8 +38,8 @@ class SharedBoxWalletTest {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         dbA = QayyidDatabaseFactory.inMemoryForTests(ctx)
         dbB = QayyidDatabaseFactory.inMemoryForTests(ctx)
-        a = LedgerRepository(dbA, clock = { now }, newId = { "a-${++idSeq}" })
-        b = LedgerRepository(dbB, clock = { now }, newId = { "b-${++idSeq}" })
+        a = LedgerRepository(dbA, clock = { (now) }, newId = { "a-${++idSeq}" })
+        b = LedgerRepository(dbB, clock = { (now) }, newId = { "b-${++idSeq}" })
         for (r in listOf(a, b)) { r.setupBusiness("Shop", "YE", listOf("YER")); r.ensureBox(box, "دفتر المحل") }
         now += 1000
     }

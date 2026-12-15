@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -39,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.QayyidApp
 import app.qayyid.S
+import app.qayyid.data.WriteFailure
 import app.qayyid.backup.BoundedRead
 import app.qayyid.backup.DiskFullException
 import app.qayyid.backup.CorruptBackupException
@@ -236,18 +240,55 @@ internal fun RestoreConfirmBody(summary: RestoreSummary, hasData: Boolean, hasBo
     BigButton(S.replaceNow, "rs_commit", color = t.rust, onColor = t.onRust, onClick = onCommit)
 }
 
-private enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
+internal enum class RStep { PICK, SECRET, WORKING, CONFIRM, DONE }
+
+/**
+ * The restore screen's completion state, saved across a recreation.
+ *
+ * Two values and nothing else: which step the screen is on, and what the commit said about the cash book. Both used to be plain `remember`,
+ * so a recreation returned the merchant to file selection as though the restore had never run, and dropped the line that says the cash book
+ * was not applied. The password is deliberately not here - see the note on `secret` in the screen - so a recreation still asks for it again.
+ */
+internal class RestoreProgress(step: RStep = RStep.PICK, cashApplied: Boolean = true) {
+    val stepState = mutableStateOf(step)
+    val cashAppliedState = mutableStateOf(cashApplied)
+
+    companion object {
+        /** Saved as the step's name and the cash-book answer: no object, no file, no secret. */
+        val Saver: Saver<RestoreProgress, Any> = listSaver(
+            save = { listOf(it.stepState.value.name, it.cashAppliedState.value) },
+            restore = { saved ->
+                val name = saved.getOrNull(0) as? String
+                val cash = saved.getOrNull(1) as? Boolean
+                RestoreProgress(
+                    step = RStep.values().firstOrNull { it.name == name } ?: RStep.PICK,
+                    cashApplied = cash ?: true,
+                )
+            },
+        )
+    }
+}
 
 /**
  * What a failed restore says. It is a function of the exception alone so it can be tested without a screen, and because the sentence is the
  * whole point: a file that belongs to the other book and a book with no key are both REFUSALS that changed nothing, and telling the merchant
  * "the copy did not pass the check" sends him to retype a password for a file that is intact.
  */
+/**
+ * Which of the restore reader's refusals a merchant can act on.
+ *
+ * The kind comes from the reader's own closed set (RestoreRefusalKind), not from matching on the code text: the code used to be derived from the
+ * reason, so it varied with the data (a currency code, a table name) and a text match would silently fall through for a book with a different
+ * currency. DAMAGED and INCONSISTENT both mean "restore another copy", and the second says why a file that looked fine was refused. INTERNAL is
+ * this app's own state or an invariant: the generic line, because a merchant cannot act on it and a sentence would only make him retry the same
+ * file.
+ */
 internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     is WrongSecretException -> S.errWrongSecret
     is NewerFormatException -> S.errNewer
     is CorruptBackupException -> S.errCorrupt
-    is DiskFullException -> S.errNoSpace
+    // A confirmed full disk is the only case that may say "no space", and it says it in the reviewer's own words.
+    is DiskFullException -> S.errRestoreNoSpace
     is app.qayyid.data.CashbookStillWaitingException -> S.errCashbookStillWaiting
     // The file's own book is named: "this file is the other book's" is a fact the merchant can act on, not a damaged file.
     // The file's own book is named, and so is the way to it: a merchant who is told only "this is the other book's" is left
@@ -261,7 +302,26 @@ internal fun restoreFailureMessage(e: Throwable): String = when (e) {
     // The void-before-reverse rule: the file cancels a row that still carries a placement in the same file. Nothing is
     // applied, and the merchant is told which kind of inconsistency stopped it rather than "the copy did not pass".
     is app.qayyid.database.RestoreReversalNeedsVoidException -> S.errRestoreReversalNeedsVoid
-    is RestoreFailedException -> S.errCheckFailed
+    // The same entry cancelled twice in one file. Specific in the reader since the reader learned to count it, and swallowed here until now:
+    // a refusal the log can name and the screen cannot is the same as an unnamed one to the person reading it.
+    is app.qayyid.database.RestoreDoubleReversalException -> S.errRestoreDoubleReversal
+    // The phone, not the file: the restore reader now lets a storage failure keep its own type, and the merchant's line has to match it -
+    // "the copy did not pass the check" would send him to restore a sound file when what he needs is space or a readable disk.
+    // The file carries a row it already has: a fact about the file the merchant can act on, not a database constraint name and not
+    // "the copy did not pass the check".
+    is app.qayyid.database.RestoreDuplicateRowException -> S.errRestoreDuplicateRow
+    // The phone, not the file - but NOT the low-space advice unless the disk is confirmed full (DiskFullException above owns that sentence).
+    // An IO or SQLite failure can be a revoked permission, a cloud file that would not open or a corrupt file, and telling a merchant to free
+    // space when that is not the problem sends him to fix the wrong thing.
+    is java.io.IOException, is android.database.sqlite.SQLiteException -> S.errRestoreStorage
+    // The reader's own refusals, told apart by the kind its closed set declares. Everything internal keeps the generic line on purpose.
+    is RestoreFailedException -> when (e.refusal?.kind) {
+        // One action for both, and the same sentence shape: restore another saved copy.
+        app.qayyid.database.RestoreRefusalKind.DAMAGED -> S.errRestoreDamaged
+        app.qayyid.database.RestoreRefusalKind.INCONSISTENT -> S.errRestoreInconsistent
+        // Our state or our invariant: it says the restore did not happen and does not blame the merchant's copy.
+        app.qayyid.database.RestoreRefusalKind.INTERNAL, null -> S.errRestoreInternal
+    }
     else -> S.errCheckFailed
 }
 
@@ -291,7 +351,11 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     val ctl = remember(ctlMode) { BackupController(app, ctlMode) }
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
-    var step by remember { mutableStateOf(RStep.PICK) }
+    // Saved, not merely remembered: a recreation during the completion step used to drop the merchant back to file selection, as if the
+    // restore had never happened, and erased the warning that the cash book was not applied. The password stays out of saved state on
+    // purpose (see the comment on `secret`).
+    val progress = rememberSaveable(saver = RestoreProgress.Saver) { RestoreProgress() }
+    var step by progress.stepState
     var bytes by remember { mutableStateOf<ByteArray?>(null) }
     var useKey by remember { mutableStateOf(false) }
     // Deliberately NOT rememberSaveable: a typed password is not written into saved instance state, so a recreate clears it
@@ -302,15 +366,25 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
     // The staged result travels with the flag that says whether THIS restore staged a key, so the confirm step never reads a flag from a controller
     // instance that may not be the one that staged.
     var staged by remember { mutableStateOf<BackupController.StagedRestore?>(null) }
-    var cashApplied by remember { mutableStateOf(true) }
+    // Saved with the step, because the completion screen's outcome is these lines: a recreation must not turn "the cash book was not
+    // applied" into a plain success.
+    var cashApplied by progress.cashAppliedState
     var askDiscard by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val b = withContext(Dispatchers.IO) { try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } } catch (e: Exception) { null } } // too big = not a backup (no out-of-memory crash)
+            // A provider that refuses the read - a revoked permission, a cloud file that will not open - is the phone, not the file: calling
+            // that "corrupt" sends the merchant to look for another backup when the one he has is fine.
+            var unreadable = false
+            val b = withContext(Dispatchers.IO) {
+                try { ctx.contentResolver.openInputStream(uri)?.use { BoundedRead.readUpTo(it) } }
+                catch (e: java.io.IOException) { unreadable = true; null }
+                catch (e: SecurityException) { unreadable = true; null }
+                catch (e: Exception) { null } // too big = not a backup (no out-of-memory crash)
+            }
             onMain("restorePicked") {
-                if (b == null) err = S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
+                if (b == null) err = if (unreadable) S.errRestoreFileUnreadable else S.errCorrupt else { bytes = b; err = null; step = RStep.SECRET }
             }
         }
     }
@@ -341,6 +415,16 @@ fun RestoreScreen(app: QayyidApp, hasData: Boolean, onBack: () -> Unit, recovery
                             err = null; askDiscard = true; step = RStep.SECRET
                         } else {
                             err = restoreFailureMessage(e)
+                            // A refused restore used to leave no trace anywhere: the screen said one sentence and the diagnostics got nothing.
+                            // The line carries the kind, the class and the stable code - never the reason text, which can name a row - and it goes
+                            // to the ring of the book this restore is for.
+                            runCatching {
+                                // Imported at the top of the file: written as app.qayyid.data.WriteFailure it resolved against this
+                                // screen's own `app` parameter (a QayyidApp), which is how the qualified form failed to compile in
+                                // run 49347500891 ("Unresolved reference 'qayyid'").
+                                val line = WriteFailure.logLine(e, System.currentTimeMillis())
+                                app.prefsOf(ctlMode).recordStartupFailure(line)
+                            }
                             step = RStep.SECRET
                         }
                     }
