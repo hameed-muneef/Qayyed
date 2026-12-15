@@ -73,7 +73,7 @@ class SharedBoxWalletTest {
 
     @Test fun aWalletCollectTravelsAsAWalletPlacementAndBothPhonesAgree() {
         val (cust, _, big) = creditAndOpenDebt()
-        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
         val o = toB(fileFromA())
         assertTrue("refused: ${o.refusal} ${o.readError}", o.ok)
         same(cust)
@@ -91,7 +91,7 @@ class SharedBoxWalletTest {
         tick()
         val dayStart = now
         now += 86_400_000                          // the next day on phone A
-        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok())
+        assertEquals(6_000L, a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         val dayFile = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-02", "2026-12-02", dayStart, now)
         assertTrue("the collect-only day must carry something", app.qayyid.domain.SharedBox.decode(dayFile, box).file!!.ops.isNotEmpty())
         assertTrue(toB(dayFile).ok)
@@ -102,7 +102,7 @@ class SharedBoxWalletTest {
     /** Voiding a placement is also a change with no entry: that day's file carries the void and the phones agree again. */
     @Test fun aVoidAloneMakesThatDaysFileToo() {
         val (cust, pay, _) = creditAndOpenDebt()
-        a.collectFromWallet(cust, "YER").ok(); tick()
+        a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok(); tick()
         assertTrue(toB(fileFromA()).ok)
         tick(); val dayStart = now; now += 86_400_000
         val wallet = dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.origin == AllocationEntity.ORIGIN_WALLET }
@@ -117,7 +117,7 @@ class SharedBoxWalletTest {
     @Test fun anOldFileArrivingAfterANewerOneDoesNotUndoTheCollect() {
         val (cust, pay, _) = creditAndOpenDebt()
         val old = fileFromA(); tick()
-        a.collectFromWallet(cust, "YER").ok(); tick()
+        a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok(); tick()
         val newer = fileFromA()
         assertTrue(toB(newer).ok)
         assertTrue("old file refused: ${toB(old).refusal}", toB(old).ok)
@@ -128,7 +128,7 @@ class SharedBoxWalletTest {
 
     @Test fun aVoidedPlacementStaysVoidedWhenTheStaleFileComesAgain() {
         val (cust, pay, _) = creditAndOpenDebt()
-        a.collectFromWallet(cust, "YER").ok(); tick()
+        a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok(); tick()
         val stale = fileFromA(); tick()
         val wallet = dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.origin == AllocationEntity.ORIGIN_WALLET }
         a.voidAllocation(wallet.id).ok(); tick()
@@ -151,8 +151,8 @@ class SharedBoxWalletTest {
     @Test fun twoPhonesMakingTheIdenticalPlacementAreBothRefusedAlthoughTheirBooksAgree() {
         val (cust, _, _) = creditAndOpenDebt()
         assertTrue(toB(fileFromA()).ok); tick()
-        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
-        assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
+        assertEquals(6_000L, b.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
         same(cust)                                   // the two books already agree on every figure
         val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
         val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
@@ -173,10 +173,10 @@ class SharedBoxWalletTest {
         val (cust, pay, big) = creditAndOpenDebt()
         assertTrue(toB(fileFromA()).ok); tick()
         val older = a.recordDebt(cust, R, "YER", Minor(4_000), "2026-12-01").ok(); tick()
-        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
         assertEquals(4_000L, dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.debtEntryId == older.id }.amountMinor)
         assertEquals(2_000L, dbA.ledgerDao().activeAllocationsOfPayment(pay).first { it.debtEntryId == big }.amountMinor)
-        assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, b.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
         val aBefore = booksOf(dbA); val bBefore = booksOf(dbB)
         val toBRes = toB(fileFromA()); val toARes = toA(fileFromB())
         assertTrue("B took A's file", !toBRes.ok); assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toBRes.refusal)
@@ -227,8 +227,8 @@ class SharedBoxWalletTest {
     @Test fun clearingThePlacementsOnThatPaymentLetsTheSameFileThroughAfterwards() {
         val (cust, pay, _) = creditAndOpenDebt()
         assertTrue(toB(fileFromA()).ok); tick()
-        assertEquals(6_000L, a.collectFromWallet(cust, "YER").ok()); tick()
-        assertEquals(6_000L, b.collectFromWallet(cust, "YER").ok()); tick()
+        assertEquals(6_000L, a.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
+        assertEquals(6_000L, b.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()); tick()
         val stuck = fileFromA()
         assertEquals(LedgerRepository.Refusal.PLACEMENT_CONFLICT, toB(stuck).refusal)
 

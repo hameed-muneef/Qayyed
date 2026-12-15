@@ -435,7 +435,7 @@ class LedgerRepository(
         val e = insertEntry(EntryType.DEBT, partyId, side, currency, amount, amount.units, date, due, description, null, correctionOf)
         // The wallet covers the debt in the same transaction, so a debt is never saved without the cover it was meant to get.
         // An error here means there was nothing to place, which is the normal case: it must not undo the debt.
-        if (collectWallet && side == Side.RECEIVABLE) collectInTx(partyId, currency, null)
+        if (collectWallet) collectInTx(partyId, side, currency, null)
         Result.Ok(e)
     }
 
@@ -1236,15 +1236,15 @@ class LedgerRepository(
      * debt, whichever is smaller, and never more than he actually holds. Returns how much was placed, so the screen can
      * say it. Refused when he holds nothing.
      */
-    fun collectFromWallet(partyId: String, currency: String, amount: Minor? = null): Result<Long> =
-        tx { collectInTx(partyId, currency, amount) }
+    fun collectFromWallet(partyId: String, side: Side, currency: String, amount: Minor? = null): Result<Long> =
+        tx { collectInTx(partyId, side, currency, amount) }
 
     /** The body of [collectFromWallet], for a caller that is already inside a transaction. It writes nothing when it returns an error. */
-    private fun collectInTx(partyId: String, currency: String, amount: Minor?): Result<Long> {
-        checkAccount(partyId, Side.RECEIVABLE, currency)?.let { return err(it) }
-        val rooms = creditRoom(partyId, Side.RECEIVABLE, currency)
+    private fun collectInTx(partyId: String, side: Side, currency: String, amount: Minor?): Result<Long> {
+        checkAccount(partyId, side, currency)?.let { return err(it) }
+        val rooms = creditRoom(partyId, side, currency)
         val available = rooms.sumOf { it.second }
-        val debts = openDebtsInOrder(partyId, Side.RECEIVABLE, currency)
+        val debts = openDebtsInOrder(partyId, side, currency)
         val wanted = minOf(amount?.units ?: Long.MAX_VALUE, available, debts.sumOf { it.second })
         if (wanted <= 0L) return err(LedgerError.NothingInWallet)
         val placement = placeCredit(rooms, debts, wanted)

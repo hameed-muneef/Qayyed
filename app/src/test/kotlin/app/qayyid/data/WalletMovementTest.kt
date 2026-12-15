@@ -80,7 +80,7 @@ class WalletMovementTest {
         assertEquals(6_000L, held())
         assertEquals(6_000L, open())
         val netBefore = repo.balance(cust, R, "YER")
-        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(6_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         assertEquals(0L, open())
         assertEquals(0L, held())
         // No payment row was written: the money was already in the book, so the net balance cannot move twice.
@@ -96,7 +96,7 @@ class WalletMovementTest {
 
     @Test fun anEmptyWalletIsRefusedAndChangesNothing() {
         val d = debt(6_000)
-        assertEquals(LedgerError.NothingInWallet, repo.collectFromWallet(cust, "YER").error())
+        assertEquals(LedgerError.NothingInWallet, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").error())
         assertEquals(6_000L, open())
         assertEquals(0L, held())
         assertTrue(db.ledgerDao().activeAllocationRowsOfDebt(d.id).isEmpty())
@@ -106,7 +106,7 @@ class WalletMovementTest {
         val small = debt(1_000, "2026-01-02")
         debt(6_000, "2026-01-06")
         manualCredit(leftover = 2_500, placedOn = small.id)
-        assertEquals(2_500L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(2_500L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         assertEquals(3_500L, open())
         assertEquals(0L, held())
     }
@@ -116,7 +116,7 @@ class WalletMovementTest {
         debt(4_000, "2026-01-06")
         manualCredit(leftover = 9_000, placedOn = small.id)
         // Asked for more than he owes: only the debt is settled and the rest stays in the wallet.
-        assertEquals(4_000L, repo.collectFromWallet(cust, "YER", Minor(9_000)).ok())
+        assertEquals(4_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER", Minor(9_000)).ok())
         assertEquals(0L, open())
         assertEquals(5_000L, held())
     }
@@ -131,7 +131,7 @@ class WalletMovementTest {
         // The identity the screens lean on: receivable = open debts - credit, so open - held is the net and it cannot
         // move. (open + held is not conserved: collecting spends the credit against the debt.)
         val gapBefore = open() - held()
-        val placed = repo.collectFromWallet(cust, "YER").ok()
+        val placed = repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok()
         assertEquals(gapBefore, open() - held())
         assertEquals(openBefore - placed, open())
         assertEquals(netBefore, repo.balance(cust, R, "YER"))
@@ -209,7 +209,7 @@ class WalletMovementTest {
         repo.recordPayment(cust, R, "YER", Minor(1_000), "2026-01-07").ok()
         assertEquals(300L, open())
         assertEquals(0L, held())
-        assertEquals(LedgerError.NothingInWallet, repo.collectFromWallet(cust, "YER").error())
+        assertEquals(LedgerError.NothingInWallet, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").error())
         assertEquals("nothing may be written", 0, db.ledgerDao().allAllocations().size)
         assertEquals(300L, open())
         assertEquals(0L, held())
@@ -226,7 +226,7 @@ class WalletMovementTest {
         debt(30, "2026-01-06")
         assertEquals(40L, repo.walletState(cust, Side.RECEIVABLE, "YER").manualCredit)
         assertEquals(30L, open())
-        assertEquals(30L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(30L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         assertEquals(0L, open())
         assertEquals(10L, held())
         assertTrue("the automatic payment was frozen into a manual one", db.ledgerDao().activeAllocationsOfPayment(p.id).isEmpty())
@@ -317,10 +317,10 @@ class WalletMovementTest {
                             if (fits) p.placed[d.id] = (p.placed[d.id] ?: 0L) + a
                         } }
                     3 -> assertEquals("$tag collect all", m.collect(null).let { if (it == 0L) null else it },
-                        repo.collectFromWallet(c, cur).let { if (it is Result.Ok) it.value else null })
+                        repo.collectFromWallet(c, Side.RECEIVABLE, cur).let { if (it is Result.Ok) it.value else null })
                     4 -> { val a = 100L * (1 + rnd.nextInt(8))
                         assertEquals("$tag collect $a", m.collect(a).let { if (it == 0L) null else it },
-                            repo.collectFromWallet(c, cur, Minor(a)).let { if (it is Result.Ok) it.value else null }) }
+                            repo.collectFromWallet(c, Side.RECEIVABLE, cur, Minor(a)).let { if (it is Result.Ok) it.value else null }) }
                     5 -> { val p = m.ps.filter { !it.rev && it.placed.isNotEmpty() }.randomOrNull(kr)
                         if (p != null) {
                             val row = db.ledgerDao().activeAllocationsOfPayment(p.id).random(kr)
@@ -359,9 +359,9 @@ class WalletMovementTest {
         val small = debt(1_000, "2026-01-02")
         debt(6_000, "2026-01-06")
         manualCredit(leftover = 6_000, placedOn = small.id)
-        assertEquals(2_500L, repo.collectFromWallet(cust, "YER", Minor(2_500)).ok())
+        assertEquals(2_500L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER", Minor(2_500)).ok())
         assertEquals(3_500L, open()); assertEquals(3_500L, held())
-        assertEquals(3_500L, repo.collectFromWallet(cust, "YER", Minor(9_999)).ok())
+        assertEquals(3_500L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER", Minor(9_999)).ok())
         assertEquals(0L, open()); assertEquals(0L, held())
     }
 
@@ -409,7 +409,7 @@ class WalletMovementTest {
         val small = debt(1_000, "2026-01-02")
         val big = debt(6_000, "2026-01-06")
         manualCredit(leftover = 6_000, placedOn = small.id)
-        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(6_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         val pay = db.ledgerDao().allAllocations().first { it.origin == AllocationEntity.ORIGIN_WALLET }.paymentEntryId
         val same = db.ledgerDao().activeAllocationsOfPayment(pay).associate { it.debtEntryId to Minor(it.amountMinor) }
         repo.replaceAllocations(pay, same).ok()
@@ -430,7 +430,7 @@ class WalletMovementTest {
         val d = debt(3_000, "2026-01-02")
         val pay = repo.recordPayment(cust, R, "YER", Minor(7_000), "2026-01-01").ok()
         repo.allocate(pay.id, d.id, Minor(1_000)).ok()
-        assertEquals(2_000L, repo.collectFromWallet(cust, "YER", Minor(2_000)).ok())
+        assertEquals(2_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER", Minor(2_000)).ok())
         assertEquals(2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(d.id))
         val before = repo.walletState(cust, Side.RECEIVABLE, "YER")
         val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).groupBy { it.debtEntryId }.mapValues { (_, v) -> Minor(v.sumOf { it.amountMinor }) }
@@ -452,7 +452,7 @@ class WalletMovementTest {
         val b2 = debt(4_000, "2026-01-07")
         val pay = repo.recordPayment(cust, R, "YER", Minor(7_000), "2026-01-01").ok()
         repo.allocate(pay.id, small.id, Minor(1_000)).ok()
-        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(6_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).associate { it.debtEntryId to Minor(it.amountMinor) }
         assertEquals(2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(b1.id)); assertEquals(4_000L, Store(db, Mode.BUSINESS).walletPlacedOn(b2.id))
         repo.replaceAllocations(pay.id, same + (b2.id to Minor(3_000))).ok()
@@ -473,7 +473,7 @@ class WalletMovementTest {
         val small = debt(1_000, "2026-01-02")
         debt(6_000, "2026-01-06")
         manualCredit(leftover = 6_000, placedOn = small.id)
-        assertEquals(6_000L, repo.collectFromWallet(cust, "YER").ok())
+        assertEquals(6_000L, repo.collectFromWallet(cust, Side.RECEIVABLE, "YER").ok())
         val row = db.ledgerDao().auditRecent(10).first { it.action == "wallet.collect" }
         assertTrue(row.afterJson.orEmpty(), !row.afterJson.orEmpty().contains("\"date\""))
     }
