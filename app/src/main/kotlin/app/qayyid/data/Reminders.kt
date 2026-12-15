@@ -182,11 +182,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 // recorded with its own code - an inexact alarm gives no result and no readback, so "the arming call threw" is the whole fact.
                 try { Reminders.schedule(ctx) } catch (e: Exception) {
                     runCatching {
-                        val app = ctx.applicationContext as? app.qayyid.QayyidApp
-                        if (app != null) {
-                            val line = WriteFailure.startupLine("reminders", WriteFailure.TaskFailed(WriteFailure.TaskFailed.SCHEDULE_THREW), System.currentTimeMillis())
-                            Prefs(app, Mode.BUSINESS).recordStartupFailure(line)
-                        }
+                        val app = ctx.applicationContext as? QayyidApp
+                        if (app != null) recordRearmFailure(app)
                         WriteTrace.log("reminders rearm failed: " + WriteFailure.codeOf(e))
                     }
                 }
@@ -194,6 +191,19 @@ class ReminderReceiver : BroadcastReceiver() {
             }
         }.start()
     }
+}
+
+/**
+ * The line a failed re-arm leaves, in the ring of the book the phone is on.
+ *
+ * It used to be filed under BUSINESS unconditionally, so a re-arm failure in a personal book was recorded in the business book's ring - the
+ * merchant reads the log of the book he is in and finds either someone else's line or nothing. The ring comes from the saved pointer
+ * ([QayyidApp.savedMode]), never from [QayyidApp.mode]: a receiver that only has to file a line must not fall back, note a fallback, or open
+ * either book to decide where the line goes.
+ */
+internal fun recordRearmFailure(app: QayyidApp, at: Long = System.currentTimeMillis()) {
+    val line = WriteFailure.startupLine("reminders", WriteFailure.TaskFailed(WriteFailure.TaskFailed.SCHEDULE_THREW), at)
+    Prefs(app, app.savedMode()).recordStartupFailure(line)
 }
 
 /** Re-arms the alarm after a reboot or an app update. */
