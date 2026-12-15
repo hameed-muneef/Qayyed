@@ -1861,7 +1861,9 @@ class ScreensTest {
             // The bar above two currencies draws the full name, so the reading accepts either form.
             fun names(code: String) = started.contains(S.currencyShort(code)) || started.contains(S.currencyName(code))
             check(names(base) || names("SAR")) { "the cashbook currency field says something the book does not hold: " + started }
-            click("cash_cur_field"); waitTag("cash_cur_menu"); settle(); shot("currency_menu_cash_320")
+            // The menu carries the field's own tag with _menu on it (CurrencyDropdown: testTag(fieldTag + "_menu")), so the cashbook's
+            // is cash_cur_field_menu. This case waited for cash_cur_menu and timed out on a list that was already open (run 49639877109).
+            click("cash_cur_field"); waitTag("cash_cur_field_menu"); settle(); shot("currency_menu_cash_320")
             val target = if (names("SAR")) "YER" else "SAR"
             click("cash_cur_$target"); settle()
             assertCurrencyField("cash_cur_field", target, "the cashbook entry form after picking " + target)
@@ -1873,10 +1875,13 @@ class ScreensTest {
             // At 2.0 the More grid does not compose every tile, so the cashbook tile is brought into view the way a person
             // would rather than waited for.
             click("tab_4"); reveal("menu_cashbook"); waitTag("menu_cashbook"); click("menu_cashbook"); waitCashbookOpen(); settle()
-            // At 2.0 the render is taken from the cashbook itself rather than by driving the add form through another
-            // scroll and a popup: the field's behaviour at the largest text is asserted on the entry form and in
-            // CurrencyDropdownTest, and what this case adds at 2.0 is the picture of the cashbook's own bar.
+            // At 2.0 the shots are taken from the cashbook itself rather than by driving the add form through another scroll:
+            // the bar, then the list it opens, which is measured here the same way the entry form's list is.
             shot("currency_cash_font2")
+            // The list itself at the largest text, so the cashbook's dropdown is seen and measured there, not only its bar.
+            reveal("cash_cur_field"); waitTag("cash_cur_field"); click("cash_cur_field"); waitTag("cash_cur_field_menu"); settle()
+            shot("currency_menu_cash_font2")
+            assertNoClippedCurrencyRows("cash_cur_field_menu", listOf("cash_cur_SAR", "cash_cur_USD", "cash_cur_YER"))
         } finally {
             try { sc.close() } catch (_: Throwable) {}
             sh("settings put system font_scale 1.0")
