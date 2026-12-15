@@ -102,7 +102,7 @@ fun CurrencyDropdown(
             expanded = open,
             onDismissRequest = { open = false },
             modifier = Modifier
-                .widthIn(min = 168.dp, max = 268.dp)
+                .widthIn(min = 168.dp, max = 300.dp)
                 .heightIn(max = MENU_MAX_HEIGHT_DP)
                 .background(t.surface)
                 .testTag(fieldTag + "_menu"),
@@ -111,20 +111,24 @@ fun CurrencyDropdown(
                 val sel = code == shown
                 DropdownMenuItem(
                     text = {
-                        Text(
-                            itemLabel(code),
-                            color = if (sel) t.navy else t.text,
-                            fontSize = if (compact) 13.sp else 15.sp,
-                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                        )
+                        // The name gets the row's whole width and wraps inside it. It is not capped at a line count and not
+                        // ellipsised: at 2.0 a capped row reported a clipped name, and a list that scrolls has no reason to
+                        // truncate one.
+                        Box(Modifier.fillMaxWidth()) {
+                            Text(
+                                itemLabel(code),
+                                color = if (sel) t.navy else t.text,
+                                fontSize = if (compact) 13.sp else 15.sp,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                softWrap = true,
+                            )
+                        }
                     },
                     trailingIcon = if (sel) ({ Text("✓", color = t.navy, fontSize = 13.sp, fontWeight = FontWeight.Bold) }) else null,
                     onClick = {
                         open = false
                         if (!sel) onSelect(code)
                     },
-                    // No line cap on a name: at 2.0 a two-line cap cut "ريال سعودي" off, and a list that scrolls has no
-                    // reason to truncate. The row grows and the list keeps its own scroll.
                     modifier = Modifier.testTag(itemTag(code)),
                 )
             }
