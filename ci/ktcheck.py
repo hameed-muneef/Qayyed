@@ -51,8 +51,12 @@ def head(repo):
     return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
 
 
+def sdk_dir():
+    return os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or os.path.expanduser("~/android-sdk")
+
+
 def android_jar():
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or os.path.expanduser("~/android-sdk")
+    sdk = sdk_dir()
     hits = sorted(glob.glob(os.path.join(sdk, "platforms", "android-*", "android.jar")))
     if not hits:
         sys.exit("ktcheck: no android.jar under " + sdk + "/platforms")
@@ -74,11 +78,15 @@ def classpath(repo, variant, refresh):
     why = problem()
     if why and refresh:
         print("ktcheck: refreshing the classpath (" + why + ")")
-        env = {**os.environ, "JAVA_HOME": os.path.dirname(os.path.dirname(JAVA))}
+        # A fresh clone has no local.properties (it is not committed), so the gradle task needs the SDK from the environment.
+        env = {**os.environ, "JAVA_HOME": os.path.dirname(os.path.dirname(JAVA)), "ANDROID_HOME": sdk_dir()}
         res = subprocess.run(["./gradlew", "--offline", "-q", ":app:writeCompileClasspath"],
                              cwd=repo, capture_output=True, text=True, env=env)
         if res.returncode != 0:
             sys.exit("ktcheck: writeCompileClasspath failed:\n" + (res.stdout + res.stderr)[-2000:])
+        # Release the daemon the gradle run left behind: the compiler needs the memory more than the daemon does, and on a
+        # small box a resident daemon is what gets the compiler JVM killed.
+        subprocess.run(["./gradlew", "--stop"], cwd=repo, capture_output=True, text=True, env=env)
         why = problem()
     if why:
         sys.exit("ktcheck: refusing to compile against a classpath that is not this tree's (" + why + ").\n"
@@ -97,6 +105,10 @@ def classpath(repo, variant, refresh):
     return entries
 
 
+def stop_daemons(repo):
+    subprocess.run(["./gradlew", "--stop"], cwd=repo, capture_output=True, text=True)
+
+
 def compile_pass(srcs, cp, out_dir, flags, heap="900m"):
     cmd = [JAVA, "-Xmx" + heap, "-cp", one(GRADLE_LIB_GLOB, "the gradle lib directory") + "/*",
            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib",
@@ -111,6 +123,19 @@ def compile_pass(srcs, cp, out_dir, flags, heap="900m"):
         print(text[-3000:] if text.strip() else "ktcheck: the compiler exited " + str(res.returncode) + " with no output (out of memory?)")
     if res.returncode == 0:
         return 0
+    if res.returncode == -9 and not errors:
+        # The JVM was killed for memory. A resident gradle daemon is the usual cause; release it and try once more.
+        print("ktcheck: the compiler was killed for memory, stopping gradle daemons and retrying once")
+        stop_daemons(os.path.dirname(os.path.dirname(out_dir)))
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        text = res.stdout + res.stderr
+        errors = [l for l in text.splitlines() if ": error:" in l]
+        for l in errors:
+            print(l)
+        if res.returncode == 0:
+            return 0
+        if res.returncode != 0 and not errors:
+            print(text[-2000:] if text.strip() else "ktcheck: still killed for memory; free some memory and retry")
     return len(errors) or 1
 
 

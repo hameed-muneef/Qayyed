@@ -176,8 +176,12 @@ androidComponents {
         }.files
         val taskName = "writeCompileClasspath" + name.replaceFirstChar { it.uppercase() }
         tasks.register(taskName) {
+            // Build the artifacts this classpath is made of: from a fresh clone the project dependencies have no jar yet, and
+            // resolving the configuration alone then fails with "File/directory does not exist: core/domain/build/libs/domain.jar".
+            dependsOn(files)
             val out = layout.buildDirectory
             doLast {
+                out.get().asFile.mkdirs()
                 File(out.get().asFile, "compileClasspath-" + name + ".txt")
                     .writeText(files.files.joinToString("\n") { it.absolutePath })
                 val head = providers.exec { commandLine("git", "rev-parse", "HEAD") }.standardOutput.asText.get().trim()
