@@ -1834,7 +1834,7 @@ fun shareCaptionFor(name: String, side: Side): String =
     if (side == Side.RECEIVABLE) S.customerShareText(name) else S.supplierShareText(name)
 
 @Composable
-fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }, onEditParty: (name: String, phone: String?, reason: String?, onSaved: () -> Unit) -> Unit, onDeleteParty: (reason: String?, onDeleted: () -> Unit) -> Unit) {
+fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -> Unit, onPayment: () -> Unit, onEntry: (String) -> Unit, onBack: () -> Unit, onWalletDeposit: (currency: String, amountMinor: Long) -> Unit = { _, _ -> }, onWalletCollect: (currency: String) -> Unit = {}, onEditParty: (name: String, phone: String?, reason: String?, onSaved: () -> Unit) -> Unit, onDeleteParty: (reason: String?, onDeleted: () -> Unit) -> Unit) {
     val t = LocalTokens.current
     val p = snap.party(partyId)
     val customers = side == Side.RECEIVABLE
@@ -2246,12 +2246,18 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
             })
             // The prepaid wallet: what the customer has already paid that no debt is using yet. Read from the same
             // ledger rule as everything else; a deposit is an ordinary payment marked as one.
-            if (curs.isNotEmpty()) {
+            //
+            // Its currencies are the RECEIVABLE ones, not the side the profile is showing: the wallet is the customer side's money
+            // (Snapshot.wallet reads that side, a deposit is written there, collecting spends it there), so on a supplier profile
+            // the card used to appear with the payable currencies and a deposit button writing into an account the party might not
+            // have. A party who is both keeps his wallet on the receivable side, where it belongs.
+            val walletCurs = snap.balances(p.id, app.qayyid.domain.Side.RECEIVABLE).map { it.first }
+            if (walletVisible(p.isCustomer, walletCurs)) {
                 add(SquareTileItem("prof_wallet", openWallet) { mod ->
                     // The deposit's currency is his to see and change. A customer can hold more than one, and this card used to
                     // write the deposit into whichever currency sorts first, with nothing on the card saying which one that was.
-                    var walletPick by androidx.compose.runtime.saveable.rememberSaveable(p.id) { mutableStateOf(curs.first()) }
-                    val walletCur = if (walletPick in curs) walletPick else curs.first()
+                    var walletPick by androidx.compose.runtime.saveable.rememberSaveable(p.id) { mutableStateOf(walletCurs.first()) }
+                    val walletCur = if (walletPick in walletCurs) walletPick else walletCurs.first()
                     val ws = snap.wallet(p.id, walletCur)
                     var amount by remember { mutableStateOf("") }
                     var walletSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
@@ -2269,14 +2275,14 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         onToggle = { openWallet = !openWallet },
                         modifier = mod,
                     ) {
-                        if (curs.size > 1) {
+                        if (walletCurs.size > 1) {
                             // One chip per currency this party holds here. Changing it clears the amount: the same digits mean a
                             // different sum in a currency with a different exponent.
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                for (c in curs) FilterChip(
+                                for (c in walletCurs) FilterChip(
                                     selected = c == walletCur,
                                     onClick = { walletPick = c; setWalletAmount(""); walletMsg = null },
                                     label = { Text(S.currencyShort(c)) },
@@ -2304,12 +2310,21 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().testTag("wallet_amount"),
                         )
                         walletMsg?.let { Text(it, color = t.rust, fontSize = 12.sp, modifier = Modifier.testTag("wallet_msg")) }
-                        BigButton(S.walletDeposit, "wallet_deposit", Modifier.fillMaxWidth()) {
-                            val amt = parseAmount(amount, walletCur)
-                            when {
-                                amt == null || amt <= 0 -> walletMsg = S.errAmount
-                                else -> { setWalletAmount(""); onWalletDeposit(walletCur, amt) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BigButton(S.walletDeposit, "wallet_deposit", Modifier.weight(1f)) {
+                                val amt = parseAmount(amount, walletCur)
+                                when {
+                                    amt == null || amt <= 0 -> walletMsg = S.errAmount
+                                    else -> { setWalletAmount(""); onWalletDeposit(walletCur, amt) }
+                                }
                             }
+                            // The other half of a wallet. The repository has carried collectFromWallet since the wallet was built -
+                            // oldest debt first, never more than he holds, refused when there is nothing to place - and no screen
+                            // called it, so the prepaid balance was money he could pay in and never use. Disabled rather than
+                            // sending a write that comes back as NothingInWallet: nothing to place, or nothing to place it on.
+                            val walletOpen = snap.openDebts(p.id, app.qayyid.domain.Side.RECEIVABLE, walletCur).sumOf { it.second }
+                            BigButton(S.logWalletCollect, "wallet_collect", Modifier.weight(1f),
+                                enabled = walletCollectEnabled(ws.total, walletOpen)) { onWalletCollect(walletCur) }
                         }
                     }
                 })

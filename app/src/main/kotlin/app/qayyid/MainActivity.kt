@@ -1080,6 +1080,12 @@ fun QayyidRoot(
             // Editing and deleting the party on screen. Both writes are audited by the repository (old value, new value, the
             // reason typed in the dialog), and the screen only closes the dialog when the write really landed: a refusal keeps
             // it open over the merchant's own words instead of dropping what he typed.
+            onWalletCollect = { cur ->
+                // collectFromWallet places the balance on what he owes, oldest debt first, and answers how much it placed. The
+                // numbers on the card move with the refreshed snapshot, and a refusal (nothing to place, nothing to place it on)
+                // gets the ledger's own line.
+                io({ s.collectFromWallet(r.id, cur, null) }, label = "walletCollect") { res, _ -> toastIfErr(res) }
+            },
             onEditParty = { name, phone, reason, onSaved ->
                 io({ s.editParty(r.id, name, phone, reason) }, label = "editParty") { res, _ ->
                     if (res is Result.Ok) onSaved() else toast(S.errLine((res as Result.Err).error))
