@@ -109,31 +109,33 @@ fun CurrencyDropdown(
         ) {
             codes.forEach { code ->
                 val sel = code == shown
-                DropdownMenuItem(
-                    text = {
-                        // The name gets the row's whole width and wraps inside it. It is not capped at a line count and not
-                        // ellipsised: at 2.0 a capped row reported a clipped name, and a list that scrolls has no reason to
-                        // truncate one.
-                        Box(Modifier.fillMaxWidth()) {
-                            Text(
-                                itemLabel(code),
-                                color = if (sel) t.navy else t.text,
-                                fontSize = if (compact) 13.sp else 15.sp,
-                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                softWrap = true,
-                                // The name carries its own tag: a case that measures "the row" gets whatever the item's own
-                                // Row measured last, which is not the same thing as the name the person reads.
-                                modifier = Modifier.testTag(itemTag(code) + "_label"),
-                            )
+                // A plain row rather than DropdownMenuItem: the stock item paints a band on the row that takes focus when the
+                // list opens, and a band on the first row while the tick sits on another reads as two current currencies at
+                // once. Nothing here paints a background; the tick and the weight of the text say which one is in use.
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clickable {
+                            open = false
+                            if (!sel) onSelect(code)
                         }
-                    },
-                    trailingIcon = if (sel) ({ Text("✓", color = t.navy, fontSize = 13.sp, fontWeight = FontWeight.Bold) }) else null,
-                    onClick = {
-                        open = false
-                        if (!sel) onSelect(code)
-                    },
-                    modifier = Modifier.testTag(itemTag(code)),
-                )
+                        .heightIn(min = if (compact) 44.dp else 48.dp)
+                        .padding(horizontal = 16.dp, vertical = if (compact) 9.dp else 12.dp)
+                        .testTag(itemTag(code)),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        itemLabel(code),
+                        color = if (sel) t.navy else t.text,
+                        fontSize = if (compact) 13.sp else 15.sp,
+                        fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                        softWrap = true,
+                        // The name carries its own tag: a case that measures "the row" gets whatever the row measured, which
+                        // is not the same thing as the name the person reads.
+                        modifier = Modifier.weight(1f, fill = false).testTag(itemTag(code) + "_label"),
+                    )
+                    if (sel) Text("✓", color = t.navy, fontSize = if (compact) 13.sp else 15.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
