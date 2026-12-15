@@ -983,7 +983,7 @@ private fun cashExclusionTextIsClipped(layout: androidx.compose.ui.text.TextLayo
     return layout.getLineEnd(last) < layout.layoutInput.text.length ||
         (0..last).any { line ->
             layout.isLineEllipsized(line) || layout.getLineBottom(line) > layout.size.height + 1f ||
-                layout.getLineLeft(line) < -1f || layout.getLineRight(line) > layout.size.width + 1f
+                layout.getLineRight(line) - layout.getLineLeft(line) > layout.size.width + 1f
         }
 }
 

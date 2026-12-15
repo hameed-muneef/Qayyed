@@ -49,8 +49,9 @@ class CashLedgerExclusionTest {
     @get:Rule val rule = createComposeRule()
     @After fun reset() = OneCurrencyView.clear()
 
-    // The generic overflow Boolean can be true for fractional text width even when every letter is drawn.
-    // Check actual ellipsis, final text position and line boxes with at most one pixel for rounding.
+    // The generic overflow Boolean can be true for fractional width even when every letter is drawn. For RTL,
+    // Compose's line positions also start at the paragraph's right edge: an absolute edge is not the line width.
+    // Check the line spans, final text position and ellipsis, then check the node's visible bounds independently.
     private fun clipped(layout: TextLayoutResult): Boolean {
         val last = layout.lineCount - 1
         check(last >= 0) { "No line was laid out" }
@@ -60,7 +61,7 @@ class CashLedgerExclusionTest {
         val ellipsized = (0..last).any { layout.isLineEllipsized(it) }
         val missingText = layout.getLineEnd(last) < layout.layoutInput.text.length
         val outside = bounds.any { (left, top, right, bottom) ->
-            left < -1f || top < -1f || right > layout.size.width + 1f || bottom > layout.size.height + 1f
+            right - left > layout.size.width + 1f || top < -1f || bottom > layout.size.height + 1f
         }
         println("cash ledger text geometry: ellipsized=$ellipsized, missingText=$missingText, outside=$outside, size=${layout.size}, lines=$bounds")
         return ellipsized || missingText || outside
@@ -108,9 +109,13 @@ class CashLedgerExclusionTest {
         val caseName = "fx_cash_row_" + case + if (scale > 1f) "_font2" else ""
         captureFxExclusionEvidence(caseName, rule.onNodeWithTag("fx_cash_rows_capture").captureToImage().asAndroidBitmap())
         val titleLayouts = mutableListOf<TextLayoutResult>()
-        rule.onNodeWithTag("cash_row_title_foreign", useUnmergedTree = true)
+        val title = rule.onNodeWithTag("cash_row_title_foreign", useUnmergedTree = true)
             .assertIsDisplayed().assertTextEquals(excluded.category)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
+        title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
+        val titleNode = title.fetchSemanticsNode()
+        val frame = titleNode.layoutInfo.coordinates.size
+        val visible = titleNode.boundsInRoot
+        assertTrue("The viewport must not clip the title", visible.width >= frame.width - 1f && visible.height >= frame.height - 1f)
         val titleLayout = titleLayouts.single()
         println("cash row scale=$scale title size=${titleLayout.size} constraint=${titleLayout.layoutInput.constraints} lines=${titleLayout.lineCount}")
         assertLedgerTitleFits(titleLayout)
