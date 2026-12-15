@@ -41,6 +41,22 @@ Needs JDK 17. The app module also needs the Android SDK (compileSdk 36, targetSd
 ```
 Release signing reads only these environment variables: `QAYYID_KEYSTORE_FILE`, `QAYYID_KEYSTORE_PASSWORD`, `QAYYID_KEY_ALIAS`, `QAYYID_KEY_PASSWORD`. If any is missing the release build is left unsigned. Never commit a keystore or password. See [docs/release/UPLOAD_KEYSTORE_GUIDE_AR.md](docs/release/UPLOAD_KEYSTORE_GUIDE_AR.md).
 
+### Compiling a change without a full run: `ci/ktcheck.py`
+Five compile errors on 14-15 Dec 2026 each cost a forty-minute CI run - an unresolved name, a member that does not
+exist on a type, a bare type name with no import, a function called as a member of the test rule, and a nullable
+receiver. `ci/ktcheck.py` runs the Kotlin embeddable compiler directly, over the module's whole source set, against
+the classpath the module compiles against, and answers in about forty seconds:
+
+```
+JAVA_HOME=<jdk17> ./gradlew --offline -q :app:writeCompileClasspath   # once per commit; records the commit it wrote
+python3 ci/ktcheck.py app/src/main                                    # the app's own sources
+python3 ci/ktcheck.py app/src/androidTest --refresh                   # main + the instrumented sources
+```
+It refuses a classpath written at a different commit rather than compiling against a stale one. It cannot catch what
+a full build decides rather than the compiler - resource ids beyond the generated `R`, manifest merging, R8 and
+shrinking, a dependency present at compile time and missing at runtime, Lint's rules - and it does not run the tests.
+It needs free memory (the instrumented pass uses a 1.4 GB heap); with a Gradle daemon resident the JVM is killed.
+
 ## Rules for changes
 See [CONTRIBUTING.md](CONTRIBUTING.md). Short version: no secrets, no licence private key anywhere in the repo, new Arabic text only in `Strings.kt`, and the docs must match it.
 

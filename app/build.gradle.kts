@@ -155,3 +155,40 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+/**
+ * Writes this module's compile classpaths to files, so a local check can compile a touched file against exactly the
+ * jars the module compiles against (ci/ktcheck.py). The head is written beside them: a classpath from another commit
+ * would report errors that do not exist and miss ones that do, so the check refuses a stale one rather than guessing.
+ *
+ * Resolved through the variant API rather than by resolving the configuration by name: a plain resolve cannot choose
+ * between a project dependency's variants ("the consumer didn't ask for artifactType android-classes-jar").
+ */
+val classpathTasks = mutableListOf<String>()
+androidComponents {
+    onVariants { variant ->
+        if (variant.name != "debug" && variant.name != "debugAndroidTest") return@onVariants
+        val at = variant.androidTest
+        val components = listOfNotNull(variant.name to variant.compileConfiguration, at?.name?.let { it to it.let { _ -> at.compileConfiguration } })
+        for ((name, cfg) in components) {
+        val files = cfg.incoming.artifactView {
+            attributes { attribute(org.gradle.api.attributes.Attribute.of("artifactType", String::class.java), "android-classes-jar") }
+        }.files
+        val taskName = "writeCompileClasspath" + name.replaceFirstChar { it.uppercase() }
+        tasks.register(taskName) {
+            val out = layout.buildDirectory
+            doLast {
+                File(out.get().asFile, "compileClasspath-" + name + ".txt")
+                    .writeText(files.files.joinToString("\n") { it.absolutePath })
+                val head = providers.exec { commandLine("git", "rev-parse", "HEAD") }.standardOutput.asText.get().trim()
+                File(out.get().asFile, "compileClasspath-head.txt").writeText(head)
+                println("writeCompileClasspath: " + name + " -> " + files.files.size + " entries at " + head)
+            }
+        }
+        classpathTasks += taskName
+        }
+    }
+}
+tasks.register("writeCompileClasspath") {
+    dependsOn(classpathTasks)
+}
