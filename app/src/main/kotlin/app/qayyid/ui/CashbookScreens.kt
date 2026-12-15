@@ -980,8 +980,11 @@ private fun cashExclusionTextIsClipped(layout: androidx.compose.ui.text.TextLayo
     if (last < 0) return false
     // Compose reports a visual overflow even when an Arabic line's fractional bottom only rounds past its pixel box.
     // Ellipsis, lost characters, or a line extending beyond that rounding pixel are actual truncation.
-    return layout.isLineEllipsized(last) || layout.getLineEnd(last) < layout.layoutInput.text.length ||
-        layout.getLineBottom(last) > layout.size.height + 1f || layout.didOverflowWidth
+    return layout.getLineEnd(last) < layout.layoutInput.text.length ||
+        (0..last).any { line ->
+            layout.isLineEllipsized(line) || layout.getLineBottom(line) > layout.size.height + 1f ||
+                layout.getLineLeft(line) < -1f || layout.getLineRight(line) > layout.size.width + 1f
+        }
 }
 
 /** Keep a large-print note within two lines. Only a note that overflows opens the complete text on tap. */

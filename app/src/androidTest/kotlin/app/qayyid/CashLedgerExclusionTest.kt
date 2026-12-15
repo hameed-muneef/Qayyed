@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -15,6 +16,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -38,6 +41,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 
@@ -45,12 +49,25 @@ class CashLedgerExclusionTest {
     @get:Rule val rule = createComposeRule()
     @After fun reset() = OneCurrencyView.clear()
 
+    // The generic overflow Boolean can be true for fractional text width even when every letter is drawn.
+    // Check actual ellipsis, final text position and line boxes with at most one pixel for rounding.
     private fun clipped(layout: TextLayoutResult): Boolean {
         val last = layout.lineCount - 1
         check(last >= 0) { "No line was laid out" }
-        return (0..last).any { layout.isLineEllipsized(it) } ||
-            layout.getLineEnd(last) < layout.layoutInput.text.length ||
-            layout.getLineBottom(last) > layout.size.height + 1f || layout.didOverflowWidth
+        val bounds = (0..last).map { line ->
+            listOf(layout.getLineLeft(line), layout.getLineTop(line), layout.getLineRight(line), layout.getLineBottom(line))
+        }
+        val ellipsized = (0..last).any { layout.isLineEllipsized(it) }
+        val missingText = layout.getLineEnd(last) < layout.layoutInput.text.length
+        val outside = bounds.any { (left, top, right, bottom) ->
+            left < -1f || top < -1f || right > layout.size.width + 1f || bottom > layout.size.height + 1f
+        }
+        println("cash ledger text geometry: ellipsized=$ellipsized, missingText=$missingText, outside=$outside, size=${layout.size}, lines=$bounds")
+        return ellipsized || missingText || outside
+    }
+
+    private fun assertLedgerTitleFits(layout: TextLayoutResult) {
+        assertFalse("The note must not squeeze the transaction label", clipped(layout))
     }
 
     private fun verify(case: String, rate: Long?, foreignMinor: Long, cause: ExclusionCause, scale: Float = 1f, expectStack: Boolean = false) {
@@ -96,7 +113,7 @@ class CashLedgerExclusionTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(titleLayouts) }
         val titleLayout = titleLayouts.single()
         println("cash row scale=$scale title size=${titleLayout.size} constraint=${titleLayout.layoutInput.constraints} lines=${titleLayout.lineCount}")
-        assertFalse("The note must not squeeze the transaction label", clipped(titleLayout))
+        assertLedgerTitleFits(titleLayout)
         val noteLayouts = mutableListOf<TextLayoutResult>()
         rowNote.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(noteLayouts) }
         if (clipped(noteLayouts.single())) {
@@ -127,6 +144,32 @@ class CashLedgerExclusionTest {
     @Test fun longReasonDoesNotSqueezeTheTransactionAtFontScaleTwo() =
         verify("extreme_amount", 2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW,
             scale = 2f, expectStack = true)
+
+    @Test fun clippingAssertionRejectsAnEllipsizedTitleAndAcceptsTheSameTitleAtFullWidth() {
+        val narrow = mutableStateOf(true)
+        rule.setContent {
+            QayyidTheme {
+                Text("بضاعة مستوردة", fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(if (narrow.value) 40.dp else 220.dp).testTag("title_control"))
+            }
+        }
+        val title = rule.onNodeWithTag("title_control", useUnmergedTree = true).assertIsDisplayed()
+        fun layout(): TextLayoutResult {
+            val layouts = mutableListOf<TextLayoutResult>()
+            title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            return layouts.single()
+        }
+        val cut = layout()
+        assertTrue("the deliberately narrow title must actually be ellipsized", cut.isLineEllipsized(0))
+        val expectedFailure = assertThrows(AssertionError::class.java) { assertLedgerTitleFits(cut) }
+        assertEquals("The note must not squeeze the transaction label", expectedFailure.message)
+        println("Negative control at 40dp: ${expectedFailure.javaClass.simpleName}: ${expectedFailure.message}")
+        captureFxExclusionEvidence("fx_title_control_ellipsized", title.captureToImage().asAndroidBitmap())
+        rule.runOnIdle { narrow.value = false }
+        assertLedgerTitleFits(layout())
+        println("Positive control at 220dp: the same title passed the same assertion")
+        captureFxExclusionEvidence("fx_title_control_full", title.captureToImage().asAndroidBitmap())
+    }
 
     @Test fun aClippedTwoLineNoteOpensTheCompleteSentenceAtFontScaleTwo() {
         val note = S.excludedTooLarge(S.currencyShort("USD"))
