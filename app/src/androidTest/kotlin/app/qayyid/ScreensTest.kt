@@ -1913,16 +1913,28 @@ class ScreensTest {
         }
     }
 
-    /** No row of an open currency list is cut off at 2.0: each sampled row's text has no visual overflow. */
+    /**
+     * No row of an open currency list is cut off at 2.0: each sampled row's text has no visual overflow.
+     *
+     * Each row is scrolled into the list's viewport before it is measured. The list opens scrolled to the currency that is
+     * already chosen, so a row above it sits outside the viewport and its layout says it overflows when the truth is that the
+     * row is off-screen - the same empty-rect trap that once reported a clipped title that was only scrolled away.
+     */
     private fun assertNoClippedCurrencyRows(menuTag: String, rows: List<String>) {
         check(rule.onAllNodesWithTag(menuTag).fetchSemanticsNodes().isNotEmpty()) { "the currency list is not open" }
         for (row in rows) {
+            rule.onNodeWithTag(menuTag).performScrollToNode(hasTestTag(row))
+            settle()
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             runCatching {
                 rule.onNodeWithTag(row).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
             }
             check(layouts.isNotEmpty()) { row + ": the row is not in the list" }
-            check(layouts.none { it.hasVisualOverflow }) { row + ": the currency name is cut off at 2.0" }
+            val bad = layouts.firstOrNull { it.hasVisualOverflow }
+            check(bad == null) {
+                row + ": the currency name is cut off at 2.0 - lines=" + bad?.lineCount + " size=" + bad?.size +
+                    " overflowWidth=" + bad?.didOverflowWidth + " overflowHeight=" + bad?.didOverflowHeight
+            }
         }
     }
 

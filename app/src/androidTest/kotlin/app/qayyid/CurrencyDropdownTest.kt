@@ -136,10 +136,18 @@ class CurrencyDropdownTest {
         open()
         capture("currency_field_menu_2x")
         for (code in listOf("SAR", "USD", "GBP")) {
+            // Scrolled into the viewport first: the list opens at the chosen row, and a row above it is laid out off-screen.
+            rule.onNodeWithTag("fx_cur_field_menu").performScrollToNode(hasTestTag("fx_cur_$code"))
+            rule.waitForIdle()
             val layouts = mutableListOf<TextLayoutResult>()
             rule.onNodeWithTag("fx_cur_$code").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue(code + ": no text layout was readable", layouts.isNotEmpty())
-            assertTrue(code + ": the currency name is cut off at 2.0", layouts.none { it.hasVisualOverflow })
+            val bad = layouts.firstOrNull { it.hasVisualOverflow }
+            assertTrue(
+                code + ": the currency name is cut off at 2.0 - lines=" + bad?.lineCount + " size=" + bad?.size +
+                    " overflowWidth=" + bad?.didOverflowWidth + " overflowHeight=" + bad?.didOverflowHeight,
+                bad == null,
+            )
         }
     }
 }
