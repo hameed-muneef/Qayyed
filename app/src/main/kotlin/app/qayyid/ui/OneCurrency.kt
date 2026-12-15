@@ -144,6 +144,23 @@ data class CashTotalsInBase(val income: BaseTotal, val expense: BaseTotal) {
  *
  * This is deliberately not the card above it: the card totals in the display currency (see [cashTotalsInBase]), the preview describes the file.
  */
+/**
+ * The currencies the export sheet shows for a report, taken from the writer's own rule so the sheet and the file agree by construction.
+ *
+ * The writer keeps only currencies that hold a row (CashbookExport.targetCurrencies); the sheet used to map over every currency the cashbook
+ * offers, so an «الكل» preview showed a section for a currency the file would not carry. Asking the writer removes the second rule rather than
+ * keeping two rules in step. [candidates] is only the fallback for a writer rule that comes back empty, which it does not do today.
+ */
+fun exportPreviewCurrencies(
+    ledger: app.qayyid.data.Snapshot,
+    cash: app.qayyid.data.CashbookSnapshot,
+    currencyOrAll: String,
+    candidates: List<String>,
+): List<String> {
+    val fromTheWriter = app.qayyid.data.CashbookExport.targetCurrencies(ledger, cash, currencyOrAll)
+    return fromTheWriter.ifEmpty { candidates }
+}
+
 fun exportPreviewSections(
     rows: List<CashItem>,
     currencies: List<String>,

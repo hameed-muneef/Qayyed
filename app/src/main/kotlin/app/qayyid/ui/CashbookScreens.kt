@@ -2151,7 +2151,9 @@ fun CashbookScreen(
         // 6. Export & Share Tile
         SquareTileItem("cash_export", openExport) { mod ->
             val isAllExport = activeExportCur == "ALL" && curs.size > 1
-            val exportTargetCurs = if (isAllExport) curs else listOf(activeExportCur)
+            // The writer's own rule, not the cashbook's candidate list: a currency with no row gets no section in the sheet, because it gets
+            // none in the file. The two cannot drift apart because there is only one rule now.
+            val exportTargetCurs = exportPreviewCurrencies(ledger, cash, activeExportCur, curs)
             // The stored rows, not the screen's lists: the file is built from ledger and cash and carries each row's own currency and amount, so
             // the preview has to read the same rows. It read the converted rows before, and in the one-currency view that made the count and the
             // three figures disagree with the file - and made the «الكل» chips show a currency as contributing nothing while the file carried it.
