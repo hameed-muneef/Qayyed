@@ -199,8 +199,12 @@ object S {
      * The «دين علي» view when it has no open payable. Its rows are filtered to open amounts, so an empty view means there is no open payable in
      * this direction - NOT that the shop has no suppliers, which is what «لا يوجد موردون بعد» says and is false for a shop with four settled
      * ones. That sentence stays on the suppliers list, where it is true.
+     *
+     * The second half names what the list is doing rather than the state of the names: «الأسماء التي لا دين عليها لا تظهر هنا». An earlier
+     * draft said «الأسماء التي سدّدت», which reads as "blocked" as easily as "settled", and on a screen about debts that is the wrong
+     * ambiguity. The change is the owner's, 15 Dec 2026.
      */
-    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي سدّدت لا تظهر هنا."
+    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي لا دين عليها لا تظهر هنا."
     const val name = "الاسم"
     const val phone = "رقم الهاتف (اختياري)"
     const val alsoSupplier = "هو مورد أيضًا"
