@@ -1070,7 +1070,7 @@ fun QayyidRoot(
             onPayment = { push(Route.AddEntry(false, r.id, r.side)) },
             onEntry = { push(Route.Details(it)) }, onBack = { pop() },
             onWalletDeposit = { cur, amt ->
-                io({ s.depositToWallet(r.id, cur, amt, LocalClock.today().toString()) }) { res, _ ->
+                io({ s.depositToWallet(r.id, r.side, cur, amt, LocalClock.today().toString()) }) { res, _ ->
                     // The deposit field takes more digits than the ledger does, so a deposit above the limit comes back as
                     // AmountTooLarge, and toastIfErr gives it the line the entry screens give that same refusal. Every other
                     // refusal gets its own line from the same place.

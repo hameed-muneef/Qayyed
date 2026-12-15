@@ -322,7 +322,7 @@ class ScenarioSuite {
                 payment(pid, 9_000, "2026-12-02")
                 restart("card_receivable")
                 val s = led()
-                val w = s.wallet(pid, "YER")
+                val w = s.wallet(pid, Side.RECEIVABLE, "YER")
                 expect("invoice A outstanding", 0, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "case 1, oracle")
                 expect("unapplied credit", 3_000, w.total, "case 1, oracle")
                 expect("signed net, lifetime", -3_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 1, oracle")
@@ -351,7 +351,7 @@ class ScenarioSuite {
                 val open = s.openDebts(pid, Side.RECEIVABLE, "YER")
                 expect("invoice A outstanding", 10_000, open.single { it.first == "2026-11-10" }.second, "case 2, oracle")
                 expect("invoice B outstanding", 0, open.filter { it.first == "2026-12-05" }.sumOf { it.second }, "case 2, oracle")
-                expect("unapplied credit", 3_000, s.wallet(pid, "YER").total, "case 2, oracle")
+                expect("unapplied credit", 3_000, s.wallet(pid, Side.RECEIVABLE, "YER").total, "case 2, oracle")
                 expect("signed net, lifetime", 7_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 2, oracle")
                 expect("debtor count membership", 1, s.customersWithBalance().toLong(), "case 2, oracle")
                 expect("aging 31-60 as at 2026-12-13", 10_000, s.aging(Side.RECEIVABLE, "YER", LocalDate.of(2026, 12, 13))[1], "case 2, oracle")
@@ -378,7 +378,7 @@ class ScenarioSuite {
                 restart("card_receivable")
                 val s = led()
                 val open = s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }
-                val credit = s.wallet(pid, "YER").total
+                val credit = s.wallet(pid, Side.RECEIVABLE, "YER").total
                 expect("invoice outstanding, receipt with nothing placed", 0, open, "B3 as this build can record it (the receipt spreads FIFO)")
                 expect("unapplied credit, receipt with nothing placed", 0, credit, "B3 as this build can record it")
                 expect("signed net", 0, s.balance(pid, Side.RECEIVABLE, "YER"), "B3 arithmetic")
@@ -396,7 +396,7 @@ class ScenarioSuite {
                 restart("card_receivable")
                 val s = led()
                 expect("invoice A outstanding after the reversal", 10_000, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "case 3a, oracle")
-                expect("unapplied credit", 0, s.wallet(pid, "YER").total, "case 3a, oracle")
+                expect("unapplied credit", 0, s.wallet(pid, Side.RECEIVABLE, "YER").total, "case 3a, oracle")
                 expect("signed net, lifetime", 10_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 3a, oracle")
                 expect("debtor count membership", 1, s.customersWithBalance().toLong(), "case 3a, oracle")
                 expect("December collections on the month card", 0, s.flow("PAYMENT", Side.RECEIVABLE, "YER", "2026-12-01", "2026-12-31"), "case 3a, oracle (a reversed payment is not a live collection)")
@@ -606,7 +606,7 @@ class ScenarioSuite {
                 val s = led()
                 expect("the open debt after a partial payment", 150_000, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "B1 arithmetic (200,000 - 50,000)")
                 expect("the signed net", 150_000, s.balance(pid, Side.RECEIVABLE, "YER"), "B1 arithmetic")
-                expect("unapplied credit", 0, s.wallet(pid, "YER").total, "B1 arithmetic (the payment is fully placed)")
+                expect("unapplied credit", 0, s.wallet(pid, Side.RECEIVABLE, "YER").total, "B1 arithmetic (the payment is fully placed)")
                 val items = CashbookAggregator.unifiedItems(led(), cb().snapshot())
                 expect("the collection in the cashbook", 50_000, items.filter { it.source == CashSource.AUTO_CUSTOMER && it.dateIso == "2026-12-05" }.sumOf { it.amountMinor }, "B1 arithmetic (the receipt is cash)")
             }
@@ -791,7 +791,7 @@ class ScenarioSuite {
                 payment(pid, 9_000, "2026-12-02")
                 val s = led()
                 expect("invoice A outstanding", 0, s.openDebts(pid, Side.RECEIVABLE, "YER").sumOf { it.second }, "case 1, oracle (same ledger rules in a personal book)")
-                expect("unapplied credit", 3_000, s.wallet(pid, "YER").total, "case 1, oracle")
+                expect("unapplied credit", 3_000, s.wallet(pid, Side.RECEIVABLE, "YER").total, "case 1, oracle")
                 expect("signed net, lifetime", -3_000, s.balance(pid, Side.RECEIVABLE, "YER"), "case 1, oracle")
                 expect("debtor count membership", 0, s.customersWithBalance().toLong(), "case 1, oracle")
             }

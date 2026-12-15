@@ -48,7 +48,7 @@ object StatementExport {
      * deposit made afterwards stays out of it.
      */
     fun walletAt(snap: Snapshot, partyId: String, side: Side, currency: String, period: StatementPeriod.Period?): Long =
-        if (side != Side.RECEIVABLE) 0L else snap.wallet(partyId, currency, period?.to).total
+        if (side != Side.RECEIVABLE) 0L else snap.wallet(partyId, side, currency, period?.to).total
 
     /**
      * The entries a statement may call cancelled: those whose cancellation is dated on or before the period's last day.

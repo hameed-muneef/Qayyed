@@ -35,7 +35,7 @@ class StatementAfterReplacedAllocationsTest {
 
         // the placement on d2 is the statement's truth: d1 stays open in full
         val expected = listOf("2026-03-01" to 60_000L)
-        assertEquals(expected, before.wallet("c", "YER", "2026-03-31").openDebts)
-        assertEquals(expected, after.wallet("c", "YER", "2026-03-31").openDebts)
+        assertEquals(expected, before.wallet("c", Side.RECEIVABLE, "YER", "2026-03-31").openDebts)
+        assertEquals(expected, after.wallet("c", Side.RECEIVABLE, "YER", "2026-03-31").openDebts)
     }
 }

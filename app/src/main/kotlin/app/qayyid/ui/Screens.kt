@@ -2213,7 +2213,7 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                     // write the deposit into whichever currency sorts first, with nothing on the card saying which one that was.
                     var walletPick by androidx.compose.runtime.saveable.rememberSaveable(p.id) { mutableStateOf(curs.first()) }
                     val walletCur = if (walletPick in curs) walletPick else curs.first()
-                    val ws = snap.wallet(p.id, walletCur)
+                    val ws = snap.wallet(p.id, side, walletCur)
                     var amount by remember { mutableStateOf("") }
                     var walletSel by remember { mutableStateOf(androidx.compose.ui.text.TextRange(0)) }
                     fun setWalletAmount(v: String) { amount = v; walletSel = androidx.compose.ui.text.TextRange(v.length) }

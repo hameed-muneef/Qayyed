@@ -1150,9 +1150,9 @@ class LedgerRepository(
      * debts as they stand now (oldest first) and its unspent part is credit, which is exactly "purchases deduct from
      * the wallet" with no second bookkeeping to drift. Same checks and caps as any payment.
      */
-    fun recordWalletDeposit(partyId: String, currency: String, amount: Minor, date: String,
+    fun recordWalletDeposit(partyId: String, side: Side, currency: String, amount: Minor, date: String,
                             description: String? = null): Result<LedgerEntryEntity> =
-        recordPayment(partyId, Side.RECEIVABLE, currency, amount, date, emptyMap(), description, null,
+        recordPayment(partyId, side, currency, amount, date, emptyMap(), description, null,
             LedgerEntryEntity.PURPOSE_WALLET_DEPOSIT)
 
     // ---- the wallet as a movement ---------------------------------------------------------------------------------
@@ -1262,8 +1262,8 @@ class LedgerRepository(
      * pool credit + manual credit, and what stays open after the pool. Reversing a deposit simply removes it here;
      * debts it was covering at read time show open again, so no balance is ever phantom.
      */
-    fun walletState(partyId: String, currency: String): app.qayyid.domain.Wallet.State =
-        walletOf(partyId, Side.RECEIVABLE, currency)
+    fun walletState(partyId: String, side: Side, currency: String): app.qayyid.domain.Wallet.State =
+        walletOf(partyId, side, currency)
 
     /**
      * The same state for either side, because the rule is the same on both: a supplier's bill is a debt and a payment to him is a

@@ -31,21 +31,21 @@ class WalletSnapshotTest {
     private val snap = Snapshot(null, listOf("YER"), parties, entries)
 
     @Test fun theUnspentPartOfAPaymentIsTheWallet() {
-        val w = snap.wallet("salem", "YER")
+        val w = snap.wallet("salem", Side.RECEIVABLE, "YER")
         assertEquals(50_000L, w.total)
         assertEquals(0, w.openDebts.size) // the payment covered the debt in full
     }
 
     @Test fun aCustomerWhoPaidNothingHasNoWallet() {
-        assertEquals(0L, snap.wallet("nasser", "YER").total)
+        assertEquals(0L, snap.wallet("nasser", Side.RECEIVABLE, "YER").total)
     }
 
     @Test fun aPaymentWithNoDebtIsAllCredit() {
-        assertEquals(30_000L, snap.wallet("huda", "YER").total)
+        assertEquals(30_000L, snap.wallet("huda", Side.RECEIVABLE, "YER").total)
     }
 
     @Test fun anotherCurrencyIsAnotherWallet() {
-        assertEquals(0L, snap.wallet("salem", "USD").total)
+        assertEquals(0L, snap.wallet("salem", Side.RECEIVABLE, "USD").total)
     }
 
     // ---- the totals screen's own line: what the shop is holding, kept apart from what it is owed.

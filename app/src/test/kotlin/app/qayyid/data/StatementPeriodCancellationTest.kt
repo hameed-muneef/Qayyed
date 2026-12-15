@@ -75,14 +75,14 @@ class StatementPeriodCancellationTest {
     }
 
     @Test fun theWalletOnThePeriodsLastDayStillCountsTheLaterCancelledDeposit() {
-        assertEquals(50_000L, snap.wallet("ali", "YER", "2026-01-31").total)
-        assertEquals(0L, snap.wallet("ali", "YER").total)
-        assertEquals(0L, snap.wallet("ali", "YER", "2026-02-28").total)
+        assertEquals(50_000L, snap.wallet("ali", Side.RECEIVABLE, "YER", "2026-01-31").total)
+        assertEquals(0L, snap.wallet("ali", Side.RECEIVABLE, "YER").total)
+        assertEquals(0L, snap.wallet("ali", Side.RECEIVABLE, "YER", "2026-02-28").total)
     }
 
     @Test fun currentFiguresAreUnchangedByTheDateRule() {
         // No period: the same cancelled set as before the change.
         assertEquals(setOf("p1"), snap.reversedIds)
-        assertEquals(0L, snap.wallet("ali", "YER", null).total)
+        assertEquals(0L, snap.wallet("ali", Side.RECEIVABLE, "YER", null).total)
     }
 }

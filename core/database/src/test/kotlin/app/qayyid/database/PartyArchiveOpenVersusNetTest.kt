@@ -53,7 +53,7 @@ class PartyArchiveOpenVersusNetTest {
         repo.recordPayment(p, R, "YER", Minor(1_000), "2026-12-02", allocs = mapOf(debt.id to Minor(400))).ok(); now += 1000
 
         assertEquals("the net is zero, which is why the old guard let this through", 0L, db.ledgerDao().balance(p, "RECEIVABLE", "YER"))
-        val before = repo.walletState(p, "YER")
+        val before = repo.walletState(p, Side.RECEIVABLE, "YER")
         assertEquals("600 still open", 600L, before.openDebts.sumOf { it.second })
         assertEquals("600 held as credit", 600L, before.total)
 
@@ -62,7 +62,7 @@ class PartyArchiveOpenVersusNetTest {
         assertEquals(LedgerError.PartyHasBalance, (r as Result.Err).error)
         assertNull("the party is still active", db.ledgerDao().party(p)!!.archivedAt)
         // Nothing was changed by the refusal: both figures are still there, which is the whole point of refusing.
-        val after = repo.walletState(p, "YER")
+        val after = repo.walletState(p, Side.RECEIVABLE, "YER")
         assertEquals(600L, after.openDebts.sumOf { it.second })
         assertEquals(600L, after.total)
     }

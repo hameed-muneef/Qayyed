@@ -70,8 +70,8 @@ class WalletMovementTest {
     }
 
     /** Everything the customer owes, still open, by the same rule the screens read. */
-    private fun open() = repo.walletState(cust, "YER").openDebts.sumOf { it.second }
-    private fun held() = repo.walletState(cust, "YER").total
+    private fun open() = repo.walletState(cust, Side.RECEIVABLE, "YER").openDebts.sumOf { it.second }
+    private fun held() = repo.walletState(cust, Side.RECEIVABLE, "YER").total
 
     @Test fun collectingFromAWalletSettlesTheDebtAndWritesNoPayment() {
         val small = debt(1_000, "2026-01-02")
@@ -190,17 +190,17 @@ class WalletMovementTest {
         val small = debt(1_000, "2026-01-02")
         manualCredit(leftover = 6_000, placedOn = small.id)
         val snapBefore = Store(db, Mode.BUSINESS).snapshot()
-        assertEquals(6_000L, snapBefore.wallet(cust, "YER", "2026-01-31").total)
+        assertEquals(6_000L, snapBefore.wallet(cust, Side.RECEIVABLE, "YER", "2026-01-31").total)
 
         tick = at("2026-02-10")
         repo.voidAllocation(db.ledgerDao().allAllocations().single().id).ok()
 
         val after = Store(db, Mode.BUSINESS).snapshot()
-        assertEquals("the January statement changed after the fact", 6_000L, after.wallet(cust, "YER", "2026-01-31").total)
+        assertEquals("the January statement changed after the fact", 6_000L, after.wallet(cust, Side.RECEIVABLE, "YER", "2026-01-31").total)
         // After the void the payment has no live rows, so today it is automatic pool money; in January it was still
         // a manual placement. The total is the same either way, so the kind of credit is what proves the date rule.
-        assertEquals(0L, after.wallet(cust, "YER").manualCredit)
-        assertEquals("January still sees the manual placement", 6_000L, after.wallet(cust, "YER", "2026-01-31").manualCredit)
+        assertEquals(0L, after.wallet(cust, Side.RECEIVABLE, "YER").manualCredit)
+        assertEquals("January still sees the manual placement", 6_000L, after.wallet(cust, Side.RECEIVABLE, "YER", "2026-01-31").manualCredit)
     }
 
     @Test fun anAutomaticPaymentThatIsAlreadySpentIsNotWalletMoney() {
@@ -224,7 +224,7 @@ class WalletMovementTest {
         val q = repo.recordPayment(cust, R, "YER", Minor(1_040), "2026-01-05").ok()
         repo.allocate(q.id, keep.id, Minor(1_000)).ok()
         debt(30, "2026-01-06")
-        assertEquals(40L, repo.walletState(cust, "YER").manualCredit)
+        assertEquals(40L, repo.walletState(cust, Side.RECEIVABLE, "YER").manualCredit)
         assertEquals(30L, open())
         assertEquals(30L, repo.collectFromWallet(cust, "YER").ok())
         assertEquals(0L, open())
@@ -343,7 +343,7 @@ class WalletMovementTest {
                             if (repo.editEntryDate(id, nd) is Result.Ok) { if (e is Model.D) e.date = nd else (e as Model.P).date = nd }
                         } }
                 }
-                val st = repo.walletState(c, cur)
+                val st = repo.walletState(c, Side.RECEIVABLE, cur)
                 assertEquals("$tag ordered open debts (a collect that settles the wrong debt fails here)", m.openList(), st.openDebts)
                 assertEquals("$tag owed", m.owed(), st.openDebts.sumOf { it.second })
                 assertEquals("$tag held", m.held(), st.total)
@@ -394,7 +394,7 @@ class WalletMovementTest {
         val feb = debt(50, "2026-02-05")
         tick = at("2026-01-20")
         repo.allocate(pay.id, feb.id, Minor(40)).ok()
-        val w = Store(db, Mode.BUSINESS).snapshot().wallet(cust, "YER", "2026-01-31")
+        val w = Store(db, Mode.BUSINESS).snapshot().wallet(cust, Side.RECEIVABLE, "YER", "2026-01-31")
         assertEquals("what the January statement prints as the wallet", 40L, w.total)
         assertEquals("nothing of it is a hand placement", 0L, w.manualCredit)
         assertEquals("and nothing is owed in January", 0L, w.openDebts.sumOf { it.second })
@@ -432,11 +432,11 @@ class WalletMovementTest {
         repo.allocate(pay.id, d.id, Minor(1_000)).ok()
         assertEquals(2_000L, repo.collectFromWallet(cust, "YER", Minor(2_000)).ok())
         assertEquals(2_000L, Store(db, Mode.BUSINESS).walletPlacedOn(d.id))
-        val before = repo.walletState(cust, "YER")
+        val before = repo.walletState(cust, Side.RECEIVABLE, "YER")
         val same = db.ledgerDao().activeAllocationsOfPayment(pay.id).groupBy { it.debtEntryId }.mapValues { (_, v) -> Minor(v.sumOf { it.amountMinor }) }
         assertEquals(mapOf(d.id to Minor(3_000)), same)
         repo.replaceAllocations(pay.id, same).ok()
-        val after = repo.walletState(cust, "YER")
+        val after = repo.walletState(cust, Side.RECEIVABLE, "YER")
         assertEquals(before.total, after.total)
         assertEquals(before.manualCredit, after.manualCredit)
         assertEquals(before.openDebts.sumOf { it.second }, after.openDebts.sumOf { it.second })

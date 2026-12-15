@@ -299,8 +299,7 @@ class Snapshot(
      * the profile and the ledger cannot disagree. Same inputs the repository feeds it: live debts, live payments, live
      * allocation rows.
      */
-    fun wallet(partyId: String, currency: String, through: String? = null): app.qayyid.domain.Wallet.State {
-        val side = Side.RECEIVABLE
+    fun wallet(partyId: String, side: Side, currency: String, through: String? = null): app.qayyid.domain.Wallet.State {
         // [through] answers "what did he hold on that date", which is what a period statement needs: a deposit made
         // after the period must not appear in a statement that ends before it.
         val cancelled = if (through == null) reversedIds else reversedThrough(through)
@@ -499,11 +498,11 @@ class Store(private val db: QayyidDatabase, val mode: Mode) {
     )
 
     /** The customer's prepaid balance in one currency, straight from the repository's own rule. */
-    fun wallet(partyId: String, currency: String) = repo.walletState(partyId, currency)
+    fun wallet(partyId: String, side: Side, currency: String) = repo.walletState(partyId, side, currency)
 
     /** Puts money into the customer's wallet: an ordinary unallocated payment marked as a deposit, same checks as any payment. */
-    fun depositToWallet(partyId: String, currency: String, amountMinor: Long, date: String) =
-        repo.recordWalletDeposit(partyId, currency, app.qayyid.domain.Minor(amountMinor), date)
+    fun depositToWallet(partyId: String, side: Side, currency: String, amountMinor: Long, date: String) =
+        repo.recordWalletDeposit(partyId, side, currency, app.qayyid.domain.Minor(amountMinor), date)
 
     /**
      * Takes money out of the customer's wallet and puts it on what he owes, oldest debt first, up to [amountMinor] or

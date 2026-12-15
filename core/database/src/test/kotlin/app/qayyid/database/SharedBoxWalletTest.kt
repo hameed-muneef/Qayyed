@@ -64,7 +64,7 @@ class SharedBoxWalletTest {
     }
 
     private fun same(cust: String, x: LedgerRepository = a, y: LedgerRepository = b) {
-        val sa = x.walletState(cust, "YER"); val sb = y.walletState(cust, "YER")
+        val sa = x.walletState(cust, Side.RECEIVABLE, "YER"); val sb = y.walletState(cust, Side.RECEIVABLE, "YER")
         assertEquals("owed", sa.openDebts.sumOf { it.second }, sb.openDebts.sumOf { it.second })
         assertEquals("held", sa.total, sb.total)
         assertEquals("manual credit", sa.manualCredit, sb.manualCredit)
@@ -78,7 +78,7 @@ class SharedBoxWalletTest {
         assertTrue("refused: ${o.refusal} ${o.readError}", o.ok)
         same(cust)
         assertEquals(1, dbB.ledgerDao().activeAllocationRowsOfDebt(big).count { it.origin == AllocationEntity.ORIGIN_WALLET })
-        assertEquals(0L, b.walletState(cust, "YER").total)
+        assertEquals(0L, b.walletState(cust, Side.RECEIVABLE, "YER").total)
     }
 
     /**
@@ -96,7 +96,7 @@ class SharedBoxWalletTest {
         assertTrue("the collect-only day must carry something", app.qayyid.domain.SharedBox.decode(dayFile, box).file!!.ops.isNotEmpty())
         assertTrue(toB(dayFile).ok)
         same(cust)
-        assertEquals(0L, b.walletState(cust, "YER").total)
+        assertEquals(0L, b.walletState(cust, Side.RECEIVABLE, "YER").total)
     }
 
     /** Voiding a placement is also a change with no entry: that day's file carries the void and the phones agree again. */
@@ -110,7 +110,7 @@ class SharedBoxWalletTest {
         val dayFile = a.exportBox(box, "dev-a", "هاتف أ", now, "2026-12-02", "2026-12-02", dayStart, now)
         assertTrue(toB(dayFile).ok)
         same(cust)
-        assertEquals(6_000L, b.walletState(cust, "YER").total)
+        assertEquals(6_000L, b.walletState(cust, Side.RECEIVABLE, "YER").total)
     }
 
     /** A phone restored from an older copy, or an old file forwarded late: the newer file arrived first. */
@@ -122,7 +122,7 @@ class SharedBoxWalletTest {
         assertTrue(toB(newer).ok)
         assertTrue("old file refused: ${toB(old).refusal}", toB(old).ok)
         same(cust)
-        assertEquals(0L, b.walletState(cust, "YER").total)
+        assertEquals(0L, b.walletState(cust, Side.RECEIVABLE, "YER").total)
         assertTrue(dbB.ledgerDao().activeAllocationsOfPayment(pay).isNotEmpty())
     }
 
@@ -248,8 +248,8 @@ class SharedBoxWalletTest {
         // had placed by hand is open again, because a row he voided stays voided when the same file comes back (a phone
         // that withdrew a placement keeps it withdrawn). So the file is unstuck, but the two books are not identical
         // until he places that 1,000 again: his own action, not the import's. Asserted, not assumed.
-        assertEquals(1_000L, b.walletState(cust, "YER").openDebts.sumOf { it.second })
-        assertEquals(0L, a.walletState(cust, "YER").openDebts.sumOf { it.second })
+        assertEquals(1_000L, b.walletState(cust, Side.RECEIVABLE, "YER").openDebts.sumOf { it.second })
+        assertEquals(0L, a.walletState(cust, Side.RECEIVABLE, "YER").openDebts.sumOf { it.second })
     }
 
     /**
