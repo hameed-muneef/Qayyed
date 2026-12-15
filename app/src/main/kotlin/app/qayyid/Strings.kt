@@ -1200,6 +1200,12 @@ object S {
     /** The short form, for a table row or a currency bar that already carries its own currency. */
     const val noRateShort = "بدون سعر صرف"
 
+    // Affected single-currency figures and Cashbook rows, approved by the owner on 15 Dec 2026.
+    fun excludedNoRate(name: String) = "$name: بدون سعر صرف، غير محسوبة في الإجمالي"
+    fun excludedTooLarge(name: String) = "$name: المبلغ أكبر من الحد الأقصى، غير محسوبة في الإجمالي"
+    fun dayExcludedNoRate(name: String) = "الإجمالي لا يشمل: $name بدون سعر صرف"
+    fun dayExcludedTooLarge(name: String) = "الإجمالي لا يشمل: $name، المبلغ أكبر من الحد الأقصى"
+
     /**
      * The one-currency statement and export: the two tables in the document and the rates line at its end.
      *

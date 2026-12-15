@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.P
@@ -627,6 +629,7 @@ private fun CashSummaryHeroCard(
     count: Int,
     compact: Boolean = false,
     allPeriod: Boolean = false,
+    converted: CashTotalsInBase? = null,
 ) {
     val totalVol = incomeMinor + expenseMinor
     val incPct = if (totalVol > 0L) ((incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
@@ -663,6 +666,9 @@ private fun CashSummaryHeroCard(
                     fontSize = if (compact) 22.sp else 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
+                cardExclusionNotes(converted?.exclusions)?.let {
+                    Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_net_exclusions"))
+                }
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
@@ -731,6 +737,9 @@ private fun CashSummaryHeroCard(
                             }
                         }
                         FitAmountText(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(incomeMinor), currency), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        cardExclusionNotes(converted?.income?.exclusions)?.let {
+                            Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_income_exclusions"))
+                        }
                     }
                 }
                 Surface(
@@ -777,6 +786,9 @@ private fun CashSummaryHeroCard(
                             }
                         }
                         FitAmountText(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(expenseMinor), currency), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        cardExclusionNotes(converted?.expense?.exclusions)?.let {
+                            Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_expense_exclusions"))
+                        }
                     }
                 }
             }
@@ -963,18 +975,53 @@ fun CashbookHomeCardBody(
     }
 }
 
+private fun cashExclusionTextIsClipped(layout: androidx.compose.ui.text.TextLayoutResult): Boolean {
+    val last = layout.lineCount - 1
+    if (last < 0) return false
+    // Compose reports a visual overflow even when an Arabic line's fractional bottom only rounds past its pixel box.
+    // Ellipsis, lost characters, or a line extending beyond that rounding pixel are actual truncation.
+    return layout.getLineEnd(last) < layout.layoutInput.text.length ||
+        (0..last).any { line ->
+            layout.isLineEllipsized(line) || layout.getLineBottom(line) > layout.size.height + 1f ||
+                layout.getLineRight(line) - layout.getLineLeft(line) > layout.size.width + 1f
+        }
+}
+
+/** Keep a large-print note within two lines. Only a note that overflows opens the complete text on tap. */
 @Composable
-private fun CashDateGroupedLedger(
-    c: CashTokens,
+internal fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+    var clipped by remember(note, large) { mutableStateOf(false) }
+    var open by remember(note) { mutableStateOf(false) }
+    Text(note, color = color, fontSize = size,
+        maxLines = if (large) 2 else kotlin.Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+        modifier = if (clipped) modifier.clickable { open = true } else modifier,
+        onTextLayout = { clipped = cashExclusionTextIsClipped(it) })
+    if (open) QayyidDialog(
+        onDismiss = { open = false }, title = S.cashbookTitle,
+        confirmButton = { TextButton(onClick = { open = false }) { Text(S.back) } }, dismissButton = {},
+        content = { Text(note, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("cash_exclusion_full")) },
+    )
+}
+
+@Composable
+internal fun CashDateGroupedLedger(
     items: List<CashItem>,
     currency: String,
     emptyText: String,
     /** The one-currency view's base, or null when the rows are read in their own currencies. */
     base: String? = null,
+    excludedRows: Map<CashItem, ExclusionCause> = emptyMap(),
     onOpenLinkedEntry: (String) -> Unit,
     onInspect: (CashItem) -> Unit,
     onDelete: (CashItem) -> Unit,
 ) {
+    val c = rememberCashTokens()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measureText = androidx.compose.ui.text.rememberTextMeasurer()
+    val textStyle = androidx.compose.material3.LocalTextStyle.current
     if (items.isEmpty()) {
         CashCard(c) {
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -991,9 +1038,10 @@ private fun CashDateGroupedLedger(
             // money in the base currency, and the row itself says so instead of being counted as if it were.
             val dayNet = dayItems.filter { !it.cancelled && (base == null || it.currency == base) }
                 .sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
-            // In the one-currency view a day total adds only the rows that are already in the base currency. The rows say so
-            // one by one; the total has to say it too, or the figure reads as the whole day.
-            val dayExcluded = if (base == null) 0 else dayItems.count { !it.cancelled && it.currency != base }
+            // Use the same conversion outcomes on the day total and the original rows it excludes.
+            val dayExcluded = dayItems.mapNotNull { item ->
+                if (item.cancelled) null else excludedRows[item]?.let { CurrencyExclusion(item.currency, it) }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -1010,12 +1058,8 @@ private fun CashDateGroupedLedger(
                             color = if (dayNet >= 0L) c.inc else c.exp,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.testTag("cash_day_amount"),
                         )
-                        if (dayExcluded > 0) {
-                            // The same words the excluded rows carry, so the total and the rows cannot say different things.
-                            Text(S.noRateShort, color = c.text3, fontSize = 10.5.sp, maxLines = 1,
-                                modifier = Modifier.testTag("cash_day_norate"))
-                        }
                     }
                 }
                 if (bigHeader) {
@@ -1032,6 +1076,10 @@ private fun CashDateGroupedLedger(
                         dayLabel(Modifier.weight(1f))
                         dayTotal()
                     }
+                }
+                exclusionNotes(dayExcluded, S::dayExcludedNoRate, S::dayExcludedTooLarge)?.let { note ->
+                    CashLedgerExclusionNote(note, c.text3, 10.5.sp, Modifier
+                        .align(Alignment.End).padding(horizontal = 4.dp).testTag("cash_day_exclusions"))
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -1050,11 +1098,9 @@ private fun CashDateGroupedLedger(
                                 CashSource.MANUAL -> null
                             }
                             // A cancelled row says so first, in the existing cancelled wording, before party, source and note.
-                            // A row left in its own currency because no rate was typed says so, first, in the one wording.
-                            val unconverted = base != null && item.currency != base
+                            val exclusion = if (item.cancelled) null else excludedRows[item]?.let { CurrencyExclusion(item.currency, it) }
                             val subLine = listOfNotNull(
                                 if (item.cancelled) S.cancelled else null,
-                                if (unconverted) S.noRateShort else null,
                                 item.partyName, sourceMeta, item.note,
                             ).joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
@@ -1081,8 +1127,7 @@ private fun CashDateGroupedLedger(
                                         color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        maxLines = if (big) 2 else 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("cash_row_title_" + item.id),
                                     )
                                     Text(
                                         subLine,
@@ -1099,6 +1144,7 @@ private fun CashDateGroupedLedger(
                                     FitAmountText(
                                         formatMoney(item.amountMinor, item.currency),
                                         accent, 14f, FontWeight.ExtraBold,
+                                        modifier = Modifier.testTag("cash_row_amount_" + item.id),
                                         strike = item.cancelled,
                                     )
                                     if (item.source == CashSource.MANUAL && !item.cancelled) {
@@ -1112,20 +1158,45 @@ private fun CashDateGroupedLedger(
                                     }
                                 }
                             }
-                            if (big) {
-                                Column(rowMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                // Match the row's normal icon, padding, gaps and amount limit. If the actual amount
+                                // and title do not share the remainder, use the same stacked row as large text.
+                                val titleWidth = measureText.measure(item.category,
+                                    style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1).size.width
+                                val amountWidth = measureText.measure(formatMoney(item.amountMinor, item.currency),
+                                    style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"), maxLines = 1).size.width
+                                val deleteWidth = if (item.source == CashSource.MANUAL && !item.cancelled) {
+                                    measureText.measure(S.cashDeleteConfirm, style = textStyle.copy(fontSize = 11.sp),
+                                        maxLines = 1).size.width + with(density) { 8.dp.roundToPx() }
+                                } else 0
+                                val stack = big || with(density) {
+                                    val available = maxWidth.roundToPx() - 2 * 14.dp.roundToPx() - 38.dp.roundToPx() - 2 * 12.dp.roundToPx()
+                                    val amountSlot = maxOf(amountWidth, deleteWidth).coerceAtMost(150.dp.roundToPx())
+                                    titleWidth + amountSlot > available
+                                }
+                                if (stack) {
+                                    Column(rowMod.testTag("cash_row_stacked_" + item.id), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            iconBox()
+                                            textCol(Modifier.weight(1f))
+                                        }
+                                        amountCol(Modifier.fillMaxWidth())
+                                    }
+                                } else {
+                                    Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         iconBox()
                                         textCol(Modifier.weight(1f))
+                                        amountCol(Modifier.widthIn(max = 150.dp))
                                     }
-                                    amountCol(Modifier.fillMaxWidth())
                                 }
-                            } else {
-                                Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    iconBox()
-                                    textCol(Modifier.weight(1f))
-                                    amountCol(Modifier.widthIn(max = 150.dp))
-                                }
+                            }
+                            cardExclusionNotes(exclusion?.let(::listOf))?.let { note ->
+                                // A full row-width line under the same amount. Constraining it to the amount column
+                                // made that column grow and pinched the transaction label at 320dp.
+                                CashLedgerExclusionNote(note, c.text3, 11.sp,
+                                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                                        .testTag("cash_row_exclusion_" + item.id))
                             }
                             if (idx < dayItems.lastIndex) {
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(c.border))
@@ -1238,9 +1309,10 @@ fun CashbookScreen(
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash) }
     // One-currency view (session only): the rows are converted for drawing and totalling, the stored rows are not touched.
     val oneBase = OneCurrencyView.base
-    val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else rowsInBase(rawItems, oneBase) }
-    val allItems = oneRows?.first ?: rawItems
-    val oneMissing = oneRows?.second ?: emptyList<String>()
+    val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else cashRowsInBase(rawItems, oneBase) }
+    val allItems = oneRows?.items ?: rawItems
+    val excludedRows = remember(oneRows) { oneRows?.rejected.orEmpty().toMap() }
+    val oneMissing = oneRows?.rejected.orEmpty().any { it.second == ExclusionCause.NO_RATE }
     var period by rememberSaveable { mutableStateOf("this_month") }
     // The summary card follows the five-choice row and nothing else (decision of 13 Dec 2026). The export sheet's custom range is
     // an export setting, not a period this screen is in, so it never moves the card: the card keeps the last period the row was on.
@@ -1324,13 +1396,18 @@ fun CashbookScreen(
     // is a conversion of the sums (Hameed, 14 Dec 2026, «تمام مع الاجمالي»). The rows above it keep their own per-row conversion for
     // drawing, so the card and the rows can disagree by rounding: see cashTotalsInBase for the size of that gap, which grows with the
     // number of rows in a currency rather than being one minor unit per currency. The lists, counts and breakdowns still read the rows.
-    val summary = remember(allItems, rawItems, activeCur, oneBase, fromIso, toIso, activeFilter) {
-        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
-        if (oneBase == null) perRow else {
+    val sessionRates = OneCurrencyView.rates
+    val converted = remember(rawItems, curs, oneBase, sessionRates, fromIso, toIso, activeFilter) {
+        oneBase?.let { base ->
             val perCurrency = curs.map { c -> c to CashbookAggregator.summarize(rawItems, c, fromIso, toIso, activeFilter) }
-            val totals = cashTotalsInBase(perCurrency, oneBase)
-            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+            cashTotalsInBase(perCurrency, base)
         }
+    }
+    val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter, converted) {
+        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+        converted?.let { totals ->
+            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+        } ?: perRow
     }
     val allCurSummaries = remember(allItems, curs, fromIso, toIso, activeFilter) {
         curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
@@ -1505,6 +1582,7 @@ fun CashbookScreen(
                 sheetGlyphColor = c.accent,
                 summaryText = netText(summary.netMinor, activeCur),
                 summaryNote = estimateNotes(oneBase, null),
+                summaryExclusions = cardExclusionNotes(converted?.exclusions),
                 summaryColor = if (summary.netMinor >= 0L) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
                 heroGradient = royalGrad,
                 borderColor = Color(0x4793F0CE),
@@ -1522,6 +1600,7 @@ fun CashbookScreen(
                     netMinor = summary.netMinor,
                     count = summary.items.size,
                     allPeriod = period == "all",
+                    converted = converted,
                 )
                 // The card's figure is the conversion of the sums, while the rows below are each converted on their own, so adding them by hand
                 // can give a slightly different number. Said once, here, so the merchant is not left to discover it by arithmetic - and said
@@ -1605,6 +1684,7 @@ fun CashbookScreen(
                 sheetGlyphBg = c.incTint,
                 sheetGlyphColor = c.inc,
                 summaryText = formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur),
+                summaryExclusions = cardExclusionNotes(converted?.income?.exclusions),
                 summaryColor = Color(0xFF8CE6CE),
                 heroGradient = pineGrad,
                 borderColor = Color(0x428CE6CE),
@@ -1623,6 +1703,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            cardExclusionNotes(converted?.income?.exclusions)?.let { Text(it, color = c.text2, fontSize = 11.sp) }
                             Text(S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1647,7 +1728,7 @@ fun CashbookScreen(
                     }
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = incItems,
                     currency = activeCur,
                     base = oneBase,
@@ -1669,6 +1750,7 @@ fun CashbookScreen(
                 sheetGlyphBg = c.expTint,
                 sheetGlyphColor = c.exp,
                 summaryText = formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur),
+                summaryExclusions = cardExclusionNotes(converted?.expense?.exclusions),
                 summaryColor = Color(0xFFF3B3AD),
                 heroGradient = plumGrad,
                 borderColor = Color(0x42F3B3AD),
@@ -1687,6 +1769,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            cardExclusionNotes(converted?.expense?.exclusions)?.let { Text(it, color = c.text2, fontSize = 11.sp) }
                             Text(S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1711,7 +1794,7 @@ fun CashbookScreen(
                     }
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = expItems,
                     currency = activeCur,
                     base = oneBase,
@@ -1905,7 +1988,7 @@ fun CashbookScreen(
                     Text(S.cashFilterAmountInvalid, color = c.exp, fontSize = 11.sp)
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = visibleItems,
                     currency = activeCur,
                     base = oneBase,
@@ -2419,7 +2502,7 @@ fun CashbookScreen(
                     }
                 }
                 OneCurrencyChip(curs, "one_currency_cash", bare = true)
-                if (oneMissing.isNotEmpty()) Text(
+                if (oneMissing) Text(
                     S.noRateShort,
                     color = c.text2, fontSize = 11.sp, maxLines = 3,
                 )

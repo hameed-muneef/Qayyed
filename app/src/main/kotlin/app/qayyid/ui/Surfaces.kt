@@ -283,6 +283,7 @@ fun CollapsibleCard(
     summaryMore: String? = null,
     summaryColor: Color? = null,
     summaryNote: String? = null,
+    summaryExclusions: String? = null,
     /** Content starts at the top instead of spreading to the bottom: two tiles in one row then put their figures at one height. */
     topAligned: Boolean = false,
     tint: Color? = null,
@@ -386,7 +387,7 @@ fun CollapsibleCard(
                 // An amount stays on one line and shrinks to fit (never split or cut with "..."); other summaries wrap as before.
                 val amountLike = summaryText.firstOrNull { it !in "+-\u2212\u2066\u2068" }?.isDigit() == true
                 if (amountLike) {
-                    FitAmountText(summaryText, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                    FitAmountText(summaryText, summaryColor ?: titleColor, 17f, FontWeight.ExtraBold, Modifier.fillMaxWidth().testTag("summary_amount"))
                 } else {
                     Text(
                         summaryText,
@@ -395,8 +396,13 @@ fun CollapsibleCard(
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("summary_amount"),
                     )
                 }
+            }
+            if (!summaryExclusions.isNullOrBlank()) {
+                // These lines explain the figure immediately above; no line cap can hide a currency from its total.
+                Text(summaryExclusions, color = subColor, style = NoteStyle, modifier = Modifier.testTag("summary_exclusions"))
             }
             if (!summaryNote.isNullOrBlank()) {
                 // The lines under the figure that say what it is and what it leaves out, in small print: the same wording the rows
