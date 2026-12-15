@@ -1,0 +1,133 @@
+package app.qayyid
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import app.qayyid.ui.CurrencyDropdown
+import app.qayyid.ui.QayyidTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * The one currency field, on its own: the short form in the closed field, the full name on each row, the pick taking effect,
+ * a long list capped and scrollable, and nothing cut off at 2.0.
+ *
+ * The last case is a control. A check that a field shows the currency it was given is only worth having if it fails when the
+ * field ignores the pick, so `aFieldThatIgnoresThePickFailsTheSameCheck` builds exactly that broken field and requires the
+ * same assertion to throw. Without it, the three cases above would still pass on a control that draws a list and does nothing.
+ */
+class CurrencyDropdownTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val codes = listOf("YER", "SAR", "USD", "EUR", "GBP")
+
+    /** The harness: the field over real state, so a pick is a pick and not a label change. */
+    private fun show(fontScale: Float = 1f, ignorePick: Boolean = false, many: Boolean = false) {
+        val list = if (many) codes + listOf("AED", "KWD", "QAR", "OMR", "JOD", "EGP", "TRY", "INR", "CNY", "JPY") else codes
+        rule.setContent {
+            val d = LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
+                QayyidTheme {
+                    var sel by remember { mutableStateOf("YER") }
+                    Box(Modifier.width(320.dp)) {
+                        CurrencyDropdown(
+                            codes = list,
+                            selected = sel,
+                            onSelect = { if (!ignorePick) sel = it },
+                            fieldTag = "fx_cur_field",
+                            itemTag = { "fx_cur_$it" },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /** The field's own label, read from the unmerged tree: it is the field's child, not the node's description. */
+    private fun fieldLabel(): String {
+        val out = mutableListOf<String>()
+        fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+            val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+            if (n.config.contains(k)) n.config[k].forEach { out += it.text }
+            n.children.forEach { walk(it) }
+        }
+        walk(rule.onNodeWithTag("fx_cur_field", useUnmergedTree = true).fetchSemanticsNode())
+        return out.joinToString(" ")
+    }
+
+    private fun open() {
+        rule.onNodeWithTag("fx_cur_field").performClick()
+        rule.waitForIdle()
+    }
+
+    @Test fun theFieldShowsTheShortFormAndEachRowTheFullName() {
+        show()
+        assertEquals(S.currencyShort("YER"), fieldLabel().trim())
+        open()
+        rule.onNodeWithTag("fx_cur_SAR").assertExists()
+        val rowTexts = mutableListOf<String>()
+        val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+        val n = rule.onNodeWithTag("fx_cur_SAR").fetchSemanticsNode()
+        if (n.config.contains(k)) n.config[k].forEach { rowTexts += it.text }
+        assertEquals(S.currencyName("SAR"), rowTexts.joinToString(" ").trim())
+    }
+
+    @Test fun thePickMovesTheFieldAndClosesTheList() {
+        show()
+        open()
+        rule.onNodeWithTag("fx_cur_SAR").performClick()
+        rule.waitForIdle()
+        assertEquals(S.currencyShort("SAR"), fieldLabel().trim())
+        rule.onAllNodesWithTag("fx_cur_SAR").fetchSemanticsNodes().let { assertTrue("the list stayed open after a pick", it.isEmpty()) }
+    }
+
+    @Test fun aFieldThatIgnoresThePickFailsTheSameCheck() {
+        show(ignorePick = true)
+        open()
+        rule.onNodeWithTag("fx_cur_SAR").performClick()
+        rule.waitForIdle()
+        val failed = runCatching { assertEquals(S.currencyShort("SAR"), fieldLabel().trim()) }.isFailure
+        assertTrue("the check passes on a field that ignores the pick, so it proves nothing about the control", failed)
+    }
+
+    @Test fun aLongListStaysInsideItsCapAndReachesItsLastRow() {
+        show(many = true)
+        open()
+        val menu = rule.onNodeWithTag("fx_cur_field_menu").getUnclippedBoundsInRoot()
+        val tall = menu.bottom - menu.top
+        assertTrue("the list is " + tall + ", past its 264dp cap", tall <= 264.dp)
+        rule.onNodeWithTag("fx_cur_field_menu").performScrollToNode(hasTestTag("fx_cur_JPY"))
+        rule.onNodeWithTag("fx_cur_JPY").assertExists()
+    }
+
+    @Test fun atTwiceTheTypeNoRowIsCutOff() {
+        show(fontScale = 2f)
+        open()
+        for (code in listOf("SAR", "USD", "GBP")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            rule.onNodeWithTag("fx_cur_$code").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            assertTrue(code + ": no text layout was readable", layouts.isNotEmpty())
+            assertTrue(code + ": the currency name is cut off at 2.0", layouts.none { it.hasVisualOverflow })
+        }
+    }
+}

@@ -1108,36 +1108,14 @@ fun AgingCard(
         Text(S.agingNote, color = t.textSecondary, fontSize = 11.sp)
 
         if (currencies.size > 1) {
-            LazyRow(
-                Modifier.fillMaxWidth()
-                    .background(t.bg, RoundedCornerShape(12.dp))
-                    .border(1.dp, t.border, RoundedCornerShape(12.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                items(currencies) { c ->
-                    val active = c == currency
-                    Box(
-                        Modifier
-                            .background(if (active) t.surface else Color.Transparent, RoundedCornerShape(9.dp))
-                            .border(if (active) 1.dp else 0.dp, if (active) t.border else Color.Transparent, RoundedCornerShape(9.dp))
-                            .clickable {
-                                selectedCurrency = c
-                                expandedBucket = null
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                            .testTag("aging_cur_$c")
-                    ) {
-                        Text(
-                            S.currencyName(c),
-                            color = if (active) t.navy else t.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
+            CurrencyDropdown(
+                codes = currencies,
+                selected = currency,
+                onSelect = { selectedCurrency = it; expandedBucket = null },
+                fieldTag = "aging_cur_field",
+                itemTag = { "aging_cur_$it" },
+                compact = true,
+            )
         }
 
         Spacer(Modifier.height(10.dp))
@@ -2255,19 +2233,13 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         if (curs.size > 1) {
                             // One chip per currency this party holds here. Changing it clears the amount: the same digits mean a
                             // different sum in a currency with a different exponent.
-                            Row(
-                                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                for (c in curs) FilterChip(
-                                    selected = c == walletCur,
-                                    onClick = { walletPick = c; setWalletAmount(""); walletMsg = null },
-                                    label = { Text(S.currencyShort(c)) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = qChipColors(), border = qChipBorder(c == walletCur),
-                                    modifier = Modifier.testTag("wallet_cur_$c"),
-                                )
-                            }
+                            CurrencyDropdown(
+                                codes = curs,
+                                selected = walletCur,
+                                onSelect = { walletPick = it; setWalletAmount(""); walletMsg = null },
+                                fieldTag = "wallet_cur_field",
+                                itemTag = { "wallet_cur_$it" },
+                            )
                         }
                         Text(S.walletBalance + ": " + formatMinor(ws.total, walletCur) + " " + S.currencyShort(walletCur), fontSize = 14.sp, modifier = Modifier.testTag("wallet_total"))
                         OutlinedTextField(
@@ -2404,30 +2376,18 @@ fun PartyProfileScreen(snap: Snapshot, partyId: String, side: Side, onDebt: () -
                         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             if (hasMultiCur) {
                                 Text(S.statementCurrencyLabel, color = t.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Row(
-                                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    val options = listOf("ALL" to S.statementAllCurrencies) + curs.map { it to S.currencyName(it) }
-                                    for ((code, label) in options) {
-                                        val selected = activeStmtCur == code
-                                        Surface(
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (selected) t.navy else t.surface,
-                                            border = BorderStroke(1.dp, if (selected) t.navy else t.border),
-                                            modifier = Modifier.testTag("stmt_cur_$code").clickable { stmtCur = code; msg = null },
-                                        ) {
-                                            Text(
-                                                label,
-                                                color = if (selected) t.onNavy else t.textSecondary,
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                            )
-                                        }
-                                    }
-                                }
+                                // One control everywhere: the same dropdown the entry form uses. «كل العملات» is a choice in it,
+                                // not a currency, so it keeps its own words in the field and in the list.
+                                CurrencyDropdown(
+                                    codes = listOf("ALL") + curs,
+                                    selected = activeStmtCur,
+                                    onSelect = { stmtCur = it; msg = null },
+                                    fieldTag = "stmt_cur_field",
+                                    itemTag = { "stmt_cur_$it" },
+                                    fieldLabel = { if (it == "ALL") S.statementAllCurrencies else S.currencyShort(it) },
+                                    itemLabel = { if (it == "ALL") S.statementAllCurrencies else S.currencyName(it) },
+                                    fillWidth = true,
+                                )
                             }
                             Text(
                                 if (isAllCur) S.statementChooseCombinedFormat else S.statementChooseFormat,
@@ -2867,13 +2827,16 @@ fun AddEntryScreen(
                 // Currency is chosen per transaction, from every currency the app knows: the book's own currencies and the
                 // ones it already holds entries in come first, then the rest of the table in its own order. No plan rule and
                 // no purchase wording: every currency is offered on every book, with or without a token (owner, 11 Dec 2026).
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
-                    items(currencyOrder((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct(), snap.currencyUsage)) { c ->
-                        FilterChip(currency == c, { currency = c },
-                            label = { Text(S.currencyName(c)) }, shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(currency == c), modifier = Modifier.testTag("cur_$c"))
-                    }
-                }
+                // One order for every currency list in the app: display currency, then SAR, USD, EUR, then the rest by code.
+                // One control too: the same dropdown every other currency field uses (owner, 15 Dec 2026).
+                CurrencyDropdown(
+                    codes = currencyOrder((snap.currencies + snap.inUseCurrencies + app.qayyid.domain.Currencies.pickable).distinct(), snap.currencyUsage),
+                    selected = currency,
+                    onSelect = { currency = it },
+                    fieldTag = "cur_field",
+                    itemTag = { "cur_$it" },
+                    fillWidth = true,
+                )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(isDebt, { isDebt = true }, label = { Text(S.debtWord(customers)) }, shape = RoundedCornerShape(12.dp),
                         colors = qChipColors(), border = qChipBorder(isDebt), modifier = Modifier.weight(1f).testTag("act_debt"))

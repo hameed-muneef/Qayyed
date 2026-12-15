@@ -3,6 +3,8 @@ package app.qayyid
 import app.qayyid.data.StatementExport
 import app.qayyid.ui.PadLog
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertTextContains
@@ -1774,17 +1776,86 @@ class ScreensTest {
             waitTag("card_receivable"); settle()
             click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); settle()
-            click("cash_cur_KWD"); settle()
+            click("cash_cur_field"); waitTag("cash_cur_KWD"); click("cash_cur_KWD"); settle()
+            assertCurrencyField("cash_cur_field", "KWD", "the cashbook entry form")
             cashAmount("1.234")
             check(fieldText("cash_amount_input") == "1.234") {
                 "KWD must hold three decimals; the field holds \"" + fieldText("cash_amount_input") + "\""
             }
-            click("cash_cur_YER"); settle()
+            click("cash_cur_field"); waitTag("cash_cur_YER"); click("cash_cur_YER"); settle()
+            assertCurrencyField("cash_cur_field", "YER", "the cashbook entry form after switching back")
             check(fieldText("cash_amount_input").isEmpty()) {
                 "switching to YER left \"" + fieldText("cash_amount_input") + "\" in the field, and saving that would write a trimmed figure"
             }
         } finally {
             sc.close()
+        }
+    }
+
+    /**
+     * The currency field on the two surfaces the owner named, at 320dp and at 2.0: one dropdown, the short form in the
+     * field, the full name on each row, a long list that stays inside its cap and still reaches its last row, and a page
+     * that does not move when the list opens - the list is a popup window, not a child of the card's scroll.
+     *
+     * Each pick is followed by the field's own words. A case that only clicked a row would pass on a control that ignores
+     * the pick, which is the failure this control replaced eight chip rows to avoid.
+     */
+    @Test fun currencyDropdownOnTheEntryFormAndTheCashbook() = runPart("currency_dropdown") {
+        val qApp = seedShop()
+        val st = qApp.store()
+        var sc = unlocked()
+        try {
+            val base = st.snapshot().displayBase
+            openEntryForm()
+            reveal("cur_field"); waitTag("cur_field"); settle()
+            assertCurrencyField("cur_field", base, "the entry form opens on the book's display currency")
+            val pageBefore = rule.onNodeWithTag("act_payment").getUnclippedBoundsInRoot()
+            click("cur_field"); waitTag("cur_field_menu"); settle(); shot("currency_menu_entry_320")
+            val menu = rule.onNodeWithTag("cur_field_menu").getUnclippedBoundsInRoot()
+            val menuTall = menu.bottom - menu.top
+            check(menuTall <= 264.dp) { "the currency list is " + menuTall + " tall, past its 264dp cap, so it would run off a small screen" }
+            check(rule.onNodeWithTag("cur_field_menu").fetchSemanticsNode().config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) != null) {
+                "the list does not scroll, so a book with many currencies cannot reach the rows below the cap"
+            }
+            rule.onNodeWithTag("cur_field_menu").performScrollToNode(hasTestTag("cur_GBP"))
+            settle(); shot("currency_menu_entry_scrolled")
+            click("cur_GBP"); settle()
+            assertCurrencyField("cur_field", "GBP", "the entry form after picking GBP")
+            check(rule.onAllNodesWithTag("cur_field_menu").fetchSemanticsNodes().isEmpty()) { "the currency list stayed open after a pick" }
+            val pageAfter = rule.onNodeWithTag("act_payment").getUnclippedBoundsInRoot()
+            check(pageAfter.top == pageBefore.top) { "opening the currency list moved the page under it: " + pageBefore.top + " -> " + pageAfter.top }
+            shot("currency_entry_after_pick")
+
+            // ---- the cashbook entry form, normal text
+            backToHome()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            click("cashbook_add_income"); waitTag("cash_amount_input"); reveal("cash_cur_field"); waitTag("cash_cur_field"); settle()
+            assertCurrencyField("cash_cur_field", base, "the cashbook entry form opens on the book's currency")
+            click("cash_cur_field"); waitTag("cash_cur_menu"); settle(); shot("currency_menu_cash_320")
+            click("cash_cur_SAR"); settle()
+            assertCurrencyField("cash_cur_field", "SAR", "the cashbook entry form after picking SAR")
+            shot("currency_cash_after_pick")
+            pressBack()
+
+            // ---- the same two surfaces at the largest system text
+            sh("settings put system font_scale 2.0")
+            sc.close(); sc = unlocked()
+            openEntryForm()
+            reveal("cur_field"); waitTag("cur_field"); settle(); shot("currency_entry_font2")
+            click("cur_field"); waitTag("cur_field_menu"); settle(); shot("currency_menu_entry_font2")
+            val tallMenu = rule.onNodeWithTag("cur_field_menu").getUnclippedBoundsInRoot()
+            val tallMenuHeight = tallMenu.bottom - tallMenu.top
+            check(tallMenuHeight <= 264.dp) { "at 2.0 the currency list is " + tallMenuHeight + " tall, past its cap" }
+            assertNoClippedCurrencyRows("cur_field_menu", listOf("cur_SAR", "cur_USD", "cur_GBP"))
+            pressBack()
+            backToHome()
+            click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
+            click("cashbook_add_income"); waitTag("cash_amount_input"); reveal("cash_cur_field"); waitTag("cash_cur_field"); settle()
+            click("cash_cur_field"); waitTag("cash_cur_menu"); settle(); shot("currency_menu_cash_font2")
+            assertNoClippedCurrencyRows("cash_cur_menu", listOf("cash_cur_YER", "cash_cur_SAR"))
+        } finally {
+            try { sc.close() } catch (_: Throwable) {}
+            sh("settings put system font_scale 1.0")
         }
     }
 
@@ -1807,6 +1878,37 @@ class ScreensTest {
         }
         walk(nodeOf(tag, true))
         return out
+    }
+
+    /**
+     * The currency field says [code] in the short form the amounts use. Read from the unmerged tree: the label is the field's
+     * own child, and a merged read would only see the node's content description.
+     */
+    private fun assertCurrencyField(fieldTag: String, code: String, where: String) {
+        val shown = textsUnder(fieldTag).joinToString(" ")
+        check(shown.contains(S.currencyShort(code))) {
+            where + ": the field does not say " + S.currencyShort(code) + ", it says \"" + shown + "\""
+        }
+    }
+
+    /** No row of an open currency list is cut off at 2.0: each sampled row's text has no visual overflow. */
+    private fun assertNoClippedCurrencyRows(menuTag: String, rows: List<String>) {
+        check(rule.onAllNodesWithTag(menuTag).fetchSemanticsNodes().isNotEmpty()) { "the currency list is not open" }
+        for (row in rows) {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            runCatching {
+                rule.onNodeWithTag(row).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            }
+            check(layouts.isNotEmpty()) { row + ": the row is not in the list" }
+            check(layouts.none { it.hasVisualOverflow }) { row + ": the currency name is cut off at 2.0" }
+        }
+    }
+
+    /** Opens the transaction form and lands on its amount screen, where the currency field lives. */
+    private fun openEntryForm() {
+        click("new_tx"); waitTag("ntx_debt_for_me"); click("ntx_debt_for_me"); waitTag("person_search")
+        type("person_search", "علي"); focusAway(); waitTag("person_علي محمد"); settle()
+        click("person_علي محمد"); waitTag("amount_text"); settle()
     }
 
     /**
@@ -2094,16 +2196,25 @@ class ScreensTest {
             check(rule.onAllNodes(androidx.compose.ui.test.hasText("1,550", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) { "the profile added YER and SAR into one number" }
             closeSheet("bal_YER")
             // the statement offers a chip per currency and a combined one
-            click("prof_statement"); waitTag("stmt_cur_ALL"); settle(); shot("cur_statement_choices")
-            waitTag("stmt_cur_YER"); waitTag("stmt_cur_SAR")
+            // The currency control is one dropdown now: the field names the choice, the list holds the currencies.
+            click("prof_statement"); waitTag("stmt_cur_field"); settle(); shot("cur_statement_field")
+            check(textsUnder("stmt_cur_field").joinToString(" ").contains(S.statementAllCurrencies)) {
+                "the statement field does not start on all currencies: " + textsUnder("stmt_cur_field")
+            }
+            click("stmt_cur_field"); waitTag("stmt_cur_ALL"); waitTag("stmt_cur_YER"); waitTag("stmt_cur_SAR"); shot("cur_statement_choices")
             click("stmt_cur_SAR"); settle(); shot("cur_statement_sar")
+            assertCurrencyField("stmt_cur_field", "SAR", "the statement field after picking SAR")
+            check(rule.onAllNodesWithTag("stmt_cur_ALL").fetchSemanticsNodes().isEmpty()) { "the currency list stayed open after a pick" }
             click("prof_statement"); settle()
             // changing the base currency must take effect and must not move any recorded balance
             click("back"); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS)
             // The display currency lives in the book now, not in prefs, so this goes through the rates screen and reads it back from the store.
             click("tab_4"); click("menu_settings"); waitTag("settings_rates"); click("settings_rates")
-            waitTag("display_SAR"); shot("cur_base_before"); click("display_SAR")
+            waitTag("display_field"); shot("cur_base_before")
+            assertCurrencyField("display_field", "YER", "the display field before the change")
+            click("display_field"); waitTag("display_SAR"); shot("cur_base_menu"); click("display_SAR")
             waitTag("display_confirm"); shot("cur_base_confirm"); click("display_confirm"); settle()
+            assertCurrencyField("display_field", "SAR", "the display field after the change")
             check(st.snapshot().business?.fxBase == "SAR") { "the display currency was not stored in the book: " + st.snapshot().business?.fxBase }
             // Two screens deep now (Settings -> display currency), so leaving takes two backs before the bottom bar exists again.
             backToHome(); openPeople(Side.RECEIVABLE); waitTagScroll(peopleRow("سالم"), SEARCH_RESULTS); click(peopleRow("سالم")); waitTag("profile_balance")
@@ -4240,13 +4351,15 @@ class ScreensTest {
         // The currency chips are a LazyRow in the app's order now (display, SAR, USD, EUR, then alphabetical), so a currency
         // late in that order is not composed on a 320px screen and cannot be waited for. USD is on screen, and it proves the
         // same thing: a currency the old split locked is simply selectable now, with no purchase prompt.
-        pad("100"); waitTag("cur_USD"); shot("newtx_5b_amount_typed")
+        pad("100"); waitTag("cur_field"); shot("newtx_5b_amount_typed")
         click("act_payment"); settle(); shot("newtx_5c_kind_payment")
         rule.expectTextContains("save", "دفع لي", Step.name, substring = true)
         // No plan gate: a currency the old split locked is simply selected now, and no purchase prompt exists to appear.
-        click("cur_USD"); settle(); shot("newtx_5d_currency_usd")
+        click("cur_field"); waitTag("cur_USD"); shot("newtx_5d_currency_menu"); click("cur_USD"); settle(); shot("newtx_5d_currency_usd")
+        assertCurrencyField("cur_field", "USD", "the entry form after picking USD")
         check(rule.onAllNodesWithTag("pro_text").fetchSemanticsNodes().isEmpty()) { "a purchase prompt appeared for a free currency" }
-        click("cur_SAR"); settle() // back to the book's currency, which the receipt below is read in
+        click("cur_field"); waitTag("cur_SAR"); click("cur_SAR"); settle() // back to the book's currency, which the receipt below is read in
+        assertCurrencyField("cur_field", "SAR", "the entry form back on the book's currency")
         click("save"); waitTag("saved_title"); settle(); shot("newtx_saved")
         rule.expectTextContains("saved_balance", "ر.س", Step.name, substring = true)
         // the chip is wired to the save, not just to its own label: a PAYMENT of 100.00 is in the books for that person
@@ -5217,7 +5330,7 @@ class ScreensTest {
             click("menu_settings"); waitTag("country_change"); chipIsNotOffered("settings")
             click("settings_currencies"); waitTag("currency_add"); chipIsNotOffered("the currencies screen")
             pressBack(); waitTag("settings_rates")
-            click("settings_rates"); waitTag("display_SAR"); chipIsNotOffered("the rates screen")
+            click("settings_rates"); waitTag("display_field"); chipIsNotOffered("the rates screen")
             pressBack(); waitTag("settings_box")
             click("settings_box"); waitTag("box_off"); chipIsNotOffered("the shared box screen")
             pressBack(); waitTag("settings_box"); pressBack(); waitTag("menu_settings")

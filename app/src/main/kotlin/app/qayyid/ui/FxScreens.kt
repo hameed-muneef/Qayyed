@@ -252,13 +252,16 @@ fun RatesScreen(
             GroupCard {
                 Text(S.displayCurrencyTitle, color = t.text, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    allCurs.forEach { c ->
-                        FilterChip(base == c, { if (c != base) pendingBase = c }, label = { Text(S.currencyName(c)) },
-                            shape = RoundedCornerShape(12.dp), colors = qChipColors(), border = qChipBorder(base == c),
-                            modifier = Modifier.testTag("display_$c"))
-                    }
-                }
+                // The same dropdown as every other currency field, and the same order: this list used to be built here by
+                // hand (active + book + USD), which was the one place it could drift from what the other screens show.
+                CurrencyDropdown(
+                    codes = currencyOrder(allCurs),
+                    selected = base,
+                    onSelect = { if (it != base) pendingBase = it },
+                    fieldTag = "display_field",
+                    itemTag = { "display_$it" },
+                    fillWidth = true,
+                )
             }
             pendingBase?.let { c ->
                 QayyidDialog(
