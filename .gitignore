@@ -28,3 +28,7 @@ c30/
 
 # Local Android Studio metadata (shared project settings already tracked stay tracked)
 /.idea/
+
+# Python bytecode from the CI scripts (ci/ktcheck.py) is generated, never committed
+__pycache__/
+*.pyc

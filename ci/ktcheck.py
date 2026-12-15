@@ -106,10 +106,18 @@ def classpath(repo, variant, refresh):
 
 
 def stop_daemons(repo):
+    """Release the gradle daemons so the compiler gets the memory.
+
+    Guarded: a directory with no wrapper in it is not the repo, and the retry below used to die here with
+    FileNotFoundError './gradlew' - the one case it exists for (the compiler killed for memory on a small box).
+    """
+    if not os.path.exists(os.path.join(repo, "gradlew")):
+        print("ktcheck: no gradlew in " + repo + ", so there is no daemon to stop")
+        return
     subprocess.run(["./gradlew", "--stop"], cwd=repo, capture_output=True, text=True)
 
 
-def compile_pass(srcs, cp, out_dir, flags, heap="900m"):
+def compile_pass(srcs, cp, out_dir, flags, heap="900m", repo=None):
     cmd = [JAVA, "-Xmx" + heap, "-cp", one(GRADLE_LIB_GLOB, "the gradle lib directory") + "/*",
            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib",
            "-Xplugin=" + one(COMPOSE_PLUGIN_GLOB, "the Compose compiler plugin"),
@@ -126,7 +134,9 @@ def compile_pass(srcs, cp, out_dir, flags, heap="900m"):
     if res.returncode == -9 and not errors:
         # The JVM was killed for memory. A resident gradle daemon is the usual cause; release it and try once more.
         print("ktcheck: the compiler was killed for memory, stopping gradle daemons and retrying once")
-        stop_daemons(os.path.dirname(os.path.dirname(out_dir)))
+        # The repo, passed in: dirname(dirname(out_dir)) is the repo only when --out sits inside it, and the default
+        # --out=/tmp/ktcheck-out does not.
+        stop_daemons(repo or os.path.dirname(os.path.dirname(out_dir)))
         res = subprocess.run(cmd, capture_output=True, text=True)
         text = res.stdout + res.stderr
         errors = [l for l in text.splitlines() if ": error:" in l]
@@ -170,7 +180,7 @@ def main():
         heap = "1400m"
     cp = classpath(repo, variant, args.refresh)
     print("ktcheck: " + str(len(srcs)) + " file(s) from " + args.source_set + ", " + str(len(cp)) + " classpath entries, heap " + heap)
-    failed = compile_pass(srcs, cp, os.path.join(args.out, variant), [], heap)
+    failed = compile_pass(srcs, cp, os.path.join(args.out, variant), [], heap, repo)
     verdict = "FAILED with " + str(failed) + " error(s)" if failed else "clean"
     print("ktcheck: " + verdict)
     return 1 if failed else 0
