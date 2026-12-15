@@ -12,6 +12,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.ByteArrayOutputStream
 import app.qayyid.ui.CollapsibleCard
 import app.qayyid.ui.CurrencyExclusion
 import app.qayyid.ui.ExclusionCause
@@ -66,16 +68,27 @@ class CurrencyExclusionCardTest {
         val a = amount.getUnclippedBoundsInRoot()
         val b = explanation.getUnclippedBoundsInRoot()
         assertTrue("Exclusion must follow the amount, with no other line between them", b.top >= a.bottom && b.top - a.bottom <= 5.dp)
+        captureFxExclusionEvidence("fx_total_" + cause.name.lowercase())
     }
 
     @Test fun missingRateNamesTheCurrencyBesideTheAmount() =
-        verify(10_000L, 5_000L, null, ExclusionCause.NO_RATE, S.noRateFor(S.currencyShort("USD")))
+        verify(10_000L, 5_000L, null, ExclusionCause.NO_RATE, S.excludedNoRate(S.currencyShort("USD")))
 
     @Test fun conversionOverflowNamesTheCurrencyWithoutClaimingNoRate() =
         verify(10_000L, Long.MAX_VALUE, 2_000_000L, ExclusionCause.CONVERSION_OVERFLOW,
-            S.currencyShort("USD") + ": " + S.errTooBig)
+            S.excludedTooLarge(S.currencyShort("USD")))
 
     @Test fun sumOverflowNamesTheCurrencyWithoutClaimingNoRate() =
         verify(Long.MAX_VALUE - 10L, 100L, 1_000_000L, ExclusionCause.SUM_OVERFLOW,
-            S.currencyShort("USD") + ": " + S.errTooBig)
+            S.excludedTooLarge(S.currencyShort("USD")))
+}
+
+internal fun captureFxExclusionEvidence(name: String) {
+    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+    val bitmap = automation.takeScreenshot()
+    val bytes = ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+    automation.executeShellCommand("mkdir -p /data/local/tmp/qscreens").close()
+    val output = automation.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name.png")
+    android.os.ParcelFileDescriptor.AutoCloseOutputStream(output[1]).use { it.write(bytes) }
+    android.os.ParcelFileDescriptor.AutoCloseInputStream(output[0]).use { it.readBytes() }
 }

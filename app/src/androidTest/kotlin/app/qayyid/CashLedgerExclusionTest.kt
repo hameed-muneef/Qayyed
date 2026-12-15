@@ -45,11 +45,12 @@ class CashLedgerExclusionTest {
         rule.onNodeWithTag("cash_row_amount_foreign", useUnmergedTree = true).assertIsDisplayed()
             .assertTextEquals(formatMoney(foreignMinor, "USD"))
         rule.onNodeWithTag("cash_row_exclusion_foreign", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(expectedNote)
+        captureFxExclusionEvidence("fx_cash_row_" + cause.name.lowercase())
     }
 
     @Test fun aRowThatCouldNotConvertWithARateKeepsItsAmountAndDoesNotSayNoRate() =
-        verify(2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW, S.currencyShort("USD") + ": " + S.errTooBig)
+        verify(2_000_000L, Long.MAX_VALUE, ExclusionCause.CONVERSION_OVERFLOW, S.excludedTooLarge(S.currencyShort("USD")))
 
     @Test fun aRowWithoutARateKeepsItsAmountAndNamesTheMissingRate() =
-        verify(null, 1_990L, ExclusionCause.NO_RATE, S.noRateFor(S.currencyShort("USD")))
+        verify(null, 1_990L, ExclusionCause.NO_RATE, S.excludedNoRate(S.currencyShort("USD")))
 }

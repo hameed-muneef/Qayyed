@@ -3597,7 +3597,7 @@ class ScreensTest {
             }
             settle(); homeCardIntoView("card_receivable"); settle()
             val card = textsUnder("card_receivable")
-            check(card.any { it.contains(S.noRateFor(S.currencyShort("SAR"))) }) {
+            check(card.any { it.contains(S.excludedNoRate(S.currencyShort("SAR"))) }) {
                 "the card note does not name the Saudi riyal in words: " + card
             }
             assertNoNoteIsClipped()
@@ -3672,7 +3672,7 @@ class ScreensTest {
             val on = textsUnder("card_receivable")
             check(on.any { it.contains("261,000") }) { "the card did not add the currencies up in the chosen currency: " + on }
             check(on.none { it.contains("≈") }) { "the card still shows one currency's figure with an equivalent instead of a total: " + on }
-            check(on.any { it.contains(S.noRateFor(S.currencyShort("AED"))) }) { "the card does not say which currency was left out and why: " + on }
+            check(on.any { it.contains(S.excludedNoRate(S.currencyShort("AED"))) }) { "the card does not say which currency was left out and why: " + on }
             check(on.any { it.contains(S.estimateIn(S.currencyName("YER"))) }) { "the converted card is not marked as an estimate: " + on }
             // Both cards of the pair are on screen here, so both notes are read: the clip check is not a special case for the card
             // that happened to fail, it runs on every card that can carry a note.

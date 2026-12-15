@@ -240,9 +240,8 @@ internal fun exclusionNotes(
     }
 }.ifBlank { null }
 
-// Uses the existing app words while the owner reviews the new copy. The two callbacks share one surface formatter.
 internal fun cardExclusionNotes(exclusions: List<CurrencyExclusion>?): String? =
-    exclusionNotes(exclusions.orEmpty(), S::noRateFor) { name -> name + ": " + S.errTooBig }
+    exclusionNotes(exclusions.orEmpty(), S::excludedNoRate, S::excludedTooLarge)
 
 /**
  * The control: one tap opens the sheet, and the chip says which currency the numbers are in while the view is on.
