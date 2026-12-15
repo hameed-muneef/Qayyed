@@ -974,17 +974,18 @@ fun CashbookHomeCardBody(
 }
 
 @Composable
-private fun CashDateGroupedLedger(
-    c: CashTokens,
+internal fun CashDateGroupedLedger(
     items: List<CashItem>,
     currency: String,
     emptyText: String,
     /** The one-currency view's base, or null when the rows are read in their own currencies. */
     base: String? = null,
+    excludedRows: Map<CashItem, ExclusionCause> = emptyMap(),
     onOpenLinkedEntry: (String) -> Unit,
     onInspect: (CashItem) -> Unit,
     onDelete: (CashItem) -> Unit,
 ) {
+    val c = rememberCashTokens()
     if (items.isEmpty()) {
         CashCard(c) {
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -1001,9 +1002,10 @@ private fun CashDateGroupedLedger(
             // money in the base currency, and the row itself says so instead of being counted as if it were.
             val dayNet = dayItems.filter { !it.cancelled && (base == null || it.currency == base) }
                 .sumOf { if (it.kind == CashKind.INCOME) it.amountMinor else -it.amountMinor }
-            // In the one-currency view a day total adds only the rows that are already in the base currency. The rows say so
-            // one by one; the total has to say it too, or the figure reads as the whole day.
-            val dayExcluded = if (base == null) 0 else dayItems.count { !it.cancelled && it.currency != base }
+            // Use the same conversion outcomes on the day total and the original rows it excludes.
+            val dayExcluded = dayItems.mapNotNull { item ->
+                if (item.cancelled) null else excludedRows[item]?.let { CurrencyExclusion(item.currency, it) }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 // Day header: at large font sizes the signed day total must not squeeze the label to a sliver (one glyph per line), so it goes on its own line.
                 val bigHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
@@ -1020,12 +1022,8 @@ private fun CashDateGroupedLedger(
                             color = if (dayNet >= 0L) c.inc else c.exp,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.testTag("cash_day_amount"),
                         )
-                        if (dayExcluded > 0) {
-                            // The same words the excluded rows carry, so the total and the rows cannot say different things.
-                            Text(S.noRateShort, color = c.text3, fontSize = 10.5.sp, maxLines = 1,
-                                modifier = Modifier.testTag("cash_day_norate"))
-                        }
                     }
                 }
                 if (bigHeader) {
@@ -1042,6 +1040,10 @@ private fun CashDateGroupedLedger(
                         dayLabel(Modifier.weight(1f))
                         dayTotal()
                     }
+                }
+                cardExclusionNotes(dayExcluded)?.let { note ->
+                    Text(note, color = c.text3, fontSize = 10.5.sp, modifier = Modifier
+                        .align(Alignment.End).padding(horizontal = 4.dp).testTag("cash_day_exclusions"))
                 }
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -1060,11 +1062,9 @@ private fun CashDateGroupedLedger(
                                 CashSource.MANUAL -> null
                             }
                             // A cancelled row says so first, in the existing cancelled wording, before party, source and note.
-                            // A row left in its own currency because no rate was typed says so, first, in the one wording.
-                            val unconverted = base != null && item.currency != base
+                            val exclusion = if (item.cancelled) null else excludedRows[item]?.let { CurrencyExclusion(item.currency, it) }
                             val subLine = listOfNotNull(
                                 if (item.cancelled) S.cancelled else null,
-                                if (unconverted) S.noRateShort else null,
                                 item.partyName, sourceMeta, item.note,
                             ).joinToString(" · ")
                                 .ifEmpty { if (isInc) "قيد دخل يدوي" else "قيد مصروف يدوي" }
@@ -1109,8 +1109,13 @@ private fun CashDateGroupedLedger(
                                     FitAmountText(
                                         formatMoney(item.amountMinor, item.currency),
                                         accent, 14f, FontWeight.ExtraBold,
+                                        modifier = Modifier.testTag("cash_row_amount_" + item.id),
                                         strike = item.cancelled,
                                     )
+                                    cardExclusionNotes(exclusion?.let(::listOf))?.let { note ->
+                                        Text(note, color = c.text3, fontSize = 11.sp,
+                                            modifier = Modifier.testTag("cash_row_exclusion_" + item.id))
+                                    }
                                     if (item.source == CashSource.MANUAL && !item.cancelled) {
                                         Text(
                                             S.cashDeleteConfirm,
@@ -1250,6 +1255,7 @@ fun CashbookScreen(
     val oneBase = OneCurrencyView.base
     val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else cashRowsInBase(rawItems, oneBase) }
     val allItems = oneRows?.items ?: rawItems
+    val excludedRows = remember(oneRows) { oneRows?.rejected.orEmpty().toMap() }
     val oneMissing = oneRows?.rejected.orEmpty().any { it.second == ExclusionCause.NO_RATE }
     var period by rememberSaveable { mutableStateOf("this_month") }
     // The summary card follows the five-choice row and nothing else (decision of 13 Dec 2026). The export sheet's custom range is
@@ -1666,7 +1672,7 @@ fun CashbookScreen(
                     }
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = incItems,
                     currency = activeCur,
                     base = oneBase,
@@ -1732,7 +1738,7 @@ fun CashbookScreen(
                     }
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = expItems,
                     currency = activeCur,
                     base = oneBase,
@@ -1926,7 +1932,7 @@ fun CashbookScreen(
                     Text(S.cashFilterAmountInvalid, color = c.exp, fontSize = 11.sp)
                 }
                 CashDateGroupedLedger(
-                    c = c,
+                    excludedRows = excludedRows,
                     items = visibleItems,
                     currency = activeCur,
                     base = oneBase,
