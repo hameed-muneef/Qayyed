@@ -983,6 +983,7 @@ private fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, 
     Text(note, color = color, fontSize = size,
         maxLines = if (large) 2 else kotlin.Int.MAX_VALUE,
         overflow = TextOverflow.Ellipsis,
+        textAlign = androidx.compose.ui.text.style.TextAlign.End,
         modifier = if (clipped) modifier.clickable { open = true } else modifier,
         onTextLayout = { clipped = it.hasVisualOverflow })
     if (open) QayyidDialog(
@@ -1162,7 +1163,7 @@ internal fun CashDateGroupedLedger(
                                 // A full row-width line under the same amount. Constraining it to the amount column
                                 // made that column grow and pinched the transaction label at 320dp.
                                 CashLedgerExclusionNote(note, c.text3, 11.sp,
-                                    Modifier.align(Alignment.End).padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
                                         .testTag("cash_row_exclusion_" + item.id))
                             }
                             if (idx < dayItems.lastIndex) {
