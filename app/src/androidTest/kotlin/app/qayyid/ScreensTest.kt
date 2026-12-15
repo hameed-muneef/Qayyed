@@ -4449,6 +4449,10 @@ class ScreensTest {
      * same code path read wrong_ms=5629 on one runner (run 49423571235) and 8079 on another (run 49425799090), and the second failed the
      * gate by 79 ms with nothing wrong with the app. Two numbers now, each against what it means: the pad's own answer, which does not
      * include three earlier taps, and the whole interaction against a bound whose only job is to catch a pad that stops answering.
+     *
+     * The answer bound is 2 s, and it is a product requirement rather than an observation: run 49434565117 measured 23 ms for a wrong PIN
+     * and 88 ms for the right one, so 2 s is more than twenty times the worst value seen and still under what a person feels as instant.
+     * The four taps are held to 20 s only because a pad that stops answering must fail here instead of hanging the suite.
      */
     @Test fun pinPadTiming() = runPart("pin_timing") {
         seedShop()
@@ -4465,9 +4469,9 @@ class ScreensTest {
                 "right PIN: answer " + okAnswer + " ms, four taps " + okWhole + " ms"
             android.util.Log.i("qscreens", "PIN_TIMING " + detail)
             saveFile("pin_timing.txt", (detail + "\n").toByteArray())
-            check(wrongAnswer < 8_000) { "the pad took " + wrongAnswer + " ms to answer a wrong PIN (" + detail + ")" }
+            check(wrongAnswer < 2_000) { "the pad took " + wrongAnswer + " ms to answer a wrong PIN (" + detail + ")" }
             check(wrongWhole < 20_000) { "the four taps took " + wrongWhole + " ms, which is a hang, not a slow pad (" + detail + ")" }
-            check(okAnswer < 8_000) { "the pad took " + okAnswer + " ms to open the book on the right PIN (" + detail + ")" }
+            check(okAnswer < 2_000) { "the pad took " + okAnswer + " ms to open the book on the right PIN (" + detail + ")" }
             check(okWhole < 20_000) { "the four taps took " + okWhole + " ms on the right PIN, which is a hang (" + detail + ")" }
         } finally { sc.close() }
     }
