@@ -546,41 +546,20 @@ private fun <T> CashSegmentedTrack(
 
 @Composable
 private fun CashInlineCurrencyBar(
-    c: CashTokens,
     currencies: List<String>,
     selected: String,
-    useShort: Boolean = true,
     onSelect: (String) -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(11.dp),
-        color = c.recessed,
-        border = BorderStroke(1.dp, c.border),
-    ) {
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            currencies.forEach { curCode ->
-                val sel = curCode == selected
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (sel) c.surface2 else Color.Transparent,
-                    modifier = Modifier.clickable { onSelect(curCode) }.testTag("cash_cur_$curCode"),
-                ) {
-                    Text(
-                        if (useShort) S.currencyShort(curCode) else S.currencyName(curCode),
-                        color = if (sel) c.text else c.text2,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                    )
-                }
-            }
-        }
-    }
+    // The same dropdown as the entry form and the statement, in the cashbook's own compact size. It used to be a row of
+    // pills that scrolled sideways, so on a small screen the chosen currency could sit outside the visible strip.
+    CurrencyDropdown(
+        codes = currencies,
+        selected = selected,
+        onSelect = onSelect,
+        fieldTag = "cash_cur_field",
+        itemTag = { "cash_cur_$it" },
+        compact = true,
+    )
 }
 
 /** Consistent 44dp action button with restrained semantic styling. */
@@ -893,7 +872,7 @@ fun CashbookHomeCardBody(
                     selected = period,
                     onSelect = { period = it },
                 )
-                CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
+                CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
             }
         } else {
             Row(
@@ -909,7 +888,7 @@ fun CashbookHomeCardBody(
                     modifier = Modifier.weight(1f),
                 )
                 if (curs.size > 1) {
-                    CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
+                    CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
                 }
             }
         }
@@ -2292,19 +2271,17 @@ fun CashbookScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الفترة:", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        periodChoices.forEach { (pid, plbl) ->
-                            val selected = exportPeriod == pid
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) c.accentTint else c.surface,
-                                border = BorderStroke(1.dp, if (selected) c.accent else c.border),
-                                modifier = Modifier.clickable { exportPeriod = pid; exportMsg = null },
-                            ) {
-                                Text(plbl, color = if (selected) c.accent else c.text2, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
-                            }
-                        }
-                    }
+CurrencyDropdown(
+                            codes = listOf("ALL") + curs,
+                            selected = activeExportCur,
+                            onSelect = { exportCur = it; exportMsg = null },
+                            fieldTag = "cash_exp_cur_field",
+                            itemTag = { "cash_exp_cur_$it" },
+                            fieldLabel = { if (it == "ALL") "\u0627\u0644\u0643\u0644" else S.currencyShort(it) },
+                            itemLabel = { if (it == "ALL") "\u0627\u0644\u0643\u0644 (\u062a\u0642\u0631\u064a\u0631 \u0643\u0644\u064a)" else S.currencyName(it) },
+                            compact = true,
+                            fillWidth = true,
+                        )
                 }
 
                 if (exportPeriod == "custom") {
@@ -2477,7 +2454,7 @@ fun CashbookScreen(
                 if (curs.size > 2) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null })
-                        CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = false, onSelect = { cur = it })
+                        CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
                     }
                 } else {
                     Row(
@@ -2487,7 +2464,7 @@ fun CashbookScreen(
                     ) {
                         PeriodRow(c = c, period = period, onPick = { period = it; exportMsg = null }, modifier = Modifier.weight(1f))
                         if (curs.size > 1) {
-                            CashInlineCurrencyBar(c = c, currencies = curs, selected = activeCur, useShort = true, onSelect = { cur = it })
+                            CashInlineCurrencyBar(currencies = curs, selected = activeCur, onSelect = { cur = it })
                         }
                     }
                 }
@@ -2695,7 +2672,7 @@ fun AddCashEntryScreen(
                         if (curs.size > 2) {
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
-                                CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { picked ->
+                                CashInlineCurrencyBar(currencies = curs, selected = cur, onSelect = { picked ->
                                     // Changing the currency clears the draft amount. The typed figure is a string whose decimals
                                     // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
                                     // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
@@ -2716,7 +2693,7 @@ fun AddCashEntryScreen(
                             ) {
                                 Text(S.amount, color = c.text2, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                 if (curs.size > 1) {
-                                    CashInlineCurrencyBar(c = c, currencies = curs, selected = cur, useShort = false, onSelect = { picked ->
+                                    CashInlineCurrencyBar(currencies = curs, selected = cur, onSelect = { picked ->
                                     // Changing the currency clears the draft amount. The typed figure is a string whose decimals
                                     // belong to the old currency: 1.234 typed in KWD cannot be read in YER, and saving it would
                                     // trim it to 1.23 - a saved amount that differs from what he typed, which is the one thing
