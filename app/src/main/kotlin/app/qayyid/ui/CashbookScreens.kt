@@ -627,6 +627,7 @@ private fun CashSummaryHeroCard(
     count: Int,
     compact: Boolean = false,
     allPeriod: Boolean = false,
+    converted: CashTotalsInBase? = null,
 ) {
     val totalVol = incomeMinor + expenseMinor
     val incPct = if (totalVol > 0L) ((incomeMinor * 100L) / totalVol).toInt().coerceIn(0, 100) else 50
@@ -663,6 +664,9 @@ private fun CashSummaryHeroCard(
                     fontSize = if (compact) 22.sp else 26.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
+                cardExclusionNotes(converted?.exclusions)?.let {
+                    Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_net_exclusions"))
+                }
                 Text(
                     when {
                         count == 0 -> S.cashEmptyPeriod
@@ -731,6 +735,9 @@ private fun CashSummaryHeroCard(
                             }
                         }
                         FitAmountText(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(incomeMinor), currency), c.inc, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        cardExclusionNotes(converted?.income?.exclusions)?.let {
+                            Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_income_exclusions"))
+                        }
                     }
                 }
                 Surface(
@@ -777,6 +784,9 @@ private fun CashSummaryHeroCard(
                             }
                         }
                         FitAmountText(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(expenseMinor), currency), c.exp, 14f, FontWeight.ExtraBold, Modifier.fillMaxWidth())
+                        cardExclusionNotes(converted?.expense?.exclusions)?.let {
+                            Text(it, color = c.text2, fontSize = 11.sp, modifier = Modifier.testTag("cash_expense_exclusions"))
+                        }
                     }
                 }
             }
@@ -1238,9 +1248,9 @@ fun CashbookScreen(
     val curs = remember(ledger, cash) { CashbookAggregator.currencies(ledger, cash) }
     // One-currency view (session only): the rows are converted for drawing and totalling, the stored rows are not touched.
     val oneBase = OneCurrencyView.base
-    val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else rowsInBase(rawItems, oneBase) }
-    val allItems = oneRows?.first ?: rawItems
-    val oneMissing = oneRows?.second ?: emptyList<String>()
+    val oneRows = remember(rawItems, oneBase, OneCurrencyView.rates) { if (oneBase == null) null else cashRowsInBase(rawItems, oneBase) }
+    val allItems = oneRows?.items ?: rawItems
+    val oneMissing = oneRows?.rejected.orEmpty().any { it.second == ExclusionCause.NO_RATE }
     var period by rememberSaveable { mutableStateOf("this_month") }
     // The summary card follows the five-choice row and nothing else (decision of 13 Dec 2026). The export sheet's custom range is
     // an export setting, not a period this screen is in, so it never moves the card: the card keeps the last period the row was on.
@@ -1324,13 +1334,18 @@ fun CashbookScreen(
     // is a conversion of the sums (Hameed, 14 Dec 2026, «تمام مع الاجمالي»). The rows above it keep their own per-row conversion for
     // drawing, so the card and the rows can disagree by rounding: see cashTotalsInBase for the size of that gap, which grows with the
     // number of rows in a currency rather than being one minor unit per currency. The lists, counts and breakdowns still read the rows.
-    val summary = remember(allItems, rawItems, activeCur, oneBase, fromIso, toIso, activeFilter) {
-        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
-        if (oneBase == null) perRow else {
+    val sessionRates = OneCurrencyView.rates
+    val converted = remember(rawItems, curs, oneBase, sessionRates, fromIso, toIso, activeFilter) {
+        oneBase?.let { base ->
             val perCurrency = curs.map { c -> c to CashbookAggregator.summarize(rawItems, c, fromIso, toIso, activeFilter) }
-            val totals = cashTotalsInBase(perCurrency, oneBase)
-            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+            cashTotalsInBase(perCurrency, base)
         }
+    }
+    val summary = remember(allItems, activeCur, fromIso, toIso, activeFilter, converted) {
+        val perRow = CashbookAggregator.summarize(allItems, activeCur, fromIso, toIso, activeFilter)
+        converted?.let { totals ->
+            perRow.copy(incomeMinor = totals.incomeMinor, expenseMinor = totals.expenseMinor, netMinor = totals.netMinor)
+        } ?: perRow
     }
     val allCurSummaries = remember(allItems, curs, fromIso, toIso, activeFilter) {
         curs.map { curCode -> curCode to CashbookAggregator.summarize(allItems, curCode, fromIso, toIso, activeFilter) }
@@ -1505,6 +1520,7 @@ fun CashbookScreen(
                 sheetGlyphColor = c.accent,
                 summaryText = netText(summary.netMinor, activeCur),
                 summaryNote = estimateNotes(oneBase, null),
+                summaryExclusions = cardExclusionNotes(converted?.exclusions),
                 summaryColor = if (summary.netMinor >= 0L) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
                 heroGradient = royalGrad,
                 borderColor = Color(0x4793F0CE),
@@ -1522,6 +1538,7 @@ fun CashbookScreen(
                     netMinor = summary.netMinor,
                     count = summary.items.size,
                     allPeriod = period == "all",
+                    converted = converted,
                 )
                 // The card's figure is the conversion of the sums, while the rows below are each converted on their own, so adding them by hand
                 // can give a slightly different number. Said once, here, so the merchant is not left to discover it by arithmetic - and said
@@ -1605,6 +1622,7 @@ fun CashbookScreen(
                 sheetGlyphBg = c.incTint,
                 sheetGlyphColor = c.inc,
                 summaryText = formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur),
+                summaryExclusions = cardExclusionNotes(converted?.income?.exclusions),
                 summaryColor = Color(0xFF8CE6CE),
                 heroGradient = pineGrad,
                 borderColor = Color(0x428CE6CE),
@@ -1623,6 +1641,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalIncome} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.incomeMinor), activeCur), color = c.inc, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            cardExclusionNotes(converted?.income?.exclusions)?.let { Text(it, color = c.text2, fontSize = 11.sp) }
                             Text(S.entriesCount(incCount.toLong()) + if (totalVol > 0L) " · $incPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -1669,6 +1688,7 @@ fun CashbookScreen(
                 sheetGlyphBg = c.expTint,
                 sheetGlyphColor = c.exp,
                 summaryText = formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur),
+                summaryExclusions = cardExclusionNotes(converted?.expense?.exclusions),
                 summaryColor = Color(0xFFF3B3AD),
                 heroGradient = plumGrad,
                 borderColor = Color(0x42F3B3AD),
@@ -1687,6 +1707,7 @@ fun CashbookScreen(
                         Column(Modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text("${S.cashTotalExpense} · $periodLabel", color = c.text2, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             Text(formatMoneyEquivalent(app.qayyid.export.Unsigned.magnitude(summary.expenseMinor), activeCur), color = c.exp, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            cardExclusionNotes(converted?.expense?.exclusions)?.let { Text(it, color = c.text2, fontSize = 11.sp) }
                             Text(S.entriesCount(expCount.toLong()) + if (totalVol > 0L) " · $expPct% من التدفق" else "", color = c.text3, fontSize = 11.5.sp)
                         }
                         CashActionButton(
@@ -2419,7 +2440,7 @@ fun CashbookScreen(
                     }
                 }
                 OneCurrencyChip(curs, "one_currency_cash", bare = true)
-                if (oneMissing.isNotEmpty()) Text(
+                if (oneMissing) Text(
                     S.noRateShort,
                     color = c.text2, fontSize = 11.sp, maxLines = 3,
                 )

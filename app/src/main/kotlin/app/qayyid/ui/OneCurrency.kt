@@ -63,51 +63,55 @@ object OneCurrencyView {
     fun cancel() = SessionRates.cancel()
 }
 
-/** One amount in [base], or null when no rate was typed for that currency: never a guess, and never zero in its place. */
-fun inBase(amountMinor: Long, currency: String, base: String): Long? =
-    if (currency == base) amountMinor
-    else OneCurrencyView.rates[currency]?.let {
-        runCatching {
-            FxEstimate.convert(amountMinor, it, app.qayyid.domain.Currencies.exponent(currency), app.qayyid.domain.Currencies.exponent(base))
-        }.getOrNull()
-    }
+enum class ExclusionCause { NO_RATE, CONVERSION_OVERFLOW, SUM_OVERFLOW }
 
-/**
- * A total in one currency, with the two different reasons it can be short of one.
- *
- * [missing] holds the currencies with no rate typed: they were never converted. [unrepresentable] holds the ones whose conversion
- * could not be added without leaving a Long: those rows are named and left out rather than wrapped into a negative total. The two are
- * kept apart because they are different facts with different words - "no rate" is the person's to fix, "too large" is not - and an
- * overflow reported as a missing rate would send him looking for a rate that would change nothing.
- */
-data class BaseTotal(val sumMinor: Long, val missing: List<String>, val unrepresentable: List<String>) {
-    /** True when every row went into the sum: only then is this a figure that stands for the whole. */
-    val complete: Boolean get() = missing.isEmpty() && unrepresentable.isEmpty()
+data class CurrencyExclusion(val code: String, val cause: ExclusionCause)
+
+private sealed interface BaseConversion {
+    data class Converted(val minor: Long) : BaseConversion
+    data class Excluded(val cause: ExclusionCause) : BaseConversion
 }
 
-/**
- * The total in [base] of per-currency amounts. Rows that cannot be counted are left out and named in [BaseTotal.missing] or
- * [BaseTotal.unrepresentable], never counted as zero, so the number shown is the sum of what was actually converted.
- *
- * The addition is checked. Two converted rows can each fit a Long and still not fit together; before this, that sum wrapped around and
- * a large positive estimate could be drawn as a negative one (Fateh's review, 12 Dec 2026).
- */
+private fun convertToBase(amountMinor: Long, currency: String, base: String): BaseConversion {
+    if (currency == base) return BaseConversion.Converted(amountMinor)
+    val rate = OneCurrencyView.rates[currency] ?: return BaseConversion.Excluded(ExclusionCause.NO_RATE)
+    return try {
+        BaseConversion.Converted(FxEstimate.convert(amountMinor, rate,
+            app.qayyid.domain.Currencies.exponent(currency), app.qayyid.domain.Currencies.exponent(base)))
+    } catch (_: ArithmeticException) {
+        BaseConversion.Excluded(ExclusionCause.CONVERSION_OVERFLOW)
+    }
+}
+
+/** One amount in [base], or null when it cannot be converted: never a guess or zero in its place. */
+fun inBase(amountMinor: Long, currency: String, base: String): Long? =
+    (convertToBase(amountMinor, currency, base) as? BaseConversion.Converted)?.minor
+
+/** The displayed sum and its exclusions. The exact cause is kept in the diagnostic data. */
+class BaseTotal(val sumMinor: Long, val exclusions: List<CurrencyExclusion>) {
+    val missing: List<String> get() = exclusions.filter { it.cause == ExclusionCause.NO_RATE }.map { it.code }.distinct()
+    val unrepresentable: List<String> get() = exclusions.filter { it.cause != ExclusionCause.NO_RATE }.map { it.code }.distinct()
+    val complete: Boolean get() = exclusions.isEmpty()
+    operator fun component1() = sumMinor
+    operator fun component2() = missing
+}
+
+/** Convert and add in the caller's order, leaving each excluded currency and cause in the diagnostic. */
 fun totalInBase(amounts: List<Pair<String, Long>>, base: String): BaseTotal {
     var sum = 0L
-    val missing = LinkedHashSet<String>()
-    val unrepresentable = LinkedHashSet<String>()
+    val exclusions = linkedSetOf<CurrencyExclusion>()
     for ((code, value) in amounts) {
         if (value == 0L) continue
-        val one = inBase(value, code, base)
-        if (one == null) { missing += code; continue }
-        sum = try {
-            Math.addExact(sum, one)
-        } catch (_: ArithmeticException) {
-            unrepresentable += code
-            continue
+        when (val conversion = convertToBase(value, code, base)) {
+            is BaseConversion.Excluded -> exclusions += CurrencyExclusion(code, conversion.cause)
+            is BaseConversion.Converted -> try {
+                sum = Math.addExact(sum, conversion.minor)
+            } catch (_: ArithmeticException) {
+                exclusions += CurrencyExclusion(code, ExclusionCause.SUM_OVERFLOW)
+            }
         }
     }
-    return BaseTotal(sum, missing.toList(), unrepresentable.toList())
+    return BaseTotal(sum, exclusions.toList())
 }
 
 /**
@@ -120,23 +124,16 @@ fun totalInBase(amounts: List<Pair<String, Long>>, base: String): BaseTotal {
  * 0.333333 each convert to 0 and add to 0, while their seven-cent sum converts to 2 - a gap of two. Both figures are honest; the card
  * is the one that matches the totals drawn elsewhere, and the rows are the amounts the person entered, each converted as itself.
  */
-data class CashTotalsInBase(
-    val incomeMinor: Long,
-    val expenseMinor: Long,
-    val netMinor: Long,
-    val missing: List<String>,
-    val unrepresentable: List<String>,
-) {
-    /** True when every currency went into the three figures: only then does the card stand for the whole. */
-    val complete: Boolean get() = missing.isEmpty() && unrepresentable.isEmpty()
+data class CashTotalsInBase(val income: BaseTotal, val expense: BaseTotal) {
+    val incomeMinor: Long get() = income.sumMinor
+    val expenseMinor: Long get() = expense.sumMinor
+    val netMinor: Long get() = incomeMinor - expenseMinor
+    val exclusions: List<CurrencyExclusion> get() = (income.exclusions + expense.exclusions).distinct()
+    val missing: List<String> get() = (income.missing + expense.missing).distinct()
+    val unrepresentable: List<String> get() = (income.unrepresentable + expense.unrepresentable).distinct()
+    val complete: Boolean get() = income.complete && expense.complete
 }
 
-/**
- * The card's three figures in [base] from one [CashSummary] per currency, each converted once and then added.
- *
- * A currency with no rate, or one whose conversion cannot be added without leaving a Long, is left out of the figures and named in
- * [CashTotalsInBase.missing] or [CashTotalsInBase.unrepresentable] - never counted as zero, and never reported as the other reason.
- */
 /**
  * The export sheet's preview: one summary per currency the file will carry, from the STORED rows and the file's own period.
  *
@@ -159,13 +156,7 @@ fun exportPreviewSections(
 fun cashTotalsInBase(perCurrency: List<Pair<String, CashSummary>>, base: String): CashTotalsInBase {
     val income = totalInBase(perCurrency.map { it.first to it.second.incomeMinor }, base)
     val expense = totalInBase(perCurrency.map { it.first to it.second.expenseMinor }, base)
-    return CashTotalsInBase(
-        incomeMinor = income.sumMinor,
-        expenseMinor = expense.sumMinor,
-        netMinor = income.sumMinor - expense.sumMinor,
-        missing = (income.missing + expense.missing).distinct(),
-        unrepresentable = (income.unrepresentable + expense.unrepresentable).distinct(),
-    )
+    return CashTotalsInBase(income, expense)
 }
 
 /**
@@ -210,26 +201,48 @@ fun estimateNotes(base: String?, missing: List<String>?): String? {
     return lines.joinToString("\n")
 }
 
-/**
- * The cashbook rows as they would read in [base]: each row converted, and every row still there. A row whose currency has no rate typed
- * yet keeps its own currency and its own figure and is named in the second value - it is never dropped, because dropping it would hide
- * money the person entered for want of a rate he has not typed. The stored rows are untouched: this returns copies for drawing only.
- */
-fun rowsInBase(items: List<app.qayyid.data.CashItem>, base: String): Pair<List<app.qayyid.data.CashItem>, List<String>> {
-    val missing = LinkedHashSet<String>()
-    val out = ArrayList<app.qayyid.data.CashItem>(items.size)
-    for (item in items) {
-        val one = inBase(item.amountMinor, item.currency, base)
-        if (one == null) {
-            // No rate for this currency: the row stays as it is, and the caller says so on the row and in the total's note.
-            missing += item.currency
-            out += item
-            continue
-        }
-        out += item.copy(currency = base, amountMinor = one)
-    }
-    return out to missing.toList()
+/** The original row API returns the displayed rows and every unconverted currency, in encounter order. */
+fun rowsInBase(items: List<CashItem>, base: String): Pair<List<CashItem>, List<String>> =
+    cashRowsInBase(items, base).let { rows -> rows.items to rows.exclusions().map { it.code }.distinct() }
+
+internal data class CashRowsInBase(
+    val items: List<CashItem>,
+    val rejected: List<Pair<CashItem, ExclusionCause>>,
+) {
+    fun exclusions(include: (CashItem) -> Boolean = { true }): List<CurrencyExclusion> = rejected.asSequence()
+        .filter { include(it.first) }.map { (row, cause) -> CurrencyExclusion(row.currency, cause) }.distinct().toList()
 }
+
+/** A rejected row remains visible in its original currency and amount. The diagnostics retain why it did not convert. */
+internal fun cashRowsInBase(items: List<CashItem>, base: String): CashRowsInBase {
+    val rejected = mutableListOf<Pair<CashItem, ExclusionCause>>()
+    val out = items.map { item ->
+        when (val conversion = convertToBase(item.amountMinor, item.currency, base)) {
+            is BaseConversion.Excluded -> {
+                rejected += item to conversion.cause
+                item
+            }
+            is BaseConversion.Converted -> item.copy(currency = base, amountMinor = conversion.minor)
+        }
+    }
+    return CashRowsInBase(out, rejected)
+}
+
+internal fun exclusionNotes(
+    exclusions: List<CurrencyExclusion>,
+    noRate: (String) -> String,
+    tooLarge: (String) -> String,
+): String? = exclusions.distinctBy { it.code }.joinToString("\n") { exclusion ->
+    val name = S.currencyShort(exclusion.code)
+    when (exclusion.cause) {
+        ExclusionCause.NO_RATE -> noRate(name)
+        ExclusionCause.CONVERSION_OVERFLOW, ExclusionCause.SUM_OVERFLOW -> tooLarge(name)
+    }
+}.ifBlank { null }
+
+// Uses the existing app words while the owner reviews the new copy. The two callbacks share one surface formatter.
+internal fun cardExclusionNotes(exclusions: List<CurrencyExclusion>?): String? =
+    exclusionNotes(exclusions.orEmpty(), S::noRateFor) { name -> name + ": " + S.errTooBig }
 
 /**
  * The control: one tap opens the sheet, and the chip says which currency the numbers are in while the view is on.

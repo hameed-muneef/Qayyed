@@ -688,7 +688,8 @@ modifier = mod.testTag("card_net"),
                     else if (recLines.isNullOrEmpty() && recCur.isNotEmpty()) formatMinor(0L, recCur) else null,
                     summaryLines = recLines,
                     summaryMore = if (recMore > 0) "+" + recMore else null,
-                    summaryNote = estimateNotes(oneBase, recOne?.missing),
+                    summaryNote = estimateNotes(oneBase, null),
+                    summaryExclusions = cardExclusionNotes(recOne?.exclusions),
                     summaryColor = Color(0xFF8CE6CE),
                     heroGradient = pineGrad,
                     borderColor = Color(0x428CE6CE),
@@ -748,7 +749,8 @@ modifier = mod.testTag("card_receivable"),
                     else if (payLines.isNullOrEmpty() && payCur.isNotEmpty()) formatMinor(0L, payCur) else null,
                     summaryLines = payLines,
                     summaryMore = if (payMore > 0) "+" + payMore else null,
-                    summaryNote = estimateNotes(oneBase, payOne?.missing),
+                    summaryNote = estimateNotes(oneBase, null),
+                    summaryExclusions = cardExclusionNotes(payOne?.exclusions),
                     summaryColor = Color(0xFFF3B3AD),
                     heroGradient = plumGrad,
                     borderColor = Color(0x42F3B3AD),
@@ -803,7 +805,8 @@ modifier = mod.testTag("card_payable"),
                     },
                     summaryLines = collLines,
                     summaryMore = if (collMore > 0) "+" + collMore else null,
-                    summaryNote = estimateNotes(oneBase, collOne?.missing),
+                    summaryNote = estimateNotes(oneBase, null),
+                    summaryExclusions = cardExclusionNotes(collOne?.exclusions),
                     summaryColor = Color(0xFFA8CCFF),
                     heroGradient = sapphireGrad,
                     borderColor = Color(0x42A8CCFF),
@@ -824,8 +827,11 @@ modifier = mod.testTag("card_payable"),
                     // One-currency view: every row converted to the chosen currency first, then this month's net taken in it, so this
                     // card reads the same way as the four above. A currency with no rate keeps its own figure on its row and is named
                     // under the net instead of being counted as zero.
-                    val cashOne = oneBase?.let { rowsInBase(cashItems, it) }
-                    val cashSum = cashOne?.first ?: cashItems
+                    val cashOne = oneBase?.let { cashRowsInBase(cashItems, it) }
+                    val cashSum = cashOne?.items ?: cashItems
+                    val monthExclusions = cashOne?.exclusions { item ->
+                        !item.cancelled && item.dateIso >= monthStart && item.dateIso <= today.toString() && item.amountMinor != 0L
+                    }
                     val cashCur = oneBase ?: curs.firstOrNull() ?: app.qayyid.data.CashbookAggregator.currencies(snap, cashSnap).firstOrNull() ?: "YER"
                     val monthCash = remember(cashSum, cashCur, monthStart) {
                         app.qayyid.data.CashbookAggregator.summarize(cashSum, cashCur, monthStart, today.toString())
@@ -873,7 +879,8 @@ modifier = mod.testTag("card_payable"),
                         },
                         summaryLines = cashLines,
                         summaryMore = if (cashMore > 0) "+" + cashMore else null,
-                        summaryNote = if (cashUnreadable) null else estimateNotes(oneBase, cashOne?.second),
+                        summaryNote = if (cashUnreadable) null else estimateNotes(oneBase, null),
+                        summaryExclusions = if (cashUnreadable) null else cardExclusionNotes(monthExclusions),
                         summaryColor = if (cashUnreadable) Color(0xFFF3B3AD) else if (posNet) Color(0xFF8BE0D2) else Color(0xFFF3B3AD),
                         heroGradient = lagoonGrad,
                         borderColor = Color(0x428BE0D2),
