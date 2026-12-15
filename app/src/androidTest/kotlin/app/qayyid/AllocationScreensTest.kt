@@ -34,7 +34,13 @@ import org.junit.runner.RunWith
 /**
  * The allocation screen on small phones: the fixed total block never scrolls, save cannot be pressed
  * with an over-distribution, and the remainder note says the rest goes to the oldest debts.
- * Labels are passed in English here; the Arabic strings are named in AllocationScreens.kt's header.
+ *
+ * The screen is given the app's own strings (S.allocTitle, S.allocDistributed, S.allocRemaining, S.allocDebtOpen and the two refusal
+ * lines), the same ones MainActivity's call site passes. They were English placeholders here, which cost twice: every screenshot of this
+ * screen showed a screen the merchant will never see, so the pictures could not be used to review the design, and the cases would have
+ * stayed green if the product's Arabic copy were changed or deleted. Now the picture is the real screen and a missing string fails a case.
+ * The screen takes its wording as parameters by design - AllocationScreens.kt's header names each string and where it comes from - so this
+ * is the test being honest about the wiring, not a defect in the screen.
  */
 @RunWith(AndroidJUnit4::class)
 class AllocationScreensTest {
@@ -57,9 +63,9 @@ class AllocationScreensTest {
             QayyidTheme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                     PaymentAllocationScreen(
-                        view = v, partyName = "Ali", busy = false, errorText = null,
-                        title = "Allocate payment", distributedLabel = "Distributed", remainingLabel = "Unallocated",
-                        debtOpenLabel = "Debt left", exceedsPaymentText = "OVER_PAYMENT", exceedsDebtText = "OVER_DEBT",
+                        view = v, partyName = "علي", busy = false, errorText = null,
+                        title = S.allocTitle, distributedLabel = S.allocDistributed, remainingLabel = S.allocRemaining,
+                        debtOpenLabel = S.allocDebtOpen, exceedsPaymentText = S.errAllocExceedsPayment, exceedsDebtText = S.errAllocExceedsDebt,
                         onSave = {}, onBack = {},
                     )
                 }
@@ -74,9 +80,9 @@ class AllocationScreensTest {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                     androidx.compose.foundation.layout.Box(Modifier.requiredSize(widthDp.dp, heightDp.dp)) {
                         PaymentAllocationScreen(
-                            view = v, partyName = "Ali", busy = false, errorText = null,
-                            title = "Allocate payment", distributedLabel = "Distributed", remainingLabel = "Unallocated",
-                            debtOpenLabel = "Debt left", exceedsPaymentText = "OVER_PAYMENT", exceedsDebtText = "OVER_DEBT",
+                            view = v, partyName = "علي", busy = false, errorText = null,
+                            title = S.allocTitle, distributedLabel = S.allocDistributed, remainingLabel = S.allocRemaining,
+                            debtOpenLabel = S.allocDebtOpen, exceedsPaymentText = S.errAllocExceedsPayment, exceedsDebtText = S.errAllocExceedsDebt,
                             onSave = {}, onBack = {},
                         )
                     }
@@ -304,7 +310,7 @@ class AllocationScreensTest {
         show(view(1)) // debt room is huge; the payment is the binding limit
         type("9", "9", "9", "9", "9", "9") // 999,999.00 >> 1,500.00
         rule.expectDisabled("alloc_save", "allocation")
-        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", "OVER_PAYMENT", "allocation")
+        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", S.errAllocExceedsPayment, "allocation")
     }
 
     @Test fun overADebtsRoomDisablesSaveAndSaysWhy() {
@@ -316,7 +322,7 @@ class AllocationScreensTest {
         show(PaymentAllocations.View(entry("p1", "P-000001", "PAYMENT", 150_000, "2026-03-01"), false, lines, 0, 150_000))
         type("5", "0", "0")
         rule.expectDisabled("alloc_save", "allocation")
-        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", "OVER_DEBT", "allocation")
+        rule.expectTagShown("alloc_reason", "allocation"); rule.expectTextIs("alloc_reason", S.errAllocExceedsDebt, "allocation")
     }
 
     @Test fun everythingLeftAtZeroShowsTheRemainderNote() {
