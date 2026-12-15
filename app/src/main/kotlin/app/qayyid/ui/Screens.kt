@@ -1581,13 +1581,7 @@ fun PartyListScreen(snap: Snapshot, side: Side, onAdd: (Side) -> Unit, onParty: 
         // Over the rows the person is looking at, after the filter and the search: a total that does not match the list under it is
         // wrong on its face, and a filter that leaves one currency out must not leave it inside the number. Still open debts per
         // party, never the net, so one party's credit cannot pull down another party's debt.
-        val tabTotals = buildList {
-            for (c in snap.currencies) {
-                var total = 0L
-                for (p in shown) total += snap.openDebts(p.id, side, c).sumOf { it.second }
-                if (total > 0L) add(c to total)
-            }
-        }
+        val tabTotals = tabOpenTotals(snap, shown.map { it.id }, side)
         // The total and the one-currency control that explains it are items at the top of the list, added below: above the list their height came
         // straight out of the list's own, and with the view on that left the list 12 px on API 30 and 0 px on API 36.
         LazyRow(
@@ -3225,6 +3219,13 @@ internal fun debtsSummaryCurrencies(
     credits: List<Pair<String, Long>>,
 ): List<String> = (totals.map { it.first } + credits.filter { it.second != 0L }.map { it.first }).distinct()
 
+/** The total over the shown parties; both the total and reminder lines use the book's display order. */
+internal fun tabOpenTotals(snap: Snapshot, partyIds: List<String>, side: Side): List<Pair<String, Long>> =
+    snap.orderedCurrencies().mapNotNull { currency ->
+        val total = partyIds.sumOf { id -> snap.openDebts(id, side, currency).sumOf { it.second } }
+        if (total > 0L) currency to total else null
+    }
+
 @Composable
 fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
@@ -3357,10 +3358,7 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
     // currency this customer owes, the same message his profile sends, because this text leaves the app: two screens must
     // not remind one customer about one debt in two different ways.
     fun reminderAmounts(it0: app.qayyid.data.Snapshot.CollectionItem): List<Pair<String, Long>> =
-        snap.currencies.mapNotNull { c ->
-            val owed = snap.openDebts(it0.partyId, Side.RECEIVABLE, c).sumOf { it.second }
-            if (owed > 0L) c to owed else null
-        }
+        tabOpenTotals(snap, listOf(it0.partyId), Side.RECEIVABLE)
     fun openReminder(it0: app.qayyid.data.Snapshot.CollectionItem, number: String, amounts: List<Pair<String, Long>>) {
         val link = app.qayyid.domain.Phone.whatsappLink(number, reminderMessageTextFor(it0.name, amounts))
         try {
