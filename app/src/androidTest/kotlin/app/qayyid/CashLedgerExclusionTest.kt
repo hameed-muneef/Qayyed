@@ -78,6 +78,8 @@ class CashLedgerExclusionTest {
         rule.onNodeWithTag("cash_day_exclusions", useUnmergedTree = true).assertIsDisplayed().assertTextEquals(expectedNote)
         rule.onNodeWithTag("cash_row_amount_foreign", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
             .assertTextEquals(formatMoney(foreignMinor, "USD"))
+        val stack = rule.onNodeWithTag("cash_row_stacked_foreign", useUnmergedTree = true)
+        if (rate != null || scale > 1f) stack.assertExists() else stack.assertDoesNotExist()
         val rowNote = rule.onNodeWithTag("cash_row_exclusion_foreign", useUnmergedTree = true)
         rowNote.performScrollTo().assertIsDisplayed().assertTextEquals(expectedNote)
         val caseName = "fx_cash_row_" + cause.name.lowercase() + if (scale > 1f) "_font2" else ""

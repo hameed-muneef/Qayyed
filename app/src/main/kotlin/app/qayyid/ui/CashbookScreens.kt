@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -1015,6 +1016,9 @@ internal fun CashDateGroupedLedger(
     onDelete: (CashItem) -> Unit,
 ) {
     val c = rememberCashTokens()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measureText = androidx.compose.ui.text.rememberTextMeasurer()
+    val textStyle = androidx.compose.material3.LocalTextStyle.current
     if (items.isEmpty()) {
         CashCard(c) {
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
@@ -1120,9 +1124,7 @@ internal fun CashDateGroupedLedger(
                                         color = if (item.cancelled) c.text2 else c.text,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        // An extraordinarily long unconverted figure still gets its existing amount width.
-                                        // Let the adjacent title wrap within its own column rather than lose its last word.
-                                        maxLines = if (big || exclusion?.cause == ExclusionCause.CONVERSION_OVERFLOW) 2 else 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("cash_row_title_" + item.id),
                                     )
@@ -1155,19 +1157,37 @@ internal fun CashDateGroupedLedger(
                                     }
                                 }
                             }
-                            if (big) {
-                                Column(rowMod, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                                // Match the row's normal icon, padding, gaps and amount limit. If the actual amount
+                                // and title do not share the remainder, use the same stacked row as large text.
+                                val titleWidth = measureText.measure(item.category,
+                                    style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1).size.width
+                                val amountWidth = measureText.measure(formatMoney(item.amountMinor, item.currency),
+                                    style = textStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                                        fontFeatureSettings = "tnum"), maxLines = 1).size.width
+                                val deleteWidth = if (item.source == CashSource.MANUAL && !item.cancelled) {
+                                    measureText.measure(S.cashDeleteConfirm, style = textStyle.copy(fontSize = 11.sp),
+                                        maxLines = 1).size.width + with(density) { 8.dp.roundToPx() }
+                                } else 0
+                                val stack = big || with(density) {
+                                    val available = maxWidth.roundToPx() - 2 * 14.dp.roundToPx() - 38.dp.roundToPx() - 2 * 12.dp.roundToPx()
+                                    val amountSlot = maxOf(amountWidth, deleteWidth).coerceAtMost(150.dp.roundToPx())
+                                    titleWidth + amountSlot > available
+                                }
+                                if (stack) {
+                                    Column(rowMod.testTag("cash_row_stacked_" + item.id), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                            iconBox()
+                                            textCol(Modifier.weight(1f))
+                                        }
+                                        amountCol(Modifier.fillMaxWidth())
+                                    }
+                                } else {
+                                    Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         iconBox()
                                         textCol(Modifier.weight(1f))
+                                        amountCol(Modifier.widthIn(max = 150.dp))
                                     }
-                                    amountCol(Modifier.fillMaxWidth())
-                                }
-                            } else {
-                                Row(rowMod, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    iconBox()
-                                    textCol(Modifier.weight(1f))
-                                    amountCol(Modifier.widthIn(max = 150.dp))
                                 }
                             }
                             cardExclusionNotes(exclusion?.let(::listOf))?.let { note ->
