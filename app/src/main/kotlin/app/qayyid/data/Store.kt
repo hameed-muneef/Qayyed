@@ -371,7 +371,9 @@ class Snapshot(
             var total = 0L
             for (p in partiesOf(side)) {
                 if (byAccount[Triple(p.id, side.name, c)].isNullOrEmpty()) continue
-                total += wallet(p.id, c).total
+                // The side is the one this function already works on (RECEIVABLE, above): the wallet now takes it explicitly, and
+                // this call was the one place the side-aware signature left behind.
+                total += wallet(p.id, side, c).total
             }
             if (total > 0L) c to total else null
         }
