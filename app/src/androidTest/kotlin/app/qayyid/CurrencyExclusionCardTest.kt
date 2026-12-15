@@ -2,6 +2,9 @@ package app.qayyid
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
@@ -51,7 +54,7 @@ class CurrencyExclusionCardTest {
         }
         rule.setContent {
             QayyidTheme {
-                Box(Modifier.width(150.dp)) {
+                Box(Modifier.width(150.dp).testTag("fx_total_capture")) {
                     CollapsibleCard(title = S.totalCustomerDebt, expanded = false, onToggle = {},
                         summaryText = formatMoney(figure.sumMinor, "YER"), summaryExclusions = note,
                         topAligned = true) {}
@@ -68,7 +71,8 @@ class CurrencyExclusionCardTest {
         val a = amount.getUnclippedBoundsInRoot()
         val b = explanation.getUnclippedBoundsInRoot()
         assertTrue("Exclusion must follow the amount, with no other line between them", b.top >= a.bottom && b.top - a.bottom <= 5.dp)
-        captureFxExclusionEvidence("fx_total_" + cause.name.lowercase())
+        captureFxExclusionEvidence("fx_total_" + cause.name.lowercase(),
+            rule.onNodeWithTag("fx_total_capture").captureToImage().asAndroidBitmap())
     }
 
     @Test fun missingRateNamesTheCurrencyBesideTheAmount() =
@@ -83,9 +87,8 @@ class CurrencyExclusionCardTest {
             S.excludedTooLarge(S.currencyShort("USD")))
 }
 
-internal fun captureFxExclusionEvidence(name: String) {
+internal fun captureFxExclusionEvidence(name: String, bitmap: android.graphics.Bitmap) {
     val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    val bitmap = automation.takeScreenshot()
     val bytes = ByteArrayOutputStream().also { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
     automation.executeShellCommand("mkdir -p /data/local/tmp/qscreens").close()
     val output = automation.executeShellCommandRw("dd of=/data/local/tmp/qscreens/$name.png")

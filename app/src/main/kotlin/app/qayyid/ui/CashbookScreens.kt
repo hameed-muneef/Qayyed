@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.qayyid.P
@@ -973,6 +974,24 @@ fun CashbookHomeCardBody(
     }
 }
 
+/** Keep a large-print note within two lines. Only a note that overflows opens the complete text on tap. */
+@Composable
+private fun CashLedgerExclusionNote(note: String, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
+    val large = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.4f
+    var clipped by remember(note, large) { mutableStateOf(false) }
+    var open by remember(note) { mutableStateOf(false) }
+    Text(note, color = color, fontSize = size,
+        maxLines = if (large) 2 else kotlin.Int.MAX_VALUE,
+        overflow = TextOverflow.Ellipsis,
+        modifier = if (clipped) modifier.clickable { open = true } else modifier,
+        onTextLayout = { clipped = it.hasVisualOverflow })
+    if (open) QayyidDialog(
+        onDismiss = { open = false }, title = S.cashbookTitle,
+        confirmButton = { TextButton(onClick = { open = false }) { Text(S.back) } }, dismissButton = {},
+        content = { Text(note, modifier = Modifier.verticalScroll(rememberScrollState()).testTag("cash_exclusion_full")) },
+    )
+}
+
 @Composable
 internal fun CashDateGroupedLedger(
     items: List<CashItem>,
@@ -1042,7 +1061,7 @@ internal fun CashDateGroupedLedger(
                     }
                 }
                 cardExclusionNotes(dayExcluded)?.let { note ->
-                    Text(note, color = c.text3, fontSize = 10.5.sp, modifier = Modifier
+                    CashLedgerExclusionNote(note, c.text3, 10.5.sp, Modifier
                         .align(Alignment.End).padding(horizontal = 4.dp).testTag("cash_day_exclusions"))
                 }
                 Surface(
@@ -1093,6 +1112,7 @@ internal fun CashDateGroupedLedger(
                                         fontWeight = FontWeight.Bold,
                                         maxLines = if (big) 2 else 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("cash_row_title_" + item.id),
                                     )
                                     Text(
                                         subLine,
@@ -1112,10 +1132,6 @@ internal fun CashDateGroupedLedger(
                                         modifier = Modifier.testTag("cash_row_amount_" + item.id),
                                         strike = item.cancelled,
                                     )
-                                    cardExclusionNotes(exclusion?.let(::listOf))?.let { note ->
-                                        Text(note, color = c.text3, fontSize = 11.sp,
-                                            modifier = Modifier.testTag("cash_row_exclusion_" + item.id))
-                                    }
                                     if (item.source == CashSource.MANUAL && !item.cancelled) {
                                         Text(
                                             S.cashDeleteConfirm,
@@ -1141,6 +1157,13 @@ internal fun CashDateGroupedLedger(
                                     textCol(Modifier.weight(1f))
                                     amountCol(Modifier.widthIn(max = 150.dp))
                                 }
+                            }
+                            cardExclusionNotes(exclusion?.let(::listOf))?.let { note ->
+                                // A full row-width line under the same amount. Constraining it to the amount column
+                                // made that column grow and pinched the transaction label at 320dp.
+                                CashLedgerExclusionNote(note, c.text3, 11.sp,
+                                    Modifier.align(Alignment.End).padding(start = 14.dp, end = 14.dp, bottom = 8.dp)
+                                        .testTag("cash_row_exclusion_" + item.id))
                             }
                             if (idx < dayItems.lastIndex) {
                                 Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(c.border))
