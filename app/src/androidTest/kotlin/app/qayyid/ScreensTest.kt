@@ -2639,9 +2639,9 @@ class ScreensTest {
      * «ديون» holds both directions, each on its own view, and the collection working surface lives inside it.
      *
      * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» in place of «التحصيل», and inside it two views with his
-     * own labels, «دين لي» and «دين علي», because the action differs by direction. The bar's order is his: الرئيسية، ديون، العملاء،
+     * own labels, «دين لك» and «دين عليك», because the action differs by direction. The bar's order is his: الرئيسية، ديون، العملاء،
      * الموردون، المزيد. Above each view, the open total per currency for that direction, from the open amounts themselves, so a zero
-     * net cannot hide an open amount. And nothing collection could do is lost: the reminder card is on the «دين لي» view.
+     * net cannot hide an open amount. And nothing collection could do is lost: the reminder card is on the «دين لك» view.
      */
     @Test fun theDebtsTabHoldsBothDirections() = runPart("debts_tab") {
         // A clean book, not seedShop(): the seeded shop already owes money of its own, and a total that mixes its fixtures with this
@@ -2671,11 +2671,11 @@ class ScreensTest {
             clickTab(1); settle()
             rule.expectTagShown("debts_view_mine", Step.name)
             rule.expectTagShown("debts_view_on_me", Step.name)
-            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لي»" }
-            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين علي»" }
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لك»" }
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين عليك»" }
             rule.expectTagShown("debts_total_value_YER", Step.name)
             check(textsUnder("debts_total_value_YER").joinToString(" ").contains("2,000")) {
-                "the open total on «دين لي» is not the 2,000 the book holds: " + textsUnder("debts_total_value_YER")
+                "the open total on «دين لك» is not the 2,000 the book holds: " + textsUnder("debts_total_value_YER")
             }
             // Nothing collection could do is lost: the reminder card is inside this view.
             rule.expectTagShown("remind_title", Step.name)
@@ -2683,7 +2683,7 @@ class ScreensTest {
             // The other direction: the shop's own debt, and its total.
             click("debts_view_on_me"); settle()
             check(textsUnder("debts_total_value_YER").joinToString(" ").contains("500")) {
-                "the open total on «دين علي» is not the 500 the book holds: " + textsUnder("debts_total_value_YER")
+                "the open total on «دين عليك» is not the 500 the book holds: " + textsUnder("debts_total_value_YER")
             }
             rule.expectTagShown("debts_on_me_مورد ديون", Step.name)
             shot("debts_view_on_me")
@@ -2691,7 +2691,7 @@ class ScreensTest {
     }
 
     /**
-     * A «دين علي» row opens the party on the payable side, the side the row was on.
+     * A «دين عليك» row opens the party on the payable side, the side the row was on.
      *
      * The tab handed every row the receivable side, so the row that lists what the SHOP owes opened a profile whose two actions
      * were the customer's - «دين عنده» and «دفع لي» - over a party who is a supplier. An entry made there could grant the missing
@@ -2713,8 +2713,8 @@ class ScreensTest {
             shot("debts_on_me_side")
             val debt = textsUnder("profile_debt").joinToString(" ")
             val payment = textsUnder("profile_payment").joinToString(" ")
-            check(debt.contains(S.debtWord(false))) { "the «دين علي» row opened the receivable profile: its debt action says " + debt }
-            check(payment.contains(S.paymentWord(false))) { "the «دين علي» row opened a profile with the customer's payment action: " + payment }
+            check(debt.contains(S.debtWord(false))) { "the «دين عليك» row opened the receivable profile: its debt action says " + debt }
+            check(payment.contains(S.paymentWord(false))) { "the «دين عليك» row opened a profile with the customer's payment action: " + payment }
             // The outward half: the same route sets the statement's side and the greeting the share prepares. The statement is
             // read out of the app's own copy action, which writes the file it would have sent; the greeting is read off the same
             // side through shareCaptionFor, because the emulator has no WhatsApp to receive it (reported to main as such).
@@ -2723,8 +2723,8 @@ class ScreensTest {
             rule.waitUntil(10_000) { clipboardText().isNotEmpty() }
             shot("debts_on_me_side_statement")
             val statement = clipboardText()
-            check(statement.contains("المورد")) { "the statement built from a «دين علي» row does not name the party a supplier: " + statement.take(300) }
-            check(!statement.contains("العميل")) { "the statement built from a «دين علي» row calls the supplier a customer: " + statement.take(300) }
+            check(statement.contains("المورد")) { "the statement built from a «دين عليك» row does not name the party a supplier: " + statement.take(300) }
+            check(!statement.contains("العميل")) { "the statement built from a «دين عليك» row calls the supplier a customer: " + statement.take(300) }
             check(app.qayyid.ui.shareCaptionFor("مورد الصفحة", Side.PAYABLE) == S.supplierShareText("مورد الصفحة")) {
                 "the prepared greeting for a payable profile is not the supplier's"
             }
@@ -2816,10 +2816,10 @@ class ScreensTest {
             clickTab(1); settle()
             rule.expectTagShown("debts_view_mine", Step.name)
             rule.expectTagShown("debts_view_on_me", Step.name)
-            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لي»" }
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first view is not «دين لك»" }
             shot("debts_mine_personal")
             click("debts_view_on_me"); settle()
-            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين علي»" }
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second view is not «دين عليك»" }
             shot("debts_on_me_personal")
         } finally { runCatching { sc.close() } }    }
 
@@ -2828,8 +2828,8 @@ class ScreensTest {
      *
      * The form kept the business pair (عميل / مورد) in a personal book: the person being added was asked whether he was a
      * customer of a shop he does not have (Hameed, 14 Dec 2026: «في الوضع الشخصي عند اضافة شخص بيظهر عميل ومورد، المفروض
-     * يظهر له دين او عليه دين»). The question and the answer are the same pair the debts tab uses - «دين لي» on the
-     * receivable side, «دين علي» on the payable one - and the stored role is untouched: the first chip is still the
+     * يظهر له دين او عليه دين»). The question and the answer are the same pair the debts tab uses - «دين لك» on the
+     * receivable side, «دين عليك» on the payable one - and the stored role is untouched: the first chip is still the
      * receivable side, the second still the payable one. Both halves are checked here, because a wording change that
      * swapped the sides would put every new person under the wrong key and still look right on the form.
      */
@@ -2850,8 +2850,8 @@ class ScreensTest {
             val first = textsUnder("party_role_customer").joinToString(" ")
             val second = textsUnder("party_role_supplier").joinToString(" ")
             shot("personal_party_form_sides")
-            check(first.contains(S.debtForMeTab)) { "the first role chip is not «دين لي» in a personal book: " + first }
-            check(second.contains(S.debtOnMeTab)) { "the second role chip is not «دين علي» in a personal book: " + second }
+            check(first.contains(S.debtForMeTab)) { "the first role chip is not «دين لك» in a personal book: " + first }
+            check(second.contains(S.debtOnMeTab)) { "the second role chip is not «دين عليك» in a personal book: " + second }
             val business = listOf(S.customerRole, S.supplierRole).filter { w ->
                 runCatching {
                     rule.onAllNodes(androidx.compose.ui.test.hasText(w, substring = true), useUnmergedTree = true)
@@ -2860,30 +2860,30 @@ class ScreensTest {
             }
             check(business.isEmpty()) { "the personal person form still offers a business role: " + business }
 
-            // «دين لي» is the side the form opens on: a save with nothing touched stores the receivable role and nothing else.
-            type("party_name", "شخص دين لي")
+            // «دين لك» is the side the form opens on: a save with nothing touched stores the receivable role and nothing else.
+            type("party_name", "شخص دين لك")
             click("save"); waitTag("profile_balance"); settle()
-            val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لي" }
-            check(mine != null) { "the person saved on «دين لي» is not in the book" }
-            check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لي» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
+            val mine = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين لك" }
+            check(mine != null) { "the person saved on «دين لك» is not in the book" }
+            check(mine!!.isCustomer && !mine.isSupplier) { "a person saved on «دين لك» did not land on the receivable side: customer=" + mine.isCustomer + " supplier=" + mine.isSupplier }
             pressBack(); settle(); clickTab(3); settle()
 
             // The other side, chosen in the form: the payable role, and not the receivable one.
             rule.expectTagShown("add_party", Step.name)
             click("add_party"); waitTag("party_name"); settle()
-            type("party_name", "شخص دين علي")
+            type("party_name", "شخص دين عليك")
             click("party_role_supplier"); settle()
             click("save"); waitTag("profile_balance"); settle()
-            val onMe = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين علي" }
-            check(onMe != null) { "the person saved on «دين علي» is not in the book" }
-            check(!onMe!!.isCustomer && onMe.isSupplier) { "a person saved on «دين علي» did not land on the payable side: customer=" + onMe.isCustomer + " supplier=" + onMe.isSupplier }
+            val onMe = qApp.store().snapshot().parties.firstOrNull { it.name == "شخص دين عليك" }
+            check(onMe != null) { "the person saved on «دين عليك» is not in the book" }
+            check(!onMe!!.isCustomer && onMe.isSupplier) { "a person saved on «دين عليك» did not land on the payable side: customer=" + onMe.isCustomer + " supplier=" + onMe.isSupplier }
 
             // And the debts tab reads them under the same two words, on the matching side.
             pressBack(); settle(); clickTab(1); settle()
             click("debts_view_mine"); settle()
-            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first debts view is not «دين لي»" }
+            check(textsUnder("debts_view_mine").joinToString(" ").contains(S.debtForMeTab)) { "the first debts view is not «دين لك»" }
             click("debts_view_on_me"); settle()
-            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second debts view is not «دين علي»" }
+            check(textsUnder("debts_view_on_me").joinToString(" ").contains(S.debtOnMeTab)) { "the second debts view is not «دين عليك»" }
             shot("personal_debts_after_both_sides")
         } finally { runCatching { sc.close() } }    }
 
@@ -3008,7 +3008,7 @@ class ScreensTest {
             }
             section("lists") {
                 // The business bar is الرئيسية، ديون، العملاء، الموردون، المزيد since 12 Dec 2026: the customers list is the third tab,
-                // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لي». The indices here are the bar's.
+                // and «التحصيل» is no longer a tab of its own - its work sits in «ديون» under «دين لك». The indices here are the bar's.
                 waitTag("card_receivable"); openPeople(Side.RECEIVABLE); waitTag(SEARCH_RESULTS); settle(); shotStep("parties_list")
                 clickTab(1); settle(); shotStep("collection_list")
             }
@@ -3171,9 +3171,9 @@ class ScreensTest {
                 // The personal bar since 12 Dec 2026 is الرئيسية، الديون، الصندوق، الأشخاص، المزيد: both directions live inside «الديون»,
                 // and the one people list is its own tab. The two direction tabs and the collection tab are gone from it.
                 backHome(); clickTab(1); settle(); shotStep("debts_mine")
-                checkWording("الديون، دين لي")
+                checkWording("الديون، دين لك")
                 click("debts_view_on_me"); settle(); shotStep("debts_on_me")
-                checkWording("الديون، دين علي")
+                checkWording("الديون، دين عليك")
                 clickTab(3); settle(); shotStep("people_list")
                 checkWording("قائمة الأشخاص")
             }
@@ -5909,7 +5909,7 @@ class ScreensTest {
      * question twice and a tap there silently changed the type that had just been chosen (Hameed, 12 Dec 2026: «شيل المصروف
      * والمدخول إذا كان موجود، في هذه الصفحة» and «في التجاري تحدد أيضاً»). Asserted on the real screens in both books: no cash
      * action in the picker, the chooser still carrying all four options so the way to a cash entry is untouched, and the picker's
-     * own row «إضافة دين» offering «دين لي» and «دين علي» and setting the side the row will write.
+     * own row «إضافة دين» offering «دين لك» and «دين عليك» and setting the side the row will write.
      */
     @Test fun thePersonPickerPicksAPersonAndADebtDirection() = runPart("picker_no_cash") {
         fun checkPicker(book: String) {
@@ -5931,7 +5931,7 @@ class ScreensTest {
             click("picker_debt_for_me"); settle()
             val selected = rule.onAllNodesWithTag("new_side_customer").fetchSemanticsNodes().firstOrNull()
                 ?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.Selected)
-            check(selected == true) { book + ": choosing «دين لي» did not put the picker on that side: selected=" + selected }
+            check(selected == true) { book + ": choosing «دين لك» did not put the picker on that side: selected=" + selected }
             rule.expectTagShown("picker_add_debt", Step.name)
             shot(book + "_picker_after_direction")
         }
@@ -6095,7 +6095,7 @@ class ScreensTest {
     /**
      * A quick-add from the new-transaction picker keeps the merchant's own direction.
      *
-     * He chose «دين لي» before he added the person, so the movement is a receivable one even if he marks the person a supplier in the
+     * He chose «دين لك» before he added the person, so the movement is a receivable one even if he marks the person a supplier in the
      * form: the form's role is about the person, the entry's side is about the money he is recording. The two destinations were split
      * for exactly this (Fateh's scope note, 13 Dec 2026) and nothing proved it, so this drives a save through the picker and reads
      * the entry's own side back out of the ledger.
@@ -6111,7 +6111,7 @@ class ScreensTest {
             // A name that is not in the book, so the picker offers its own add row rather than a match.
             type("person_search", "مورد سريع"); settle()
             waitTag("add_new_person"); click("add_new_person"); waitTag("party_name"); settle()
-            // The person is marked a supplier in the form; the movement he started is still «دين لي».
+            // The person is marked a supplier in the form; the movement he started is still «دين لك».
             click("party_role_supplier"); settle()
             click("save"); waitTag("amount_text"); settle()
             shot("quick_add_entry_screen")
@@ -6135,7 +6135,7 @@ class ScreensTest {
      * The debts tab adds from the key it is showing, without asking the type again.
      *
      * «+ عملية جديدة» was on الرئيسية, العملاء and الموردون and missing from the debts tab, which is the one place the owner asked for
-     * it. Under «دين لي» it opens the person picker already on the customer side and under «دين علي» on the supplier side: the
+     * it. Under «دين لك» it opens the person picker already on the customer side and under «دين عليك» on the supplier side: the
      * direction is the key's, and asking the type again would be asking the person what the screen already knows.
      */
     @Test fun theDebtsTabAddsFromTheMineKey() = runPart("debts_new_mine_key") {
@@ -6156,11 +6156,11 @@ class ScreensTest {
             // The side chips are drawn once there is a query (NewTxScreen.kt:113), so a letter goes in before they are read.
             type("person_search", "ا"); settle(); waitTag("new_side_customer")
             shot("debts_new_mine_key")
-            check(selectedOf("new_side_customer") == true) { "the add action under «دين لي» did not open the picker on the customer side" }
+            check(selectedOf("new_side_customer") == true) { "the add action under «دين لك» did not open the picker on the customer side" }
         } finally { runCatching { sc.close() } }
     }
 
-    /** The mirror: «دين علي» opens the picker already on the supplier side. Its own case, so neither has to navigate back. */
+    /** The mirror: «دين عليك» opens the picker already on the supplier side. Its own case, so neither has to navigate back. */
     @Test fun theDebtsTabAddsFromTheOnMeKey() = runPart("debts_new_on_me_key") {
         seedBook()
         val st = (ctx as QayyidApp).store()
@@ -6178,14 +6178,14 @@ class ScreensTest {
             click("debts_new_tx"); waitTag("person_search"); settle()
             type("person_search", "ا"); settle(); waitTag("new_side_supplier")
             shot("debts_new_on_me_key")
-            check(selectedOf("new_side_supplier") == true) { "the add action under «دين علي» did not open the picker on the supplier side" }
+            check(selectedOf("new_side_supplier") == true) { "the add action under «دين عليك» did not open the picker on the supplier side" }
         } finally { runCatching { sc.close() } }
     }
 
     /**
      * The debts-tab button does not stop at the picker: the entry it leads to is saved on the key's side.
      *
-     * Under «دين لي» the button opens the picker on the customer side, a picked person opens the debt form, and what comes back out
+     * Under «دين لك» the button opens the picker on the customer side, a picked person opens the debt form, and what comes back out
      * of the ledger has to be a receivable entry for that person. The two earlier cases stop at the picker, which proves the
      * direction was passed and not that the entry lands where the key said.
      */
@@ -6211,12 +6211,12 @@ class ScreensTest {
             check(after == before + 5_000L) { "the receivable balance went from " + before + " to " + after + ", so the 50.00 entry did not land on the receivable side" }
             val entry = st.snapshot().entries.lastOrNull { it.partyId == c }
                 ?: throw AssertionError("no entry was recorded for the customer")
-            check(entry.side == "RECEIVABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين لي» names" }
+            check(entry.side == "RECEIVABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين لك» names" }
             check(entry.amountMinor == 5_000L) { "the entry's amount is " + entry.amountMinor + ", not 50.00" }
         } finally { runCatching { sc.close() } }
     }
 
-    /** The mirror: under «دين علي» the entry is saved on the payable side. */
+    /** The mirror: under «دين عليك» the entry is saved on the payable side. */
     @Test fun theOnMeKeySavesAPayableEntry() = runPart("debts_new_save_on_me") {
         seedBook()
         val st = (ctx as QayyidApp).store()
@@ -6239,7 +6239,7 @@ class ScreensTest {
             check(after == before + 7_000L) { "the payable balance went from " + before + " to " + after + ", so the 70.00 entry did not land on the payable side" }
             val entry = st.snapshot().entries.lastOrNull { it.partyId == s2 }
                 ?: throw AssertionError("no entry was recorded for the supplier")
-            check(entry.side == "PAYABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين علي» names" }
+            check(entry.side == "PAYABLE") { "the entry was saved on the " + entry.side + " side, not the side «دين عليك» names" }
             check(entry.amountMinor == 7_000L) { "the entry's amount is " + entry.amountMinor + ", not 70.00" }
         } finally { runCatching { sc.close() } }
     }

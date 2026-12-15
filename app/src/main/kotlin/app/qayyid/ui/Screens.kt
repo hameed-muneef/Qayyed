@@ -353,7 +353,7 @@ fun MainScaffold(
                 // the personal walkthrough photographed.
                 MainTab.SUPPLIERS -> PartyListScreen(snap, Side.PAYABLE, onAddParty, onParty, personal = cashMode == Mode.PERSONAL,
                     onSearchFocus = { listSearchFocused = it })
-                // The row decides the side: a «دين علي» row is the shop's own debt, and opening it on the receivable side
+                // The row decides the side: a «دين عليك» row is the shop's own debt, and opening it on the receivable side
                 // showed the merchant a profile whose actions were the other direction's. The «عملية جديدة» button is the tab's own,
                 // and it opens the form on the side the visible view names.
                 MainTab.DEBTS -> DebtsScreen(snap, onParty = { id, side -> onParty(id, side) }, onNewTx = onNewTxSide)
@@ -1804,7 +1804,7 @@ fun AddPartyScreen(side: Side, prefillPhone: String? = null, prefillName: String
                 OutlinedTextField(phone, { phone = it }, label = { Text(S.phone) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("party_phone"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // A personal book asks the question it can answer: which side the debt is on, in the owner's own two words
-                    // («دين لي» / «دين علي», 12 Dec 2026), the same pair the debts tab and the person picker already use. The
+                    // («دين لك» / «دين عليك», his words of 15 Dec 2026), the same pair the debts tab and the person picker already use. The
                     // stored role is unchanged - the first chip is still the receivable side and the second the payable one, which
                     // is why their tags still name the roles - so nothing the book holds changes meaning: only what is shown and
                     // chosen (Hameed, 14 Dec 2026: the personal form still offered عميل and مورد).
@@ -3190,17 +3190,17 @@ fun ReminderConfirmDialog(message: String, number: String, onDismiss: () -> Unit
  * «ديون»: the two directions of the money between the shop and its people, each on its own view.
  *
  * The owner's decision (12 Dec 2026, with Fateh): the fourth tab is «ديون» rather than «التحصيل», and inside it two views rather than
- * one mixed list, because the action differs by direction. On «دين لي» the merchant chases and reminds; on «دين علي» he is the one
+ * one mixed list, because the action differs by direction. On «دين لك» the merchant chases and reminds; on «دين عليك» he is the one
  * paying. The labels are his words exactly.
  *
  * Above each view: the open totals per currency for that direction, from Snapshot.totals(side), which is every open amount on that
  * side and not a net, so a zero net can never hide an open amount.
  *
- * «دين لي» keeps the collection working surface exactly as it was - the reminder card, the reminded-today marking, the last-paid
+ * «دين لك» keeps the collection working surface exactly as it was - the reminder card, the reminded-today marking, the last-paid
  * badge, the filters, the presets and the search - because chasing is what that surface is for, and no control loses its place.
- * «دين علي» lists the people the shop owes, per currency, and opens their profile.
+ * «دين عليك» lists the people the shop owes, per currency, and opens their profile.
  *
- * Not built yet, and named rather than implied: a due date and an upcoming/overdue reading on «دين علي», the separate display of an
+ * Not built yet, and named rather than implied: a due date and an upcoming/overdue reading on «دين عليك», the separate display of an
  * unapplied credit beside an open invoice, and a reminder badge that says handoff rather than sent. Those need wording from the
  * owner before they are drawn, and the list here is the record of what is missing rather than a claim that it is done.
  */
@@ -3229,7 +3229,7 @@ internal fun debtsSummaryCurrencies(
 fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, onNewTx: (Side) -> Unit = {}) {
     val t = LocalTokens.current
     val personal = isPersonalBook()
-    // true = «دين لي» (people who owe the shop), false = «دين علي» (people the shop owes).
+    // true = «دين لك» (people who owe the shop), false = «دين عليك» (people the shop owes).
     var mine by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     val side = if (mine) Side.RECEIVABLE else Side.PAYABLE
     // Both figures are built from the live parties of the side: an archived party is out of every other list and every other
@@ -3290,8 +3290,8 @@ fun DebtsScreen(snap: Snapshot, onParty: (partyId: String, side: Side) -> Unit, 
             }
             if (debtsSummaryCurrencies(totals, credits).isEmpty()) Text(S.debtsNoOpen, color = t.textSecondary, fontSize = 12.sp)
         }
-        // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لي» it opens the
-        // person picker already on the receivable side, under «دين علي» on the payable side. It never asks the type again, which is
+        // «+ عملية جديدة» inside the debts tab, in both keys, starting from the key's own direction: under «دين لك» it opens the
+        // person picker already on the receivable side, under «دين عليك» on the payable side. It never asks the type again, which is
         // the same rule the new-operation screen follows for the type it was opened with, and this tab is the one place the owner
         // asked for the action and did not have it.
         BigButton(S.newTx, "debts_new_tx", Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { onNewTx(side) }

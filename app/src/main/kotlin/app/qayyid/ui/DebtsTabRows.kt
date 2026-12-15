@@ -8,7 +8,7 @@ import app.qayyid.domain.Side
  *
  * Both are built from the live parties of the side only. Every other people list and every figure in the app leaves an archived
  * party out (Store.kt partiesOf, PeopleScreen.kt, SearchScreen.kt), and this tab did not: an archived party that still held an open
- * debt - a state a backup restore can bring back, since deleteParty refuses while a balance stands - was listed under «دين علي»
+ * debt - a state a backup restore can bring back, since deleteParty refuses while a balance stands - was listed under «دين عليك»
  * and its amount sat in the total under it.
  */
 object DebtsTabRows {

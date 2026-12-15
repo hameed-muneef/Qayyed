@@ -31,9 +31,12 @@ object S {
     const val collection = "التحصيل"
     /** The business bar's fourth tab, the owner's word (12 Dec 2026): one place for what people owe and what the shop owes. */
     const val debts = "ديون"
-    /** The two views inside «ديون», the owner's words exactly (12 Dec 2026): «دين لي» and «دين علي». */
-    const val debtForMeTab = "دين لي"
-    const val debtOnMeTab = "دين علي"
+    /**
+     * The two views inside «ديون». The owner's words on 12 Dec 2026 were «دين لي» and «دين علي»; on 15 Dec 2026 he changed the pair to
+     * «دين لك» and «دين عليك» ("خليها دين لك ودين عليك"), and these are his words verbatim.
+     */
+    const val debtForMeTab = "دين لك"
+    const val debtOnMeTab = "دين عليك"
     const val debtsOpenTotal = "المفتوح"
     const val debtsNoOpen = "لا يوجد مفتوح في هذا الاتجاه"
     /**
@@ -196,15 +199,15 @@ object S {
     const val emptySuppliers = "لا يوجد موردون بعد"
 
     /**
-     * The «دين علي» view when it has no open payable. Its rows are filtered to open amounts, so an empty view means there is no open payable in
+     * The «دين عليك» view when it has no open payable. Its rows are filtered to open amounts, so an empty view means there is no open payable in
      * this direction - NOT that the shop has no suppliers, which is what «لا يوجد موردون بعد» says and is false for a shop with four settled
      * ones. That sentence stays on the suppliers list, where it is true.
      *
-     * The second half names what the list is doing rather than the state of the names: «الأسماء التي لا دين عليها لا تظهر هنا». An earlier
+     * The second half names what the list is doing rather than the state of the names: «الأسماء التي لا دين عليكها لا تظهر هنا». An earlier
      * draft said «الأسماء التي سدّدت», which reads as "blocked" as easily as "settled", and on a screen about debts that is the wrong
      * ambiguity. The change is the owner's, 15 Dec 2026.
      */
-    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي لا دين عليها لا تظهر هنا."
+    const val debtsNoOpenPayable = "لا يوجد دين مفتوح عليك في هذا العرض. الأسماء التي لا دين عليكها لا تظهر هنا."
     const val name = "الاسم"
     const val phone = "رقم الهاتف (اختياري)"
     const val alsoSupplier = "هو مورد أيضًا"
@@ -456,7 +459,8 @@ object S {
     const val newTxDebtsSection = "الديون والذمم"
     /** The picker's own bottom row, in the owner's words (12 Dec 2026): the debt, and then which way it goes. Both books. */
     const val pickerAddDebt = "إضافة دين"
-    // The picker's own row says what the debts tab says, in the owner's words (12 Dec 2026: «بدل لي وعلي خليها دين لي ودين علي»).
+    // The picker's own row says what the debts tab says. On 12 Dec 2026 he wrote «بدل لي وعلي خليها دين لي ودين علي»; on 15 Dec 2026 he
+    // changed both to «دين لك» و«دين عليك».
     // Two surfaces, one concept, one phrasing.
     const val pickerDebtForMe = debtForMeTab
     const val pickerDebtOnMe = debtOnMeTab

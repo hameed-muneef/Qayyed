@@ -9,7 +9,7 @@ import org.junit.Test
  * The «ديون» list and its open total leave an archived party out.
  *
  * The state is reachable: deleteParty refuses while a balance stands, so an archived party with an open debt arrives from a backup
- * restore (RestoreArchivedWithBalanceTest holds that same state at the database level). The tab listed him under «دين علي» and his
+ * restore (RestoreArchivedWithBalanceTest holds that same state at the database level). The tab listed him under «دين عليك» and his
  * amount sat in the total under it, while every other list and every other figure in the app kept him out.
  */
 class DebtsTabRowsTest {
@@ -32,7 +32,7 @@ class DebtsTabRowsTest {
     @Test
     fun anArchivedPartyIsNotARowUnderDebtOnMe() {
         val rows = DebtsTabRows.rows(listOf(live, archived), Side.PAYABLE, listOf("YER"), openFor(50_000L))
-        assertEquals("the archived party is still a row in «دين علي»", listOf("p-live"), rows.map { it.first.id })
+        assertEquals("the archived party is still a row in «دين عليك»", listOf("p-live"), rows.map { it.first.id })
     }
 
     @Test

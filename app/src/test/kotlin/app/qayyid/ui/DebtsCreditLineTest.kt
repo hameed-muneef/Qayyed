@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The credit line under «دين علي» says the right thing in the right book, and a credit-only currency is not invisible.
+ * The credit line under «دين عليك» says the right thing in the right book, and a credit-only currency is not invisible.
  *
  * Two defects in one line of the summary: it used the personal book's word for a credit in the work book, so a supplier the shop had overpaid
  * read as another sum owed; and it only drew a currency that also had an open total, so a currency where the shop held a credit and owed nothing
