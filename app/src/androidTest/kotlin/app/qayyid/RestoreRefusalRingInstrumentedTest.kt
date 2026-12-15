@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
  * that the line reaches the target book's ring, that the code in it is this refusal's, and that the sentence the screen shows belongs to
  * that same code. That gap is what this case closes.
  *
- * What it drives, exactly: a real book the current app refuses to create (one payment allocated past its debt), exported by the app's own
+ * What it drives, exactly: a real book the current app refuses to create (an allocation of zero on a payment), exported by the app's own
  * writer, staged through BackupController.stage - the call the restore screen makes - and then recordRestoreRefusal, which is the screen's
  * own recording call: the two lines that used to sit in its catch block were moved into that function so this case executes the screen's code
  * rather than a copy of it.
@@ -64,8 +64,15 @@ class RestoreRefusalRingInstrumentedTest {
     private fun <T> Result<T>.ok(): T = (this as Result.Ok).value
 
     /**
-     * The app's own export of a book whose contents it now refuses to create: one payment allocated past the debt it pays. An older build
-     * could have written it, so it is a file the reader must meet in the field and refuse.
+     * The app's own export of a book whose contents it now refuses to create: a payment carrying an allocation of zero. The app's own
+     * allocate() refuses that, and the alloc_rules trigger refuses it, so nothing in this build writes it - but an older build could have,
+     * and the reader's rule for it is ALLOCATIONS_BREAK_RULES (BackupService.kt:419-424: an allocation whose amount is not positive, or whose
+     * endpoints are not a payment and a debt).
+     *
+     * Not an over-allocated payment: that shape is a different code, ALLOCATIONS_TOO_LARGE (BackupService.kt:434-440), and it is what the
+     * first version of this fixture produced - the same trap RestoreRefusalCodeTest records for itself. The expectation stays on
+     * ALLOCATIONS_BREAK_RULES, because the case is about the reader's code and the sentence agreeing, and retargeting it to whatever the
+     * fixture happens to produce would make it prove nothing.
      */
     private fun refusedBackup(): ByteArray {
         ctx.deleteDatabase(sourceName)
@@ -81,7 +88,7 @@ class RestoreRefusalRingInstrumentedTest {
             // The trigger would refuse this row, and that is the point: the file is what an older build could hand us, and the reader is
             // what must catch it. Nothing about the reader's behaviour is changed to make the case easy.
             db.openHelper.writableDatabase.execSQL("DROP TRIGGER alloc_rules")
-            db.ledgerDao().insertAllocation(AllocationEntity("A2", p.id, d.id, 300, TestClock.at(1), null))
+            db.ledgerDao().insertAllocation(AllocationEntity("A2", p.id, d.id, 0, TestClock.at(1), null))
             val out = java.io.ByteArrayOutputStream()
             BackupService(db).export(out, pw, rk, "test", iterations = 1000, mode = BackupMode.BUSINESS)
             return out.toByteArray()
