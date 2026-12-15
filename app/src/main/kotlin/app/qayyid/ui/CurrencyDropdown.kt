@@ -1,6 +1,7 @@
 package app.qayyid.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -112,9 +113,18 @@ fun CurrencyDropdown(
                 // A plain row rather than DropdownMenuItem: the stock item paints a band on the row that takes focus when the
                 // list opens, and a band on the first row while the tick sits on another reads as two current currencies at
                 // once. Nothing here paints a background; the tick and the weight of the text say which one is in use.
+                // The popup gives its initial focus to the first focusable row, and Compose's default indication paints a state
+                // layer for that focus: a grey band on the first row while the tick sits on the currency actually in use, which
+                // reads as two current currencies at once (renders of 15 Dec, and it survived replacing DropdownMenuItem with a
+                // plain Row, so the band was never the stock item's). The row paints nothing now; the tick and the weight of
+                // the text are what say which currency is in use. The list closes on a tap, so no press feedback is lost that
+                // the person needs.
                 Row(
                     Modifier.fillMaxWidth()
-                        .clickable {
+                        .clickable(
+                            interactionSource = remember(code) { MutableInteractionSource() },
+                            indication = null,
+                        ) {
                             open = false
                             if (!sel) onSelect(code)
                         }
