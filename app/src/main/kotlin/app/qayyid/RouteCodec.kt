@@ -33,6 +33,7 @@ object RouteCodec {
         is Route.NewTx -> "NewTx|" + (r.side?.name ?: "")
         Route.Rates -> "Rates"
         Route.EditLog -> "EditLog"
+        Route.CsvImport -> "CsvImport"
         Route.SharedBox -> "SharedBox"
         Route.Currencies -> "Currencies"
         Route.Cashbook -> "Cashbook"
@@ -65,6 +66,7 @@ object RouteCodec {
             "NewTx" -> Route.NewTx(side(f.getOrNull(1)))
             "Rates" -> Route.Rates
             "EditLog" -> Route.EditLog
+            "CsvImport" -> Route.CsvImport
             "SharedBox" -> Route.SharedBox
             "Currencies" -> Route.Currencies
             "Cashbook" -> Route.Cashbook
@@ -123,7 +125,7 @@ object RouteResolution {
         is Route.AddEntry -> r.partyId == null || partyOpen(r.partyId)
         // Everything else carries no id of its own, so there is nothing that can have gone.
         Route.Welcome, Route.ModeChoice, Route.Profile, Route.Main, Route.Backup, Route.Security, Route.About, Route.Settings,
-        Route.NewTxType, Route.Rates, Route.EditLog, Route.SharedBox, Route.Currencies, Route.Cashbook, Route.Search,
+        Route.NewTxType, Route.Rates, Route.EditLog, Route.CsvImport, Route.SharedBox, Route.Currencies, Route.Cashbook, Route.Search,
         is Route.Restore, is Route.AddParty, is Route.License, is Route.AddCash, is Route.NewTx -> true
     }
 }

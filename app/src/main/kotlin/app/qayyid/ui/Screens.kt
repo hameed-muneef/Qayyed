@@ -394,6 +394,7 @@ fun MoreScreen(onOpen: (String) -> Unit, cashbookEnabled: Boolean = true) {
         if (cashbookEnabled) add(Triple("cashbook", S.cashbookTitle, "المدخولات والمصروفات"))
         add(Triple("search", S.searchTab, S.moreSearchSub))
         add(Triple("backup", S.backupTitle, "حفظ واسترجاع البيانات"))
+        add(Triple("csvimport", S.csvImportTitle, S.csvImportSub))
         add(Triple("rates", S.ratesTitle, "تحويل العملات"))
         add(Triple("license", S.licenseTitle, "تفاصيل الاشتراك"))
         add(Triple("security", S.security, "حماية التطبيق"))

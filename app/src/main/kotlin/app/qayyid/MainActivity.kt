@@ -85,6 +85,7 @@ import app.qayyid.ui.SecurityScreen
 import app.qayyid.ui.AboutScreen
 import app.qayyid.ui.CurrenciesScreen
 import app.qayyid.ui.EditLogScreen
+import app.qayyid.ui.CsvImportPreviewScreen
 import app.qayyid.ui.LocalOnOpenSettings
 import app.qayyid.ui.SettingsScreen
 import app.qayyid.ui.AddPartyScreen
@@ -127,6 +128,7 @@ sealed interface Route {
     data class NewTx(val side: Side? = null) : Route
     data object Rates : Route
     data object EditLog : Route
+    data object CsvImport : Route
     data object SharedBox : Route
     data object Currencies : Route
     data class AddParty(val side: Side, val prefillPhone: String? = null, val prefillName: String? = null, val thenEntry: Boolean = false) : Route
@@ -878,6 +880,7 @@ fun QayyidRoot(
                     "rates" -> push(Route.Rates)
                     "search" -> push(Route.Search)
                     "editlog" -> push(Route.EditLog)
+                    "csvimport" -> push(Route.CsvImport)
                     "about" -> push(Route.About)
                     "license" -> push(Route.License())
                     else -> push(Route.Settings)
@@ -1001,6 +1004,7 @@ fun QayyidRoot(
         Route.Backup -> BackupScreen(app, { push(Route.Restore(true)) }) { pop() }
         is Route.Restore -> RestoreScreen(app, r.hasData, { pop() }) { applyRestore() }
         Route.EditLog -> EditLogScreen(load = { withContext(Dispatchers.IO) { s.auditLog() } }, onBack = { pop() })
+        Route.CsvImport -> CsvImportPreviewScreen(sn, onBack = { pop() })
         Route.SharedBox -> SharedBoxScreen(sn, s, onChanged = { io({ Unit }) { _, fresh -> snap = fresh } }, onBack = { pop() })
         Route.Rates -> RatesScreen(sn,
             onPickDisplay = { c -> io({ s.setFxBase(c) }) { res, _ -> toastIfErr(res) } },

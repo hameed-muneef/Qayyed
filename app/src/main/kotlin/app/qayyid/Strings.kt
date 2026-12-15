@@ -1063,6 +1063,27 @@ object S {
     /** The confirm button on the preview: the app hands the message to the share sheet, it does not send it. */
     const val bulkReminderShare = "مشاركة"
 
+    // ---- importing a book from a CSV file ----
+    // Composed by the agent, for Hameed to reword, like the labels above. The preview writes nothing: these words describe what
+    // the file says, not what the app will do to the book.
+    const val csvImportTitle = "استيراد من إكسل"
+    const val csvImportSub = "من ملف CSV"
+    const val csvImportPick = "اختيار ملف"
+    const val csvImportPickHint = "اختر ملف CSV فيه أعمدة: الاسم، الهاتف، النوع، العملة، المبلغ، التاريخ، ملاحظة. لا شيء يُكتب في الدفتر من هذه الشاشة."
+    const val csvImportFailed = "لم يُقرأ الملف."
+    const val csvImportNoHeader = "لم أتعرّف على سطر العناوين، فقرأت الملف بترتيب الأعمدة المعتاد."
+    fun csvImportCounts(good: Int, bad: Int, ask: Int) = "مقروء: " + good + " · مرفوض: " + bad + " · يحتاج اختيارًا: " + ask
+    fun csvImportLine(line: Int, date: String) = "سطر " + line + " · " + date
+    fun csvImportBadLine(line: Int, why: String) = "سطر " + line + " مرفوض: " + why
+    fun csvImportJoins(name: String) = "سيُضاف إلى: " + name
+    const val csvImportNew = "عميل جديد"
+    fun csvImportAsk(names: String) = "أي عميل تقصد؟ " + names
+    const val csvImportNoName = "بلا اسم"
+    const val csvImportBadCurrency = "عملة غير معروفة"
+    const val csvImportBadSide = "جهة غير معروفة"
+    const val csvImportBadType = "نوع حركة غير معروف"
+    const val csvImportBadColumns = "أعمدة غير معروفة"
+
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.
     const val boxTitle = "مشاركة الدفتر"
