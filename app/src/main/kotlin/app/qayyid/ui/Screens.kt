@@ -3514,6 +3514,13 @@ fun CollectionScreen(snap: Snapshot, onParty: (String) -> Unit,
                 if (shown.isEmpty()) {
                     Text(if (personal) P.collectionEmpty else S.collectionEmpty, color = t.textSecondary, fontSize = 13.sp, modifier = Modifier.testTag("collection_empty"))
                 } else {
+                    // The one message to everyone. Each customer appears once with what he owes in every currency he owes it in -
+                    // the same figures the rows below carry, from the same totals - and the app only hands it to the share sheet.
+                    BulkReminderButton(
+                        lines = shown.map { it.partyId }.distinct().map { pid ->
+                            BulkReminderLine(shown.first { it.partyId == pid }.name, tabOpenTotals(snap, listOf(pid), Side.RECEIVABLE))
+                        },
+                    ) { remindMsg = it }
                     Text(S.collectionNote, color = t.textSecondary, fontSize = 11.sp)
                     for (it0 in shown) {
                         val bucket = if (it0.oldestDays <= 30) 0 else if (it0.oldestDays <= 60) 1 else if (it0.oldestDays <= 90) 2 else 3

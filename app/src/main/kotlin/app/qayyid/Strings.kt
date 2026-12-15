@@ -1055,6 +1055,14 @@ object S {
     const val receiptTooBig = "الصورة كبيرة: الحد 8 ميجابايت. اختر صورة أصغر."
     const val receiptFailed = "لم تُقرأ الصورة. جرّب صورة أخرى."
 
+    // ---- one reminder message to every debtor at once ----
+    // Composed by the agent, for Hameed to reword, like the receipt labels above.
+    /** The heading of the message itself, and the title of the sheet that shows it before it is shared. */
+    const val bulkReminderTitle = "تذكير بالمبالغ المستحقة"
+    const val bulkReminderAction = "تذكير الجميع برسالة واحدة"
+    /** The confirm button on the preview: the app hands the message to the share sheet, it does not send it. */
+    const val bulkReminderShare = "مشاركة"
+
     // Shared box: the group a book's daily file is sent to. The app knows which files arrived on THIS phone and
     // nothing about what other phones sent, so every word here says only what it can prove.
     const val boxTitle = "مشاركة الدفتر"
