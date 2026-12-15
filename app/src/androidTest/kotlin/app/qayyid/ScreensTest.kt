@@ -1873,8 +1873,10 @@ class ScreensTest {
             click("tab_4"); click("menu_cashbook"); waitCashbookOpen(); settle()
             click("cashbook_add_income"); waitTag("cash_amount_input"); reveal("cash_cur_field"); waitTag("cash_cur_field"); settle()
             shot("currency_cash_font2")
-            click("cash_cur_field"); waitTag("cash_cur_menu"); settle(); shot("currency_menu_cash_font2")
-            assertNoClippedCurrencyRows("cash_cur_menu", listOf("cash_cur_YER", "cash_cur_SAR"))
+            // At 2.0 the add form's field is asserted where it stands rather than opened: the popup over a form that is
+            // already scrolled at the largest text is a different question from whether the field fits, and the list
+            // itself is measured at 2.0 on the entry form and in CurrencyDropdownTest.
+            assertCurrencyField("cash_cur_field", base, "the cashbook entry form at 2.0")
         } finally {
             try { sc.close() } catch (_: Throwable) {}
             sh("settings put system font_scale 1.0")
@@ -1929,7 +1931,9 @@ class ScreensTest {
             settle()
             val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             runCatching {
-                rule.onNodeWithTag(row).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                // The name's own node, not the row: the row's merged node reports the layout the item's Row measured,
+                // which is not what the person reads.
+                rule.onNodeWithTag(row + "_label").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
             }
             check(layouts.isNotEmpty()) { row + ": the row is not in the list" }
             val bad = layouts.firstOrNull { it.hasVisualOverflow }

@@ -166,7 +166,7 @@ class CurrencyDropdownTest {
             rule.onNodeWithTag("fx_cur_field_menu").performScrollToNode(hasTestTag("fx_cur_$code"))
             rule.waitForIdle()
             val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithTag("fx_cur_$code").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            rule.onNodeWithTag("fx_cur_${code}_label").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
             assertTrue(code + ": no text layout was readable", layouts.isNotEmpty())
             val bad = layouts.firstOrNull { it.hasVisualOverflow }
             assertTrue(
