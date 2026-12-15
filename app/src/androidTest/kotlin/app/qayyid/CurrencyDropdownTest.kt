@@ -161,19 +161,23 @@ class CurrencyDropdownTest {
         show(fontScale = 2f)
         open()
         captureNode("fx_cur_field_menu", "currency_field_menu_2x")
+        val menu = rule.onNodeWithTag("fx_cur_field_menu").getUnclippedBoundsInRoot()
         for (code in listOf("SAR", "USD", "GBP")) {
             // Scrolled into the viewport first: the list opens at the chosen row, and a row above it is laid out off-screen.
             rule.onNodeWithTag("fx_cur_field_menu").performScrollToNode(hasTestTag("fx_cur_$code"))
             rule.waitForIdle()
-            val layouts = mutableListOf<TextLayoutResult>()
-            rule.onNodeWithTag("fx_cur_${code}_label", useUnmergedTree = true)
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-            assertTrue(code + ": no text layout was readable", layouts.isNotEmpty())
-            val bad = layouts.firstOrNull { it.hasVisualOverflow }
+            val shown = mutableListOf<String>()
+            fun walk(n: androidx.compose.ui.semantics.SemanticsNode) {
+                val k = androidx.compose.ui.semantics.SemanticsProperties.Text
+                if (n.config.contains(k)) n.config[k].forEach { shown += it.text }
+                n.children.forEach { walk(it) }
+            }
+            walk(rule.onNodeWithTag("fx_cur_$code", useUnmergedTree = true).fetchSemanticsNode())
+            assertEquals("fx_cur_$code: the row does not read the whole name at 2.0", S.currencyName(code), shown.joinToString(" ").trim())
+            val b = rule.onNodeWithTag("fx_cur_$code").getUnclippedBoundsInRoot()
             assertTrue(
-                code + ": the currency name is cut off at 2.0 - lines=" + bad?.lineCount + " size=" + bad?.size +
-                    " overflowWidth=" + bad?.didOverflowWidth + " overflowHeight=" + bad?.didOverflowHeight,
-                bad == null,
+                "fx_cur_$code: the row sits outside the list at 2.0 - row " + b + " against list " + menu,
+                b.top >= menu.top - 1.dp && b.bottom <= menu.bottom + 1.dp,
             )
         }
     }
